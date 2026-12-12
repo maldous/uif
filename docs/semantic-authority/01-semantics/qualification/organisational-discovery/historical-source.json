@@ -1,0 +1,766 @@
+{
+  "status": "Historical source evidence; not normative authority",
+  "retrieved": "2026-12-12",
+  "catalogueBlob": "5536de6da12f7cb0d86d8ce1dbf2e33ea11dd3e0",
+  "baselineCommit": "1c879e95077e1c856b36543fc88e028e721050b5",
+  "sourceComparison": {
+    "sameText": true,
+    "slideCount": 5,
+    "elementCount": 175
+  },
+  "sources": [
+    {
+      "id": "1MTTwRAZ2Zlm3QFuBRzwivNuAJwApjOf4HO_JMxJcdRk",
+      "revision": "hSo3nQgJI1njJA",
+      "created": "2013-01-19T02:06:39.594Z",
+      "modified": "2010-04-26T22:45:33.300Z"
+    },
+    {
+      "id": "1NrcbgdY3-2KGPMWjB_kunw6oN2FdPL0Jd5yIr4PgaAk",
+      "revision": "LATPuG-0X9NLwg",
+      "created": "2016-10-19T18:22:43.002Z",
+      "modified": "2016-10-19T18:22:53.178Z"
+    }
+  ],
+  "emailProvenance": {
+    "dateMelbourne": "2010-04-27",
+    "attachment": "osi business layers.ppt",
+    "verification": "Reported by handover; email and original attachment not independently read in this operation."
+  },
+  "slides": [
+    {
+      "id": "i0",
+      "elements": [
+        {
+          "id": "i5",
+          "text": "TECHNOLOGY\n"
+        },
+        {
+          "id": "i7",
+          "text": "ENGINEERING\n"
+        },
+        {
+          "id": "i9",
+          "text": "OPERATIONS\n"
+        },
+        {
+          "id": "i11",
+          "text": "BUSINESS\n"
+        },
+        {
+          "id": "i13",
+          "text": "ARCHITECT\n"
+        },
+        {
+          "id": "i15",
+          "text": "DESIGN\n"
+        },
+        {
+          "id": "i17",
+          "text": "CHANGE\n"
+        },
+        {
+          "id": "i19",
+          "text": "WORK\n"
+        },
+        {
+          "id": "i21",
+          "text": "SUPPORT\n"
+        },
+        {
+          "id": "i23",
+          "text": "PRODUCTS\n"
+        },
+        {
+          "id": "i25",
+          "text": "FEATURES\n"
+        },
+        {
+          "id": "i27",
+          "text": "SUPPLIERS\n"
+        },
+        {
+          "id": "i29",
+          "text": "RESOURCES\n"
+        },
+        {
+          "id": "i31",
+          "text": "PROCESSES\n"
+        },
+        {
+          "id": "i33",
+          "text": "SERVICES\n"
+        },
+        {
+          "id": "i35",
+          "text": "USERS\n"
+        },
+        {
+          "id": "i37",
+          "text": "COMPANY\n"
+        },
+        {
+          "id": "i39",
+          "text": "CUSTOMER\n"
+        },
+        {
+          "id": "i41",
+          "text": "WITH\n"
+        },
+        {
+          "id": "i43",
+          "text": "FROM\n"
+        },
+        {
+          "id": "i45",
+          "text": "USING\n"
+        },
+        {
+          "id": "i47",
+          "text": "AND\n"
+        },
+        {
+          "id": "i49",
+          "text": "DELIVERING\n"
+        },
+        {
+          "id": "i51",
+          "text": "FOR\n"
+        },
+        {
+          "id": "i54",
+          "text": "REQUIREMENTS\n"
+        },
+        {
+          "id": "i55",
+          "text": "DEPENDENCIES\n"
+        },
+        {
+          "id": "i68",
+          "text": "AS\n"
+        },
+        {
+          "id": "i70",
+          "text": "MADE\n"
+        },
+        {
+          "id": "i72",
+          "text": "The Business requires Architecture\nDecisions for Company made Products \nwith Features.\n"
+        },
+        {
+          "id": "i74",
+          "text": "The Architect requires Design\nDecisions for Company made Products \nwith Features from Suppliers.\n"
+        },
+        {
+          "id": "i76",
+          "text": "The Changer depends on Build\nInstructions for Resources and \nProcesses delivering Services for \nUsers as Customers.\n"
+        },
+        {
+          "id": "i78",
+          "text": "The Worker depends on Change\nInstructions for Processes delivering \nServices for Users as Customers.\n"
+        },
+        {
+          "id": "i79",
+          "text": "L2\u000bDATA\n"
+        },
+        {
+          "id": "i80",
+          "text": "L1\u000bPHYSICAL\n"
+        },
+        {
+          "id": "i81",
+          "text": "L4\u000bTRANSPORT\n"
+        },
+        {
+          "id": "i82",
+          "text": "L3\u000bNETWORK\n"
+        },
+        {
+          "id": "i83",
+          "text": "L6\u000bPRESENTATION\n"
+        },
+        {
+          "id": "i84",
+          "text": "L5\u000bSESSION\n"
+        },
+        {
+          "id": "i85",
+          "text": "L7\u000bAPPLICATION\n"
+        },
+        {
+          "id": "i90",
+          "text": "HELPDESK\n"
+        },
+        {
+          "id": "i94",
+          "text": "TESTS\n"
+        },
+        {
+          "id": "i98",
+          "text": "DECISIONS\n"
+        },
+        {
+          "id": "i100",
+          "text": "INSTRUCTIONS\n"
+        },
+        {
+          "id": "i103",
+          "text": "BUILD\n"
+        },
+        {
+          "id": "i105",
+          "text": "The Changer tests Build Decisions\u000band createes Work Instructions for\nProcesses.\n"
+        },
+        {
+          "id": "i107",
+          "text": "The Builder tests Design Decisions\nand creates Change Instructions for \nResources.\n"
+        }
+      ]
+    },
+    {
+      "id": "i108",
+      "elements": [
+        {
+          "id": "i113",
+          "text": "BUSINESS\n"
+        },
+        {
+          "id": "i115",
+          "text": "ARCHITECT\n"
+        },
+        {
+          "id": "i117",
+          "text": "DESIGN\n"
+        },
+        {
+          "id": "i119",
+          "text": "CHANGE\n"
+        },
+        {
+          "id": "i121",
+          "text": "WORK\n"
+        },
+        {
+          "id": "i123",
+          "text": "SUPPORT\n"
+        },
+        {
+          "id": "i125",
+          "text": "COMPANY\n"
+        },
+        {
+          "id": "i127",
+          "text": "The Business requires Architecture Decisions for Company made Products with Features\nThe Business tests Company Decisions and creates Architecture Instructions for Products.\n"
+        },
+        {
+          "id": "i129",
+          "text": "The Architect depends on Business Instructions for Products with Features from Suppliers using Resources and Processes delivering Services for Users as Customers.\nThe Architect requires Design Decisions for Company made Products with Features from Suppliers.\nThe Architect tests Business Decisions and creates Design Instructions for Features.\n"
+        },
+        {
+          "id": "i131",
+          "text": "The Changer depends on Build Instructions for Resources and Processes delivering Services for Users as Customers.\nThe Changer requires Work Decisions for Company made Products with Features from Suppliers using Resources and Processes delivering Services.\nThe Changer tests Build Decisions and creates Work Instructions for Processes.\n"
+        },
+        {
+          "id": "i133",
+          "text": "The Worker depends on Change Instructions for Processes delivering Services for Users as Customers.\nThe Worker requires Support Decisions for Company made Products with Features from Suppliers using Resource and Processes deliverying Services for Users.\nThe Worker tests Change Decisions and creates Support Instructions for Services.\n"
+        },
+        {
+          "id": "i135",
+          "text": "The Builder depends on Design Instructions for Suppliers using Resources and Processes delivering Services for Users as Customers.\nThe Builder requires Change Decisions for Company made Products with Features from Suppliers using Resources and Processes.\nThe Builder tests Design Decisions and creates Change Instructions for Resources.\n"
+        },
+        {
+          "id": "i137",
+          "text": "CUSTOMER\n"
+        },
+        {
+          "id": "i139",
+          "text": "The Company requires Business Decisions for Company made Products.\nThe Company tests Customer Decisions and creates Business Instructions for the Company.\n"
+        },
+        {
+          "id": "i141",
+          "text": "The Designer depends on Architecture Instructions for Features from Suppliers using Resources and Processes delivering Services for Users as Customers.\nThe Designer requires Build Decisions for Company made Products with Features from Suppliers using Resources.\nThe Designer tests Architect Decisions and creates Build Instructions for Suppliers.\n"
+        },
+        {
+          "id": "i143",
+          "text": "The Supporter depends on Work Instructions for Services for Users as Customers.\nThe Supporter tests Work Decisions and creates Customer Instructions for Users.\n"
+        },
+        {
+          "id": "i145",
+          "text": "The Customer depends on Support Instructions for Users.\nThe Customer tests Support Decisions and creates Company Instructions.\n"
+        },
+        {
+          "id": "i147",
+          "text": "BUILD\n"
+        }
+      ]
+    },
+    {
+      "id": "i148",
+      "elements": [
+        {
+          "id": "i153",
+          "text": "The Business decides if all, some, or none of the current Products satisfy the Company requirements for a new Product.\nThe Business is instructed to use all, some, or none of the current Products, based on Company testing of Customer Decisions.\n"
+        },
+        {
+          "id": "i155",
+          "text": "The Architect decides if all, some or none of the current Features satisfy the Business requirement for a new Feature.\nThe Architect is instructed to use all, some or none of the current Features, based on Business testing of Company Decisions.\nThe Architect engages other Products to provide all, some or none of the Business Requirements as a customer.\n"
+        },
+        {
+          "id": "i157",
+          "text": "The Designer decides if all, some or none of the current Suppliers satisfy the Architect requirement for a new Supplier.\nThe Designer is instructed to use all, some or none of the current Suppliers, based on Architecture testing of Product Decisions.\nThe Designer engages other Features to provide all, some or none of the Architecture Requirements as a customer.\n"
+        },
+        {
+          "id": "i159",
+          "text": "The Builder decides if all, some or none of the current Resources satisfy the Design requirement for a new Resource.\nThe Builder is instructed to use all, some or none of the current Resources, based on Design testing of Architecture Decisions.\nThe Builder engages other Suppliers to provide all, some or none of the Design Requirements as a customer.\n"
+        },
+        {
+          "id": "i161",
+          "text": "The Changer decides if all, some or none of the current Processes satisfy the Build requirement for a new Process.\nThe Changer is instructed to use all, some or none of the current Processes, based on Build testing of Design Decisions.\nThe Changer engages other Resources to provide all, some or none of the Build Requirements as a customer.\n"
+        },
+        {
+          "id": "i163",
+          "text": "The Worker decides if all, some or none of the current Services satisfy the Change requirement for a new Service.\nThe Worker is instructed to use all, some or none of the current Services, based on Change testing of Build Decisions.\nThe Worker engages other Processes to provide all, some or none of the Change Requirements as a customer.\n"
+        },
+        {
+          "id": "i165",
+          "text": "The Supporter is instructed to use all, some or none of the current Users, based on Work testing of Change Decisions.\nThe Supporter engages other Services to provide all, some or none of the Work Requirements as a customer.\n"
+        },
+        {
+          "id": "i167",
+          "text": "The Customer is instructed to use all, some or none of the current Company, based on Support testing of Work Decisions.\nThe Customer engages other Users to provide all, some or none of the Support Requirements.\n"
+        },
+        {
+          "id": "i169",
+          "text": "The Company decides if all, some, or none of the current Businesses satisfy the Customer requirements for a new Business.\nThe Company is instructed to use all, some, or none of the current Businesses, based on Customer testing of User Decisions.\n"
+        },
+        {
+          "id": "i171",
+          "text": "BUSINESS\n"
+        },
+        {
+          "id": "i173",
+          "text": "ARCHITECT\n"
+        },
+        {
+          "id": "i175",
+          "text": "DESIGN\n"
+        },
+        {
+          "id": "i177",
+          "text": "CHANGE\n"
+        },
+        {
+          "id": "i179",
+          "text": "WORK\n"
+        },
+        {
+          "id": "i181",
+          "text": "SUPPORT\n"
+        },
+        {
+          "id": "i183",
+          "text": "COMPANY\n"
+        },
+        {
+          "id": "i185",
+          "text": "CUSTOMER\n"
+        },
+        {
+          "id": "i187",
+          "text": "BUILD\n"
+        }
+      ]
+    },
+    {
+      "id": "i188",
+      "elements": [
+        {
+          "id": "i193",
+          "text": "COMPANY\n"
+        },
+        {
+          "id": "i195",
+          "text": "The Company requires Business Decisions for Company made Products.\n"
+        },
+        {
+          "id": "i197",
+          "text": "The Business decides if all, some, or none of the current Products satisfy the Company requirements for a new Product.\n"
+        },
+        {
+          "id": "i199",
+          "text": "The Business is instructed to use all, some, or none of the current Products, based on Company testing of Customer Decisions.\n"
+        },
+        {
+          "id": "i201",
+          "text": "The Architect decides if all, some or none of the current Features satisfy the Business requirement for a new Feature.\n"
+        },
+        {
+          "id": "i203",
+          "text": "ARCHITECT\n"
+        },
+        {
+          "id": "i205",
+          "text": "COMPANY\n"
+        },
+        {
+          "id": "i207",
+          "text": "The Company tests Customer Decisions and creates Business Instructions for the Company.\n"
+        },
+        {
+          "id": "i209",
+          "text": "BUSINESS\n"
+        },
+        {
+          "id": "i211",
+          "text": "The Business requires Architecture Decisions for Company made Products with Features\n"
+        },
+        {
+          "id": "i213",
+          "text": "BUSINESS\n"
+        },
+        {
+          "id": "i215",
+          "text": "The Business tests Company Decisions and creates Architecture Instructions for Products.\n"
+        },
+        {
+          "id": "i217",
+          "text": "The Architect is instructed to use all, some or none of the current Features, based on Business testing of Company Decisions.\n"
+        },
+        {
+          "id": "i219",
+          "text": "ARCHITECT\n"
+        },
+        {
+          "id": "i221",
+          "text": "DESIGN\n"
+        },
+        {
+          "id": "i223",
+          "text": "The Architect depends on Business Instructions for Products with Features from Suppliers using Resources and Processes delivering Services for Users as Customers.\n"
+        },
+        {
+          "id": "i225",
+          "text": "The Designer decides if all, some or none of the current Suppliers satisfy the Architect requirement for a new Supplier.\n"
+        },
+        {
+          "id": "i227",
+          "text": "The Architect requires Design Decisions for Company made Products with Features from Suppliers.\n"
+        },
+        {
+          "id": "i229",
+          "text": "ARCHITECT\n"
+        },
+        {
+          "id": "i231",
+          "text": "The Architect tests Business Decisions and creates Design Instructions for Features.\n"
+        },
+        {
+          "id": "i233",
+          "text": "CUSTOMER\n"
+        },
+        {
+          "id": "i235",
+          "text": "The Architect engages other Products to provide all, some or none of the Business Requirements as a customer.\n"
+        },
+        {
+          "id": "i237",
+          "text": "DESIGN\n"
+        },
+        {
+          "id": "i239",
+          "text": "The Designer is instructed to use all, some or none of the current Suppliers, based on Architecture testing of Product Decisions.\n"
+        },
+        {
+          "id": "i241",
+          "text": "The Designer depends on Architecture Instructions for Features from Suppliers using Resources and Processes delivering Services for Users as Customers.\n"
+        },
+        {
+          "id": "i243",
+          "text": "The Builder decides if all, some or none of the current Resources satisfy the Design requirement for a new Resource.\n"
+        },
+        {
+          "id": "i245",
+          "text": "The Designer requires Build Decisions for Company made Products with Features from Suppliers using Resources.\n"
+        },
+        {
+          "id": "i247",
+          "text": "The Designer tests Architecture Decisions and creates Build Instructions for Suppliers.\n"
+        },
+        {
+          "id": "i249",
+          "text": "CUSTOMER\n"
+        },
+        {
+          "id": "i251",
+          "text": "The Designer engages other Features to provide all, some or none of the Architecture Requirements as a customer.\n"
+        },
+        {
+          "id": "i253",
+          "text": "The Builder is instructed to use all, some or none of the current Resources, based on Design testing of Architecture Decisions.\n"
+        },
+        {
+          "id": "i255",
+          "text": "BUSINESS\n"
+        },
+        {
+          "id": "i257",
+          "text": "BUSINESS\n"
+        },
+        {
+          "id": "i259",
+          "text": "ARCHITECT\n"
+        },
+        {
+          "id": "i261",
+          "text": "ARCHITECT\n"
+        },
+        {
+          "id": "i263",
+          "text": "The Builder depends on Design Instructions for Suppliers using Resources and Processes delivering Services for Users as Customers.\n"
+        },
+        {
+          "id": "i265",
+          "text": "The Changer decides if all, some or none of the current Processes satisfy the Build requirement for a new Process.\n"
+        },
+        {
+          "id": "i267",
+          "text": "The Builder requires Change Decisions for Company made Products with Features from Suppliers using Resources and Processes.\n"
+        },
+        {
+          "id": "i269",
+          "text": "The Builder tests Design Decisions and creates Change Instructions for Resources.\n"
+        },
+        {
+          "id": "i271",
+          "text": "CUSTOMER\n"
+        },
+        {
+          "id": "i273",
+          "text": "The Builder engages other Suppliers to provide all, some or none of the Design Requirements as a customer.\n"
+        },
+        {
+          "id": "i275",
+          "text": "The Changer is instructed to use all, some or none of the current Processes, based on Build testing of Design Decisions.\n"
+        },
+        {
+          "id": "i292",
+          "text": "DESIGN\n"
+        },
+        {
+          "id": "i294",
+          "text": "DESIGN\n"
+        },
+        {
+          "id": "i296",
+          "text": "BUILD\n"
+        },
+        {
+          "id": "i298",
+          "text": "BUILD\n"
+        },
+        {
+          "id": "i300",
+          "text": "BUILD\n"
+        },
+        {
+          "id": "i302",
+          "text": "BUILD\n"
+        },
+        {
+          "id": "i304",
+          "text": "BUILD\n"
+        },
+        {
+          "id": "i306",
+          "text": "CHANGE\n"
+        },
+        {
+          "id": "i308",
+          "text": "CHANGE\n"
+        },
+        {
+          "id": "i310",
+          "text": "DESIGN\n"
+        }
+      ]
+    },
+    {
+      "id": "i311",
+      "elements": [
+        {
+          "id": "i316",
+          "text": "The Changer depends on Build Instructions for Resources and Processes delivering Services for Users as Customers.\n"
+        },
+        {
+          "id": "i318",
+          "text": "The Worker decides if all, some or none of the current Services satisfy the Change requirement for a new Service.\n"
+        },
+        {
+          "id": "i320",
+          "text": "The Changer requires Work Decisions for Company made Products with Features from Suppliers using Resources and Processes delivering Services.\n"
+        },
+        {
+          "id": "i322",
+          "text": "The Changer tests Build Decisions and creates Work Instructions for Processes.\n"
+        },
+        {
+          "id": "i324",
+          "text": "CUSTOMER\n"
+        },
+        {
+          "id": "i326",
+          "text": "The Changer engages other Resources to provide all, some or none of the Build Requirements as a customer.\n"
+        },
+        {
+          "id": "i328",
+          "text": "The Worker is instructed to use all, some or none of the current Services, based on Change testing of Build Decisions.\n"
+        },
+        {
+          "id": "i330",
+          "text": "The Worker depends on Change Instructions for Processes delivering Services for Users as Customers.\n"
+        },
+        {
+          "id": "i332",
+          "text": "The Supporter decides if all, some or none of the current Processes satisfy the Work requirement for a new Process.\n"
+        },
+        {
+          "id": "i334",
+          "text": "The Worker requires Support Decisions for Company made Products with Features from Suppliers using Resource and Processes deliverying Services for Users.\n"
+        },
+        {
+          "id": "i336",
+          "text": "The Worker tests Change Decisions and creates Support Instructions for Services.\n"
+        },
+        {
+          "id": "i338",
+          "text": "CUSTOMER\n"
+        },
+        {
+          "id": "i340",
+          "text": "The Worker engages other Processes to provide all, some or none of the Change Requirements as a customer.\n"
+        },
+        {
+          "id": "i342",
+          "text": "The Supporter is instructed to use all, some or none of the current Users, based on Work testing of Change Decisions.\n"
+        },
+        {
+          "id": "i350",
+          "text": "The Supporter depends on Work Instructions for Services for Users as Customers.\n"
+        },
+        {
+          "id": "i355",
+          "text": "CHANGE\n"
+        },
+        {
+          "id": "i357",
+          "text": "CHANGE\n"
+        },
+        {
+          "id": "i359",
+          "text": "CHANGE\n"
+        },
+        {
+          "id": "i361",
+          "text": "WORK\n"
+        },
+        {
+          "id": "i363",
+          "text": "WORK\n"
+        },
+        {
+          "id": "i365",
+          "text": "WORK\n"
+        },
+        {
+          "id": "i367",
+          "text": "WORK\n"
+        },
+        {
+          "id": "i369",
+          "text": "WORK\n"
+        },
+        {
+          "id": "i371",
+          "text": "SUPPORT\n"
+        },
+        {
+          "id": "i373",
+          "text": "SUPPORT\n"
+        },
+        {
+          "id": "i375",
+          "text": "CUSTOMER\n"
+        },
+        {
+          "id": "i377",
+          "text": "SUPPORT\n"
+        },
+        {
+          "id": "i379",
+          "text": "SUPPORT\n"
+        },
+        {
+          "id": "i381",
+          "text": "CUSTOMER\n"
+        },
+        {
+          "id": "i383",
+          "text": "CUSTOMER\n"
+        },
+        {
+          "id": "i385",
+          "text": "CUSTOMER\n"
+        },
+        {
+          "id": "i387",
+          "text": "COMPANY\n"
+        },
+        {
+          "id": "i389",
+          "text": "COMPANY\n"
+        },
+        {
+          "id": "i394",
+          "text": "The Supporter depends on Work Instructions for Services for Users as Customers.\n"
+        },
+        {
+          "id": "i396",
+          "text": "The Customer is instructed to use all, some or none of the current Company, based on Support testing of Work Decisions.\n"
+        },
+        {
+          "id": "i398",
+          "text": "The Supporter tests Work Decisions and creates Customer Instructions for Users.\n"
+        },
+        {
+          "id": "i400",
+          "text": "The Customer engages other Users to provide all, some or none of the Support Requirements.\n"
+        },
+        {
+          "id": "i402",
+          "text": "The Customer depends on Support Instructions for Users.\n"
+        },
+        {
+          "id": "i404",
+          "text": "The Company decides if all, some, or none of the current Businesses satisfy the Customer requirements for a new Business.\n"
+        },
+        {
+          "id": "i406",
+          "text": "The Customer tests Support Decisions and creates Company Instructions.\n"
+        },
+        {
+          "id": "i408",
+          "text": "The Company is instructed to use all, some, or none of the current Business, based on Customer testing of User Decisions.\n"
+        }
+      ]
+    }
+  ],
+  "interpretationNotes": [
+    "Preserve original ARCHITECT label; Architecture is a proposed function distinct from role Architect.",
+    "The original switches among supplier/resource/process/service/user subjects; do not collapse these into one intrinsic type.",
+    "Supporter decides about current Processes in one source passage, yet Support layer relates to Users; record ambiguity rather than normalize silently.",
+    "The Company/Customer return path describes feedback, not a causal authority or assurance cycle.",
+    "All/some/none ambiguously describes selection of candidates and coverage of required outcomes; distinguish them formally.",
+    "The OSI labels are an illustrative analogy, not an invariant or protocol correspondence.",
+    "Original source text is stored, not original PPT binary or visual layout."
+  ]
+}
