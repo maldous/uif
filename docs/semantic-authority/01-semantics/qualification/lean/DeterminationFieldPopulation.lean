@@ -94,7 +94,7 @@ theorem invalidEdgeBlocks (f : Frame) (rows : List FieldRow) (journal : List Rec
     (q : Record → Nat → Int → Prop) (submitted : List RawEdge) (e : RawEdge)
     (hd : derived f rows e) (hv : ¬ validEdge f journal q e) :
     ¬ complete f rows journal q submitted :=
-  fun h => hv (h.2.2 e hd)
+  fun h => hv (h.2.2.1 e hd)
 
 theorem suppressionPersistsAfterExpiry (f : Frame) (rows : List FieldRow)
     (journal : List Record) (q : Record → Nat → Int → Prop)
