@@ -43,6 +43,11 @@ def bind_foo_normal_stock_owner(*, composition, host, metadata_path, class_polic
         import subprocess
         return int(subprocess.check_output(['/usr/bin/systemctl','show',metadata['service'],
             '-p','MainPID','--value'],text=True,timeout=5))
+    def observe_writer_incarnation(pid):
+        selected = observe_host(pid)
+        require(assert_class_current(), "stock_author_incarnation_class_changed")
+        return {"service":metadata['service'], "uid":host.uid, "pid":selected.pid,
+                "invocation":selected.invocation}
     def make_sender(model,capabilities,clock):
         require(capabilities==frozenset({'author-general-coding'}),'stock_class_capability')
         pin=class_route_pin(class_policy_sha256,model)
@@ -67,7 +72,7 @@ def bind_foo_normal_stock_owner(*, composition, host, metadata_path, class_polic
                 digest({'class_policy':class_policy_sha256,'route':route.route_id,'observed_at':evidence.observed_at}),True,True,True)
         adapter=Adapter(route,read,project,lambda evidence,request:capabilities if project(evidence,request) is not None else frozenset())
         return FooStockAuthorSender(host.release,route,stock,owner_pid,lambda:metadata['credential_epoch_sha256'],
-            verify,'codex',3600,adapter,grant,tools)
+            verify,'codex',3600,adapter,grant,tools,observe_writer_incarnation)
     # Seed is only an authenticated metadata peer until the first fresh class
     # observation qualifies its model. It is not an admission by construction.
     clock_holder={'clock':lambda:0.}

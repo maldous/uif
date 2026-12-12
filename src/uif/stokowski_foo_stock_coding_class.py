@@ -148,7 +148,8 @@ def build_stock_coding_class(*,seed,enrollment,class_policy_sha256,make_sender,a
     ports={};senders={};by_model={};holder={};cold_only=set();capacity=StockModelCapacity()
     def identity(sender):
         return (sender.release,sender.stock.auth_scope_id,sender.stock.socket_path,sender.stock.route.user_id,
-            sender.stock.route.plan_type,sender.limit_id,sender.thread_tool_policy)
+            sender.stock.route.plan_type,sender.limit_id,sender.thread_tool_policy,
+            sender.observe_writer_incarnation)
     def mount(sender,base,publication):
         require(type(sender) is FooStockAuthorSender and enrollment.permits(sender.route)
             and sender.route.roles==frozenset({'author'}) and sender.route.model==sender.stock.route.model
