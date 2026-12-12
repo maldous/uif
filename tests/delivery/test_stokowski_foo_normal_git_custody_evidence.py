@@ -83,3 +83,31 @@ class CustodyNativeObserver(unittest.IsolatedAsyncioTestCase):
             reader.assert_awaited_once_with(proof)
             with self.assertRaisesRegex(Hold, 'intent'):
                 await asyncio.to_thread(observe, issue.id, 'c' * 32)
+
+
+    async def test_root_composition_reconciles_enrolled_receipt_without_freezing_again(self):
+        from pathlib import Path
+        from unittest.mock import AsyncMock
+        from uif.stokowski_cloudflare.ordinary_owner_transport import OwnerEndpoint
+        from uif.stokowski_github_publisher_runtime import RepositoryMetadataReceipt
+        from uif.stokowski_foo_normal_git_custody import build_ordinary_git_custody_receiver
+
+        f = Fixture()
+        f.setup(self)
+        proof = f.proof
+        read = AsyncMock(return_value=(proof, 'a' * 32, 'b' * 64, 'c' * 64))
+        receipt = RepositoryMetadataReceipt(proof.workspace, 1000, 'd' * 64, 1, 2, 3, 4, 'e' * 64,
+                                            True, True, True)
+        observe = AsyncMock(return_value=receipt)
+        freeze = AsyncMock()
+        endpoint = OwnerEndpoint(Path('/run/native/workspace-read.sock'), 1000)
+        with patch('uif.stokowski_foo_normal_git_custody_evidence.bind_root_custody_evidence_reader',
+                   return_value=read), patch('uif.stokowski_foo_normal_git_custody_ingress.bind_normal_git_custody_ingress') as ingress:
+            build_ordinary_git_custody_receiver(native_uid=1000, native_endpoint=endpoint, release_sha256='f' * 64,
+                native_pid=lambda: 42, observe_native_process=lambda: ControlProcessIdentity(42, 'a' * 32),
+                observe_transfer=observe, freeze_original=freeze, clock=lambda: proof.claim.lease.expires_at - 1)
+        ports = ingress.call_args.kwargs
+        request = await ports['read_request'](proof.candidate.binding.issue_id, 'a' * 32)
+        self.assertEqual(await ports['transfer'](request), receipt)
+        freeze.assert_not_called()
+        self.assertEqual(ports['native_pid'](), 42)

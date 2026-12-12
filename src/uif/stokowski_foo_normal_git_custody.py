@@ -91,3 +91,50 @@ def bind_normal_git_custody_owner(*, read_current, observe_transfer, freeze_orig
         return receipt
 
     return transfer
+
+
+def build_ordinary_git_custody_receiver(*, native_uid, native_endpoint, release_sha256, native_pid,
+        observe_native_process, observe_transfer, freeze_original, clock):
+    """Compose the existing authenticated Native reader and enrolled root freeze owner."""
+    from .handoff_store import digest
+    from .stokowski_foo_normal_git_custody_evidence import bind_root_custody_evidence_reader
+    from .stokowski_foo_normal_git_custody_ingress import bind_normal_git_custody_ingress
+    from .stokowski_foo_admission_publication_transport import ControlProcessIdentity
+
+    require(native_endpoint.uid == native_uid and callable(native_pid)
+            and callable(observe_native_process), "foo_normal_git_custody_native_binding")
+
+    def selected_process():
+        observed = observe_native_process()
+        require(type(observed) is ControlProcessIdentity and observed.pid == native_pid(),
+                "foo_normal_git_custody_native_binding")
+        return observed
+
+    read = bind_root_custody_evidence_reader(endpoint=native_endpoint, release_sha256=release_sha256,
+                                            observe_native_process=selected_process)
+
+    async def read_request(issue_id, operation):
+        original = await read(issue_id, operation)
+        proof, selected_operation, record_pin, author_pin = original
+        require(selected_operation == operation, "foo_normal_git_custody_publication_changed")
+
+        async def assert_current():
+            require(await read(issue_id, operation) == original, "foo_normal_git_custody_original_changed")
+
+        observation = digest({"control_receipt": proof.receipt_sha256, "operation": operation,
+                              "record_sha256": record_pin, "author_original_sha256": author_pin})
+        return ProtectedGitPublicationRequest(proof.workspace, proof.candidate.binding, operation, record_pin,
+                                               observation, assert_current)
+
+    async def transfer(request):
+        async def read_current(issue_id):
+            proof, operation, record_pin, author_pin = await read(issue_id, request.operation)
+            return {"continuation": proof, "current": proof.claim, "author_original_sha256": author_pin,
+                    "observed_operation": operation, "observed_record_sha256": record_pin}
+
+        owner = bind_normal_git_custody_owner(read_current=read_current, observe_transfer=observe_transfer,
+            freeze_original=freeze_original, clock=clock)
+        return await owner(request)
+
+    return bind_normal_git_custody_ingress(native_uid=native_uid, native_pid=lambda: selected_process().pid,
+            release_sha256=release_sha256, read_request=read_request, transfer=transfer)
