@@ -1,0 +1,53 @@
+{
+  "status": "SCOPED QUALIFIED; E67 HOLD",
+  "catalogueBlob": "5536de6da12f7cb0d86d8ce1dbf2e33ea11dd3e0",
+  "namedLowering": {
+    "commit": "f143fb8dd516815e71242cb486e638d9362e7b35",
+    "sourceBlob": "b1a6f8d7f99f8f00debda94f728c0523b9364746",
+    "failedRun": 48945270909,
+    "failure": "zero-bound reflexivity and induction simplification syntax",
+    "runId": 48945374785,
+    "jobId": 150539827741,
+    "statements": 10,
+    "conclusion": "success",
+    "axiomAudit": "pass",
+    "freshKernelReplay": "pass",
+    "scope": "Arbitrary finite typed scalar association lists; first-match lookup, name/index conversion, membership, static scoping and full evaluation equivalence for the selected Bool/Int expression grammar."
+  },
+  "bindingProjection": {
+    "commit": "2fc85a06d89961a35cf64f62b689d8e934014965",
+    "sourceBlob": "df562bf4e6ba50e76048c5ea5518014de5a9630a",
+    "runId": 48945628919,
+    "jobId": 150540653065,
+    "statements": 6,
+    "conclusion": "success",
+    "axiomAudit": "pass",
+    "freshKernelReplay": "pass",
+    "scope": "Exact scalar binding records project to typed association lists; membership origin, unique names and declared typed value lookup. Complete population and abstract exact domain identity are retained premises; no arbitrary domain predicate or catalogue decoding proof."
+  },
+  "solver": {
+    "sourceBlob": "0272e347f72f0a4487db8e57ac21ccf21d46b142",
+    "sourceSha256": "bdf83dab774c3fa72b285eaee168a7d3724193b8e00e3261174fd27443cae087",
+    "resultsBlob": "5008d9f3c74dd532fae60e0ff895a6acc009d10c",
+    "resultSha256": "5e81036fef676c11963692beacba5c25d7b3dbde21942a6903faca1f156297a6",
+    "version": "4.13.3.0",
+    "checks": 46,
+    "sat": 16,
+    "unsat": 30,
+    "duplicateOrderCountermodels": 3,
+    "runId": 48945672385,
+    "jobId": 150540792228,
+    "ciReplay": "success; byte-identical result SHA-256",
+    "scope": "0..4 named entries, scalar status and mathematical integer payload; independent bounded first-match and positional presentations, reversal invariance with unique names. No full external SMT serializer equivalence."
+  },
+  "cumulativeScopedLeanStatements": 353,
+  "completeParentWarrants": 0,
+  "open": [
+    "Complete 35-signature expression denotation, exact domain predicate and language identity validation, full lexical binder and quantifier semantics",
+    "Trusted roots and competent grant issuance; normative temporal interpretation; integration with determination semantics",
+    "Authenticated source selection and actual catalogue decoding",
+    "Complete external SMT-LIB serializer and typed-atom correspondence",
+    "Integrated E67 joint SAT, normative entailment and general proofs",
+    "Independent proof certificates and all 52 complete parent warrants"
+  ]
+}
