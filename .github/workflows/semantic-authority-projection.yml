@@ -40,20 +40,43 @@ jobs:
           node catalogue-projection-witness.mjs catalogue-signature.smt2 catalogue-signature-manifest.json ../../specification/rc4.2-proposed-catalogue.json "$RUNNER_TEMP/projection"
           python3 check_catalogue_projection.py "$RUNNER_TEMP/projection" catalogue-signature-manifest.json ../../specification/rc4.2-proposed-catalogue.json
           python3 - <<'PY'
-          import json, pathlib, subprocess, os
+          import json, pathlib, subprocess, os, z3, hashlib
           d=pathlib.Path(os.environ['RUNNER_TEMP'])/'projection'
-          cases=[('variant.sat.smt2','sat'),('projection-equivalence.smt2','unsat')]
+          sat=subprocess.run(['z3','-smt2','-T:120',str(d/'variant.sat.smt2')],text=True,capture_output=True,timeout=130)
+          assert sat.returncode==0 and sat.stdout.strip()=='sat',(sat.stdout,sat.stderr)
+          print('PROJECTION_BASE SAT',flush=True)
+          original=z3.parse_smt2_file(str(d/'projection-clauses.smt2'))
+          expected=json.loads((d/'projection-results.json').read_text())['stats']['solverCorrespondenceClauses']
+          assert len(original)==expected
+          residual=[]; simplified=0
+          for i,c in enumerate(original):
+              reduced=z3.simplify(c)
+              if z3.is_true(reduced): simplified+=1
+              else: residual.append((i,reduced))
+          print('PROJECTION_SIMPLIFIED',simplified,'RESIDUAL',len(residual),flush=True)
           results=[]
-          for name, expected in cases:
-              try:
-                  p=subprocess.run(['z3','-smt2','-T:180',str(d/name)],text=True,capture_output=True,timeout=190)
-                  row={'query':name,'expected':expected,'actual':p.stdout.strip(),'stderr':p.stderr,'pass':p.returncode==0 and p.stdout.strip()==expected}
-              except subprocess.TimeoutExpired:
-                  row={'query':name,'expected':expected,'actual':'timeout','pass':False}
+          def check(group):
+              if not group:return
+              solver=z3.Solver();solver.set(timeout=15000)
+              # No original cardinality assertion or other equivalence clause
+              # is assumed. Only the parsed definition expansion is used.
+              solver.add(z3.Not(z3.And(*[c for _,c in group])))
+              status=str(solver.check())
+              if status=='unknown' and len(group)>1:
+                  mid=len(group)//2;check(group[:mid]);check(group[mid:]);return
+              row={'indices':[i for i,_ in group],'status':status}
+              if status=='unknown':row['reason']=solver.reason_unknown()
+              if status=='sat':row['countermodel']=str(solver.model())
               results.append(row)
-              print('PROJECTION_SOLVER_RESULT',json.dumps(row),flush=True)
-          (d/'solver-results.json').write_text(json.dumps(results,indent=2)+'\n')
-          assert all(r['pass'] for r in results),'Correspondence not established'
+          for i in range(0,len(residual),32):check(residual[i:i+32])
+          proved=simplified+sum(len(r['indices']) for r in results if r['status']=='unsat')
+          data={'base':'sat','clauses':expected,'simplifiedTrue':simplified,'proved':proved,'groups':results,
+                'clauseFileSHA256':hashlib.sha256((d/'projection-clauses.smt2').read_bytes()).hexdigest(),
+                'originalCombinedQuery':'timeout in run 48918302839; not rerun here',
+                'scope':'Individual equivalence clauses checked using exact model definitions alone. A finite conjunction follows from all clauses; no general normative-model correspondence claimed.'}
+          (d/'solver-results.json').write_text(json.dumps(data,indent=2)+'\n')
+          print('PROJECTION_CLAUSE_RESULTS',json.dumps(data),flush=True)
+          assert proved==expected,'Projection clauses remain unresolved'
           PY
       - name: Retain exact projection qualification evidence
         if: always()
@@ -66,5 +89,6 @@ jobs:
             ${{ runner.temp }}/projection/projection-results.json
             ${{ runner.temp }}/projection/solver-results.json
             ${{ runner.temp }}/projection/projection-equivalence.smt2
+            ${{ runner.temp }}/projection/projection-clauses.smt2
           if-no-files-found: error
           retention-days: 30
