@@ -1,0 +1,75 @@
+{
+  "status": "SCOPED QUALIFIED; E67 HOLD",
+  "catalogueBlob": "5536de6da12f7cb0d86d8ce1dbf2e33ea11dd3e0",
+  "exactArithmetic": {
+    "sourceBlob": "4812e19c409f69cb37b6af88a7295a90c39b88c2",
+    "commit": "e61a5c3453bdaf784d89e52842b578439c11e161",
+    "runId": 48949310673,
+    "jobId": 150552469931,
+    "statements": 17,
+    "conclusion": "success",
+    "axiomAudit": "pass",
+    "freshKernelReplay": "pass",
+    "scope": "Exact Rat multiplication/division with statuses, finite dimensional support and canonical difference quantities. Canonical basis compatibility is an input; linear absolute and rounding profiles are not covered."
+  },
+  "affineArithmetic": {
+    "sourceBlob": "678d0a139bc29585a799f522a45a161806f1bd37",
+    "commit": "db04a07bc6d3c774fcac9c528a71ed0c4a65fefd",
+    "runId": 48949802913,
+    "jobId": 150554063334,
+    "statements": 15,
+    "conclusion": "success",
+    "axiomAudit": "pass",
+    "freshKernelReplay": "pass",
+    "failedRuns": [
+      48949599244,
+      48949673522
+    ],
+    "scope": "Relational exact canonical-magnitude conversion, positive scales, exact dimensions/basis, affine kind table. Nontrivial numerical conversions failed Lean elaborator reduction; successful witnesses are reflexive absolute and same-magnitude difference with changed offset. General numerical normalization and conversion existence/uniqueness not yet proved."
+  },
+  "solver": {
+    "exact": {
+      "sourceBlob": "4782a2243c716da00321c2c186af9797cd3bb145",
+      "resultsBlob": "f5acb46913a544bae196c94c2cb1b48a14159c68",
+      "sha256": "94248d72b2fe74757b6b4a2a6fd25205cee42f2829f6e442c9f527c434627715",
+      "checks": 16,
+      "sat": 5,
+      "unsat": 11,
+      "mutations": 3,
+      "runId": 48949477808,
+      "jobId": 150553006136,
+      "ciReplay": "success; byte-identical"
+    },
+    "affine": {
+      "sourceBlob": "682bd059300b2c549be3e270e547fe0109717214",
+      "resultsBlob": "5e0f3a9791ff5e243164e2a29f37e7a345e480f2",
+      "sha256": "f3d1e428d1741e553e37fa48e92f2d7a3d00ccbe07e13642d568e2cfc376eb6b",
+      "checks": 16,
+      "sat": 5,
+      "unsat": 11,
+      "mutations": 2,
+      "runId": 48949877288,
+      "jobId": 150554303739,
+      "ciReplay": "success; byte-identical"
+    },
+    "version": "4.13.3.0",
+    "scope": "SMT Real arithmetic, not verified Lean Rat translation. Exact model uses two dimension coordinates and abstract basis qualification; affine model uses abstract dimension and basis IDs. No independent UNSAT certificate validation."
+  },
+  "coverageRegister": {
+    "blob": "e64561ce243915b44eeae2fd045ca15abb1d384d",
+    "operatorSignatures": 35,
+    "relatedScopedModules": 32,
+    "fullDenotations": 0,
+    "parentWarrants": 0
+  },
+  "cumulativeScopedLeanStatements": 469,
+  "completeParentWarrants": 0,
+  "open": [
+    "Rational normalization and exact conversion existence/uniqueness; finite decimal rounding and bounds; linear absolute quantity profiles",
+    "Complete typed catalogue AST, domain semantics, all 35 operators",
+    "Authenticated catalogue/journal projection and independent source populations",
+    "Competent issuance and trust roots; integrated authority and determination; normative temporal semantics",
+    "Typed Lean–SMT translation and independent certificate validation",
+    "Integrated E67 joint satisfiability, normative entailment and general proof"
+  ]
+}
