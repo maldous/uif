@@ -228,3 +228,37 @@ class PublicationCompletion(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(reply['publication'], capture)
         self.assertNotIn('terminal', reply)
         previous.assert_called_once()
+
+    async def test_enrolled_native_reader_verifies_existing_git_intent_and_never_writes_tracker(self):
+        import asyncio
+        from types import SimpleNamespace
+        from unittest.mock import Mock, patch
+        from uif.stokowski_cloudflare.launcher import OrdinaryAdmissionCandidate
+        from uif.stokowski_foo_publication_owner_site import bind_foo_publication_owner_site
+
+        proof = self.proof
+        b = proof.candidate.binding
+        hint = OrdinaryAdmissionCandidate('UIF', b.issue_id, b.scope_sha256)
+        issue = SimpleNamespace(id=b.issue_id, identifier=b.issue, state='In Progress')
+        client = SimpleNamespace(fetch_issue=AsyncMock(return_value=issue))
+        owner = SimpleNamespace(project_name='UIF', cfg=SimpleNamespace(tracker=SimpleNamespace(project_slug='uif')),
+            _ensure_linear_client=lambda: client, _states_for=lambda _: {
+                'publish': SimpleNamespace(publication={'role': 'publish'})},
+            _delivery_authority=lambda x: x, _publication_comments=AsyncMock(return_value=[{'body': 'original'}]))
+        record = {'binding': asdict(b), 'publication_intent': {'binding': asdict(b), 'operation': self.operation}}
+        pub = SimpleNamespace(scope=lambda _: b.scope_sha256, accepted=Mock(return_value=record),
+            tracked_acceptance=Mock(return_value=True), tracked_intent=Mock(return_value=record['publication_intent']),
+            canonical=Mock(return_value=self.canonical))
+        capture, observe = bind_foo_publication_owner_site(composition=object(), publication=pub,
+            owner_for=lambda _: (owner, loop),
+            read_deployment=self.deploy, read_probe=self.probe_read)
+        loop = asyncio.get_running_loop()
+        with patch('uif.stokowski_foo_publication_owner_site.current_verified_delivery',
+                   return_value=(proof, proof.claim)):
+            result = await asyncio.to_thread(observe, hint)
+            self.assertEqual(result, await capture(hint, proof))
+            pub.tracked_intent.return_value = {'operation': 'c' * 32}
+            with self.assertRaisesRegex(Hold, 'review_or_intent'):
+                await capture(hint, proof)
+        self.assertEqual(issue.state, 'In Progress')
+        self.assertEqual(result['publication_operation'], self.operation)
