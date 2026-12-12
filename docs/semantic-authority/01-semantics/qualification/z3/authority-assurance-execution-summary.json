@@ -1,0 +1,137 @@
+{
+  "candidateBlob": "5536de6da12f7cb0d86d8ce1dbf2e33ea11dd3e0",
+  "engine": "Z3 4.13.3.0 native C API",
+  "verifiedSourceBlobs": {
+    "assurance-review.smt2": "02d77508e0b6be515581f3b9931ad40b24e6545d",
+    "closure-review.smt2": "e43fe3ba4f1f6e885d0a5ff84ea7350e318a256f"
+  },
+  "rawBundle": {
+    "filename": "rc42-authority-assurance-evidence.zip",
+    "sha256": "cc99d3e859661454d66e750cd29089c8dd342270ef2dc2ccf99c0d8d63b6f429",
+    "gitBlob": "f0565f1301796daf42b6f7115803ace96653ea66",
+    "storage": "Conversation artifact, not repository binary"
+  },
+  "rawResultPins": {
+    "assurance-review-results.json": "deb60103d3e2bf8e41676eb56c31e72cdc48d41e",
+    "assurance-local-results.json": "b60be9dbc10c8efa97742d0d9c5f05538be03de3",
+    "closure-review-initial-results.json": "0520b4a6f58f34c06ffd337b35679a2dfaedc2e4",
+    "closure-review-results.json": "7604294c393b29f3b6fc11b003afb1c0505d0c36"
+  },
+  "assuranceResults": [
+    [
+      "A01",
+      "sat"
+    ],
+    [
+      "A02",
+      "unsat"
+    ],
+    [
+      "A03",
+      "sat"
+    ],
+    [
+      "A04",
+      "unsat"
+    ],
+    [
+      "A05",
+      "unsat"
+    ],
+    [
+      "A06",
+      "unsat"
+    ],
+    [
+      "A07",
+      "unknown"
+    ],
+    [
+      "A08",
+      "unsat"
+    ],
+    [
+      "A09",
+      "unknown"
+    ]
+  ],
+  "localResults": [
+    [
+      "A07-local",
+      "sat",
+      "unsat"
+    ],
+    [
+      "A09-local",
+      "sat",
+      "unsat"
+    ]
+  ],
+  "closureResults": [
+    [
+      "D01",
+      "sat"
+    ],
+    [
+      "D02",
+      "unsat"
+    ],
+    [
+      "D03",
+      "sat"
+    ],
+    [
+      "D04",
+      "unsat"
+    ],
+    [
+      "D05",
+      "unsat"
+    ],
+    [
+      "D06",
+      "unsat"
+    ],
+    [
+      "A01",
+      "sat"
+    ],
+    [
+      "A02",
+      "unsat"
+    ],
+    [
+      "A03",
+      "unsat"
+    ],
+    [
+      "A04",
+      "sat"
+    ],
+    [
+      "A05",
+      "unsat"
+    ],
+    [
+      "A06",
+      "unsat"
+    ],
+    [
+      "J01",
+      "sat"
+    ],
+    [
+      "J02",
+      "unsat"
+    ],
+    [
+      "J03",
+      "unsat"
+    ],
+    [
+      "J04",
+      "unsat"
+    ]
+  ],
+  "limits": "A07/A09 unrestricted quantified queries remain UNKNOWN. Local implications UNSAT with SAT premises; universal instantiation requires separate mathematical justification. Original A03 UNKNOWN; final A03 checks necessary exact-list mask inequality, not original unrestricted coverage query. D01 reproduces earlier parent substitution. J01 joint admission is a restricted finite witness. No full parent warrant or independent acceptance claimed."
+}
