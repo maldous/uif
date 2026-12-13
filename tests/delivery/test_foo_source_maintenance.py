@@ -53,7 +53,7 @@ class SourceMaintenanceTests(TestCase):
         self.observe = Mock(return_value=self.seen)
         self.configuration = Mock(return_value=True)
         self.now = 50
-        self.enterContext(patch("uif.stokowski_foo_source_maintenance._event_names",
+        self.event_read = self.enterContext(patch("uif.stokowski_foo_source_maintenance._event_names",
             side_effect=lambda root, uid: os.listdir(root)))
         self.verify, self.apply = self.bind()
 
@@ -183,5 +183,14 @@ class SourceMaintenanceTests(TestCase):
         self.first.write_bytes(wire({"schema": "uif.foo-approved-first-standing-source/1",
                                      "source": self.before["source"]}))
         with self.assertRaisesRegex(Hold, "maintenance_first_original"):
+            self.apply()
+        self.assertEqual(protected_record(self.selected), self.before)
+
+    def test_event_directory_custody_change_after_native_read_holds(self):
+        def lost_custody(_):
+            self.event_read.side_effect = Hold("foo_source_maintenance_events_custody")
+            return self.seen
+        self.observe.side_effect = lost_custody
+        with self.assertRaisesRegex(Hold, "maintenance_events_custody"):
             self.apply()
         self.assertEqual(protected_record(self.selected), self.before)

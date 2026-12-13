@@ -134,7 +134,7 @@ def bind_source_maintenance(*, project, authority, installation, release,
                         for name in os.listdir(publication_journal))
                 and not any(name.endswith(".source-intent") for name in os.listdir(refresh_journal))
                 and not any(re.fullmatch(r"[a-f0-9]{64}\.(notice|delivered)", name)
-                            for name in os.listdir(release_events))
+                            for name in _event_names(release_events, native_uid))
                 and not any(re.fullmatch(r"approved-[a-f0-9]{64}\.json", name)
                             for name in os.listdir(checkout_approvals)),
                 "foo_source_maintenance_publication_active")
