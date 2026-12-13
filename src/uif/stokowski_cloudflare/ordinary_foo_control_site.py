@@ -365,3 +365,36 @@ def get_inputs(*, assembly, stop, normal_owner=None):
             **ports,
         )
     return {'binding': binding}
+
+
+def bind_stopped_author_owner(*, assembly, binding, read_retained_plan,
+                              read_native_no_start, workspace_observer,
+                              read_quiescence, clock):
+    """Mount only under the selected Control owner, outside normal intake.
+
+    The fixed owner site supplies these readers from the enrolled custody
+    bindings. A maintenance request cannot select them or supply evidence.
+    """
+    from .ordinary_role_assembly import EnrolledAssembly
+    from ..stokowski_control_stopped_author import bind_enrolled_stopped_author_control
+
+    def verify_owner():
+        require(type(assembly) is EnrolledAssembly and type(binding) is ControlLaunchBinding
+                and assembly.role == 'control'
+                and os.getuid() == os.geteuid() == assembly.uid == binding.control_uid
+                and os.getegid() == assembly.gid
+                and (assembly.release_sha256, assembly.installation_sha256) ==
+                    (binding.release_binding_sha256, binding.installation_sha256),
+                'foo_stopped_author_control_owner')
+
+    verify_owner()
+    attest = bind_enrolled_stopped_author_control(
+        binding=binding, read_retained_plan=read_retained_plan,
+        read_native_no_start=read_native_no_start, workspace_observer=workspace_observer,
+        read_quiescence=read_quiescence, clock=clock)
+
+    def process(hint, attempt, claim_request, admission_original):
+        verify_owner()
+        return attest(hint, attempt, claim_request, admission_original)
+
+    return process

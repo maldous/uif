@@ -5,6 +5,7 @@ import socketserver
 from threading import Thread
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 from unittest import TestCase
 from unittest.mock import Mock, patch
 
@@ -13,12 +14,17 @@ import test_ordinary_control_launch as binding_fixture
 from uif.effect_authority import (ClaimFence, Lease, LeaseReceipt, ObserverIdentity, ReleaseRequest,
                                   transition_request_sha256, lease_request_sha256)
 from uif.handoff_store import Hold, decode, digest, wire
+from uif.stokowski_cloudflare.native_composition import NativeComposition
+from uif.stokowski_cloudflare.ordinary_foo_control_site import bind_stopped_author_owner as bind_control_owner
+from uif.stokowski_cloudflare.ordinary_foo_native_site import (
+    FooNativeMaterial, bind_stopped_author_owner as bind_native_owner,
+)
+from uif.stokowski_cloudflare.ordinary_role_assembly import EnrolledAssembly
 from uif.stokowski_cloudflare.remote_authority import AuthorityUnavailable, UnixAuthorityTransport
 from uif.stokowski_cloudflare.shared_admission import NativeClaim
 from uif.stokowski_control_normal_delivery import ApprovedNormalDeliveryPlan, NormalDeliveryGrant
 from uif.stokowski_control_stopped_author import (
     AuthorWorkspaceQuiescence, NativeAuthorNoStart, RetainedAuthorReservation, bind_stopped_author_control,
-    bind_enrolled_stopped_author_control,
 )
 from uif.stokowski_native_stopped_author_release import bind_native_stopped_author_release
 from uif.stokowski_foo_enrolled_workspace_freeze import EnrolledWriterWorkspace
@@ -241,9 +247,17 @@ class StoppedAuthorTest(TestCase):
             return conn
 
         with patch.object(client, '_connection', side_effect=connection):
-            bound = bind_enrolled_stopped_author_control(binding=binding,
-                read_retained_plan=lambda _: self.plan, read_native_no_start=lambda *_: self.native,
-                workspace_observer=self.observer, read_quiescence=lambda _: self.quiet, clock=lambda: self.clock)
+            assembly = EnrolledAssembly('control', os.geteuid(), os.getegid(),
+                binding.release_binding_sha256, binding.installation_sha256, ())
+            args = dict(binding=binding, read_retained_plan=lambda _: self.plan,
+                        read_native_no_start=lambda *_: self.native, workspace_observer=self.observer,
+                        read_quiescence=lambda _: self.quiet, clock=lambda: self.clock)
+            for bad in (replace(assembly, role='native'),
+                        replace(assembly, release_sha256='0' * 64),
+                        replace(assembly, installation_sha256='0' * 64)):
+                with self.assertRaisesRegex(Hold, 'foo_stopped_author_control_owner'):
+                    bind_control_owner(assembly=bad, **args)
+            bound = bind_control_owner(assembly=assembly, **args)
             self.ack = "lost"
             stopped, completion = self.run_original(bound)
             self.assertEqual(completion.receipt_sha256, digest(stopped))
@@ -346,11 +360,29 @@ class StoppedAuthorTest(TestCase):
             thread.start()
             try:
                 transport = UnixAuthorityTransport(path, peer_uid=os.geteuid(), directory_uid=os.geteuid())
-                run = bind_native_stopped_author_release(transport=transport, identity=self.native_identity,
-                    journal_root=self.journal, installation_sha256=self.p.installation,
-                    observe_disposition=lambda: completion)
-                self.assertEqual(run().completion, completion)
-                self.assertEqual(run().completion, completion)
+                uid = os.geteuid()
+                control_uid = 983 if uid != 983 else 984
+                native = FooNativeMaterial(self.binding.release_binding_sha256, self.p.installation,
+                    uid, control_uid, self.binding.projects, self.binding.workspace_roots,
+                    self.journal, replace(self.binding.native_endpoint, uid=control_uid))
+                assembly = EnrolledAssembly('native', uid, os.getegid(),
+                    native.release_binding_sha256, native.installation_sha256, ())
+                composition = NativeComposition(
+                    SimpleNamespace(transport=transport, identity=self.native_identity), self.journal / 'install')
+                with patch.object(composition, 'installation', return_value={}) as read_installation:
+                    for bad in (replace(assembly, role='control'), replace(assembly, uid=control_uid),
+                                replace(assembly, installation_sha256='0' * 64)):
+                        with self.assertRaisesRegex(Hold, 'foo_stopped_author_native_owner'):
+                            bind_native_owner(assembly=bad, material=native, composition=composition,
+                                              observe_disposition=lambda: completion)
+                    read_installation.assert_not_called()
+                    run = bind_native_owner(assembly=assembly, material=native, composition=composition,
+                                            observe_disposition=lambda: completion)
+                    self.assertEqual(run().completion, completion)
+                    self.assertEqual(run().completion, completion)
+                    read_installation.side_effect = Hold('authority_installation_changed')
+                    with self.assertRaisesRegex(Hold, 'authority_installation_changed'):
+                        run()
                 self.assertEqual(len(effects), 1)
             finally:
                 server.shutdown()

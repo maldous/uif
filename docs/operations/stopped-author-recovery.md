@@ -105,10 +105,18 @@ staged source bundle as either an installed revision or a rollback receipt.
   Done separately if its authorized writer is not part of this cutover.
   Offline qualification and a staged release do not establish this result.
 
-The tests exercise the receiver, Authority transaction and Native release
-client with synthetic owner evidence. They do not supply real Control and
-Native site callbacks or independently authenticated live Native and
-workspace observations. Passing does not qualify the installed release,
+The fixed Foo Control and Native site modules each expose
+`bind_stopped_author_owner` for their enrolled maintenance composition.
+They check the local role and release/installation binding, and Native
+revalidates current composition before each use. Neither adds a public
+listener, enables the route at startup, or selects callbacks from an RPC.
+The selected maintenance profiles must invoke these factories with their
+real protected owner readers.
+
+Tests exercise the receiver, Authority transaction and both site factories
+with synthetic owner evidence, including same-original Native readback over
+a Unix socket. They do not provide the protected live owner readers or
+independently authenticated live Native and workspace observations. Passing does not qualify the installed release,
 release a reservation, or demonstrate BAU.
 
 The evidence and incident scope are tracked on
