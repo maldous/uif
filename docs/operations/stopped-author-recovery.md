@@ -66,6 +66,45 @@ the enrolled observer in each role. A reconstructed forensic report is not
 a substitute. The normal Authority release digest covers the loader and
 must be recomputed and reviewed with the complete Authority closure.
 
+## Cutover and readback
+
+Keep a single rollout writer. Use the existing coupled installer and its
+[emergency recovery procedure](../windmill/foo-installer-workflow.md). Resolve
+the effective predecessor from the live process and its original install
+receipt; a base selection can predate a live overlay. Do not record a
+staged source bundle as either an installed revision or a rollback receipt.
+
+- **Control input:** The existing retained Author terminal transport requires
+  a non-expired claim. It is not the reader for an expired pre-Author
+  original. Bind the stopped-original reader under enrolled custody, with
+  the exact original plan, provider no-start evidence and the separately
+  authenticated workspace observation. If those originals cannot be proven,
+  retain the hold; do not extend the expired lease or replay Author to create
+  evidence.
+- **Native release:** Connect the installed Native owner to the enrolled
+  release and same-original readback routes. Check the negative Control
+  original before the release. If the response is uncertain, compare the
+  original Authority receipt and current claim; a missing receipt alone
+  does not permit either another submission or a successor.
+- **Source and observer:** Include the selected Source package and its
+  maintenance verification binding in the same release manifest. Read back
+  the committed source through the enrolled Native observer. When the
+  accounting cohort changes, qualify Native, Probe and the effect feed
+  together: reject old peers and require a new accounting epoch and exact
+  readback. A green systemd unit or one reattached peer is not proof.
+- **Cutover:** Use the installer's existing paused, quiescent preflight. Do
+  not hide a held reservation to make a quiescent projection pass. If the
+  installed predecessor cannot reconcile it and the installer cannot carry
+  it, record the precise incompatibility rather than forcing a selector
+  change. Verify the exact effective predecessor and rollback inputs before
+  the supported coordinated switch. Compare the installed bytes, role
+  bindings and invocation readbacks with the manifest after the switch.
+- **Acceptance:** Keep other projects paused. Observe UIF pickup,
+  execution, independent review, publication readback and claim release,
+  followed by automatic pickup of a different eligible issue. Record Linear
+  Done separately if its authorized writer is not part of this cutover.
+  Offline qualification and a staged release do not establish this result.
+
 The tests exercise the receiver, Authority transaction and Native release
 client with synthetic owner evidence. They do not supply real Control and
 Native site callbacks or independently authenticated live Native and
