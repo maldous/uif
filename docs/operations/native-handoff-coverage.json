@@ -68,7 +68,7 @@
           "test": "test_missing_prologue_record_preserves_original_without_settlement"
         }
       },
-      "unresolved": null
+      "unresolved": "An Assess success alone is not evidence of live writable admission; the checked Author fixture starts with a bound claim."
     },
     {
       "edge": "author-to-review",
@@ -205,6 +205,64 @@
         }
       },
       "unresolved": null
+    }
+  ],
+  "contexts": [
+    {
+      "context": "owner-or-generation-changed",
+      "expected": "Refuse the previous owner or generation before any effect.",
+      "check": {
+        "module": "test_stokowski_control_stopped_author",
+        "test": "test_live_or_replaced_lease_held"
+      }
+    },
+    {
+      "context": "expiry-or-source-drift",
+      "expected": "Preserve the original when approval expires or canonical source moves.",
+      "check": {
+        "module": "test_foo_source_maintenance",
+        "test": "test_pending_release_and_expiry_after_native_read_preserve_source"
+      }
+    },
+    {
+      "context": "reply-lost-after-effect",
+      "expected": "Observe the same retained operation, never generate a second send.",
+      "check": {
+        "module": "test_stokowski_native_git_publisher",
+        "test": "test_merge_before_lost_ack_recovers_same_original_without_second_write"
+      }
+    },
+    {
+      "context": "provider-unqualified-or-quota",
+      "expected": "Hold the affected owner route without substituting a different model or paid account for the original.",
+      "check": {
+        "module": "test_stokowski_dynamic_roster",
+        "test": "test_raw_unbound_paid_and_foreign_rows_cannot_reserve"
+      }
+    },
+    {
+      "context": "partial-forward-or-rollback",
+      "expected": "Reverse only the matching applied prefix; a missing member is not verified absence.",
+      "check": {
+        "module": "test_rehearse_foo_combined_rollback",
+        "test": "test_missing_or_duplicate_members_are_not_absence"
+      }
+    },
+    {
+      "context": "observer-disconnected-or-restarted",
+      "expected": "Do not infer no effects or idle from a disconnected or changed observer.",
+      "check": {
+        "module": "test_stokowski_foo_effect_feed",
+        "test": "test_process_change_and_lost_connection_never_count_as_idle"
+      }
+    },
+    {
+      "context": "task-cancelled-during-effect",
+      "expected": "Retain the effect fence until the actual worker returns, including task shutdown.",
+      "check": {
+        "module": "test_foo_release_transition_lock",
+        "test": "test_cancelled_release_keeps_lock_until_started_thread_finishes"
+      }
     }
   ]
 }

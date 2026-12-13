@@ -27,13 +27,23 @@ class NativeHandoffCoverageTests(TestCase):
                 self.assertEqual(set(row["checks"]), {"exact", "failure"})
                 self.assertNotEqual(row["checks"]["exact"], row["checks"]["failure"])
 
+    def test_interruption_contexts_have_distinct_named_checks(self):
+        contexts = json.loads(INVENTORY.read_text())["contexts"]
+        self.assertEqual(len(contexts), len({r["context"] for r in contexts}))
+        for row in contexts:
+            self.assertTrue(row["context"] and row["expected"])
+            self._verify_reference(row["check"])
+
     def test_every_reference_selects_a_real_test(self):
         for row in json.loads(INVENTORY.read_text())["transitions"]:
             for kind, ref in row["checks"].items():
                 with self.subTest(edge=row["edge"], case=kind):
-                    self.assertRegex(ref["module"], r"^test_[a-z0-9_]+$")
-                    self.assertTrue(re.fullmatch(r"test_[a-z0-9_]+", ref["test"]))
-                    path = HERE / (ref["module"] + ".py")
-                    functions = [node for node in ast.walk(ast.parse(path.read_text()))
-                                 if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))]
-                    self.assertEqual(sum(x.name == ref["test"] for x in functions), 1)
+                    self._verify_reference(ref)
+
+    def _verify_reference(self, ref):
+        self.assertRegex(ref["module"], r"^test_[a-z0-9_]+$")
+        self.assertTrue(re.fullmatch(r"test_[a-z0-9_]+", ref["test"]))
+        path = HERE / (ref["module"] + ".py")
+        functions = [node for node in ast.walk(ast.parse(path.read_text()))
+                     if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))]
+        self.assertEqual(sum(x.name == ref["test"] for x in functions), 1)
