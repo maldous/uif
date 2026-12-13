@@ -182,6 +182,6 @@ def bind_foo_accounted_read_trace(*, enrollment_path, enrollment_sha256, destina
             baseline = digest({key: after[key] for key in (
                 'owner', 'selected', 'probe_pid', 'epoch', 'coverage_start_ns',
                 'model_calls', 'live_effects')})
-            return result, after['epoch'], baseline
+            return result, after['epoch'], baseline, after['model_calls'], after['live_effects']
         return result
     return trace

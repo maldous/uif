@@ -29,7 +29,7 @@ class HeldActivityTests(TestCase):
 
     def trace(self, sample, continuation, deployment):
         selected, observation = sample()
-        return BoundedReadTrace(observation, continuation, deployment, selected, 0, False, '7' * 64), '8'*64, '9'*64
+        return BoundedReadTrace(observation, continuation, deployment, selected, 0, False, '7' * 64), '8'*64, '9'*64, 7, 11
 
     def test_returns_sampler_counts_and_all_projects_after_accounted_read(self):
         result = self.reader()
@@ -54,7 +54,7 @@ class HeldActivityTests(TestCase):
                 calls = self.calls
                 def accounted(sample, continuation, deployment):
                     selected, _ = sample()
-                    return make_trace(selected), '8'*64, '9'*64
+                    return make_trace(selected), '8'*64, '9'*64, 7, 11
                 self.reader = bind_foo_held_activity_readback(
                     installation_sha256=self.pins[0], release_sha256=self.pins[1],
                     operation_sha256=self.pins[2], continuation_sha256=self.pins[3],

@@ -39,11 +39,15 @@ class HeldReadback:
     reservations: tuple[HeldReservation, ...]
     accounting_epoch: str | None = None
     accounting_baseline: str | None = None
+    epoch_model_calls: int | None = None
+    epoch_live_effects: int | None = None
 
     def __post_init__(self):
         pinned_sha(self.installation_sha256)
         pinned_sha(self.release_sha256)
-        if self.accounting_epoch is not None or self.accounting_baseline is not None:
+        totals = (self.epoch_model_calls, self.epoch_live_effects)
+        if any(value is not None for value in (self.accounting_epoch, self.accounting_baseline, *totals)):
+            require(all(type(v) is int and v >= 0 for v in totals), 'foo_held_cutover_totals')
             pinned_sha(self.accounting_epoch)
             pinned_sha(self.accounting_baseline)
         token(self.invocation)

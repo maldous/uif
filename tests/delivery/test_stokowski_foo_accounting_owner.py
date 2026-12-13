@@ -103,7 +103,8 @@ class AccountingOwnerTests(unittest.TestCase):
                         with self.assertRaisesRegex(Hold, 'discontinuous_or_effect'):
                             trace(lambda: (selected, '1'*64), '2'*64, '3'*64)
                     else:
-                        result, epoch, baseline = trace(lambda: (selected, '1'*64), '2'*64, '3'*64)
+                        result, epoch, baseline, calls, effects = trace(lambda: (selected, '1'*64), '2'*64, '3'*64)
+                        self.assertEqual((calls, effects), (14, 22))
                         self.assertRegex(epoch, '^[a-f0-9]{64}$')
                         self.assertRegex(baseline, '^[a-f0-9]{64}$')
                         self.assertEqual((result.model_calls, result.live_effects), (0, False))

@@ -131,6 +131,12 @@ def bind_foo_held_installer(*, intent, expected_projects, operation_directory,
         require(row.accounting_epoch is not None and all(
             row.accounting_epoch != record['accounting_epoch'] for record in (prior, replacement) if record),
                 'foo_held_installer_epoch')
+        # A replacement starts paused. Its first bracket must also account
+        # for completed effects since startup, before the bracket opened.
+        # The running predecessor can have a genuine nonzero history.
+        if entered or rollback:
+            require(row.epoch_model_calls == row.epoch_live_effects == 0,
+                    'foo_held_installer_startup_activity')
         excluded()
         return row
 

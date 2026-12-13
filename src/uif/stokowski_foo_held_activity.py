@@ -87,8 +87,8 @@ def bind_foo_held_activity_readback(*, installation_sha256, release_sha256,
             return sample.native, sample.observation_sha256
 
         observation = observe_accounted_trace(measured_sample, continuation, deployment)
-        require(type(observation) is tuple and len(observation) == 3, 'foo_held_activity_coverage')
-        trace, epoch, baseline = observation
+        require(type(observation) is tuple and len(observation) == 5, 'foo_held_activity_coverage')
+        trace, epoch, baseline, calls, effects = observation
         pinned_sha(epoch)
         pinned_sha(baseline)
         require(type(trace) is BoundedReadTrace and type(sample) is NativeHeldActivity
@@ -107,6 +107,6 @@ def bind_foo_held_activity_readback(*, installation_sha256, release_sha256,
         return HeldReadback(sample.installation_sha256, sample.release_sha256,
                             sample.native.invocation, sample.observed_at,
                             sample.paused_projects, sample.active_workers,
-                            sample.active_writes, (), epoch, baseline)
+                            sample.active_writes, (), epoch, baseline, calls, effects)
 
     return observe

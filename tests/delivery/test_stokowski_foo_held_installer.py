@@ -57,7 +57,7 @@ class HeldInstallerTests(TestCase):
             enrollment_path=self.root/'journals.json', enrollment_sha256=digest(enrollment),
             installation_sha256=installation, verify_owner=lambda: True,
             verify_installer_exclusion=lambda: self.locked)
-        self.current = HeldReadback(installation, previous, 'a'*32, 100, self.projects, 0, 0, (), 'a'*64, '4'*64)
+        self.current = HeldReadback(installation, previous, 'a'*32, 100, self.projects, 0, 0, (), 'a'*64, '4'*64, 7, 11)
         row = HeldReservation(fence, claim, digest(spec['journal']), digest(spec['replay']))
         self.intent = HeldCutoverIntent(installation, previous, successor, self.current.invocation,
             sha256(self.operation.name.encode()).hexdigest(), custody_sha256(replace(self.current, reservations=(row,))))
@@ -93,7 +93,8 @@ class HeldInstallerTests(TestCase):
         self.live.write_bytes(self.images[pin])
         invocation = ('c' if rollback else 'b')*32
         self.current = replace(self.current, invocation=invocation, release_sha256=pin,
-                               accounting_epoch=invocation * 2)
+                               accounting_epoch=invocation * 2, accounting_baseline=digest(invocation),
+                               epoch_live_effects=0, epoch_model_calls=0)
         if not self.missing:
             self.receipts[intent.operation_sha256, phase] = dict(phase=phase, invocation=invocation, before_stop=barrier,
                 operation_sha256=intent.operation_sha256, intent_sha256=digest(asdict(intent)))
@@ -209,3 +210,17 @@ class HeldInstallerTests(TestCase):
             self.bind(quiesce_effects=lambda *_: nullcontext(lambda: False)).apply()
         self.assertFalse(self.calls)
         self.assertFalse(list(self.operation.iterdir()))
+
+    def test_completed_calls_before_first_post_start_read_are_not_silence(self):
+        self.owner.apply()
+        for field in ('epoch_model_calls', 'epoch_live_effects'):
+            with self.subTest(field=field):
+                active = replace(self.current, **{field: 1})
+                with self.assertRaisesRegex(Hold, 'startup_activity'):
+                    self.bind(read_activity=lambda: active).reconcile_apply()
+                with self.assertRaisesRegex(Hold, 'startup_activity'):
+                    self.bind(read_activity=lambda: active).rollback()
+        self.owner.rollback()
+        self.current = replace(self.current, epoch_live_effects=1)
+        with self.assertRaisesRegex(Hold, 'startup_activity'):
+            self.owner.reconcile_rollback()
