@@ -11,6 +11,7 @@ class FooHandoffModelProofTests(TestCase):
         self.assertEqual(result["evidence_permutations_per_event"], 128)
         self.assertGreater(result["state_event_evidence_cases"], 250000)
         self.assertEqual(result["witnesses"]["normal_success"][-1], "refill")
+        self.assertEqual(result["cooperative_shortest_path_bounds"], {"delivery": 9, "cutover": 4})
         for key, goal in (("source_unwired", "claimed"),
                           ("stopped_release_unwired", "negative-released"),
                           ("deployment_observer_unwired", "refilled"),

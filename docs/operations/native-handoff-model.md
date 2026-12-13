@@ -55,9 +55,13 @@ this finite abstraction. There is no depth cutoff.
   deployment is independently verified. Rollback requires matching
   retained prefix evidence.
 
-The main trace reaches refill when the necessary routes and evidence are
-provided. This is a reachability witness, not a promise of progress under
-arbitrary faults. The checker separately proves unreachable goals when a
+With all routes available, reverse reachability verifies that every
+reachable state has a path to an authorised outcome when the remaining
+exact evidence is supplied. The maximum shortest distance to any authorised outcome is nine steps
+for delivery and four for a cutover or rollback. A negative release is a
+safe terminal recovery, never a successful refill witness. Repeating
+the restart event alone stutters indefinitely, so reachability is not a
+promise of progress under arbitrary faults. The checker separately proves unreachable goals when a
 required route is absent:
 
 | Retained state | Missing route | No reachable action can produce |

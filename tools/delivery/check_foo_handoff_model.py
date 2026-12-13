@@ -118,8 +118,30 @@ def explore(initial, rules, wiring):
     return discovered, count
 
 
+
+def terminal_distances(states, rules, finished):
+    """Reverse reachability with all required future evidence available."""
+    distance = {s: 0 for s in states if s.phase in finished}
+    labels = {rule.event for rule in rules}
+    while True:
+        change = {}
+        for previous in states.keys() - distance.keys():
+            reached = [distance[current] for event in labels
+                       if (current := step(previous, event, MASKS[-1], ALL_WIRING, rules)) in distance]
+            if reached:
+                change[previous] = 1 + min(reached)
+        if not change:
+            break
+        distance.update(change)
+    assert set(distance) == set(states), "cooperative evidence cannot finish a reachable state"
+    # Restart alone is an admitted infinite execution with no guaranteed
+    # progress, at any nonterminal phase, even with all routes available.
+    for state in states:
+        assert step(state, "restart", MASKS[-1], ALL_WIRING, rules) == state
+    return max(distance.values())
+
 def prove():
-    checked, reachable, witnesses = 0, 0, {}
+    checked, reachable, witnesses, bounds = 0, 0, {}, {}
     for wiring in range(ALL_WIRING + 1):
         for rules, initial in ((DELIVERY, State("stale")), (CUTOVER, State("incumbent"))):
             result, cases = explore(initial, rules, wiring)
@@ -131,8 +153,11 @@ def prove():
                 assert ("negative-released" in phases) == bool(wiring & SOURCE_WIRE and wiring & STOP_WIRE)
                 if wiring == ALL_WIRING:
                     witnesses["normal_success"] = next(trace for s, trace in result.items() if s.phase == "refilled")
+                    bounds["delivery"] = terminal_distances(result, rules, {"refilled", "negative-released"})
             else:
                 assert ("live" in phases) == bool(wiring & OBSERVER_WIRE)
+                if wiring == ALL_WIRING:
+                    bounds["cutover"] = terminal_distances(result, rules, {"live", "rolled-back"})
     # Minimal diagnostic counterexamples start at an already-retained state.
     for name, start, rules, missing, goal in (
         ("source_unwired", State("stale"), DELIVERY, SOURCE_WIRE, "claimed"),
@@ -148,7 +173,8 @@ def prove():
         assert any(s.phase == goal for s in explore(start, rules, ALL_WIRING)[0])
         witnesses[name] = {"from": start.phase, "unreachable": goal}
     return {"state_event_evidence_cases": checked, "reachable_states_across_runs": reachable,
-            "wiring_permutations": 8, "evidence_permutations_per_event": len(MASKS), "witnesses": witnesses}
+            "wiring_permutations": 8, "evidence_permutations_per_event": len(MASKS),
+            "cooperative_shortest_path_bounds": bounds, "witnesses": witnesses}
 
 
 if __name__ == '__main__':
