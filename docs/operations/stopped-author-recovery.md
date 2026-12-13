@@ -130,6 +130,11 @@ unresolved effects. The readback join requires identical fence lists
 from Authority and the independent journal owner, then re-reads both
 inventories between live activity observations. The installer must not
 substitute process status for authenticated effect-accounting coverage.
+Accounting reads all four manager identities together in one bounded
+query and rechecks the same identities at its existing validation boundaries.
+A refused ingest logs a bounded reason and never returns a false acknowledgement.
+If an acknowledgement is missing or invalid, do not resume the old epoch;
+the paired fresh owner streams must establish coverage again.
 
 The fixed Foo Control and Native site modules each expose
 `bind_stopped_author_owner` for their enrolled maintenance composition.
