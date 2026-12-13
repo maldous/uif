@@ -47,7 +47,9 @@ maintenance operation.
 `bind_source_maintenance` returns two no-argument ports, verify and apply.
 The site binds the exact approval file and independent digest once. Its
 protected record binds project, installation, release, operation,
-predecessor, source, bundle digest and expiry. A maintenance pointer is a
+predecessor, source, bundle digest, exact first-source original digest and
+expiry. That original may name an earlier installation; its canonical
+selection and protected digest must still match the approved lineage. A maintenance pointer is a
 distinct record type: Native checks its exact bundle digest before intake.
 The first-bootstrap original and the normal publication journal are neither
 overwritten nor reported as maintenance receipts.

@@ -15,6 +15,7 @@ from .stokowski_cloudflare.ordinary_standing_source import (
     INITIAL_SCHEMA, MAINTENANCE_SCHEMA, PUBLICATION_SCHEMA, SourceAuthority, _root, parse_standing_source,
 )
 from .stokowski_cloudflare.remote_authority import protected_record
+from .stokowski_foo_plan_ready import Selection
 from .stokowski_foo_standing_source_publish import (
     _LIMIT, _owner_lock, _private_original, _replace_standing_source,
 )
@@ -55,7 +56,7 @@ def bind_source_maintenance(*, project, authority, installation, release,
         row = protected_record(approval_path)
         require(type(row) is dict and set(row) == {"schema", "project", "installation_sha256",
                 "release_sha256", "operation", "predecessor_sha256", "source",
-                "bundle_sha256", "valid_until"}
+                "bundle_sha256", "valid_until", "first_original_sha256"}
                 and row["schema"] == APPROVAL_SCHEMA and digest(row) == approval_sha256
                 and (row["project"], row["installation_sha256"], row["release_sha256"])
                     == (project, installation, release)
@@ -65,18 +66,24 @@ def bind_source_maintenance(*, project, authority, installation, release,
                        operation=pinned_sha(row["operation"]), approval_sha256=approval_sha256,
                        bundle_sha256=pinned_sha(row["bundle_sha256"]))
         source = parse_standing_source(pointer, project, authority)
+        pinned_sha(row["first_original_sha256"])
         return row, source, pointer, pinned_sha(row["predecessor_sha256"])
 
-    def check_lineage(previous):
+    def check_lineage(previous, first_pin):
         first = protected_record(publication_journal / "first-standing-source.original")
-        require(type(first) is dict and first.get("schema") == "uif.foo-approved-first-standing-source/1"
-                and (first.get("installation_sha256"), first.get("release_sha256"))
-                    == (installation, release)
-                and type(first.get("selection")) is dict
-                and first["selection"].get("project") == project,
+        require(type(first) is dict and set(first) == {"schema", "installation_sha256",
+                "release_sha256", "selection", "predecessor_sha256", "source"}
+                and first["schema"] == "uif.foo-approved-first-standing-source/1"
+                and digest(first) == first_pin and type(first["selection"]) is dict,
                 "foo_source_maintenance_first_original")
-        initial = dict(schema=INITIAL_SCHEMA, project=project, source=first.get("source"))
-        parse_standing_source(initial, project, authority)
+        pinned_sha(first["release_sha256"])
+        pinned_sha(first["predecessor_sha256"])
+        selected_original = Selection(**first["selection"])
+        initial = dict(schema=INITIAL_SCHEMA, project=project, source=first["source"])
+        original_source = parse_standing_source(initial, project, authority)
+        require((selected_original.installation, selected_original.project, selected_original.source) ==
+                (pinned_sha(first["installation_sha256"]), project, digest(asdict(original_source))),
+                "foo_source_maintenance_first_original")
         if previous["schema"] == INITIAL_SCHEMA:
             require(previous == initial, "foo_source_maintenance_first_original")
         elif previous["schema"] == MAINTENANCE_SCHEMA:
@@ -148,7 +155,7 @@ def bind_source_maintenance(*, project, authority, installation, release,
             def verify_current():
                 require(approval()[0] == row and clock() < row["valid_until"],
                         "foo_source_maintenance_expired_or_changed")
-                check_lineage(previous)
+                check_lineage(previous, row["first_original_sha256"])
                 no_release_transition()
                 observed = observe_source(source)
                 require(type(observed) is CurrentOrdinarySource and observed.source == source

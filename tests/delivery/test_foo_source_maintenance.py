@@ -36,15 +36,18 @@ class SourceMaintenanceTests(TestCase):
         self.other.write_bytes(b"unrelated")
         self.before = dict(schema=INITIAL_SCHEMA, project=self.project, source=asdict(old))
         self.selected.write_bytes(wire(self.before))
-        self.first_bytes = wire(dict(schema="uif.foo-approved-first-standing-source/1",
-            installation_sha256="a"*64, release_sha256="b"*64, selection={"project": self.project},
-            predecessor_sha256="0"*64, source=asdict(old)))
+        original = dict(schema="uif.foo-approved-first-standing-source/1",
+            installation_sha256="f"*64, release_sha256="e"*64, selection=dict(project=self.project,
+                installation="f"*64, issue="fixture", scope="a"*64, source=digest(asdict(old)),
+                writable="b"*64, stages="c"*64),
+            predecessor_sha256="0"*64, source=asdict(old))
+        self.first_bytes = wire(original)
         self.first.write_bytes(self.first_bytes)
         self.approval = self.approvals / "fixed.json"
         self.row = dict(schema=APPROVAL_SCHEMA, project=self.project,
             installation_sha256="a"*64, release_sha256="b"*64, operation="c"*64,
             predecessor_sha256=digest(self.before), source=asdict(self.new),
-            bundle_sha256="d"*64, valid_until=100)
+            bundle_sha256="d"*64, valid_until=100, first_original_sha256=digest(original))
         self.approval.write_bytes(wire(self.row))
         self.seen = CurrentOrdinarySource(self.new, self.new.base, folder / "bundle", "d"*64)
         self.observe = Mock(return_value=self.seen)
@@ -173,3 +176,10 @@ class SourceMaintenanceTests(TestCase):
         self.assertEqual(self.verify()["status"], "effect_observed")
         self.assertEqual(self.apply()["status"], "applied")
         self.assertEqual(protected_record(self.selected), selected_after)
+
+    def test_changed_first_original_is_not_valid_lineage(self):
+        self.first.write_bytes(wire({"schema": "uif.foo-approved-first-standing-source/1",
+                                     "source": self.before["source"]}))
+        with self.assertRaisesRegex(Hold, "maintenance_first_original"):
+            self.apply()
+        self.assertEqual(protected_record(self.selected), self.before)
