@@ -126,6 +126,57 @@ class HeldLoopTests(unittest.TestCase):
         asyncio.run(MultiOrchestrator.start(self.manager))
         self.assertIsNone(self.bridge.loop)
 
+    def test_isolated_mode_reads_exact_unavailable_hold_and_normal_mode_refuses_it(self):
+        from uif.stokowski_foo_held_activity import bind_native_held_sample
+        from uif.stokowski_foo_isolated_hold import (
+            Unavailable,
+            authenticate_inert_unavailable_hold,
+        )
+
+        row = dict(issue_id=self.issue, issue_identifier='UIF-2',
+            attempt=Unavailable('attempt'), state_name='investigate', status='failed',
+            session_id=None, error=Unavailable('error'), **self.pins)
+        expected = {'direction': 'forward', **row}
+        hold = authenticate_inert_unavailable_hold('forward', row,
+                                                   verify=lambda observed: observed == expected)
+        self.uif.running.pop(self.issue)
+        self.uif.claimed = set(self.uif.running) | {self.issue}
+        self.uif._retained_startup_failed_ids = frozenset()
+        self.uif._uif_isolated_unavailable_holds = {self.issue: hold}
+        self.uif._slot_held = {self.issue}
+        with self.assertRaisesRegex(Hold, 'isolated_hold'):
+            bind_native_held_sample(manager=self.manager, destination=self.destination,
+                installation_sha256='1'*64, operation_sha256='2'*64,
+                selection_sha256=digest(self.selection), verify_exclusion=lambda: True)()
+
+        bridge = HeldNativeLoop(destination=self.destination, installation_sha256='1'*64,
+            operation_sha256='2'*64, selection_sha256=digest(self.selection),
+            verify_exclusion=lambda: True, read_custody=lambda issue: dict(self.pins),
+            isolated_direction='forward')
+        ready, release = threading.Event(), threading.Event()
+
+        async def prior(manager):
+            ready.set()
+            await asyncio.to_thread(release.wait)
+
+        MultiOrchestrator.start = prior
+        bridge.install(MultiOrchestrator)
+        thread = threading.Thread(target=lambda: asyncio.run(MultiOrchestrator.start(self.manager)), daemon=True)
+        thread.start()
+        self.addCleanup(release.set)
+        self.assertTrue(ready.wait(2))
+        activity, observed, retries = bridge.read()
+        self.assertIs(observed, hold)
+        self.assertEqual(retries[0]['error'], 'paused')
+        from uif.handoff_store import decode
+        from uif.stokowski_foo_isolated_hold import encode_inert_hold
+        projection = digest(dict(operation_sha256='2'*64, invocation=activity.native.invocation,
+            project='UIF', failed_sha256=digest([decode(encode_inert_hold(hold))['hold']]),
+            retrying_sha256=digest(list(retries))))
+        self.assertEqual(activity.retained_projection_sha256, projection)
+        release.set(); thread.join(3)
+        self.assertFalse(thread.is_alive())
+
     def test_retry_that_overlaps_live_owner_state_refuses(self):
         self.uif.claimed.add('5d77dd5b-3953-471f-aecc-a0ba78deeef1')
         with self.assertRaisesRegex(Hold, 'loop_retries'):

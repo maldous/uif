@@ -1,4 +1,5 @@
 from dataclasses import asdict, replace
+from types import SimpleNamespace
 from unittest import TestCase
 
 from uif.handoff_store import Hold, digest
@@ -218,3 +219,49 @@ class NativeSampleTests(TestCase):
         owner._slot_held.clear()
         with self.assertRaisesRegex(Hold, 'retained_slots'):
             self.read()
+
+    def test_isolated_projection_requires_explicit_direction_and_hashes_encoded_hold(self):
+        from stokowski.models import RetryEntry
+        from uif.stokowski_foo_held_activity import _retained_projection
+        from uif.stokowski_foo_isolated_hold import (
+            Unavailable,
+            authenticate_inert_unavailable_hold,
+            encode_inert_hold,
+        )
+        from uif.handoff_store import decode
+
+        owner = self.manager.orchestrators['UIF']
+        issue_id = '4d77dd5b-3953-471f-aecc-a0ba78deeef1'
+        row = dict(issue_id=issue_id, issue_identifier='UIF-1',
+            attempt=Unavailable('attempt'), state_name='investigate', status='failed',
+            session_id=None, error=Unavailable('error'), **{
+                name + '_sha256': value * 64
+                for name, value in zip(
+                    ('claim', 'fence', 'journal', 'replay_fence', 'owner', 'workspace', 'original'),
+                    '1234567',
+                )
+            })
+        hold = authenticate_inert_unavailable_hold('rollback', row,
+            verify=lambda observed: observed == {'direction': 'rollback', **row})
+        settling_id = '00000000-0000-4000-8000-000000000001'
+        retry_id = '5d77dd5b-3953-471f-aecc-a0ba78deeef1'
+        owner.running = {settling_id: SimpleNamespace(status='settling')}
+        owner.claimed = {settling_id, issue_id}
+        owner._slot_held = {issue_id}
+        owner._tasks = {}
+        owner._retry_timers = {}
+        owner.retry_attempts = {retry_id: RetryEntry(issue_id=retry_id, identifier='UIF-2',
+                                                      attempt=1, error='paused')}
+        owner._retained_startup_retry_ids = frozenset({retry_id})
+        owner._retained_startup_failed_ids = frozenset()
+        owner._uif_isolated_unavailable_holds = {issue_id: hold}
+        native = ControlProcessIdentity(99, 'f'*32)
+        with self.assertRaisesRegex(Hold, 'isolated_hold'):
+            _retained_projection(self.manager, '2'*64, native)
+        retry_row = dict(issue_id=retry_id, issue_identifier='UIF-2', attempt=1, error='paused',
+                         status=None, state_name=None, session_id=None)
+        expected = digest(dict(operation_sha256='2'*64, invocation=native.invocation, project='UIF',
+            failed_sha256=digest([decode(encode_inert_hold(hold))['hold']]),
+            retrying_sha256=digest([retry_row])))
+        self.assertEqual(_retained_projection(self.manager, '2'*64, native,
+                                               isolated_direction='rollback'), expected)

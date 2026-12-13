@@ -45,16 +45,19 @@ class HeldNativeLoop:
     """Read one stable held Native projection through its owning event loop."""
 
     def __init__(self, *, destination, installation_sha256, operation_sha256,
-                 selection_sha256, verify_exclusion, read_custody):
+                 selection_sha256, verify_exclusion, read_custody,
+                 isolated_direction=None):
         from .effect_authority import pinned_sha
 
         self.destination = destination
         self.installation_sha256 = pinned_sha(installation_sha256)
         self.operation_sha256 = pinned_sha(operation_sha256)
         self.selection_sha256 = pinned_sha(selection_sha256)
-        require(callable(verify_exclusion) and callable(read_custody),
+        require(isolated_direction in (None, 'forward', 'rollback')
+                and callable(verify_exclusion) and callable(read_custody),
                 'foo_held_loop_binding')
         self.verify_exclusion, self.read_custody = verify_exclusion, read_custody
+        self.isolated_direction = isolated_direction
         self.manager_type = self.manager = self.loop = self.sample = self.start = None
         self.thread_id = None
         self.lock = threading.Lock()
@@ -95,7 +98,8 @@ class HeldNativeLoop:
             self.thread_id = threading.get_ident()
             self.sample = bind_native_held_sample(manager=manager, destination=self.destination,
                 installation_sha256=self.installation_sha256, operation_sha256=self.operation_sha256,
-                selection_sha256=self.selection_sha256, verify_exclusion=self.verify_exclusion)
+                selection_sha256=self.selection_sha256, verify_exclusion=self.verify_exclusion,
+                isolated_direction=self.isolated_direction)
 
     def _close(self, manager, loop):
         with self.lock:
@@ -161,6 +165,10 @@ class HeldNativeLoop:
 
     def _one(self):
         from .stokowski_foo_held_checkpoint import capture_foo_held_failed_checkpoint
+        from .stokowski_foo_isolated_hold import (
+            InertUnavailableHold,
+            read_inert_unavailable_hold,
+        )
 
         require(getattr(self.manager_type, '_uif_held_native_loop', None) is self
                 and self.manager is not None
@@ -172,13 +180,32 @@ class HeldNativeLoop:
                 'foo_held_loop_activity')
         owner = self.manager.orchestrators.get('UIF')
         require(owner is not None and owner.project_name == 'UIF', 'foo_held_loop_uif')
-        failed = [(issue_id, item) for issue_id, item in owner.running.items()
-                  if item.status == 'failed']
-        require(len(failed) == 1, 'foo_held_loop_failed')
-        issue_id, attempt = failed[0]
-        checkpoint = capture_foo_held_failed_checkpoint(owner, project='UIF', issue_id=issue_id,
-            issue_identifier=attempt.issue_identifier, read_custody=lambda: self.read_custody(issue_id),
-            verify_exclusion=self.verify_exclusion)
+        inert = getattr(owner, '_uif_isolated_unavailable_holds', {})
+        require(type(inert) is dict, 'foo_held_loop_isolated')
+        if inert:
+            require(self.isolated_direction is not None and len(inert) == 1
+                    and not any(item.status == 'failed' for item in owner.running.values()),
+                    'foo_held_loop_isolated')
+            issue_id, hold = next(iter(inert.items()))
+            require(type(hold) is InertUnavailableHold and issue_id == hold.reservation.issue_id
+                    and hold.direction == self.isolated_direction
+                    and read_inert_unavailable_hold(owner, hold) is hold,
+                    'foo_held_loop_isolated')
+            pins = {name: getattr(hold.reservation, name) for name in (
+                'claim_sha256', 'fence_sha256', 'journal_sha256', 'replay_fence_sha256',
+                'owner_sha256', 'workspace_sha256', 'original_sha256')}
+            require(self.read_custody(issue_id) == pins and self.verify_exclusion() is True,
+                    'foo_held_loop_isolated_custody')
+            checkpoint = hold
+        else:
+            require(self.isolated_direction is None, 'foo_held_loop_isolated')
+            failed = [(issue_id, item) for issue_id, item in owner.running.items()
+                      if item.status == 'failed']
+            require(len(failed) == 1, 'foo_held_loop_failed')
+            issue_id, attempt = failed[0]
+            checkpoint = capture_foo_held_failed_checkpoint(owner, project='UIF', issue_id=issue_id,
+                issue_identifier=attempt.issue_identifier, read_custody=lambda: self.read_custody(issue_id),
+                verify_exclusion=self.verify_exclusion)
         settlements, settlement_objects = self._settled_rows(self.manager)
         return activity, checkpoint, self._retry_rows(owner), settlements, settlement_objects
 

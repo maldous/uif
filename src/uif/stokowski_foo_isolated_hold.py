@@ -77,7 +77,8 @@ def encode_inert_hold(hold):
     return wire(dict(schema="uif.isolated-failed-original/1", hold=result))
 
 
-def read_inert_original(raw, *, direction, verify):
+def parse_inert_original(raw, *, direction):
+    """Parse only. No owner evidence is created by decoding a row."""
     value = decode(raw, limit=8192)
     require(type(value) is dict and set(value) == {"schema", "hold"}
             and value["schema"] == "uif.isolated-failed-original/1"
@@ -89,7 +90,12 @@ def read_inert_original(raw, *, direction, verify):
     for name in ("attempt", "error"):
         require(row[name] == {"unavailable": name}, "foo_isolated_hold_unavailable")
         row[name] = Unavailable(name)
-    return authenticate_inert_unavailable_hold(direction, row, verify=verify)
+    return InertUnavailableHold(direction, IsolatedUnavailableReservation(**row))
+
+
+def read_inert_original(raw, *, direction, verify):
+    hold = parse_inert_original(raw, direction=direction)
+    return authenticate_inert_unavailable_hold(direction, hold.reservation, verify=verify)
 
 
 def authenticate_inert_unavailable_hold(direction, row, *, verify):

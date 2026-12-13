@@ -22,6 +22,7 @@ from .stokowski_foo_held_activity import NativeHeldActivity, bind_foo_held_activ
 from .stokowski_foo_held_checkpoint import HeldNativeFailedCheckpoint
 from .stokowski_foo_held_cutover import HeldReadback
 from .stokowski_foo_held_loop import HeldNativeLoop
+from .stokowski_foo_isolated_hold import InertUnavailableHold, encode_inert_hold, parse_inert_original
 from .stokowski_foo_writer_barrier import WriterBarrier
 from .stokowski_foo_independent_observers import bind_foo_accounted_read_trace
 from .stokowski_foo_install_notice import _peer
@@ -48,11 +49,13 @@ class HeldReadBinding:
         self.path, self.pin = _path(str(path)), pinned_sha(sha256)
         self.verify = verify_exclusion
         row = protected_record(self.path)
+        isolated = type(row) is dict and row.get('schema') == 'uif.foo-isolated-readers/1'
         require(type(row) is dict and digest(row) == self.pin and callable(self.verify)
-                and set(row) == {'schema', *_PINS, 'native_uid', 'native_socket', 'probe_socket',
+                and set(row) == ({'isolated_direction'} if isolated else set()) | {'schema', *_PINS, 'native_uid', 'native_socket', 'probe_socket',
                                  'probe_unit', 'installer_unit', 'destination', 'accounting_path',
                                  'writer_directory', 'writer_device', 'writer_inode'}
-                and row['schema'] == 'uif.foo-held-readers/2'
+                and (row['isolated_direction'] in ('forward', 'rollback') if isolated
+                     else row['schema'] == 'uif.foo-held-readers/2')
                 and type(row['native_uid']) is int and 0 < row['native_uid'] < 2**32-1,
                 'foo_held_transport_enrollment')
         for key in _PINS:
@@ -123,10 +126,20 @@ class HeldReadBinding:
         return cohort[0], reply['result']
 
 
-def _capture(row):
-    failed = HeldNativeFailedCheckpoint(row['failed'])
+def _failed_row(failed):
+    if type(failed) is InertUnavailableHold:
+        return decode(encode_inert_hold(failed))['hold']
+    require(type(failed) is HeldNativeFailedCheckpoint, 'foo_held_capture_type')
+    return failed.row
+
+
+def _capture(row, direction=None):
+    failed = (HeldNativeFailedCheckpoint(row['failed']) if direction is None else
+              parse_inert_original(wire(dict(schema='uif.isolated-failed-original/1',
+                  hold=row['failed'])), direction=direction))
+    subject = _failed_row(failed)
     retries = row['retrying']
-    require(failed.row['issue_identifier'].startswith('UIF-') and type(retries) is list and retries,
+    require(subject['issue_identifier'].startswith('UIF-') and type(retries) is list and retries,
             'foo_held_transport_capture')
     for item in retries:
         require(type(item) is dict and set(item) == {'issue_id','issue_identifier','attempt','error',
@@ -136,7 +149,7 @@ def _capture(row):
         HeldRetry(item['issue_id'], item['issue_identifier'], item['attempt'])
         require(item['issue_identifier'].startswith('UIF-'), 'foo_held_transport_retries')
     require([r['issue_id'] for r in retries] == sorted({r['issue_id'] for r in retries})
-            and all(len({r[k] for r in retries + [failed.row]}) == len(retries)+1
+            and all(len({r[k] for r in retries + [subject]}) == len(retries)+1
                     for k in ('issue_id','issue_identifier')), 'foo_held_transport_overlap')
     return failed, tuple(retries)
 
@@ -147,7 +160,8 @@ class HeldNativePort:
         self.binding = binding
         self.bridge = HeldNativeLoop(destination=binding.destination,
             installation_sha256=binding.row['installation_sha256'], operation_sha256=binding.row['operation_sha256'],
-            selection_sha256=binding.row['selection_sha256'], verify_exclusion=binding.verify, read_custody=read_custody)
+            selection_sha256=binding.row['selection_sha256'], verify_exclusion=binding.verify,
+            read_custody=read_custody, isolated_direction=binding.row.get('isolated_direction'))
 
     def check_roles(self, *, config, native_unit, probe_unit, installer_unit):
         b = self.binding
@@ -167,7 +181,7 @@ class HeldNativePort:
             sample, failed, retries = self.bridge.read()
             require(sample.native == native and sample.release_sha256 == self.binding.row['release_sha256'],
                     'foo_held_native_changed')
-            return dict(activity=asdict(sample), failed=failed.row, retrying=list(retries))
+            return dict(activity=asdict(sample), failed=_failed_row(failed), retrying=list(retries))
 
         with peer:
             reply = self.binding.serve(0, peer, raw, observe)
@@ -202,11 +216,11 @@ def bind_held_probe_read(binding):
 
         def read_native():
             selected, result = binding.read(0)
-            failed, retries = _capture(result)
+            failed, retries = _capture(result, binding.row.get('isolated_direction'))
             sample = _activity(result['activity'], NativeHeldActivity)
             require(sample.native == selected == native and sample.capture_sha256 is None,
                     'foo_held_probe_native')
-            originals.update(failed=failed.row, retrying=retries)
+            originals.update(failed=_failed_row(failed), retrying=retries)
             return replace(sample, capture_sha256=digest(originals))
 
         activity = bind_foo_held_activity_readback(**{k: row[k] for k in (
@@ -221,7 +235,7 @@ def bind_held_probe_read(binding):
 @dataclass(frozen=True)
 class HeldObservation:
     activity: HeldReadback
-    failed: HeldNativeFailedCheckpoint
+    failed: HeldNativeFailedCheckpoint | InertUnavailableHold
     retrying: tuple[dict, ...]
 
 
@@ -231,7 +245,7 @@ def bind_installer_held_read(binding):
 
     def read():
         selected, result = binding.read(1)
-        failed, retries = _capture(result)
+        failed, retries = _capture(result, binding.row.get('isolated_direction'))
         activity = _activity(result['activity'], HeldReadback)
         require(activity.invocation == selected.invocation
                 and activity.installation_sha256 == binding.row['installation_sha256']
@@ -254,6 +268,7 @@ def bind_measured_held_activity(*, intent, startup_owners, bindings):
             and type(bindings) is tuple and len(bindings) == 3
             and all(type(b) is HeldReadBinding and b.row['operation_sha256'] == intent.operation_sha256
                     and b.row['installation_sha256'] == intent.installation_sha256
+                    and 'isolated_direction' not in b.row
                     and b.destination == bindings[0].destination and b.units == bindings[0].units
                     and b.uids == bindings[0].uids and type(b.barrier) is WriterBarrier
                     and b.barrier == bindings[0].barrier for b in bindings)

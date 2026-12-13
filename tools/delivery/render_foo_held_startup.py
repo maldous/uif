@@ -31,11 +31,16 @@ MEMBERS = (
     'uif/handoff_store.py',
     'uif/effect_authority.py',
     'uif/stokowski_foo_held_checkpoint.py',
+    'uif/stokowski_foo_isolated_hold.py',
+    'uif/stokowski_foo_writer_barrier.py',
     'uif/stokowski_cloudflare/retained_retry_holds.py',
     'uif/stokowski_cloudflare/retained_failed_holds.py',
     'uif/stokowski_foo_accounting_owner.py',
     'uif/stokowski_foo_effect_feed.py',
 )
+
+ISOLATED_STARTUP = 'uif/stokowski_foo_isolated_startup.py'
+ISOLATED_MEMBERS = MEMBERS + (ISOLATED_STARTUP,)
 
 
 def _pin(value):
@@ -54,7 +59,7 @@ def _reference(ref):
     return path, _pin(ref['sha256'])
 
 
-def _render(launcher, pin, previous, profile, checkpoint, members):
+def _render(launcher, pin, previous, profile, checkpoint, members, *, isolated_direction=None):
     if type(launcher) is not bytes or sha256(launcher).hexdigest() != _pin(pin):
         raise ValueError('Unverified launcher input')
     source = launcher.decode()
@@ -75,11 +80,22 @@ def _render(launcher, pin, previous, profile, checkpoint, members):
         raise ValueError('Retained startup predecessor differs')
     lines = source.splitlines(keepends=True)
     indent = ' ' * old.col_offset
-    lines[old.lineno-1:assignment.end_lineno] = [
-        indent + 'from uif.stokowski_foo_held_startup import bind_verified_held_startup\n',
-        indent + f'_restore_retained_startup = bind_verified_held_startup({profile[0]!r}, {profile[1]!r},\n',
-        indent + f'    checkpoint_path={checkpoint[0]!r}, checkpoint_sha256={checkpoint[1]!r})\n',
-    ]
+    if isolated_direction is None:
+        replacement = [
+            indent + 'from uif.stokowski_foo_held_startup import bind_verified_held_startup\n',
+            indent + f'_restore_retained_startup = bind_verified_held_startup({profile[0]!r}, {profile[1]!r},\n',
+            indent + f'    checkpoint_path={checkpoint[0]!r}, checkpoint_sha256={checkpoint[1]!r})\n',
+        ]
+    else:
+        if isolated_direction not in ('forward', 'rollback'):
+            raise ValueError('Invalid isolated direction')
+        replacement = [
+            indent + 'from uif.stokowski_foo_isolated_startup import bind_verified_isolated_startup\n',
+            indent + f'_restore_retained_startup = bind_verified_isolated_startup({profile[0]!r}, {profile[1]!r},\n',
+            indent + f'    checkpoint_path={checkpoint[0]!r}, checkpoint_sha256={checkpoint[1]!r},\n',
+            indent + f'    direction={isolated_direction!r})\n',
+        ]
+    lines[old.lineno-1:assignment.end_lineno] = replacement
     anchor = '    _StartupSys.path.insert(0, str(_Site))\n'
     if lines.count(anchor) != 1:
         raise ValueError('Missing or ambiguous commissioned import boundary')
@@ -117,3 +133,37 @@ def render_pair(*, forward, inverse, previous, profile, checkpoint, module_pins,
         compile(payload, name, 'exec', dont_inherit=True)
     return {name + '/launch.py': _render(raw, pin, *references, members)
             for name, (raw, pin) in (('forward', forward), ('inverse', inverse))}
+
+
+def render_isolated_pair(*, forward, inverse, previous, forward_profile,
+                         forward_checkpoint, inverse_profile, inverse_checkpoint,
+                         module_pins, module_payloads):
+    """Render direction-bound unavailable-hold recovery launchers offline.
+
+    The two profile/checkpoint pairs are deliberately independent.  This does
+    not select a release or create a predecessor; it only replaces the exact
+    reviewed retained-startup hook already present in supplied launcher bytes.
+    """
+    prior = _reference(previous)
+    forward_refs = tuple(map(_reference, (forward_profile, forward_checkpoint)))
+    inverse_refs = tuple(map(_reference, (inverse_profile, inverse_checkpoint)))
+    if (len(set((prior, *forward_refs))) != 3 or len(set((prior, *inverse_refs))) != 3
+            or not set(forward_refs).isdisjoint(inverse_refs)):
+        raise ValueError('Isolated profile and checkpoint references overlap')
+    if (type(module_pins) is not dict or set(module_pins) != set(ISOLATED_MEMBERS)
+            or type(module_payloads) is not dict or set(module_payloads) != set(ISOLATED_MEMBERS)):
+        raise ValueError('Incomplete isolated module coverage')
+    members = tuple((name, _pin(module_pins[name])) for name in ISOLATED_MEMBERS)
+    for name, pin in members:
+        payload = module_payloads[name]
+        if (type(payload) is not bytes or not 0 < len(payload) <= 4*1024*1024
+                or sha256(payload).hexdigest() != pin):
+            raise ValueError('Unverified isolated module: ' + name)
+        compile(payload, name, 'exec', dont_inherit=True)
+    directions = (
+        ('forward', 'forward', forward, forward_refs),
+        ('inverse', 'rollback', inverse, inverse_refs),
+    )
+    return {name + '/launch.py': _render(raw, pin, prior, *refs, members,
+                                          isolated_direction=direction)
+            for name, direction, (raw, pin), refs in directions}

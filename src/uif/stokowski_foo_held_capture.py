@@ -38,7 +38,8 @@ class HeldCapture:
 def bind_foo_held_capture(*, predecessor, intent, operation_directory, manifest_sha256,
                           checkpoint_path, checkpoint_sha256, expected_projects, read_custody):
     """Bind capture and readback for one independently pinned operation."""
-    require(type(predecessor) is HeldReadBinding and type(intent) is HeldOverlayIntent
+    require(type(predecessor) is HeldReadBinding and 'isolated_direction' not in predecessor.row
+            and type(intent) is HeldOverlayIntent
             and isinstance(operation_directory, Path) and operation_directory.is_absolute()
             and sha256(operation_directory.name.encode()).hexdigest() == intent.operation_sha256
             and type(expected_projects) is tuple and 'UIF' in expected_projects

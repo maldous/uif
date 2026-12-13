@@ -142,6 +142,11 @@ def bind_held_startup_read(*, checkpoint_path, checkpoint_sha256, operation_sha2
             and all(callable(p) for p in (read_captures, read_custody, verify_exclusion))
             and read_captures is not read_custody, 'foo_held_startup_operation')
 
+    return _startup_server(record, identities, checkpoint_sha256, verify_exclusion,
+        lambda pair: _originals(record, read_captures, read_custody, verify_exclusion))
+
+
+def _startup_server(record, identities, checkpoint_sha256, verify_exclusion, check_original):
     def serve(connection):
         with connection:
             pair = identities()
@@ -153,7 +158,7 @@ def bind_held_startup_read(*, checkpoint_path, checkpoint_sha256, operation_sha2
             packet = decode(raw, limit=_LIMIT)
             require(type(packet) is dict and raw == wire(_request(checkpoint_sha256, pair, packet.get('nonce')))
                     and verify_exclusion() is True, 'foo_held_startup_request')
-            _originals(record, read_captures, read_custody, verify_exclusion)
+            check_original(pair)
             require(pair == identities() and verify_exclusion() is True,
                     'foo_held_startup_changed')
             connection.settimeout(5)
@@ -183,21 +188,26 @@ def bind_verified_held_startup(path, expected_sha256, *, checkpoint_path, checkp
         require(os.getuid() == os.geteuid() == record['native_uid']
                 and wire(row) in [wire(item) for item in profile['failed']]
                 and wire(protected_record(path)) == wire(profile), 'foo_held_startup_native')
-        pair = identities()
-        require(pair[1].pid == os.getpid(), 'foo_held_startup_native')
-        packet = _request(checkpoint_sha256, pair, secrets.token_hex(32))
-        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection:
-            connection.settimeout(5)
-            connection.connect(record['socket'])
-            _peer_equals(connection, 0, pair[0].pid)
-            connection.sendall(wire(packet))
-            connection.shutdown(socket.SHUT_WR)
-            raw = _read_deadline(connection, 5, limit=_LIMIT)
-        require(raw == wire(dict(schema=_SCHEMA, request_sha256=digest(packet),
-                                 failed_sha256=record['failed_sha256'],
-                                 retrying_sha256=record['retrying_sha256']))
-                and pair == identities() and wire(protected_record(path)) == wire(profile),
-                'foo_held_startup_unverified')
+        _confirm_startup(record, identities, checkpoint_sha256, path, profile)
         return True
 
     return bind_retained_startup(path, expected_sha256, verify_failed=verified)
+
+
+
+def _confirm_startup(record, identities, checkpoint_sha256, path, profile):
+    pair = identities()
+    require(pair[1].pid == os.getpid(), 'foo_held_startup_native')
+    packet = _request(checkpoint_sha256, pair, secrets.token_hex(32))
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection:
+        connection.settimeout(5)
+        connection.connect(record['socket'])
+        _peer_equals(connection, 0, pair[0].pid)
+        connection.sendall(wire(packet))
+        connection.shutdown(socket.SHUT_WR)
+        raw = _read_deadline(connection, 5, limit=_LIMIT)
+    require(raw == wire(dict(schema=_SCHEMA, request_sha256=digest(packet),
+                             failed_sha256=record['failed_sha256'],
+                             retrying_sha256=record['retrying_sha256']))
+            and pair == identities() and wire(protected_record(path)) == wire(profile),
+            'foo_held_startup_unverified')

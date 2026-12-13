@@ -60,11 +60,31 @@ class HeldTransportTests(TestCase):
 
     def measure(self, sample, continuation, deployment):
         selected, observed = sample()
-        calculated = digest(dict(failed=self.failed.row, retrying=self.retries))
+        calculated = digest(dict(failed=ports._failed_row(self.failed), retrying=self.retries))
         self.assertEqual(observed,replace(self.sample,capture_sha256=calculated).observation_sha256)
         return BoundedReadTrace(observed,continuation,deployment,selected,0,False,'8'*64),'9'*64,'a'*64,0,0
 
+    def test_isolated_paired_read_cannot_become_predecessor_capture(self):
+        row = dict(self.failed.row, direction='forward', attempt={'unavailable':'attempt'},
+                   error={'unavailable':'error'})
+        value = dict(failed=row, retrying=list(self.retries))
+        for direction in (None, 'rollback'):
+            with self.assertRaises(Hold):
+                ports._capture(value, direction)
+        self.failed, _ = ports._capture(value, 'forward')
+        self.row.update(schema='uif.foo-isolated-readers/1', isolated_direction='forward')
+        self.binding = ports.HeldReadBinding(path=self.path, sha256=digest(self.row),
+                                            verify_exclusion=lambda:self.locked)
+        self.port = ports.HeldNativePort(self.binding,read_custody=Mock())
+        self.port.bridge.read = Mock(return_value=(self.sample,self.failed,self.retries))
+        self.probe = ports.bind_held_probe_read(self.binding)
+        self.reader = ports.bind_installer_held_read(self.binding)
+        self.exercise_read()
+
     def test_two_hops_bracket_exact_capture_no_retry(self):
+        self.exercise_read()
+
+    def exercise_read(self):
         servers = []
         errors = []
         def respond(index, server):

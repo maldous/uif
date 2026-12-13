@@ -9,7 +9,7 @@ from dataclasses import asdict, dataclass
 from time import time
 
 from .effect_authority import pinned_sha
-from .handoff_store import digest, require
+from .handoff_store import decode, digest, require
 from .stokowski_foo_admission_publication_transport import ControlProcessIdentity
 from .stokowski_foo_held_cutover import HeldReadback
 from .stokowski_foo_independent_health import BoundedReadTrace
@@ -122,11 +122,63 @@ def bind_foo_held_activity_readback(*, installation_sha256, release_sha256,
     return observe
 
 
-def _retained_projection(manager, operation, native):
+def _retained_projection(manager, operation, native, *, isolated_direction=None):
     """Read the actual cold-restored objects, independent of durable records."""
     from stokowski.models import RetryEntry, RunAttempt
     from .stokowski_cloudflare.retained_failed_holds import HeldFailedReservation
     from .handoff_store import wire
+    from .stokowski_foo_isolated_hold import (
+        InertUnavailableHold,
+        encode_inert_hold,
+        read_inert_unavailable_hold,
+    )
+
+    require(isolated_direction in (None, "forward", "rollback"),
+            'foo_held_native_isolated_mode')
+    inert = []
+    for project, owner in manager.orchestrators.items():
+        holds = getattr(owner, '_uif_isolated_unavailable_holds', {})
+        require(type(holds) is dict, 'foo_held_native_isolated_hold')
+        if holds:
+            require(isolated_direction is not None and len(holds) == 1,
+                    'foo_held_native_isolated_hold')
+            issue_id, hold = next(iter(holds.items()))
+            require(type(hold) is InertUnavailableHold and issue_id == hold.reservation.issue_id
+                    and hold.direction == isolated_direction
+                    and read_inert_unavailable_hold(owner, hold) is hold,
+                    'foo_held_native_isolated_hold')
+            inert.append((project, owner, hold))
+    if inert:
+        require(len(inert) == 1 and not any(
+                    getattr(owner, '_retained_startup_failed_ids', frozenset())
+                    for owner in manager.orchestrators.values()),
+                'foo_held_native_isolated_hold')
+        project, owner, hold = inert[0]
+        retry_ids = getattr(owner, '_retained_startup_retry_ids', None)
+        require(type(retry_ids) is frozenset and retry_ids and retry_ids == set(owner.retry_attempts)
+                and retry_ids.isdisjoint(owner.running) and retry_ids.isdisjoint(owner.claimed)
+                and retry_ids.isdisjoint(owner._tasks) and not owner._retry_timers,
+                'foo_held_native_retained_retries')
+        retries = []
+        for key in sorted(retry_ids):
+            retry = owner.retry_attempts[key]
+            require(type(retry) is RetryEntry and retry.issue_id == key
+                    and type(retry.attempt) is int and retry.attempt > 0
+                    and type(retry.due_at_ms) in (int, float) and retry.due_at_ms == 0
+                    and retry.error == 'paused', 'foo_held_native_retained_retry_row')
+            retries.append(dict(issue_id=key, issue_identifier=retry.identifier,
+                                attempt=retry.attempt, error=retry.error,
+                                status=None, state_name=None, session_id=None))
+        raw_hold = decode(encode_inert_hold(hold), limit=8192)
+        require(type(raw_hold) is dict and set(raw_hold) == {'schema', 'hold'},
+                'foo_held_native_isolated_hold')
+        require(manager.pool.project_running(project) == manager.pool.total_running() == 1
+                and all(not lane._slot_held for name, lane in manager.orchestrators.items()
+                        if name != project), 'foo_held_native_retained_slots')
+        return digest(dict(operation_sha256=operation, invocation=native.invocation,
+                           project=project, failed_sha256=digest([raw_hold['hold']]),
+                           retrying_sha256=digest(retries)))
+    require(isolated_direction is None, 'foo_held_native_isolated_hold')
 
     projections = []
     for project, owner in manager.orchestrators.items():
@@ -181,7 +233,8 @@ def _retained_projection(manager, operation, native):
 
 
 def bind_native_held_sample(*, manager, destination, installation_sha256, operation_sha256,
-                            selection_sha256, verify_exclusion, clock=time):
+                            selection_sha256, verify_exclusion, isolated_direction=None,
+                            clock=time):
     """Sample on the enrolled Native loop inside Probe's independent bracket.
 
     Count registered tasks (including managed admission and settlement work)
@@ -199,7 +252,8 @@ def bind_native_held_sample(*, manager, destination, installation_sha256, operat
     installation = pinned_sha(installation_sha256)
     operation = pinned_sha(operation_sha256)
     selection = pinned_sha(selection_sha256)
-    require(type(manager) is MultiOrchestrator and type(manager.pool) is ConcurrencyPool
+    require(isolated_direction in (None, 'forward', 'rollback')
+            and type(manager) is MultiOrchestrator and type(manager.pool) is ConcurrencyPool
             and callable(verify_exclusion), 'foo_held_native_manager')
     live = bind_foo_live_destination_observer(destination)
 
@@ -230,7 +284,8 @@ def bind_native_held_sample(*, manager, destination, installation_sha256, operat
             counts.append(count)
         require(all(pool.is_paused(name) for name in registered), 'foo_held_native_unpaused')
         paused = tuple(sorted(registered))
-        projection = _retained_projection(manager, operation, native)
+        projection = _retained_projection(manager, operation, native,
+                                         isolated_direction=isolated_direction)
         with stream.lock:
             require(stream.connection is not None and stream.selected == peer
                     and not stream.reconnecting, 'foo_held_native_reporter')

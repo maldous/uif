@@ -340,12 +340,20 @@ class HeldInstallerTests(TestCase):
             self.owner.reconcile_rollback()
 
     def test_reviewed_inverse_identity_survives_lost_ack_and_rejects_bare_predecessor(self):
+        self.exercise_overlay(resume=False)
+
+    def test_successor_resume_lost_reply_is_reconciled_without_replay(self):
+        self.exercise_overlay(resume=True)
+
+    def exercise_overlay(self, *, resume):
         previous = self.intent.predecessor_release_sha256
         inverse = sha256(b'previous with retained startup').hexdigest()
         self.images[inverse] = b'previous with retained startup'
         custody, binding = self.multi_owner_binding()
         self.intent = HeldOverlayIntent(**asdict(self.intent), inverse_release_sha256=inverse)
         self.original['held_intent_sha256'] = digest(asdict(self.intent))
+        if resume:
+            self.original['successor_control_sha256'] = '9'*64
         from uif.stokowski_foo_held_startup import HeldStartupOwners
         from uif.stokowski_foo_held_checkpoint import HeldNativeFailedCheckpoint
         self.enterContext(patch('uif.stokowski_foo_held_journal_owners.protected_record', return_value=custody))
@@ -450,6 +458,55 @@ class HeldInstallerTests(TestCase):
             self.bind(**binding).reconcile_apply()
             with self.assertRaisesRegex(Hold, 'writer_sealed'), gate.sending():
                 self.fail()
+            if resume:
+                from uif.stokowski_foo_held_installer import SuccessorControl
+                from uif.stokowski_foo_writer_barrier import SuccessorSendReadback
+                with self.assertRaisesRegex(Hold, 'installer_control'):
+                    self.bind(**binding).resume()
+                held = self.bind(**binding).reconcile_apply()
+                selected = readers[1].row['selection_sha256']
+                control_reads = {}
+                def resume_uif(intent, manifest, key):
+                    self.calls.append('resume')
+                    self.assertTrue((self.operation/'held-resume.json').is_file())
+                    self.current = replace(self.current, paused_projects=self.projects[:-1])
+                    control_reads[key] = dict(operation_sha256=intent.operation_sha256, entry_sha256=key,
+                        invocation=self.current.invocation, project='UIF', selection_sha256=selected,
+                        accounting_epoch=self.current.accounting_epoch)
+                    raise TimeoutError
+                def observe():
+                    return SuccessorSendReadback(self.intent.operation_sha256, selected,
+                        self.current.release_sha256, ports.ControlProcessIdentity(100, self.current.invocation),
+                        self.current.paused_projects, held.reservations)
+                binding['successor_control'] = SuccessorControl('9'*64, lambda *_: self.locked,
+                    resume_uif, lambda op, key: control_reads.get(key), observe)
+                with self.assertRaisesRegex(Hold, 'return_missing'):
+                    self.bind(**binding).reconcile_resume()
+                with self.assertRaises(TimeoutError):
+                    self.bind(**binding).resume()
+                self.assertFalse(gate.successor_entered())
+                owner = self.bind(**binding)
+                for action in (owner.resume, owner.rollback):
+                    with self.assertRaisesRegex(Hold, 'admission_entered'):
+                        action()
+                key, = control_reads
+                original = control_reads.pop(key)
+                with self.assertRaisesRegex(Hold, 'return_unverified'):
+                    owner.reconcile_resume()
+                self.assertFalse(gate.successor_entered())
+                control_reads[key] = original
+                self.current = replace(self.current, paused_projects=self.projects[1:-1])
+                with self.assertRaisesRegex(Hold, 'successor_eligibility'):
+                    owner.reconcile_resume()
+                self.current = replace(self.current, paused_projects=self.projects[:-1])
+                owner.reconcile_resume()
+                self.assertTrue(gate.successor_entered())
+                with self.assertRaisesRegex(Hold, 'admission_entered'):
+                    self.bind(**binding).rollback()
+                with self.assertRaisesRegex(Hold, 'writer_sealed'), gate.sending():
+                    self.fail()
+                self.assertEqual(self.calls, ['successor-started', 'resume'])
+                return
             self.lost = True
             with self.assertRaises(TimeoutError):
                 self.bind(**binding).rollback()

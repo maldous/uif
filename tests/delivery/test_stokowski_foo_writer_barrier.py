@@ -1,5 +1,6 @@
 """Use real descriptor locks, crash recovery and original retention offline."""
 from contextlib import contextmanager
+from dataclasses import asdict
 from dataclasses import replace
 import os
 from pathlib import Path
@@ -8,10 +9,12 @@ from unittest import TestCase
 from unittest.mock import patch
 
 from uif import stokowski_foo_writer_barrier as gate
-from uif.handoff_store import Hold
+from uif.handoff_store import Hold, digest
 from uif.stokowski_cloudflare import ordinary_provisioning as provision
 from uif.stokowski_foo_effect_feed import observe_attempt
 from uif.stokowski_foo_held_cutover import HeldOverlayIntent
+from uif.stokowski_foo_held_cutover import HeldReservation
+from uif.stokowski_foo_admission_publication_transport import ControlProcessIdentity
 
 
 def owner_directory(test, directory, intent):
@@ -43,6 +46,7 @@ class WriterTests(TestCase):
         self.barrier = owner_directory(self, root/'writers', self.intent)
         self.manifest = '1'*64
         self.enterContext(patch.object(gate, '_active', None))
+        self.enterContext(patch.object(gate, '_active_successor', None))
 
     def seal(self):
         self.barrier.seal(self.intent, self.manifest, lambda: True)
@@ -103,3 +107,82 @@ class WriterTests(TestCase):
         leaf.chmod(0o644)
         with self.assertRaisesRegex(Hold, 'custody'), self.barrier.sending():
             self.fail()
+
+    def test_exact_successor_admission_retains_seal_and_rechecks_every_send(self):
+        reservation = HeldReservation('2'*64, '3'*64, '4'*64, '5'*64)
+        projects = ('ANQR', 'CIX', 'OffMenu', 'UIF')
+        self.intent = replace(self.intent, custody_sha256=digest(dict(projects=projects,
+            reservations=[asdict(reservation)])))
+        self.seal()
+        selected = gate.SuccessorSendReadback(self.intent.operation_sha256, '6'*64,
+            self.intent.successor_release_sha256, ControlProcessIdentity(101, '7'*32),
+            ('ANQR', 'CIX', 'OffMenu'), (reservation,))
+        observations = [selected, selected, selected, selected]
+        binding = self.barrier.activate_successor(self.intent, self.manifest, '6'*64,
+            expected_projects=projects,
+            read_successor=lambda: observations.pop(0), verify_exclusion=lambda: True)
+        self.assertTrue((self.barrier.directory/self.barrier.leaf).exists())
+        self.assertTrue((self.barrier.directory/self.barrier.successor_leaf).exists())
+        with binding.sending():
+            pass
+
+    def test_successor_send_refuses_stale_identity_or_non_uif_unpause(self):
+        reservation = HeldReservation('2'*64, '3'*64, '4'*64, '5'*64)
+        projects = ('ANQR', 'CIX', 'OffMenu', 'UIF')
+        self.intent = replace(self.intent, custody_sha256=digest(dict(projects=projects,
+            reservations=[asdict(reservation)])))
+        self.seal()
+        original = gate.SuccessorSendReadback(self.intent.operation_sha256, '6'*64,
+            self.intent.successor_release_sha256, ControlProcessIdentity(101, '7'*32),
+            ('ANQR', 'CIX', 'OffMenu'), (reservation,))
+        changed = replace(original, identity=ControlProcessIdentity(102, '8'*32))
+        values = [original, original, original, changed]
+        binding = self.barrier.activate_successor(self.intent, self.manifest, '6'*64,
+            expected_projects=projects,
+            read_successor=lambda: values.pop(0), verify_exclusion=lambda: True)
+        with self.assertRaisesRegex(Hold, 'successor_changed'), binding.sending():
+            pass
+        unsafe = replace(original, paused_projects=('ANQR', 'OffMenu'))
+        with self.assertRaisesRegex(Hold, 'successor_eligibility'):
+            self.barrier.activate_successor(self.intent, self.manifest, '6'*64,
+                expected_projects=projects,
+                read_successor=lambda: unsafe, verify_exclusion=lambda: True)
+
+    def test_new_process_binding_enrolls_guard_send_only_for_exact_successor(self):
+        reservation = HeldReservation('2'*64, '3'*64, '4'*64, '5'*64)
+        projects = ('ANQR', 'CIX', 'OffMenu', 'UIF')
+        self.intent = replace(self.intent, custody_sha256=digest(dict(projects=projects,
+            reservations=[asdict(reservation)])))
+        self.seal()
+        selected = gate.SuccessorSendReadback(self.intent.operation_sha256, '6'*64,
+            self.intent.successor_release_sha256, ControlProcessIdentity(101, '7'*32),
+            ('ANQR', 'CIX', 'OffMenu'), (reservation,))
+        self.barrier.activate_successor(self.intent, self.manifest, '6'*64,
+            expected_projects=projects, read_successor=lambda: selected, verify_exclusion=lambda: True)
+        self.assertTrue(self.barrier.successor_entered())
+        binding = self.barrier.bind_successor(self.intent, self.manifest,
+            expected_projects=projects, read_successor=lambda: selected, verify_exclusion=lambda: True)
+        with self.assertRaisesRegex(Hold, 'successor_enrollment'):
+            gate.enroll_successor_writer(binding)
+        gate.enroll_writer(self.barrier)
+        gate.enroll_successor_writer(binding)
+        with gate.guard_send():
+            pass
+
+    def test_seventeen_held_reservations_are_pinned_without_storing_them(self):
+        reservations = tuple(HeldReservation(f'{index:064x}', f'{index + 20:064x}',
+            f'{index + 40:064x}', f'{index + 60:064x}') for index in range(1, 18))
+        projects = ('ANQR', 'CIX', 'OffMenu', 'UIF')
+        self.intent = replace(self.intent, custody_sha256=digest(dict(projects=projects,
+            reservations=[asdict(row) for row in reservations])))
+        self.seal()
+        selected = gate.SuccessorSendReadback(self.intent.operation_sha256, '6'*64,
+            self.intent.successor_release_sha256, ControlProcessIdentity(101, '7'*32),
+            ('ANQR', 'CIX', 'OffMenu'), reservations)
+        self.barrier.activate_successor(self.intent, self.manifest, '6'*64,
+            expected_projects=projects, read_successor=lambda: selected, verify_exclusion=lambda: True)
+        self.assertTrue(self.barrier.successor_entered())
+        self.assertLess((self.barrier.directory/self.barrier.successor_leaf).stat().st_size, 4096)
+        (self.barrier.directory/self.barrier.successor_leaf).chmod(0o644)
+        with self.assertRaises(Hold):
+            self.barrier.successor_entered()

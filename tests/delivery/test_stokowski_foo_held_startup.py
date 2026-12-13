@@ -160,3 +160,112 @@ class HeldStartupTests(TestCase):
         self.doc['checkpoint_sha256'] = digest(self.refdoc)
         with self.assertRaisesRegex(Hold, 'enrollment'):
             self.bind()
+
+    def isolated(self, direction):
+        from dataclasses import asdict
+        from time import time
+        from unittest.mock import Mock
+        from uif.handoff_store import decode, wire
+        from uif.stokowski_foo_isolated_startup import IsolatedStartupOwners, bind_verified_isolated_startup
+        from uif.stokowski_foo_held_cutover import HeldOverlayIntent, HeldReservation, HeldReadback
+        from uif.stokowski_foo_held_transport import HeldReadBinding, _failed_row
+        from uif.stokowski_foo_isolated_hold import parse_inert_original
+        row = dict(self.row, direction=direction, attempt={'unavailable':'attempt'}, error={'unavailable':'error'})
+        hold = parse_inert_original(wire(dict(schema='uif.isolated-failed-original/1', hold=row)),
+                                    direction=direction)
+        self.projects = ('Other', 'UIF')
+        self.refdoc['failed_sha256'] = digest([row])
+        self.doc.update(schema='uif.native-isolated-startup/1', failed=[row], direction=direction,
+                        paused_projects=list(self.projects), checkpoint_sha256=digest(self.refdoc))
+        reservation = HeldReservation('2'*64, '1'*64, '3'*64, '4'*64)
+        intent = HeldOverlayIntent('0'*64, '1'*64, '2'*64, 'c'*32, self.operation,
+            digest(dict(projects=self.projects, reservations=[asdict(reservation)])), '3'*64)
+        binding = object.__new__(HeldReadBinding)
+        release = '2'*64 if direction == 'forward' else '3'*64
+        binding.row = dict(isolated_direction=direction, installation_sha256='0'*64,
+                           operation_sha256=self.operation, release_sha256=release,
+                           selection_sha256=digest({'release':release}))
+        binding.pin = digest(binding.row)
+        binding.units = ('native.service', 'probe.service', 'installer.service')
+        binding.uids = (1000, 0, 0)
+        binding.path = self.root/'binding'
+        binding.destination = SimpleNamespace(selection_path=self.root/'selection')
+        binding.barrier = SimpleNamespace(sealed=lambda *_: True, successor_entered=lambda: False)
+        binding.verify = lambda: self.excluded
+        startup.protected_record.side_effect = {self.profile:self.doc, self.ref:self.refdoc,
+            binding.path: binding.row, binding.destination.selection_path:{'release':release}}.__getitem__
+        native = self.ids['native.service']
+        projection = digest(dict(operation_sha256=self.operation, invocation=native.invocation, project='UIF',
+            failed_sha256=self.refdoc['failed_sha256'], retrying_sha256=self.refdoc['retrying_sha256']))
+        activity = HeldReadback('0'*64, release, native.invocation, int(time()), self.projects, 0, 0, (),
+                                'b'*64, 'c'*64, 0, 0, projection, digest([]))
+        binding.read = lambda role: (native, dict(activity=decode(wire(asdict(activity))),
+            failed=_failed_row(hold), retrying=[self.retry]))
+        self.review = Mock(return_value=True)
+        self.ports = IsolatedStartupOwners(self.ref, digest(self.refdoc), binding,
+            lambda op, inv, way: hold if (op, inv, way) == (self.operation, 'c'*32, direction) else None,
+            lambda key: dict(self.pins) if key == self.row['issue_id'] else {}, lambda: (reservation,), self.review)
+        self.args = intent, '9'*64, self.projects, direction
+        self.owner._observe_terminal = self.owner._claim_slot = self.owner._retains_recipient_entry = self.fail
+        self.register = lambda way: bind_verified_isolated_startup(self.profile, digest(self.doc),
+            checkpoint_path=self.ref, checkpoint_sha256=digest(self.refdoc), direction=way)
+
+    def start_isolated(self, direction):
+        handler = self.ports.bind(*self.args, lambda: self.excluded)
+        def serve():
+            try:
+                handler(self.server.accept()[0])
+            except Hold as exc:
+                self.errors.append(str(exc))
+        register = self.register(direction)
+        thread = Thread(target=serve)
+        thread.start()
+        try:
+            register(self.owner)
+        finally:
+            thread.join(5)
+            self.assertFalse(thread.is_alive())
+
+    def check_isolated(self, direction):
+        self.isolated(direction)
+        with self.assertRaises(Hold):
+            self.bind()
+        with self.assertRaises(Hold):
+            self.register('rollback' if direction == 'forward' else 'forward')
+        self.start_isolated(direction)
+        self.assertEqual(self.errors, [])
+        self.assertEqual(self.owner.pool.total_running(), 1)
+        self.assertEqual(self.owner.claimed, {self.row['issue_id']})
+        self.assertFalse(self.owner.running or self.owner._tasks or self.owner._retry_timers)
+        self.assertEqual(set(self.owner.retry_attempts), {self.retry['issue_id']})
+        self.assertFalse(self.owner._claim_slot(self.row['issue_id']))
+        observed = self.ports.observe(*self.args, prior_epochs=('1'*64, '2'*64))
+        self.assertEqual(observed.reservations, self.ports.read_reservations())
+        with self.assertRaisesRegex(Hold, 'readback'):
+            self.ports.observe(*self.args, prior_epochs=('1'*64, 'b'*64))
+
+    def test_isolated_forward(self):
+        self.check_isolated('forward')
+
+    def test_isolated_inverse(self):
+        self.check_isolated('rollback')
+
+    def test_isolated_no_ack_on_custody_drift(self):
+        self.isolated('forward')
+        self.pins['journal_sha256'] = 'f'*64
+        with self.assertRaisesRegex(Hold, 'unverified'):
+            self.start_isolated('forward')
+        self.assertIn('foo_isolated_startup_custody', self.errors)
+        self.assertFalse(self.owner.claimed or self.owner.retry_attempts)
+
+    def test_isolated_no_ack_without_review_or_after_admission(self):
+        self.isolated('rollback')
+        self.review.return_value = False
+        with self.assertRaisesRegex(Hold, 'unverified'):
+            self.start_isolated('rollback')
+        self.assertIn('foo_isolated_startup_selection', self.errors)
+        self.assertFalse(self.owner.claimed or self.owner.retry_attempts)
+        self.review.return_value = True
+        self.ports.binding.barrier.successor_entered = lambda: True
+        with self.assertRaisesRegex(Hold, 'selection'):
+            self.ports.observe(*self.args, prior_epochs=('1'*64, '2'*64))

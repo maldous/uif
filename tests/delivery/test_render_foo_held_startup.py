@@ -58,6 +58,47 @@ class RenderHeldStartupTests(TestCase):
         with self.assertRaisesRegex(ValueError, 'Unverified held module'):
             M.render_pair(**self.options)
 
+    def test_isolated_pair_binds_independent_directional_records(self):
+        payloads = dict(self.options['module_payloads'])
+        payloads[M.ISOLATED_STARTUP] = (ROOT/'src'/M.ISOLATED_STARTUP).read_bytes()
+        isolated = dict(
+            forward=self.options['forward'], inverse=self.options['inverse'],
+            previous=self.options['previous'],
+            forward_profile=dict(path='/opt/isolated-forward-profile', sha256='d'*64),
+            forward_checkpoint=dict(path='/opt/isolated-forward-checkpoint', sha256='e'*64),
+            inverse_profile=dict(path='/opt/isolated-inverse-profile', sha256='f'*64),
+            inverse_checkpoint=dict(path='/opt/isolated-inverse-checkpoint', sha256='0'*64),
+            module_payloads=payloads,
+            module_pins={name: sha256(raw).hexdigest() for name, raw in payloads.items()},
+        )
+        pair = M.render_isolated_pair(**isolated)
+        self.assertNotEqual(*pair.values())
+        for direction, value in (('forward', pair['forward/launch.py']),
+                                 ('rollback', pair['inverse/launch.py'])):
+            self.assertIn(b'bind_verified_isolated_startup(', value)
+            self.assertIn(f'direction={direction!r}'.encode(), value)
+            self.assertNotIn(b'bind_verified_held_startup(', value)
+            loop, = [n for n in ast.walk(ast.parse(value)) if isinstance(n, ast.For)]
+            self.assertEqual(dict(ast.literal_eval(loop.iter)), isolated['module_pins'])
+
+    def test_isolated_pair_refuses_missing_module_or_shared_direction_records(self):
+        payloads = dict(self.options['module_payloads'])
+        payloads[M.ISOLATED_STARTUP] = b'pass\n'
+        options = dict(
+            forward=self.options['forward'], inverse=self.options['inverse'],
+            previous=self.options['previous'],
+            forward_profile=dict(path='/opt/isolated-forward-profile', sha256='d'*64),
+            forward_checkpoint=dict(path='/opt/isolated-forward-checkpoint', sha256='e'*64),
+            inverse_profile=dict(path='/opt/isolated-inverse-profile', sha256='f'*64),
+            inverse_checkpoint=dict(path='/opt/isolated-inverse-checkpoint', sha256='0'*64),
+            module_payloads=payloads,
+            module_pins={name: sha256(raw).hexdigest() for name, raw in payloads.items()},
+        )
+        for change in (dict(module_pins={}),
+                       dict(inverse_checkpoint=options['forward_checkpoint'])):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                M.render_isolated_pair(**(options | change))
+
     def test_pinned_foo_launcher_when_available(self):
         core = os.environ.get('UIF_FULL_NATIVE_CORE')
         if not core or len(Path(core).parents) < 4:
@@ -76,3 +117,18 @@ class RenderHeldStartupTests(TestCase):
             self.assertIn(b'_CRaw(_Site / _HeldName', value)
             self.assertEqual(value.count(b'_restore_retained_startup(owner)'), 1)
             self.assertNotIn(b'bind_retained_startup(', value)
+
+        payloads = {name: (ROOT/'src'/name).read_bytes() for name in M.ISOLATED_MEMBERS}
+        isolated = M.render_isolated_pair(
+            previous=previous, forward=pinned(raw), inverse=pinned(raw),
+            forward_profile=dict(path='/opt/forward-profile', sha256='d'*64),
+            forward_checkpoint=dict(path='/opt/forward-checkpoint', sha256='e'*64),
+            inverse_profile=dict(path='/opt/inverse-profile', sha256='f'*64),
+            inverse_checkpoint=dict(path='/opt/inverse-checkpoint', sha256='0'*64),
+            module_payloads=payloads,
+            module_pins={name: sha256(value).hexdigest() for name, value in payloads.items()})
+        for key, direction in [('forward', 'forward'), ('inverse', 'rollback')]:
+            value = isolated[key + '/launch.py']
+            self.assertEqual(value.count(b'bind_verified_isolated_startup('), 1)
+            self.assertEqual(value.count(b'_restore_retained_startup(owner)'), 1)
+            self.assertIn(f'direction={direction!r}'.encode(), value)

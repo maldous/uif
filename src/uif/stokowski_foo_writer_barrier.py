@@ -8,13 +8,88 @@ Accounting, remote quiescence and custody observations.
 from contextlib import contextmanager, nullcontext
 from dataclasses import asdict, dataclass
 import fcntl
+from hashlib import sha256
 import os
 from pathlib import Path
 
 from .effect_authority import pinned_sha
-from .handoff_store import Hold, digest, require, wire
+from .handoff_store import Hold, decode, digest, require, wire
+from .quota_handoff import token
+from .stokowski_foo_admission_publication_transport import ControlProcessIdentity
+from .stokowski_foo_held_cutover import HeldOverlayIntent, HeldReservation
 
-_active = None
+_active = _active_successor = None
+
+
+@dataclass(frozen=True)
+class SuccessorSendReadback:
+    """An enrolled, authenticated successor observation, never CLI input."""
+
+    operation_sha256: str
+    selection_sha256: str
+    release_sha256: str
+    identity: ControlProcessIdentity
+    paused_projects: tuple[str, ...]
+    reservations: tuple[HeldReservation, ...]
+
+    def __post_init__(self):
+        for value in (self.operation_sha256, self.selection_sha256, self.release_sha256):
+            pinned_sha(value)
+        require(type(self.identity) is ControlProcessIdentity
+                and type(self.paused_projects) is tuple
+                and all(token(project) for project in self.paused_projects)
+                and self.paused_projects == tuple(sorted(set(self.paused_projects)))
+                and type(self.reservations) is tuple and self.reservations
+                and all(type(row) is HeldReservation for row in self.reservations)
+                and tuple(row.fence_sha256 for row in self.reservations)
+                    == tuple(sorted({row.fence_sha256 for row in self.reservations})),
+                'foo_writer_successor_readback')
+
+
+class SuccessorSendBinding:
+    """Read-side send guard bound to one sealed, reviewed successor."""
+
+    def __init__(self, barrier, record, seal, *, expected_projects, read_successor, verify_exclusion):
+        require(type(barrier) is WriterBarrier and type(record) is dict
+                and type(seal) is bytes
+                and type(expected_projects) is tuple and 'UIF' in expected_projects
+                and all(token(project) for project in expected_projects)
+                and expected_projects == tuple(sorted(set(expected_projects)))
+                and callable(read_successor) and callable(verify_exclusion),
+                'foo_writer_successor_binding')
+        self.barrier, self.record, self.seal = barrier, record, seal
+        self.expected_projects = expected_projects
+        self.read_successor, self.verify_exclusion = read_successor, verify_exclusion
+
+    def _eligible(self, value):
+        require(type(value) is SuccessorSendReadback
+                and value.operation_sha256 == self.record['operation_sha256']
+                and value.selection_sha256 == self.record['selection_sha256']
+                and value.release_sha256 == self.record['release_sha256']
+                and asdict(value.identity) == self.record['identity']
+                and value.paused_projects == tuple(self.record['paused_projects'])
+                and digest([asdict(row) for row in value.reservations]) == self.record['reservations_sha256']
+                and value.paused_projects == tuple(project for project in self.expected_projects if project != 'UIF')
+                and digest({'projects': self.expected_projects,
+                            'reservations': [asdict(row) for row in value.reservations]})
+                    == self.record['custody_sha256']
+                and self.verify_exclusion() is True,
+                'foo_writer_successor_changed')
+
+    @contextmanager
+    def sending(self):
+        """Re-observe the selected successor around every guarded send."""
+        with self.barrier._lock(fcntl.LOCK_SH) as fd:
+            require(self.barrier._successor_record(fd, self.barrier.leaf) == self.seal
+                    and self.barrier._successor_record(fd) == wire(self.record),
+                    'foo_writer_successor_seal_changed')
+            before = self.read_successor()
+            self._eligible(before)
+            try:
+                yield
+            finally:
+                after = self.read_successor()
+                self._eligible(after)
 
 
 @dataclass(frozen=True)
@@ -42,6 +117,10 @@ class WriterBarrier:
         # Changing the operation id must never reopen an existing seal.
         return 'held-writers-' + self.installation_sha256 + '.json'
 
+    @property
+    def successor_leaf(self):
+        return 'held-successor-' + self.installation_sha256 + '.json'
+
     @contextmanager
     def _lock(self, mode):
         from .stokowski_cloudflare.ordinary_provisioning import _protected_directory
@@ -63,12 +142,116 @@ class WriterBarrier:
             yield
 
     def _record(self, intent, manifest):
-        from .stokowski_foo_held_cutover import HeldOverlayIntent
         require(type(intent) is HeldOverlayIntent
                 and intent.installation_sha256 == self.installation_sha256
                 and intent.operation_sha256 == self.operation_sha256, 'foo_writer_intent')
         return wire(dict(schema='uif.foo-local-writer-seal/1', barrier_sha256=self.pin,
                          intent_sha256=digest(asdict(intent)), manifest_sha256=pinned_sha(manifest)))
+
+    def _successor_record(self, fd, leaf=None):
+        from .stokowski_cloudflare.ordinary_provisioning import _read_record_at
+        return _read_record_at(fd, self.successor_leaf if leaf is None else leaf, 0)
+
+    def _decode_successor(self, raw):
+        value = decode(raw, limit=4096)
+        require(raw == wire(value) and set(value) == {
+                    'schema', 'barrier_sha256', 'operation_sha256', 'manifest_sha256',
+                    'seal_sha256', 'selection_sha256', 'release_sha256', 'identity',
+                    'paused_projects', 'reservations_sha256', 'custody_sha256'}
+                and value['schema'] == 'uif.foo-successor-writer-admission/1'
+                and value['barrier_sha256'] == self.pin
+                and type(value['identity']) is dict and set(value['identity']) == {'pid', 'invocation'}
+                and type(value['paused_projects']) is list,
+                'foo_writer_successor_record')
+        for key in ('operation_sha256', 'manifest_sha256', 'seal_sha256', 'selection_sha256', 'release_sha256',
+                    'reservations_sha256', 'custody_sha256'):
+            pinned_sha(value[key])
+        ControlProcessIdentity(**value['identity'])
+        paused = tuple(value['paused_projects'])
+        require(paused == tuple(sorted(set(paused))), 'foo_writer_successor_record')
+        return value
+
+    def successor_entered(self):
+        """Whether any valid successor admission original exists for this barrier."""
+        with self._lock(fcntl.LOCK_SH) as fd:
+            raw = self._successor_record(fd)
+            if raw is None:
+                return False
+            self._decode_successor(raw)
+            return True
+
+    def _successor(self, intent, manifest, selection, readback, expected_projects):
+        require(type(intent) is HeldOverlayIntent
+                and intent.installation_sha256 == self.installation_sha256
+                and intent.operation_sha256 == self.operation_sha256
+                and type(readback) is SuccessorSendReadback
+                and readback.operation_sha256 == intent.operation_sha256
+                and readback.selection_sha256 == pinned_sha(selection)
+                and readback.release_sha256 == intent.successor_release_sha256
+                and type(expected_projects) is tuple and 'UIF' in expected_projects
+                and all(token(project) for project in expected_projects)
+                and expected_projects == tuple(sorted(set(expected_projects)))
+                and readback.paused_projects == tuple(project for project in expected_projects if project != 'UIF'),
+                'foo_writer_successor_eligibility')
+        require(digest({'projects': expected_projects,
+                        'reservations': [asdict(row) for row in readback.reservations]})
+                == intent.custody_sha256, 'foo_writer_successor_custody')
+        return dict(schema='uif.foo-successor-writer-admission/1', barrier_sha256=self.pin,
+                    operation_sha256=intent.operation_sha256, manifest_sha256=pinned_sha(manifest),
+                    seal_sha256=sha256(self._record(intent, manifest)).hexdigest(),
+                    selection_sha256=pinned_sha(selection), release_sha256=intent.successor_release_sha256,
+                    identity=asdict(readback.identity), paused_projects=list(readback.paused_projects),
+                    reservations_sha256=digest([asdict(row) for row in readback.reservations]),
+                    custody_sha256=intent.custody_sha256)
+
+    def activate_successor(self, intent, manifest, selection, *, expected_projects,
+                           read_successor, verify_exclusion):
+        """Durably admit only the exact selected successor beside its old seal."""
+        from .stokowski_cloudflare.ordinary_provisioning import _publish_at
+        require(callable(read_successor) and callable(verify_exclusion),
+                'foo_writer_successor_binding')
+        seal = self._record(intent, manifest)
+        with self._lock(fcntl.LOCK_EX) as fd:
+            require(os.getresuid() == (0, 0, 0) and verify_exclusion() is True
+                    and self._successor_record(fd, self.leaf) == seal,
+                    'foo_writer_successor_owner')
+            first = self._successor(intent, manifest, selection, read_successor(), expected_projects)
+            raw = wire(first)
+            existing = self._successor_record(fd, self.successor_leaf)
+            if existing is None:
+                _publish_at(fd, self.successor_leaf, raw, 0)
+            else:
+                require(existing == raw, 'foo_writer_successor_already_sealed')
+            require(self._successor(intent, manifest, selection, read_successor(), expected_projects) == first
+                    and verify_exclusion() is True,
+                    'foo_writer_successor_changed')
+        return SuccessorSendBinding(self, first, seal, expected_projects=expected_projects,
+                                    read_successor=read_successor,
+                                    verify_exclusion=verify_exclusion)
+
+    def bind_successor(self, intent, manifest, *, expected_projects, read_successor, verify_exclusion):
+        """Read the immutable admission in a fresh process, without reopening it."""
+        seal = self._record(intent, manifest)
+        with self._lock(fcntl.LOCK_SH) as fd:
+            require(self._successor_record(fd, self.leaf) == seal, 'foo_writer_successor_seal_changed')
+            raw = self._successor_record(fd)
+            require(raw is not None, 'foo_writer_successor_missing')
+            record = self._decode_successor(raw)
+            require(record['operation_sha256'] == intent.operation_sha256
+                    and record['manifest_sha256'] == pinned_sha(manifest)
+                    and record['release_sha256'] == intent.successor_release_sha256
+                    and record['custody_sha256'] == intent.custody_sha256
+                    and record['seal_sha256'] == sha256(seal).hexdigest(),
+                    'foo_writer_successor_record')
+        binding = SuccessorSendBinding(self, record, seal, expected_projects=expected_projects,
+                                       read_successor=read_successor,
+                                       verify_exclusion=verify_exclusion)
+        first, second = read_successor(), read_successor()
+        require(self._successor(intent, manifest, record['selection_sha256'], first, expected_projects)
+                == record, 'foo_writer_successor_record')
+        binding._eligible(first)
+        require(second == first, 'foo_writer_successor_changed')
+        return binding
 
     def seal(self, intent, manifest, verify_exclusion):
         """Close under the same lock held for every send. Never remove the seal."""
@@ -94,6 +277,19 @@ def enroll_writer(barrier):
         _active = barrier
 
 
+def enroll_successor_writer(binding):
+    """Launcher-only enrollment of a durably authenticated successor binding."""
+    global _active_successor
+    require(_active_successor is None and type(binding) is SuccessorSendBinding
+            and _active == binding.barrier,
+            'foo_writer_successor_enrollment')
+    # Binding creation rereads the immutable admission. Its first send will
+    # reread it and the live selected successor again under the shared lock.
+    _active_successor = binding
+
+
 def guard_send():
     # Services outside the held profile keep their original behavior.
+    if _active_successor is not None:
+        return _active_successor.sending()
     return nullcontext() if _active is None else _active.sending()

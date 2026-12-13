@@ -27,12 +27,25 @@ from .stokowski_foo_held_cutover import (
 
 
 @dataclass(frozen=True)
+class SuccessorControl:
+    """Existing protected Control ports. No alternative authority to resume."""
+
+    enrollment_sha256: str
+    verify_control: Callable
+    resume_uif: Callable
+    observe_resume: Callable
+    read_successor: Callable
+
+
+@dataclass(frozen=True)
 class CoupledHeldInstaller:
     preflight: Callable[[], HeldReadback]
     apply: Callable[[], HeldReadback]
     reconcile_apply: Callable[[], HeldReadback]
     rollback: Callable[[], HeldReadback]
     reconcile_rollback: Callable[[], HeldReadback]
+    resume: Callable
+    reconcile_resume: Callable
 
 
 def bind_foo_held_installer(*, intent, expected_projects, operation_directory,
@@ -41,7 +54,8 @@ def bind_foo_held_installer(*, intent, expected_projects, operation_directory,
                             verify_installer_exclusion, verify_artifacts,
                             observe_installer_original, quiesce_effects, switch, restore, clock=time,
                             journal_owners_path=None, journal_owners_sha256=None,
-                            journal_owner_readers=None, held_capture=None, activity_bindings=None):
+                            journal_owner_readers=None, held_capture=None, activity_bindings=None,
+                            successor_control=None):
     """Bind one reviewed operation under the existing global exclusion.
 
     verify_artifacts checks the selected direction's effective files, manifest
@@ -120,6 +134,14 @@ def bind_foo_held_installer(*, intent, expected_projects, operation_directory,
             and sha256(operation_directory.name.encode()).hexdigest() == intent.operation_sha256,
             'foo_held_installer_operation')
 
+    control = successor_control
+    if control is not None:
+        require(type(control) is SuccessorControl and barrier is not None
+                and original.get('successor_control_sha256') == pinned_sha(control.enrollment_sha256)
+                and all(callable(port) for port in (control.verify_control, control.resume_uif,
+                        control.observe_resume, control.read_successor))
+                and control.resume_uif is not control.observe_resume, 'foo_held_installer_control')
+
     def excluded():
         current = operation_directory.lstat()
         require(verify_installer_exclusion() is True
@@ -177,6 +199,9 @@ def bind_foo_held_installer(*, intent, expected_projects, operation_directory,
 
     def check(fd, rollback, *, entered):
         excluded()
+        if barrier is not None:
+            require(entry(fd, 'resume') is None and not barrier.successor_entered(),
+                    'foo_held_installer_admission_entered')
         prior = entry(fd, 'apply')
         replacement = entry(fd, 'rollback')
         require((prior is not None) == (rollback or entered)
@@ -262,5 +287,65 @@ def bind_foo_held_installer(*, intent, expected_projects, operation_directory,
                 require(fenced() is True, 'foo_held_installer_exclusion')
             return result
 
+    def handoff(recover):
+        """Resume once under Control. Lost replies may only read the original.
+
+        Writers remain sealed until the enrolled Control owner positively
+        verifies its original and the selected successor with all holds.
+        """
+        from .stokowski_foo_writer_barrier import SuccessorSendReadback
+        require(control is not None, 'foo_held_installer_control')
+        selected, = (b for b in activity_bindings
+                     if b.row['release_sha256'] == intent.successor_release_sha256)
+        selection = pinned_sha(selected.row['selection_sha256'])
+
+        def verify():
+            excluded()
+            return (verify_artifacts(intent, manifest, intent.successor_release_sha256) is True
+                    and control.verify_control(intent, manifest, selection, control.enrollment_sha256) is True)
+
+        with _handoff_directory(operation_directory) as fd:
+            require(verify() and entry(fd, 'rollback') is None and entry(fd, 'apply') is not None,
+                    'foo_held_installer_return')
+            if not recover:
+                previous = check(fd, False, entered=True)
+                record = marker('resume', previous.accounting_epoch, previous.accounting_baseline)
+
+                def final_check():
+                    current = check(fd, False, entered=True)
+                    require(verify() and current.invocation == previous.invocation
+                            and marker('resume', current.accounting_epoch, current.accounting_baseline) == record,
+                            'foo_held_installer_return_changed')
+
+                _publish_private_original(fd, 'held-resume.json', wire(record),
+                                          prefix='.held-', before_publish=final_check)
+                require(entry(fd, 'resume') == record and verify(), 'foo_held_installer_return_changed')
+                control.resume_uif(intent, manifest, digest(record))
+            original_resume = entry(fd, 'resume')
+            require(original_resume is not None, 'foo_held_installer_return_missing')
+            started_original = started(intent.operation_sha256, 'successor-started')
+            invocation = started_original.get('invocation')
+            require(invocation != intent.predecessor_invocation and started_original == dict(
+                    operation_sha256=intent.operation_sha256, phase='successor-started',
+                    intent_sha256=digest(asdict(intent)), invocation=invocation),
+                    'foo_held_installer_return_original')
+
+            def read():
+                result = control.read_successor()
+                require(type(result) is SuccessorSendReadback and result.identity.invocation == invocation
+                        and control.observe_resume(intent.operation_sha256, digest(original_resume)) == dict(
+                            operation_sha256=intent.operation_sha256, entry_sha256=digest(original_resume),
+                            invocation=invocation, project='UIF', selection_sha256=selection,
+                            accounting_epoch=original_resume['accounting_epoch']),
+                        'foo_held_installer_return_unverified')
+                return result
+
+            require(verify() and entry(fd, 'rollback') is None, 'foo_held_installer_return')
+            # The returned binding is scoped to this verification. Independently
+            # launched writers must reopen the immutable admission themselves.
+            return barrier.activate_successor(intent, manifest, selection, expected_projects=expected_projects,
+                                              read_successor=read, verify_exclusion=verify)
+
     return CoupledHeldInstaller(preflight, lambda: run(False), lambda: reconcile(False),
-                                lambda: run(True), lambda: reconcile(True))
+                                lambda: run(True), lambda: reconcile(True),
+                                lambda: handoff(False), lambda: handoff(True))
