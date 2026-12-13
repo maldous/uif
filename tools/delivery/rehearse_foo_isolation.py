@@ -5,9 +5,10 @@ receipts, acquire exclusion, select a release or authorize an action. A valid
 trace ends with every lane paused. Production never imports this model.
 """
 from dataclasses import dataclass
+from hashlib import sha256
 import re
 
-from tools.delivery.foo_isolation_inventory import Inventory, validate_inventory
+from tools.delivery.foo_isolation_inventory import Inventory, inventory_bytes, validate_inventory
 
 
 # Each boundary needs its own closed admission and stop-surviving reader.
@@ -124,10 +125,20 @@ class Drain:
 
 
 @dataclass(frozen=True)
+class Frame:
+    context: Context
+    subject: str
+    invocation: str
+    epoch: str
+    inventory_sha256: str
+    evidence: str
+
+
+@dataclass(frozen=True)
 class Start:
     cohort: Cohort
-    native_epoch: str
-    probe_epoch: str
+    native: Frame
+    probe: Frame
     lost: int
     pending: int
     model_calls: int
@@ -263,7 +274,8 @@ def rehearse(plan, trace):
              and tuple(s.phase for s in trace) == PHASES[:len(trace)], "incomplete or replayed sequence")
     active = plan.predecessor
     identities, epochs = _cohort(active), {active.epoch}
-    entries, readbacks, observations = set(), set(), set()
+    observations = set()
+    inventory_pin = sha256(inventory_bytes(plan.inventory)).hexdigest()
     for index, step in enumerate(trace):
         _require(step.plan == plan and step.exclusive is True and step.continuous is True
                  and step.paused == LANES and step.admission_closed is True, "exclusion or scope changed")
@@ -273,17 +285,17 @@ def rehearse(plan, trace):
         _pin(step.entry)
         context = Context(plan, step.phase, step.entry, step.active)
         if index % 2 == 0:
-            _require(step.entry not in entries | readbacks and step.readback is None
+            _require(step.entry not in observations and step.readback is None
                      and step.start is None and step.active == active, "action entry drift")
-            entries.add(step.entry)
+            observations.add(step.entry)
         else:
             receipt = step.readback
             _require(type(receipt) is Readback and receipt.context == context
                      and receipt.outcome == "verified", "missing same-original readback")
             _pin(receipt.evidence)
-            _require(step.entry == trace[index - 1].entry and receipt.evidence not in entries | readbacks,
+            _require(step.entry == trace[index - 1].entry and receipt.evidence not in observations,
                      "wrong original or repeated receipt")
-            readbacks.add(receipt.evidence)
+            observations.add(receipt.evidence)
         if index == 0:
             _require(step.old_processes is None and step.drains == (), "pre-stop gap concealed")
             continue
@@ -298,8 +310,15 @@ def rehearse(plan, trace):
             active = start.cohort
             peers = _cohort(active)
             _require(active.selection == (plan.forward.selection if index == 3 else plan.inverse.selection)
-                     and peers.isdisjoint(identities) and active.epoch not in epochs
-                     and start.native_epoch == start.probe_epoch == active.epoch, "stale or unpaired epoch")
+                     and peers.isdisjoint(identities) and active.epoch not in epochs,
+                     "stale or unpaired epoch")
+            for role, frame in (("native", start.native), ("probe", start.probe)):
+                _require(type(frame) is Frame and frame.context == context and frame.subject == role
+                         and frame.invocation == getattr(active, role) and frame.epoch == active.epoch
+                         and frame.inventory_sha256 == inventory_pin, "wrong startup frame")
+                _pin(frame.evidence)
+                _require(frame.evidence not in observations, "reused startup evidence")
+                observations.add(frame.evidence)
             identities.update(peers)
             epochs.add(active.epoch)
             for count in (start.lost, start.pending, start.model_calls, start.writes):

@@ -14,9 +14,14 @@ def make_inventory():
         return f"{number:064x}"
     def issue(number):
         return str(UUID(int=number))
+    groups = (["settling"] * 7 + ["author-admission"] * 2 + ["ordinary-start"] * 5
+              + ["receiving", "canceled-missing-workspace", "opaque"])
+    roles = ("authority", "native", "control", "workspace", "provider", "review")
     reservations = tuple(Reservation(number, issue(number) if number < 17 else UNAVAILABLE,
         pin(number), pin(number + 20), pin(number + 40), pin(number + 60), pin(number + 80),
-        pin(number + 100), pin(number + 120), pin(number + 140), ("authority",)) for number in range(1, 18))
+        pin(number + 100), pin(number + 120), pin(number + 140),
+        roles if number < 17 else ("authority",), "UIF" if number < 17 else "opaque",
+        groups[number - 1], pin(number + 300)) for number in range(1, 18))
     settlements = tuple(SettlementLink(row.issue_id, row.fence_sha256, row.claim_sha256,
         row.journal_sha256, row.replay_sha256, pin(row.ordinal + 160), pin(row.ordinal + 180),
         pin(row.ordinal + 200), row.authority_attempt_sha256)
@@ -46,7 +51,7 @@ class IsolationInventoryTests(unittest.TestCase):
         inventory = make_inventory()
         for change in (dict(attempt=None), dict(attempt=1), dict(error=None),
                        dict(error="historical failure"), dict(occupied=False),
-                       dict(unresolved_outcome="no-start"), dict(task_present=True),
+                       dict(unresolved_outcome="no-start"), dict(active_task=True),
                        dict(timer_present=True), dict(state_name="review"), dict(status="settling")):
             with self.subTest(change=change), self.assertRaises(ValueError):
                 validate_inventory(replace(inventory, failed_hold=replace(inventory.failed_hold, **change)))
@@ -57,6 +62,15 @@ class IsolationInventoryTests(unittest.TestCase):
         bad = replace(inventory.failed_hold, issue_id=first.issue_id, claim_sha256=first.claim_sha256)
         with self.assertRaises(ValueError):
             validate_inventory(replace(inventory, failed_hold=bad))
+
+    def test_class_scope_and_authority_coverage_are_mandatory(self):
+        inventory = make_inventory()
+        first, *others = inventory.reservations
+        for change in (dict(kind="ordinary-start"), dict(project="unrelated"),
+                       dict(boundaries=("destination",)), dict(scope_sha256=None),
+                       dict(boundaries=first.boundaries[1:])):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                validate_inventory(replace(inventory, reservations=(replace(first, **change), *others)))
 
     def test_opaque_claim_kept_and_retries_disjoint(self):
         inventory = make_inventory()

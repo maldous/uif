@@ -165,7 +165,12 @@ receipt is fresh, issue a command or furnish a live checkpoint. The
 scope digest represents the full approved manifest. The hypothetical grant
 is deliberately confined to tests of a future decision. No live manifest,
 authority or usable receipt is available from this exercise. The model
-checks one trace. Enforcing one use across crashes and validating real
+checks one trace. It pins the project scope and custody group of each
+reservation and requires Authority coverage of all 17. Group-specific
+owner lists are minimums. Each enrolled owner still has to enumerate the
+actual sends. Separate Native and Probe frame receipts must bind the
+invocation, shared fresh epoch, action entry, phase, cohort and inventory
+for each startup. Enforcing one use across crashes and validating real
 owner signatures, expiry and coverage remain installer responsibilities.
 
 **Still missing before any stop** are verified real writer barriers and

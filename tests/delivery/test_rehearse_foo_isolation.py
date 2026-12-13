@@ -4,9 +4,10 @@ from hashlib import sha256
 from unittest import TestCase
 
 from test_foo_isolation_inventory import make_inventory
+from tools.delivery.foo_isolation_inventory import inventory_bytes
 from tools.delivery.rehearse_foo_isolation import (
     BOUNDARIES, LANES, PHASES, Artifact, Boundary, Cohort, Context, Drain, Plan, Readback, Resolution,
-    HypotheticalGrant, Start, Step, rehearse,
+    Frame, HypotheticalGrant, Start, Step, rehearse,
 )
 
 
@@ -53,7 +54,10 @@ def trace_for(plan, after, inverse):
         readback = Readback(ctx, "verified", pin(ctx.phase)) if i % 2 else None
         start = None
         if i in (3, 5):
-            start = Start(active, active.epoch, active.epoch, 0, 0, 0, 0, inventory)
+            snapshot = sha256(inventory_bytes(inventory)).hexdigest()
+            native = Frame(ctx, "native", active.native, active.epoch, snapshot, pin(ctx.phase + "-native"))
+            probe = Frame(ctx, "probe", active.probe, active.epoch, snapshot, pin(ctx.phase + "-probe"))
+            start = Start(active, native, probe, 0, 0, 0, 0, inventory)
         steps.append(Step(PHASES[i], plan, ctx.entry, readback,
                           active, inventory, LANES, 0, True, True, True, 0 if i else None,
                           drains if i else (), start))
@@ -171,13 +175,22 @@ class IsolationRehearsalTests(TestCase):
                                dict(plan=replace(self.plan, writer=pin("second writer")))):
                     self.refuse(i, **change)
 
+    def test_frames_must_be_distinct_fresh_and_tied_to_the_inventory(self):
+        for i in (3, 5):
+            s = self.trace[i].start
+            for change in (dict(inventory_sha256=pin("another inventory")), dict(subject="native"),
+                           dict(invocation=s.cohort.native), dict(epoch=pin("old epoch")),
+                           dict(evidence=s.native.evidence), dict(evidence=self.trace[i].readback.evidence),
+                           dict(context=replace(s.probe.context, entry=pin("other entry")))):
+                self.refuse(i, start=replace(s, probe=replace(s.probe, **change)))
+
     def test_no_bare_rollback_or_unpaired_replacement(self):
         for i in (3, 5):
             s = self.trace[i].start
             previous = self.trace[0 if i == 3 else 3].active
             for key in ("lost", "pending", "model_calls", "writes"):
                 self.refuse(i, start=replace(s, **{key: 1}))
-            for key in ("native_epoch", "probe_epoch"):
+            for key in ("native", "probe"):
                 self.refuse(i, start=replace(s, **{key: None}))
             for key in ("native", "probe", "feed", "accounting", "epoch", "selection"):
                 stale = replace(s.cohort, **{key: getattr(previous, key)})

@@ -28,6 +28,9 @@ class Reservation:
     authority_attempt_sha256: str
     # Owner roles whose pending-operation index covers this held outcome.
     boundaries: tuple[str, ...]
+    project: str
+    kind: str
+    scope_sha256: str
 
 
 @dataclass(frozen=True)
@@ -68,7 +71,7 @@ class FailedHold:
     occupied: bool
     unresolved_outcome: object
     state_name: str
-    task_present: bool
+    active_task: bool
     timer_present: bool
 
 
@@ -106,11 +109,28 @@ def validate_inventory(inventory):
     reservations = inventory.reservations
     _require(type(reservations) is tuple and len(reservations) == 17
              and all(type(row) is Reservation for row in reservations), "17 ordered reservations")
+    # These are lower bounds for the incident exercise. The actual owners
+    # have to enumerate additional boundaries and external originals.
+    kinds = {"settling": 7, "author-admission": 2, "ordinary-start": 5,
+             "receiving": 1, "canceled-missing-workspace": 1, "opaque": 1}
+    for kind, count in kinds.items():
+        _require(sum(row.kind == kind for row in reservations) == count, "wrong custody group")
     for ordinal, row in enumerate(reservations, 1):
+        required = {"authority"}
+        if row.kind == "opaque":
+            _require(row.project == "opaque" and row.issue_id is UNAVAILABLE, "unrelated scope")
+        else:
+            _require(row.project == "UIF" and _issue(row.issue_id), "expected UIF identity")
+            required.update(("native", "control", "workspace"))
+            if row.kind != "canceled-missing-workspace":
+                required.add("provider")
+            if row.kind in ("receiving", "settling"):
+                required.add("review")
         _require(type(row.boundaries) is tuple and row.boundaries
                  and all(type(r) is str and r for r in row.boundaries)
+                 and required.issubset(row.boundaries)
                  and len(set(row.boundaries)) == len(row.boundaries), "reservation owner coverage")
-        _require(type(row.ordinal) is int and row.ordinal == ordinal and (row.issue_id is UNAVAILABLE or _issue(row.issue_id))
+        _require(type(row.ordinal) is int and row.ordinal == ordinal and _sha(row.scope_sha256)
                  and all(_sha(value) for value in (row.fence_sha256, row.claim_sha256,
                      row.journal_sha256, row.replay_sha256, row.owner_binding_sha256,
                      row.unknown_outcome_hold_sha256, row.generation_sha256,
@@ -132,7 +152,8 @@ def validate_inventory(inventory):
              "unique settlement links")
     for row in settlements:
         original = by_issue.get(row.issue_id)
-        _require(original is not None and (row.fence_sha256, row.claim_sha256, row.journal_sha256,
+        _require(original is not None and original.kind == "settling"
+                 and (row.fence_sha256, row.claim_sha256, row.journal_sha256,
                  row.replay_sha256) == (original.fence_sha256, original.claim_sha256,
                  original.journal_sha256, original.replay_sha256)
                  and _sha(row.continuation_sha256) and _sha(row.workspace_sha256)
@@ -155,13 +176,14 @@ def validate_inventory(inventory):
              and failed.attempt is UNAVAILABLE and failed.error is UNAVAILABLE
              and failed.session_id is None and failed.status == "failed" and failed.occupied is True
              and failed.state_name == "investigate"
-             and failed.task_present is False and failed.timer_present is False
+             and failed.active_task is False and failed.timer_present is False
              and failed.unresolved_outcome is UNAVAILABLE
              and all(_sha(value) for value in (failed.claim_sha256, failed.workspace_sha256,
                                                 failed.admission_sha256))
              and failed.issue_id not in {row.issue_id for row in retries}, "failed hold unknowns")
     original = by_issue.get(failed.issue_id)
-    _require(original is not None and original.claim_sha256 == failed.claim_sha256, "failed hold claim binding")
+    _require(original is not None and original.kind == "author-admission"
+             and original.claim_sha256 == failed.claim_sha256, "failed hold claim binding")
     _require(failed.issue_id not in {row.issue_id for row in settlements}, "failed hold not settling")
 
     evidence = inventory.historical_evidence
