@@ -23,6 +23,61 @@ from .stokowski_foo_refill import RefillSourceReceipt
 _LIMIT = 8192
 
 
+@contextmanager
+def _owner_lock(root):
+    require(os.geteuid() == 0, "standing_source_publisher_owner")
+    fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        check = root.lstat()
+        active = os.fstat(fd)
+        require((check.st_dev, check.st_ino, check.st_uid) == (active.st_dev, active.st_ino, 0)
+                and not active.st_mode & 0o022, "standing_source_publisher_root")
+        yield fd
+    finally:
+        os.close(fd)
+
+
+def _private_original(journal_root, name):
+    try:
+        with _handoff_directory(journal_root) as fd:
+            raw = _retained_handoff_bytes(fd, name, _LIMIT)
+    except FileNotFoundError:
+        return None
+    value = decode(raw, limit=_LIMIT)
+    require(raw == wire(value), "standing_source_publication_original")
+    return value
+
+
+def _replace_standing_source(fd, selected, previous, journal_root, intent_name, intent,
+                             verify_current, *, recheck=None):
+    """Under the source owner lock, retain the exact intent before replacing the pointer."""
+    record = intent["record"]
+    require(digest(previous) == intent["previous_sha256"] and verify_current() is True
+            and protected_record(selected) == previous, "standing_source_publisher_changed")
+    previous_info = os.stat(selected.name, dir_fd=fd, follow_symlinks=False)
+    require(stat.S_ISREG(previous_info.st_mode) and previous_info.st_uid == 0
+            and previous_info.st_nlink == 1 and not previous_info.st_mode & 0o022,
+            "standing_source_publisher_custody")
+    _retain_handoff_original(journal_root, intent_name, wire(intent), _LIMIT)
+    with NamedTemporaryFile(dir=selected.parent, prefix=".source-", delete=False) as temp:
+        try:
+            temp.write(wire(record))
+            temp.flush()
+            os.fchown(temp.fileno(), previous_info.st_uid, previous_info.st_gid)
+            os.fchmod(temp.fileno(), stat.S_IMODE(previous_info.st_mode))
+            os.fsync(temp.fileno())
+            if recheck is not None:
+                recheck()
+            require(os.stat(selected.name, dir_fd=fd, follow_symlinks=False) == previous_info,
+                    "standing_source_publisher_changed")
+            os.replace(Path(temp.name).name, selected.name, src_dir_fd=fd, dst_dir_fd=fd)
+            os.fsync(fd)
+        finally:
+            Path(temp.name).unlink(missing_ok=True)
+    require(protected_record(selected) == record, "standing_source_publisher_readback")
+
+
 def bind_standing_source_publisher(*, project, authority, source_root, journal_root, verify_current):
     """Return publisher and exact-original reader for the standing-source owner.
 
@@ -36,30 +91,6 @@ def bind_standing_source_publisher(*, project, authority, source_root, journal_r
             "standing_source_publisher_binding")
     root = _root(source_root)
     selected = root / (project + ".json")
-
-    @contextmanager
-    def owner_lock():
-        require(os.geteuid() == 0, "standing_source_publisher_owner")
-        fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
-        try:
-            fcntl.flock(fd, fcntl.LOCK_EX)
-            check = root.lstat()
-            active = os.fstat(fd)
-            require((check.st_dev, check.st_ino, check.st_uid) == (active.st_dev, active.st_ino, 0)
-                    and not active.st_mode & 0o022, "standing_source_publisher_root")
-            yield fd
-        finally:
-            os.close(fd)
-
-    def private_original(name):
-        try:
-            with _handoff_directory(journal_root) as fd:
-                raw = _retained_handoff_bytes(fd, name, _LIMIT)
-        except FileNotFoundError:
-            return None
-        value = decode(raw, limit=_LIMIT)
-        require(raw == wire(value), "standing_source_publication_original")
-        return value
 
     def document(receipt):
         require(type(receipt) is RefillSourceReceipt, "standing_source_publication_receipt")
@@ -76,12 +107,12 @@ def bind_standing_source_publisher(*, project, authority, source_root, journal_r
 
     def observe(operation):
         operation = pinned_sha(operation)
-        with owner_lock() as fd:
-            intent = private_original(operation + ".publish-intent")
+        with _owner_lock(root) as fd:
+            intent = _private_original(journal_root, operation + ".publish-intent")
             if intent is None:
                 return None
             expected = intent["record"]
-            receipt = private_original(operation + ".published")
+            receipt = _private_original(journal_root, operation + ".published")
             if receipt is None:
                 if protected_record(selected) != expected:
                     return None
@@ -96,13 +127,13 @@ def bind_standing_source_publisher(*, project, authority, source_root, journal_r
                 and approved.current_develop == receipt.source.base, "standing_source_publisher_approval")
         pinned_sha(approved.bundle_sha256)
         operation = receipt.operation
-        with owner_lock() as fd:
+        with _owner_lock(root) as fd:
             previous = protected_record(selected)
             parse_standing_source(previous, project, authority)
             expected = pinned_sha(expected_predecessor)
             intent = {"record": record, "previous_sha256": expected}
-            observed = private_original(operation + ".publish-intent")
-            published = private_original(operation + ".published")
+            observed = _private_original(journal_root, operation + ".publish-intent")
+            published = _private_original(journal_root, operation + ".published")
             if published is not None:
                 require(observed == intent and published == record,
                         "standing_source_publication_original")
@@ -115,27 +146,8 @@ def bind_standing_source_publisher(*, project, authority, source_root, journal_r
                 # The selected pointer is our only effect. An unchanged exact
                 # predecessor and absent receipt under the sole writer's lock
                 # prove this original has not replaced it.
-            require(digest(previous) == expected and verify_current(approved) is True
-                    and protected_record(selected) == previous, "standing_source_publisher_changed")
-            previous_info = os.stat(selected.name, dir_fd=fd, follow_symlinks=False)
-            require(stat.S_ISREG(previous_info.st_mode) and previous_info.st_uid == 0
-                    and previous_info.st_nlink == 1 and not previous_info.st_mode & 0o022,
-                    "standing_source_publisher_custody")
-            _retain_handoff_original(journal_root, operation + ".publish-intent", wire(intent), _LIMIT)
-            with NamedTemporaryFile(dir=root, prefix=".source-", delete=False) as temp:
-                try:
-                    temp.write(wire(record))
-                    temp.flush()
-                    os.fchown(temp.fileno(), previous_info.st_uid, previous_info.st_gid)
-                    os.fchmod(temp.fileno(), stat.S_IMODE(previous_info.st_mode))
-                    os.fsync(temp.fileno())
-                    require(os.stat(selected.name, dir_fd=fd, follow_symlinks=False) == previous_info,
-                            "standing_source_publisher_changed")
-                    os.replace(Path(temp.name).name, selected.name, src_dir_fd=fd, dst_dir_fd=fd)
-                    os.fsync(fd)
-                finally:
-                    Path(temp.name).unlink(missing_ok=True)
-            require(protected_record(selected) == record, "standing_source_publisher_readback")
+            _replace_standing_source(fd, selected, previous, journal_root,
+                operation + ".publish-intent", intent, lambda: verify_current(approved))
             return complete(operation, record)
 
     return publish, observe

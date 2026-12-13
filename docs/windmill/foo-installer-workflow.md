@@ -406,6 +406,11 @@ use the final TAR digest as the input to its own rendered owner member.
      Bind the guarded preparation and authenticated same-original observer
      beneath the existing enrolled reviewer. Profile readback is not
      observer readback or an evaluation verdict.
+   - SOURCE: if the one-time first-source original has already committed but
+     no normal publication has released, follow the
+     [standing-source maintenance procedure](../operations/standing-source-maintenance.md).
+     A generic carrier, historical approval, merge, or raw protected-file
+     replacement cannot substitute for the enrolled SOURCE action.
 3. **Record and verify.** Put the role, approved candidate and scope,
    protected callable locator, module/configuration fingerprints, original
    ID and terminal and independent readback receipt references into the

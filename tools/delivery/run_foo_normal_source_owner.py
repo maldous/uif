@@ -14,7 +14,9 @@ from uif.effect_authority import SourcePin, pinned_sha
 from uif.handoff_store import Hold, digest, require, wire
 from uif.stokowski_cloudflare.ordinary_native_evidence_transport import bind_native_publisher_source_client
 from uif.stokowski_cloudflare.ordinary_owner_transport import _read_deadline
-from uif.stokowski_cloudflare.ordinary_standing_source import SourceAuthority, parse_standing_source
+from uif.stokowski_cloudflare.ordinary_standing_source import (
+    INITIAL_SCHEMA, MAINTENANCE_SCHEMA, SourceAuthority, parse_standing_source,
+)
 from uif.stokowski_cloudflare.remote_authority import protected_record
 from uif.stokowski_foo_admission_publication_transport import bind_control_systemd_identity
 from uif.stokowski_foo_checkout_refresh_approval import bind_foo_checkout_refresh_approval
@@ -138,7 +140,7 @@ def bind_initial_standing_queue(*, source_root, journal_root, event_root,
         row = protected_record(source_root / 'UIF.json')
         if (any(re.fullmatch(r'[a-f0-9]{64}\.(notice|delivered)', name)
                 for name in os.listdir(event_root))
-                or row.get('schema') != 'uif.ordinary-standing-source/1'
+                or row.get('schema') not in (INITIAL_SCHEMA, MAINTENANCE_SCHEMA)
                 or any(name.endswith(('.publish-intent', '.published'))
                        for name in os.listdir(journal_root))):
             return None
@@ -165,7 +167,9 @@ def bind_initial_standing_queue(*, source_root, journal_root, event_root,
         source = parse_standing_source(row, 'UIF', SourceAuthority('maldous/uif'))
         current = await select_standing_source('UIF')
         require(type(current) is CurrentOrdinarySource and current.source == source
-                and current.current_develop == source.base, 'foo_initial_queue_current')
+                and current.current_develop == source.base
+                and (row['schema'] != MAINTENANCE_SCHEMA or current.bundle_sha256 == row['bundle_sha256']),
+                'foo_initial_queue_current')
 
         def verify():
             require(snapshot() == row, 'foo_initial_queue_changed')
@@ -295,6 +299,58 @@ def bind_service(config, profile, pin, *, metadata=None, retirement=None):
     return endpoint, owner, receive, site, paths[3]
 
 
+def bind_configured_maintenance(*, config, profile, profile_sha256, enrollment_path,
+                                enrollment_sha256, verify_owner_configuration,
+                                observe_native, project, authority):
+    """Fix both the action and its approval at the existing owner entrypoint."""
+    from uif.stokowski_foo_source_maintenance import bind_source_maintenance
+
+    pin = pinned_sha(enrollment_sha256)
+    enrollment = protected_record(enrollment_path)
+    require(type(enrollment) is dict and set(enrollment) == {
+            "schema", "profile_sha256", "installation_sha256", "release_sha256",
+            "project", "repository", "action", "approval_path", "approval_sha256", "journal_root"}
+            and enrollment["schema"] == "uif.foo-source-maintenance-enrollment/1"
+            and digest(enrollment) == pin
+            and (enrollment["profile_sha256"], enrollment["installation_sha256"],
+                 enrollment["release_sha256"], enrollment["project"], enrollment["repository"])
+                == (pinned_sha(profile_sha256), config.installation_sha256,
+                    config.release_sha256, project, authority.repository)
+            and enrollment["action"] in {"verify", "apply"},
+            "foo_source_maintenance_enrollment")
+    journal = Path(enrollment["journal_root"])
+    approval = Path(enrollment["approval_path"])
+    roots = [Path(profile[k]) for k in ("source_root", "publication_journal",
+             "refresh_journal", "approval_root")]
+    require(enrollment_path.is_absolute() and ".." not in enrollment_path.parts
+            and all(not enrollment_path.is_relative_to(root) for root in roots + [journal])
+            and all(not journal.is_relative_to(root) and not root.is_relative_to(journal)
+                    for root in roots)
+            and not approval.is_relative_to(journal),
+            "foo_source_maintenance_enrollment_paths")
+
+    def verify_binding():
+        require(digest(profile) == profile_sha256
+                and protected_record(enrollment_path) == enrollment
+                and verify_owner_configuration() is not False,
+                "foo_source_maintenance_enrollment_changed")
+
+    verify_binding()
+    verify, apply = bind_source_maintenance(project=project, authority=authority,
+        installation=config.installation_sha256, release=config.release_sha256,
+        source_root=roots[0], publication_journal=roots[1], maintenance_journal=journal,
+        approval_path=approval, approval_sha256=enrollment["approval_sha256"],
+        verify_configuration=verify_binding, observe_source=observe_native)
+
+    def run():
+        current = verify()
+        if enrollment["action"] == "verify":
+            return current
+        return apply()
+
+    return run
+
+
 def main():
     parser = argparse.ArgumentParser()
     for argument in ("configuration","profile"):
@@ -304,6 +360,8 @@ def main():
     parser.add_argument("--metadata-sha256")
     parser.add_argument("--retirement-enrollment", type=Path)
     parser.add_argument("--retirement-enrollment-sha256")
+    parser.add_argument("--maintenance-enrollment", type=Path)
+    parser.add_argument("--maintenance-enrollment-sha256")
     parser.add_argument("--process-listener", action="store_true")
     parser.add_argument("--check",action="store_true")
     args=parser.parse_args()
@@ -329,6 +387,25 @@ def main():
                     "foo_source_metadata_changed")
         verify()
         endpoint,owner,receive,site,events=bind_service(config,profile,args.profile_sha256,metadata=(row,verify),retirement=retirement)
+    maintenance = None
+    require((args.maintenance_enrollment is None) == (args.maintenance_enrollment_sha256 is None),
+            "foo_source_maintenance_enrollment_pin")
+    if args.maintenance_enrollment is not None:
+        def verify_maintenance_owner():
+            require(protected_record(args.profile) == profile
+                    and read_foo_normal_owner_configuration(args.configuration, args.configuration_sha256) == config,
+                    "foo_source_maintenance_configuration")
+            if not args.check:
+                require(os.getresuid() == (0, 0, 0) and owner().pid == os.getpid(),
+                        "foo_source_service_owner")
+
+        maintenance = bind_configured_maintenance(config=config, profile=profile,
+            profile_sha256=args.profile_sha256, enrollment_path=args.maintenance_enrollment,
+            enrollment_sha256=args.maintenance_enrollment_sha256,
+            verify_owner_configuration=verify_maintenance_owner,
+            observe_native=bind_native_publisher_source_client(
+                endpoint=config.native_workspace_endpoint, release_sha256=config.release_sha256),
+            project="UIF", authority=SourceAuthority("maldous/uif"))
     if args.check:
         print(json.dumps({"status":"source-owner-configured","effects":False}))
         return
@@ -378,6 +455,13 @@ def main():
                 and server.getsockname()==str(endpoint)
                 and server.getsockopt(socket.SOL_SOCKET,socket.SO_ACCEPTCONN),
                 "foo_source_service_inherited_socket")
+        if maintenance is not None:
+            try:
+                print(json.dumps(maintenance(), sort_keys=True), flush=True)
+            except (Hold, OSError, ValueError, KeyError, TypeError, TimeoutError) as error:
+                # An optional maintenance original cannot disable the normal owner.
+                print(json.dumps({"status": "source-maintenance-held",
+                                  "error_type": type(error).__name__}), flush=True)
         asyncio.run(run(server))
 
 
