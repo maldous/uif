@@ -1,6 +1,7 @@
 import base64
 from http.client import HTTPResponse
 from io import StringIO
+from itertools import product
 import json
 import os
 from pathlib import Path
@@ -52,6 +53,37 @@ class NormalReceiverSelectionTest(TestCase):
         server.caller_uid = 983
         server.normal_delivery_bound = False
         self.assertFalse(eligible(server, route, packet))
+
+    def test_stopped_author_receiver_permutations(self):
+        read = '/v1/ordinary/delivery/stopped-author/read'
+        attest = '/v1/ordinary/delivery/stopped-author/attest'
+        expected = {path: self.receiver['settlement_wire']({'fixture': path}) for path in (read, attest)}
+        eligible = self.receiver['stopped_author_packet']
+        def legacy(session, path):
+            return expected.get(path) if session == 'control' else None
+        def pinned(session, path, raw):
+            return session == 'control' and raw == expected.get(path)
+        outcomes = []
+        for uid, session, selected, mounts, route, variant in product(
+                (983, 1000), ('control', 'foreign'), (True, False),
+                ('none', 'legacy', 'digest', 'both'), (read, attest, '/v1/release'),
+                ('exact', 'alternate', 'noncanonical')):
+            canonical = expected.get(route, expected[read])
+            payload = {'exact': canonical, 'alternate': expected[attest if route == read else read],
+                       'noncanonical': canonical + b' '}[variant]
+            server = SimpleNamespace(caller_uid=uid, role_session=session, normal_delivery_bound=selected)
+            if mounts in ('legacy', 'both'):
+                server.stopped_author_mount = legacy
+            if mounts in ('digest', 'both'):
+                server.stopped_author_digest_mount = pinned
+            allowed = eligible(server, route, payload)
+            with self.subTest(uid=uid, session=session, selected=selected, mounts=mounts,
+                              route=route, variant=variant):
+                self.assertEqual(allowed, uid == 983 and session == 'control' and selected
+                                 and mounts in ('legacy', 'digest') and route in expected and variant == 'exact')
+            outcomes.append(allowed)
+        self.assertEqual(len(outcomes), 288)
+        self.assertEqual(sum(outcomes), 4)
 
     def test_stopped_author_read_over_unix_socket(self):
         self._check_stopped_author_route('/v1/ordinary/delivery/stopped-author/read')
