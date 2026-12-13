@@ -5,6 +5,7 @@ from unittest.mock import patch
 
 from tools.delivery.run_foo_install_owner import bind_coupled_owner
 from uif.handoff_store import Hold
+from uif.stokowski_foo_held_installer import SuccessorControl
 
 
 class CoupledEntryTests(TestCase):
@@ -13,6 +14,7 @@ class CoupledEntryTests(TestCase):
             review_path='/stage/review', review_sha256='b'*64,
             installer_enrollment_path='/owner/enrollment', installer_enrollment_sha256='c'*64,
             effective_plan_path='/owner/plan', effective_plan_sha256='d'*64, authority={},
+            successor_control=SuccessorControl('1'*64, *(lambda: None for _ in range(5))),
             intent=SimpleNamespace(installation_sha256='e'*64), verify_installer_exclusion=lambda: True)
         self.ports = {}
         for module, names in {
@@ -24,6 +26,12 @@ class CoupledEntryTests(TestCase):
         }.items():
             for name in names:
                 self.ports[name] = self.enterContext(patch('uif.stokowski_foo_' + module + '.' + name))
+
+    def test_production_enrollment_requires_control_before_binding_effects(self):
+        with self.assertRaisesRegex(Hold, 'isolation_control'):
+            bind_coupled_owner(**dict(self.args, successor_control=None))
+        for port in self.ports.values():
+            port.assert_not_called()
 
     def test_enrolled_production_ports(self):
         owner = bind_coupled_owner(**self.args)

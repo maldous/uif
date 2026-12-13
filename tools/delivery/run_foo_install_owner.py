@@ -27,6 +27,9 @@ def bind_coupled_owner(*, manifest_path, review_path, review_sha256, installer_e
     from uif.stokowski_foo_isolation_review import bind_foo_isolation_review
     from uif.stokowski_foo_isolation_effective import bind_foo_isolation_effective_observer
 
+    from uif.stokowski_foo_held_installer import SuccessorControl
+    require(type(bindings.get('successor_control')) is SuccessorControl,
+            'foo_install_isolation_control')
     require(len({Path(path) for path in (manifest_path, review_path, installer_enrollment_path,
                                       effective_plan_path)}) == 4
             and not {'verify_enrolled_review', 'observe_effective', 'artifacts',
