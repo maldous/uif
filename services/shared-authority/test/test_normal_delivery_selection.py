@@ -1,4 +1,5 @@
 import base64
+from hashlib import sha256
 from http.client import HTTPResponse
 from io import StringIO
 from itertools import product
@@ -9,6 +10,7 @@ import runpy
 import socket
 import sys
 import threading
+from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from unittest import TestCase
 from unittest.mock import Mock, patch
@@ -91,7 +93,13 @@ class NormalReceiverSelectionTest(TestCase):
     def test_stopped_author_attest_over_unix_socket(self):
         self._check_stopped_author_route('/v1/ordinary/delivery/stopped-author/attest')
 
-    def _check_stopped_author_route(self, route):
+    def test_enrolled_stopped_author_read_over_unix_socket(self):
+        self._check_stopped_author_route('/v1/ordinary/delivery/stopped-author/read', enrolled=True)
+
+    def test_enrolled_stopped_author_attest_over_unix_socket(self):
+        self._check_stopped_author_route('/v1/ordinary/delivery/stopped-author/attest', enrolled=True)
+
+    def _check_stopped_author_route(self, route, *, enrolled=False):
         handler = self.receiver['Handler']
         wire = self.receiver['settlement_wire']
         # Supply the Control role without switching UIDs. Handler reads the real socket PID.
@@ -124,7 +132,31 @@ class NormalReceiverSelectionTest(TestCase):
 
         packet = wire({'fixture': 'owner-pinned'})
         self.assertEqual(post(packet), (503, {'error': 'candidate_paused'}))
-        server.stopped_author_digest_mount = lambda session, action, raw: (session, action, raw) == ('control-session', route, packet)
+        if enrolled:
+            root = Path(self.enterContext(TemporaryDirectory()))
+            path = root / 'stopped-author-enrollment.json'
+            doc = {'schema': 'uif.foo-stopped-author-enrollment/1',
+                   'binding': {'control_session': 'control-session'}, 'evidence': {},
+                   'read_sha256': sha256(packet).hexdigest() if route.endswith('/read') else '0' * 64,
+                   'attest_sha256': sha256(packet).hexdigest() if route.endswith('/attest') else '0' * 64}
+            path.write_bytes(wire(doc))
+            path.chmod(0o400)
+            meta = path.stat()
+            real_fstat = os.fstat
+            def fixture_fstat(fd):
+                info = real_fstat(fd)
+                if (info.st_dev, info.st_ino) != (meta.st_dev, meta.st_ino):
+                    return info
+                return SimpleNamespace(st_uid=0, **{key: getattr(info, key) for key in
+                    ('st_dev', 'st_ino', 'st_gid', 'st_mode', 'st_nlink', 'st_size', 'st_ctime_ns', 'st_mtime_ns')})
+            self.enterContext(patch.object(os, 'fstat', side_effect=fixture_fstat))
+            loader = self.receiver['stopped_author_enrollment']
+            with self.assertRaisesRegex(ValueError, 'enrollment digest'):
+                loader(root, 'f' * 64)
+            server.stopped_author_digest_mount = loader(root, sha256(wire(doc)).hexdigest())
+        else:
+            server.stopped_author_mount = lambda session, action: (
+                packet if (session, action) == ('control-session', route) else None)
         self.assertEqual(post(wire({'fixture': 'changed'})), (403, {'error': 'stopped_author_unbound'}))
         service_pid.assert_not_called()
 
