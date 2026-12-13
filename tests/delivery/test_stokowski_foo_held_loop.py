@@ -93,6 +93,7 @@ class HeldLoopTests(unittest.TestCase):
         self.assertTrue(ready.wait(2))
         activity, checkpoint, retries = self.bridge.read()
         self.assertEqual((activity.active_workers, activity.active_writes), (0, 0))
+        self.assertRegex(activity.settlements_sha256, r'^[a-f0-9]{64}$')
         self.assertEqual(checkpoint.row['issue_id'], self.issue)
         self.assertEqual(retries, (dict(issue_id='5d77dd5b-3953-471f-aecc-a0ba78deeef1',
             issue_identifier='UIF-3', attempt=2, error='paused', status=None,
@@ -116,3 +117,24 @@ class HeldLoopTests(unittest.TestCase):
         self.uif.claimed.add('5d77dd5b-3953-471f-aecc-a0ba78deeef1')
         with self.assertRaisesRegex(Hold, 'loop_retries'):
             self.bridge._retry_rows(self.uif)
+
+    def test_settlement_digest_survives_cold_replacement_and_rejects_drift(self):
+        before, objects = self.bridge._settled_rows(self.manager)
+        prior = self.uif.running['00000000-0000-4000-8000-000000000001']
+        replacement = RunAttempt(issue_id=prior.issue_id, issue_identifier=prior.issue_identifier,
+            attempt=prior.attempt, state_name=prior.state_name, status='settling',
+            session_id=prior.session_id, error=prior.error)
+        self.uif.running[prior.issue_id] = replacement
+        after, replacement_objects = self.bridge._settled_rows(self.manager)
+        self.assertEqual(digest(list(before)), digest(list(after)))
+        self.assertNotEqual(objects, replacement_objects)
+        replacement.state_name = 'changed'
+        changed, _ = self.bridge._settled_rows(self.manager)
+        self.assertNotEqual(digest(list(after)), digest(list(changed)))
+
+    def test_duplicate_settlement_identifier_refuses(self):
+        duplicate = RunAttempt(issue_id='00000000-0000-4000-8000-000000000002',
+            issue_identifier='UIF-1', status='settling')
+        self.uif.running[duplicate.issue_id] = duplicate
+        with self.assertRaisesRegex(Hold, 'loop_settlements'):
+            self.bridge._settled_rows(self.manager)

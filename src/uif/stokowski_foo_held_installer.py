@@ -18,6 +18,7 @@ from .stokowski_cloudflare.native_composition import (
     _handoff_directory, _publish_private_original, _retained_handoff_bytes,
 )
 from .stokowski_foo_held_authority_readback import bind_foo_held_authority_readback
+from .stokowski_foo_held_capture import HeldCapture
 from .stokowski_foo_held_startup import HeldStartupOwners
 from .stokowski_foo_held_journal_owners import bind_foo_held_journal_owners
 from .stokowski_foo_held_cutover import (
@@ -40,7 +41,7 @@ def bind_foo_held_installer(*, intent, expected_projects, operation_directory,
                             verify_installer_exclusion, verify_artifacts,
                             observe_installer_original, quiesce_effects, switch, restore, clock=time,
                             journal_owners_path=None, journal_owners_sha256=None,
-                            journal_owner_readers=None, startup_owners=None, activity_bindings=None):
+                            journal_owner_readers=None, held_capture=None, activity_bindings=None):
     """Bind one reviewed operation under the existing global exclusion.
 
     verify_artifacts checks the selected direction's effective files, manifest
@@ -79,9 +80,12 @@ def bind_foo_held_installer(*, intent, expected_projects, operation_directory,
             'foo_held_installer_journal_binding')
     require(type(intent) is not HeldOverlayIntent or has_owner_binding,
             'foo_held_installer_overlay_journal_owners')
-    require((type(intent) is HeldOverlayIntent and type(startup_owners) is HeldStartupOwners)
-            or (type(intent) is HeldCutoverIntent and startup_owners is None),
+    require((type(intent) is HeldOverlayIntent and type(held_capture) is HeldCapture
+             and held_capture.operation_directory == operation_directory
+             and type(held_capture.owners) is HeldStartupOwners)
+            or (type(intent) is HeldCutoverIntent and held_capture is None),
             'foo_held_installer_startup_owners')
+    startup_owners = held_capture.owners if held_capture else None
     if read_journal_inventory is None:
         require(isinstance(journal_owners_path, Path) and type(journal_owners_sha256) is str
                 and type(journal_owner_readers) is tuple and journal_owner_readers,
@@ -119,10 +123,23 @@ def bind_foo_held_installer(*, intent, expected_projects, operation_directory,
                 and wire(protected_record(operation_directory / 'intent.json')) == wire(original),
                 'foo_held_installer_exclusion')
 
+    def capture_pin():
+        receipt = held_capture.reconcile()
+        require(receipt.activity.invocation == intent.predecessor_invocation
+                and receipt.activity.release_sha256 == intent.predecessor_release_sha256
+                and receipt.activity.installation_sha256 == intent.installation_sha256
+                and receipt.activity.paused_projects == expected_projects,
+                'foo_held_installer_capture')
+        return digest(dict(checkpoint_sha256=startup_owners.checkpoint_sha256,
+                           receipt=asdict(receipt)))
+
     def marker(direction, epoch, baseline):
-        return dict(schema='uif.foo-coupled-held-intent/1', direction=direction,
+        value = dict(schema='uif.foo-coupled-held-intent/1', direction=direction,
                     manifest_sha256=manifest, intent=asdict(intent), original_sha256=digest(original),
                     accounting_epoch=pinned_sha(epoch), accounting_baseline=pinned_sha(baseline))
+        if held_capture is not None:
+            value['capture_sha256'] = capture_pin()
+        return value
 
     def entry(fd, direction):
         excluded()
@@ -166,7 +183,9 @@ def bind_foo_held_installer(*, intent, expected_projects, operation_directory,
         check_state = (restored if rollback else after) if entered else (undo if rollback else before)
         row = check_state(intent)
         if startup_owners is not None:
+            pin = capture_pin()
             startup_owners.check(intent, row, verify_installer_exclusion)
+            require(capture_pin() == pin, 'foo_held_installer_capture_changed')
         require(row.accounting_epoch is not None and all(
             row.accounting_epoch != record['accounting_epoch'] for record in (prior, replacement) if record),
                 'foo_held_installer_epoch')
@@ -197,7 +216,8 @@ def bind_foo_held_installer(*, intent, expected_projects, operation_directory,
                 # The bytes are fsynced but still private. A pre-effect
                 # refusal here must not poison the original as entered.
                 current = check(fd, rollback, entered=False)
-                require(fenced() is True and current.accounting_epoch == previous.accounting_epoch
+                require(record == marker(direction, previous.accounting_epoch, previous.accounting_baseline)
+                        and fenced() is True and current.accounting_epoch == previous.accounting_epoch
                         and current.accounting_baseline == previous.accounting_baseline,
                         'foo_held_installer_coverage_changed')
 

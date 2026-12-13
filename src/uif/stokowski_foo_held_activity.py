@@ -30,8 +30,11 @@ class NativeHeldActivity:
     native: ControlProcessIdentity
     retained_projection_sha256: str | None = None
     capture_sha256: str | None = None
+    settlements_sha256: str | None = None
 
     def __post_init__(self):
+        if self.settlements_sha256 is not None:
+            pinned_sha(self.settlements_sha256)
         if self.capture_sha256 is not None:
             pinned_sha(self.capture_sha256)
         if self.retained_projection_sha256 is not None:
@@ -114,7 +117,7 @@ def bind_foo_held_activity_readback(*, installation_sha256, release_sha256,
                             sample.native.invocation, sample.observed_at,
                             sample.paused_projects, sample.active_workers,
                             sample.active_writes, (), epoch, baseline, calls, effects,
-                            sample.retained_projection_sha256)
+                            sample.retained_projection_sha256, sample.settlements_sha256)
 
     return observe
 

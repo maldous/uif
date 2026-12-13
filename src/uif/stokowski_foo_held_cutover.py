@@ -42,10 +42,13 @@ class HeldReadback:
     epoch_model_calls: int | None = None
     epoch_live_effects: int | None = None
     retained_projection_sha256: str | None = None
+    settlements_sha256: str | None = None
 
     def __post_init__(self):
         pinned_sha(self.installation_sha256)
         pinned_sha(self.release_sha256)
+        if self.settlements_sha256 is not None:
+            pinned_sha(self.settlements_sha256)
         if self.retained_projection_sha256 is not None:
             pinned_sha(self.retained_projection_sha256)
         totals = (self.epoch_model_calls, self.epoch_live_effects)

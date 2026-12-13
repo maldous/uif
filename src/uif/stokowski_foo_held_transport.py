@@ -232,7 +232,8 @@ def bind_installer_held_read(binding):
         require(activity.invocation == selected.invocation
                 and activity.installation_sha256 == binding.row['installation_sha256']
                 and activity.release_sha256 == binding.row['release_sha256']
-                and activity.accounting_epoch is not None and 0 <= time()-activity.observed_at <= 5
+                and activity.accounting_epoch is not None and activity.settlements_sha256 is not None
+                and 0 <= time()-activity.observed_at <= 5
                 and 'UIF' in activity.paused_projects and activity.active_workers == activity.active_writes == 0
                 and binding.verify() is True, 'foo_held_installer_read_changed')
         return HeldObservation(activity, failed, retries)
@@ -269,6 +270,7 @@ def bind_measured_held_activity(*, intent, startup_owners, bindings):
         observed = readers[before]()
         require(digest([observed.failed.row]) == original['failed_sha256']
                 and digest(observed.retrying) == original['retrying_sha256']
+                and observed.activity.settlements_sha256 == original['settlements_sha256']
                 and digest(protected_record(selection)) == before
                 and digest(protected_record(startup_owners.checkpoint_path)) == startup_owners.checkpoint_sha256,
                 'foo_held_measured_original')

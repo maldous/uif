@@ -362,15 +362,24 @@ class HeldInstallerTests(TestCase):
             status='failed', session_id=None, attempt=None, error=None, **pins))
         retrying = [dict(issue_id='04c15ed4-5893-4561-a2f0-61970af302dd', issue_identifier='UIF-2',
                          attempt=1, session_id=None, state_name=None, status=None, error='paused')]
-        record = dict(schema='uif.foo-held-startup-checkpoint/1', operation_sha256=self.intent.operation_sha256,
+        self.current = replace(self.current, settlements_sha256=digest([]))
+        record = dict(schema='uif.foo-held-startup-checkpoint/2', settlements=[],
+                      settlement_originals=[], settlements_sha256=digest([]), operation_sha256=self.intent.operation_sha256,
                       native_unit='native.service', native_uid=1000, installer_unit='installer.service',
                       socket='/fixture/installer.sock', project='UIF', failed_sha256=digest([capture.row]),
                       retrying_sha256=digest(sorted(retrying, key=lambda row: row['issue_id'])),
                       predecessor_invocation=self.intent.predecessor_invocation)
-        binding['startup_owners'] = HeldStartupOwners(self.root/'checkpoint', digest(record),
+        from uif.stokowski_foo_held_capture import HeldCapture
+        from uif.stokowski_foo_held_transport import HeldObservation
+        owners = HeldStartupOwners(self.root/'checkpoint', digest(record),
             lambda invocation: (capture,) if invocation == record['predecessor_invocation'] else (),
             lambda key: dict(pins) if key == capture.row['issue_id'] else {})
+        receipt = HeldObservation(self.current, capture, tuple(retrying))
+        binding['held_capture'] = HeldCapture(self.fail, owners, lambda: receipt, self.operation)
         with patch('uif.stokowski_foo_held_startup.protected_record', return_value=record):
+            with self.assertRaisesRegex(Hold, 'installer_startup_owners'):
+                self.bind(**(binding | dict(held_capture=replace(binding['held_capture'],
+                    operation_directory=self.root/'unrelated'))))
             pins['claim_sha256'] = '0'*64
             with self.assertRaisesRegex(Hold, 'checkpoint_custody_changed'):
                 self.bind(**binding).apply()
@@ -387,10 +396,23 @@ class HeldInstallerTests(TestCase):
             self.current = replace(self.current, retained_projection_sha256=digest(dict(
                 operation_sha256=self.intent.operation_sha256, invocation=self.current.invocation,
                 project='UIF', failed_sha256=self.projected, retrying_sha256=self.retries_projected)))
+            self.current = replace(self.current, settlements_sha256='f'*64)
+            with self.assertRaisesRegex(Hold, 'startup_settlements'):
+                self.bind(**binding).reconcile_apply()
+            self.current = replace(self.current, settlements_sha256=digest([]))
             self.bind(**binding).reconcile_apply()
             self.lost = True
             with self.assertRaises(TimeoutError):
                 self.bind(**binding).rollback()
+            good_receipt = receipt
+            receipt = replace(receipt, activity=replace(receipt.activity, observed_at=99))
+            with self.assertRaisesRegex(Hold, 'installer_intent'):
+                self.bind(**binding).reconcile_rollback()
+            receipt = good_receipt
+            self.current = replace(self.current, settlements_sha256=None)
+            with self.assertRaisesRegex(Hold, 'startup_settlements'):
+                self.bind(**binding).reconcile_rollback()
+            self.current = replace(self.current, settlements_sha256=digest([]))
             self.assertEqual(self.bind(**binding).reconcile_rollback().release_sha256, inverse)
             with self.assertRaisesRegex(Hold, 'installer_replay'):
                 self.bind(**binding).rollback()

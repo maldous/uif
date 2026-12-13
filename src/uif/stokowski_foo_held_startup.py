@@ -29,9 +29,10 @@ def _binding(path, pin):
     record = protected_record(path)
     require(type(record) is dict and set(record) == {
         'schema', 'operation_sha256', 'native_unit', 'native_uid', 'installer_unit',
-        'socket', 'project', 'failed_sha256', 'retrying_sha256', 'predecessor_invocation'}
+        'socket', 'project', 'failed_sha256', 'retrying_sha256', 'settlements_sha256',
+        'settlements', 'settlement_originals', 'predecessor_invocation'}
         and digest(record) == pinned_sha(pin)
-        and record['schema'] == 'uif.foo-held-startup-checkpoint/1'
+        and record['schema'] == 'uif.foo-held-startup-checkpoint/2'
         and type(record['native_uid']) is int and record['native_uid'] > 0
         and record['installer_unit'] != record['native_unit']
         and record['project'] == 'UIF'
@@ -44,6 +45,9 @@ def _binding(path, pin):
     pinned_sha(record['operation_sha256'])
     pinned_sha(record['failed_sha256'])
     pinned_sha(record['retrying_sha256'])
+    require(type(record['settlements']) is list and type(record['settlement_originals']) is list
+            and digest(record['settlements']) == pinned_sha(record['settlements_sha256']),
+            'foo_held_startup_settlements')
     installer = bind_control_systemd_identity(record['installer_unit'])
     native = bind_control_systemd_identity(record['native_unit'])
 
@@ -75,6 +79,10 @@ class HeldStartupOwners:
         require(record['operation_sha256'] == intent.operation_sha256
                 and record['predecessor_invocation'] == intent.predecessor_invocation
                 and record['project'] in state.paused_projects, 'foo_held_startup_operation')
+        require(state.settlements_sha256 == record['settlements_sha256'],
+                'foo_held_startup_settlements')
+        from .stokowski_foo_held_settlements import verify_settlements
+        verify_settlements(record['settlements'], record['settlement_originals'], state.reservations)
         captures = _originals(record, self.read_captures, self.read_custody, verify_exclusion)
         if state.invocation != intent.predecessor_invocation:
             expected = digest(dict(operation_sha256=intent.operation_sha256, invocation=state.invocation,
@@ -85,6 +93,8 @@ class HeldStartupOwners:
         for capture in captures:
             row = capture.row
             matched = by_fence.get(row['fence_sha256'])
+            require(all(item['issue_id'] != row['issue_id'] and item['fence_sha256'] != row['fence_sha256']
+                        for item in record['settlement_originals']), 'foo_held_startup_overlap')
             require(matched is not None and matched.claim_sha256 == row['claim_sha256']
                     and matched.journals_sha256 == row['journal_sha256']
                     and matched.replay_fence_sha256 == row['replay_fence_sha256'],

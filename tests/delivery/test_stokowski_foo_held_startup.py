@@ -33,7 +33,8 @@ class HeldStartupTests(TestCase):
                           attempt=1, session_id=None, state_name=None, status=None, error='paused')
         self.original = HeldNativeFailedCheckpoint(dict(self.row))
         self.operation = 'a'*64
-        self.refdoc = dict(schema='uif.foo-held-startup-checkpoint/1', operation_sha256=self.operation,
+        self.refdoc = dict(schema='uif.foo-held-startup-checkpoint/2', settlements=[],
+                           settlement_originals=[], settlements_sha256=digest([]), operation_sha256=self.operation,
                            native_unit='native.service', native_uid=1000, installer_unit='installer.service',
                            socket=str(self.root/'reader.sock'), project='UIF',
                            failed_sha256=digest([self.row]), retrying_sha256=digest([self.retry]),
@@ -134,6 +135,13 @@ class HeldStartupTests(TestCase):
         self.doc['retrying'][0]['attempt'] = 1
         self.doc['checkpoint_sha256'] = 'f'*64
         with self.assertRaisesRegex(Hold, 'profile'):
+            self.bind()
+
+    def test_old_checkpoint_cannot_certify_settlements(self):
+        self.refdoc['schema'] = 'uif.foo-held-startup-checkpoint/1'
+        del self.refdoc['settlements_sha256']
+        self.doc['checkpoint_sha256'] = digest(self.refdoc)
+        with self.assertRaisesRegex(Hold, 'startup_enrollment'):
             self.bind()
 
     def test_wrong_operation_refused(self):

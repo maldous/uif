@@ -50,7 +50,8 @@ class HeldTransportTests(TestCase):
             ('claim','fence','journal','replay_fence','owner','workspace','original'),'1234567')}))
         self.retries = (dict(issue_id='5d77dd5b-3953-471f-aecc-a0ba78deeef1', issue_identifier='UIF-2',
                           attempt=2, error='paused', session_id=None, status=None, state_name=None),)
-        self.sample = ports.NativeHeldActivity('1'*64,'3'*64,'2'*64,int(time()),('Other','UIF'),0,0,self.owners[0])
+        self.sample = ports.NativeHeldActivity('1'*64,'3'*64,'2'*64,int(time()),('Other','UIF'),0,0,self.owners[0],
+            settlements_sha256='7'*64)
         self.port.bridge.read = Mock(return_value=(self.sample,self.failed,self.retries))
         self.trace = self.enterContext(patch.object(ports,'bind_foo_accounted_read_trace',return_value=self.measure))
         self.probe = ports.bind_held_probe_read(self.binding)
@@ -144,7 +145,7 @@ class HeldTransportTests(TestCase):
         checkpoint = self.path.parent/'checkpoint'
         record = dict(operation_sha256='2'*64, predecessor_invocation='a'*32, native_unit=self.units[0],
             native_uid=1000, installer_unit=self.units[2], failed_sha256=digest([self.failed.row]),
-            retrying_sha256=digest(self.retries))
+            retrying_sha256=digest(self.retries), settlements_sha256='7'*64)
         self.documents[checkpoint] = record
         startup = HeldStartupOwners(checkpoint,digest(record),Mock(),Mock())
         intent = HeldOverlayIntent('1'*64,'3'*64,'b'*64,'a'*32,'2'*64,'c'*64,'d'*64)
@@ -158,7 +159,7 @@ class HeldTransportTests(TestCase):
             readers = []
             for b in bindings:
                 result = ports.HeldReadback('1'*64,b.row['release_sha256'],'a'*32,int(time()),('UIF',),0,0,(),
-                    'e'*64,'f'*64,0,0)
+                    'e'*64,'f'*64,0,0,settlements_sha256='7'*64)
                 observed = dict(activity=decode(wire(asdict(result))),failed=self.failed.row,retrying=list(self.retries))
                 b.read = Mock(return_value=(self.owners[0],observed))
                 readers.append(observed)
@@ -166,6 +167,9 @@ class HeldTransportTests(TestCase):
             for c,b in zip(('current','b','d'),bindings):
                 self.documents[self.selection] = dict(release=c)
                 self.assertEqual(read().release_sha256,b.row['release_sha256'])
+                with patch.dict(b.read.return_value[1]['activity'], settlements_sha256='0'*64):
+                    with self.assertRaisesRegex(Hold, 'original'):
+                        read()
             readers[-1]['retrying'] = [dict(self.retries[0],attempt=3)]
             with self.assertRaisesRegex(Hold,'original'):
                 read()

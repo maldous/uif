@@ -12,6 +12,7 @@ import re
 
 MEMBERS = (
     'uif/stokowski_foo_held_startup.py',
+    'uif/stokowski_foo_held_settlements.py',
     'uif/stokowski_foo_held_activity.py',
     'uif/stokowski_foo_held_loop.py',
     'uif/stokowski_foo_held_transport.py',

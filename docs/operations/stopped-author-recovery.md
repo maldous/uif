@@ -230,6 +230,36 @@ identifies a different field. The Native owner also supplies
 sample inside its Accounting bracket. A disconnected reporter, an
 unavailable owner port or missing exact checkpoint leaves the switch held.
 
+The protected `uif.foo-held-startup-checkpoint/2` also pins
+`settlements_sha256`. This covers the ordered project, issue ID, identifier,
+stage, retry number, session and status of every settling Core row. The
+checkpoint retains the ordered rows and binds each session to its exact
+Authority fence, claim, owner journal digest and replay fence. The
+Native owner compares object identities within a read. The digest excludes
+process-local object addresses so the installer can check the same logical
+rows after either cold start. Each owner must still verify the actual
+journal bytes and replay fences. A count alone is insufficient.
+
+Use `bind_foo_held_capture` in the installer with the protected predecessor
+binding, existing operation directory, reviewed manifest and checkpoint,
+expected project roster and independent current custody reader. The
+installer takes the existing exclusion and calls `capture()` once before
+preflight. It obtains two authenticated Probe observations around the
+private file write. Both must match the checkpoint, Accounting epoch and
+baseline, selected owners and current custody. The installer records the
+measured activity, failed row and paused retries in `held-capture.json` using the existing
+atomic no-replace journal primitive. It accepts no operator-supplied row.
+
+Pass the bound capture to `bind_foo_held_installer` as `held_capture`.
+Both direction markers pin its receipt and protected checkpoint.
+After a lost acknowledgement, read the original through
+`reconcile()` on that capture under exclusion. Never
+resubmit a capture to replace missing or uncertain evidence. The original
+remains readable after the predecessor exits. It cannot certify current
+activity. Preflight and both direction checks still require live measured
+reads, independent custody and complete reservation inventories. Without
+the enrolled running owner this procedure cannot start.
+
 The installer uses `bind_foo_held_journal_owners` for a protected mapping
 of each fence to its enrolled custodians. Read each inventory under its
 own owner. Role identity, enrollment, all expected rows and repeated

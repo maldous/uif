@@ -8,11 +8,11 @@ or edits a Core object.
 
 import asyncio
 from concurrent.futures import TimeoutError as FutureTimeout
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from functools import wraps
 import threading
 
-from .handoff_store import Hold, require
+from .handoff_store import Hold, digest, require
 
 
 class HeldNativeLoop:
@@ -102,13 +102,35 @@ class HeldNativeLoop:
 
     @staticmethod
     def _settled_rows(manager):
+        from stokowski.models import RunAttempt
+        from uuid import UUID
+        import re
+
         rows = []
+        objects, issue_ids, identifiers = [], set(), set()
         for project, owner in sorted(manager.orchestrators.items()):
+            require(type(project) is str and project == owner.project_name,
+                    'foo_held_loop_settlements')
             for issue_id, attempt in sorted(owner.running.items()):
                 if attempt.status == 'settling':
-                    rows.append((project, issue_id, id(attempt), attempt.state_name,
-                                 attempt.attempt, attempt.session_id))
-        return tuple(rows)
+                    require(type(attempt) is RunAttempt and attempt.issue_id == issue_id
+                            and type(issue_id) is str and str(UUID(issue_id)) == issue_id
+                            and issue_id not in issue_ids
+                            and type(attempt.issue_identifier) is str
+                            and re.fullmatch(r'[A-Z][A-Z0-9]+-[1-9][0-9]*', attempt.issue_identifier)
+                            and attempt.issue_identifier not in identifiers
+                            and (attempt.state_name is None or type(attempt.state_name) is str)
+                            and (attempt.attempt is None or type(attempt.attempt) is int
+                                 and attempt.attempt > 0)
+                            and (attempt.session_id is None or type(attempt.session_id) is str),
+                            'foo_held_loop_settlements')
+                    issue_ids.add(issue_id)
+                    identifiers.add(attempt.issue_identifier)
+                    rows.append(dict(project=project, issue_id=issue_id,
+                        issue_identifier=attempt.issue_identifier, state_name=attempt.state_name,
+                        attempt=attempt.attempt, session_id=attempt.session_id, status=attempt.status))
+                    objects.append((project, issue_id, id(attempt)))
+        return tuple(rows), tuple(objects)
 
     def _one(self):
         from .stokowski_foo_held_checkpoint import capture_foo_held_failed_checkpoint
@@ -130,7 +152,8 @@ class HeldNativeLoop:
         checkpoint = capture_foo_held_failed_checkpoint(owner, project='UIF', issue_id=issue_id,
             issue_identifier=attempt.issue_identifier, read_custody=lambda: self.read_custody(issue_id),
             verify_exclusion=self.verify_exclusion)
-        return activity, checkpoint, self._retry_rows(owner), self._settled_rows(self.manager)
+        settlements, settlement_objects = self._settled_rows(self.manager)
+        return activity, checkpoint, self._retry_rows(owner), settlements, settlement_objects
 
     async def _read(self):
         first = self._one()
@@ -141,10 +164,10 @@ class HeldNativeLoop:
             return value
         require(normalized(first[0]) == normalized(second[0])
                 and 0 <= second[0].observed_at - first[0].observed_at <= 2
-                and first[1:3] == second[1:3] and first[3] == second[3]
+                and first[1:4] == second[1:4] and first[4] == second[4]
                 and self.verify_exclusion() is True,
                 'foo_held_loop_changed')
-        return first[:3]
+        return replace(first[0], settlements_sha256=digest(list(first[3]))), *first[1:3]
 
     def read(self):
         """Read from another thread without running work in its caller loop."""
