@@ -1,4 +1,5 @@
 """Local sockets and synthetic activity. No live model, authority or Git traffic."""
+from dataclasses import asdict
 import multiprocessing as mp
 import os
 from pathlib import Path
@@ -11,7 +12,7 @@ from unittest.mock import patch
 
 from uif.handoff_store import Hold, digest
 from uif import stokowski_foo_effect_feed as feed
-from uif.stokowski_foo_accounting_owner import FooAccountingOwner, COVERAGE
+from uif.stokowski_foo_accounting_owner import FooAccountingOwner, COVERAGE, COUNTERS, INGEST, SNAPSHOT
 from uif.stokowski_foo_admission_publication_transport import ControlProcessIdentity as Identity
 from uif.stokowski_foo_independent_observers import bind_foo_accounted_read_trace
 from uif.stokowski_foo_production_readbacks import FooSelectedDestination
@@ -108,6 +109,51 @@ class EffectEvents(unittest.TestCase):
         with feed.observe_attempt():
             pass
         self.assertIsNone(self.stream.connection)
+
+    def test_replacement_epoch_requires_fresh_native_and_probe_before_exact_readback(self):
+        pid, uid = os.getpid(), os.getuid()
+        roles = dict(owner=Identity(pid, 'a'*32), native=Identity(pid+1, 'b'*32),
+                     probe=Identity(pid+2, 'c'*32), feed=Identity(pid+3, 'd'*32))
+        owner = FooAccountingOwner(**{role: lambda r=role: roles[r] for role in roles},
+                                   probe_uid=uid, feed_uid=uid, check_enrollment=lambda: None)
+
+        def packet(subject, identity=None):
+            return dict(schema=INGEST, subject=subject, sequence=1, coverage=list(COVERAGE),
+                        selected=asdict(identity or roles[subject]), coverage_start_ns=10,
+                        from_ns=10, through_ns=30, lost_events=0, **dict.fromkeys(COUNTERS, 0))
+
+        def snapshot(phase, nonce):
+            return owner.snapshot(dict(schema=SNAPSHOT, phase=phase, nonce=nonce,
+                continuation_sha256='1'*64, deployment_sha256='2'*64, through_ns=20,
+                selected=asdict(roles['native']), probe_pid=roles['probe'].pid),
+                (roles['probe'].pid, uid))
+
+        for subject in ('native', 'probe'):
+            owner.ingest(packet(subject), (roles['feed'].pid, uid))
+        before = snapshot('before', '0'*32)
+        old = dict(roles)
+        roles.update(native=Identity(pid+5, 'e'*32), probe=Identity(pid+6, 'f'*32),
+                     feed=Identity(pid+7, '1'*32))
+        with self.assertRaisesRegex(Hold, 'accounting_missing_coverage'):
+            snapshot('before', '3'*32)
+        with self.assertRaisesRegex(Hold, 'accounting_feed_peer'):
+            owner.ingest(packet('native'), (old['feed'].pid, uid))
+        owner.ingest(packet('native'), (roles['feed'].pid, uid))
+        with self.assertRaisesRegex(Hold, 'accounting_feed_subject'):
+            owner.ingest(packet('probe', old['probe']), (roles['feed'].pid, uid))
+        with self.assertRaisesRegex(Hold, 'accounting_missing_coverage'):
+            snapshot('before', '3'*32)
+        owner.ingest(packet('probe'), (roles['feed'].pid, uid))
+        with self.assertRaisesRegex(Hold, 'accounting_bracket'):
+            snapshot('after', '0'*32)
+        current = snapshot('before', '4'*32)
+        after = snapshot('after', '4'*32)
+        self.assertNotEqual(current['epoch'], before['epoch'])
+        self.assertEqual(after['epoch'], current['epoch'])
+        self.assertEqual(after['selected'], asdict(roles['native']))
+        self.assertEqual(after['request_sha256'], digest(dict(schema=SNAPSHOT, phase='after', nonce='4'*32,
+                         continuation_sha256='1'*64, deployment_sha256='2'*64, through_ns=20,
+                         selected=asdict(roles['native']), probe_pid=roles['probe'].pid)))
 
     def test_real_independent_peer_streams(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))

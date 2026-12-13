@@ -351,7 +351,9 @@ generation, changed source/evidence, and interrupted or lost reply where
 applicable. Resolve the original before trying a new one. Keep source
 qualification, installed wiring and live lifecycle evidence distinct. The
 [machine-readable inventory](native-handoff-coverage.json) maps each boundary
-to exact and failure tests and records unresolved live dependencies.
+to exact and failure tests and records unresolved live dependencies. The
+[executable model](native-handoff-model.md) states what is proved and what
+still requires an installed implementation witness.
 
 | Boundary | Verify on the happy path | Verify on refusal or interruption |
 | --- | --- | --- |
