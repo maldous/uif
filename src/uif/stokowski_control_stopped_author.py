@@ -83,7 +83,7 @@ def _no_start(admission, fence, request_id, admission_pin, native, quiet, observ
 
 def bind_stopped_author_control(*, binding, read_retained_plan, read_current_original,
                                 read_native_no_start, workspace_observer, read_quiescence,
-                                submit_stopped, clock):
+                                submit_stopped, clock, expected_fence_sha256=None):
     """Bind authenticated owner ports once. Callers provide only original locators.
 
     The authority must recheck the current lease, grant, originals, independent
@@ -99,6 +99,8 @@ def bind_stopped_author_control(*, binding, read_retained_plan, read_current_ori
             and all(callable(fn) for fn in (read_retained_plan, read_current_original,
                 read_native_no_start, read_quiescence, submit_stopped, clock))
             and read_native_no_start is not read_quiescence, "stopped_author_binding")
+
+    fence_pin = None if expected_fence_sha256 is None else pinned_sha(expected_fence_sha256)
 
     def capture(hint, attempt, request_id, admission_pin):
         verify_control_authority(binding)
@@ -117,6 +119,8 @@ def bind_stopped_author_control(*, binding, read_retained_plan, read_current_ori
                 "stopped_author_scope")
         grant_sha = pinned_sha(assignment.expected_grant_sha256)
         original = _original_lease(binding, first, request, grant_sha)
+        require(fence_pin is None or digest(asdict(original.fence)) == fence_pin,
+                "stopped_author_original_fence")
         native = read_native_no_start(attempt, request_id)
         quiet = read_quiescence(admission_pin)
         before, workspace = _no_start(admission, original.fence, request_id, admission_pin,
@@ -169,7 +173,7 @@ def bind_stopped_author_control(*, binding, read_retained_plan, read_current_ori
     return process
 
 def bind_enrolled_stopped_author_control(*, binding, read_retained_plan, read_native_no_start,
-                                         workspace_observer, read_quiescence, clock):
+                                         workspace_observer, read_quiescence, clock, expected_fence_sha256=None):
     """Use the enrolled Control Unix transport for both scoped Authority actions."""
     transport = binding.transport
 
@@ -199,4 +203,4 @@ def bind_enrolled_stopped_author_control(*, binding, read_retained_plan, read_na
     return bind_stopped_author_control(binding=binding, read_retained_plan=read_retained_plan,
         read_current_original=read_current, read_native_no_start=read_native_no_start,
         workspace_observer=workspace_observer, read_quiescence=read_quiescence,
-        submit_stopped=submit, clock=clock)
+        submit_stopped=submit, clock=clock, expected_fence_sha256=expected_fence_sha256)

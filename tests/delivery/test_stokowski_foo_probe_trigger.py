@@ -1,6 +1,6 @@
 """Synthetic installer-trigger IPC, using the real protected publisher recovery."""
 from contextlib import contextmanager
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from pathlib import Path
 import socket
 import unittest
@@ -17,6 +17,7 @@ from uif.stokowski_foo_independent_probe_service import (
 )
 
 SCHEMA = 'uif.foo-independent-probe-publish/1'
+HELD_READ = 'uif.foo-held-probe-read/1'
 
 
 class ProbeTrigger(unittest.TestCase):
@@ -155,6 +156,30 @@ class ProbeTrigger(unittest.TestCase):
             service.dispatch(self.connection, request)
         self.assertEqual(f.health_check.call_count, 1)
         self.assertEqual(f.events, ["journal"])
+
+    def test_held_read_requires_installer_authentication_and_enabled_callback(self):
+        f, service, _ = self.real_service()
+        request = wire({'schema': HELD_READ, 'nonce': 'x'})
+        with self.assertRaisesRegex(Hold, 'held_read_enrollment'):
+            service.dispatch(self.connection, request)
+        with patch(MODULE+'_peer_equals', side_effect=Hold('wrong_installer')):
+            with self.assertRaisesRegex(Hold, 'wrong_installer'):
+                service.dispatch(self.connection, request)
+        f.health_check.assert_not_called()
+
+    def test_held_read_returns_trusted_bytes_and_refuses_enrollment_drift(self):
+        request = wire({'schema': HELD_READ, 'nonce': 'x'})
+        drifted = False
+        def held(connection, raw):
+            if drifted:
+                self.profile['trigger_enrollment_sha256'] = 'f'*64
+            return b'held-read-receipt'
+        self.callbacks = replace(self.callbacks, held_read=held)
+        _, service, _ = self.real_service()
+        self.assertEqual(service.dispatch(self.connection, request), b'held-read-receipt')
+        drifted = True
+        with self.assertRaisesRegex(Hold, 'trigger_enrollment'):
+            service.dispatch(self.connection, request)
 
 
 class ListenerRestart(unittest.TestCase):

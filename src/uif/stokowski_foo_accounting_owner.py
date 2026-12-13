@@ -5,10 +5,13 @@ failures, and publish a barrier only after draining their lossless observations.
 A barrier is affirmative evidence, never inferred from silence or elapsed time.
 """
 from dataclasses import asdict
+import logging
 import os
+import re
 import secrets
 import socket
 import struct
+import subprocess
 from threading import Condition, RLock
 from time import monotonic_ns
 
@@ -16,12 +19,47 @@ from .handoff_store import Hold, decode, digest, require, wire
 from .effect_authority import pinned_sha
 from .stokowski_cloudflare.ordinary_owner_transport import _read_deadline
 from .stokowski_cloudflare.remote_authority import protected_record
-from .stokowski_foo_admission_publication_transport import bind_control_systemd_identity
+from .stokowski_foo_admission_publication_transport import ControlProcessIdentity, bind_control_systemd_identity
 
 SNAPSHOT = 'uif.foo-effect-accounting-snapshot/1'
 INGEST = 'uif.foo-effect-accounting-observation/1'
 COVERAGE = ['model-admission', 'external-effect-attempt']
 COUNTERS = ('model_calls', 'live_effects', 'pending_model_calls', 'pending_live_effects')
+
+
+def bind_accounting_identity_batch(units):
+    """Observe all four service identities in one bounded manager query."""
+    return _bind_identity_batch(units, 4)
+
+
+def _bind_identity_batch(units, size):
+    require(type(units) is tuple and len(units) == size and all(type(unit) is str
+            and re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.@-]*[.]service', unit)
+            for unit in units) and len(set(units)) == size, 'accounting_manager_units')
+    fields = ('Id', 'MainPID', 'InvocationID', 'ActiveState')
+
+    def observe():
+        args = ['/usr/bin/systemctl', 'show', *units, *[arg for key in fields for arg in ('-p', key)]]
+        try:
+            result = subprocess.check_output(args, timeout=1, text=True, stdin=subprocess.DEVNULL)
+        except (OSError, subprocess.SubprocessError, UnicodeError) as exc:
+            raise Hold('accounting_manager_observation_unavailable') from exc
+        require(len(result) <= 8192, 'accounting_manager_observation')
+        rows = {}
+        for block in result.strip().split('\n\n'):
+            pairs = [line.split('=', 1) for line in block.splitlines()]
+            require(len(pairs) == len(fields) and all(len(pair) == 2 for pair in pairs),
+                    'accounting_manager_observation')
+            row = dict(pairs)
+            require(set(row) == set(fields) and row['Id'] in units and row['Id'] not in rows
+                    and row['ActiveState'] == 'active' and re.fullmatch(r'[0-9]{1,10}', row['MainPID']),
+                    'accounting_manager_observation')
+            rows[row['Id']] = ControlProcessIdentity(int(row['MainPID']), row['InvocationID'])
+        require(set(rows) == set(units), 'accounting_manager_observation')
+        return tuple(rows[unit] for unit in units)
+
+    return observe
+
 
 
 class FooAccountingOwner:
@@ -31,23 +69,28 @@ class FooAccountingOwner:
     baselines and contiguous observations from their independent enrolled feed.
     Restarting this owner loses coverage and generates a new epoch.
     """
-    def __init__(self, *, owner, native, probe, feed, probe_uid, feed_uid, check_enrollment):
+    def __init__(self, *, owner, native, probe, feed, probe_uid, feed_uid, check_enrollment, observe_identities=None):
         require(all(callable(x) for x in (owner, native, probe, feed, check_enrollment))
-                and all(type(x) is int and x >= 0 for x in (probe_uid, feed_uid)),
+                and all(type(x) is int and x >= 0 for x in (probe_uid, feed_uid))
+                and (observe_identities is None or callable(observe_identities)),
                 'accounting_binding')
         self.owner, self.native, self.probe, self.feed = owner, native, probe, feed
         self.probe_uid, self.feed_uid = probe_uid, feed_uid
         self.check_enrollment = check_enrollment
+        self.observe_identities = observe_identities
         self.epoch = secrets.token_hex(32)
         self.rows, self.brackets = {}, {}
         self.generation = None
+        self.pending_generation = None
+        self.pending_rows = {}
         self.sequence = 0
         self.lock = RLock()
         self.progress = Condition(self.lock)
 
     def _identities(self):
         self.check_enrollment()
-        identities = self.owner(), self.native(), self.probe(), self.feed()
+        identities = ((self.owner(), self.native(), self.probe(), self.feed())
+                      if self.observe_identities is None else self.observe_identities())
         require(len({x.pid for x in identities}) == 4, 'accounting_independence')
         require(identities[0].pid == os.getpid(), 'accounting_owner_process')
         return identities
@@ -68,11 +111,19 @@ class FooAccountingOwner:
             require(all(type(packet[k]) is int and packet[k] >= 0 for k in numbers)
                     and packet['coverage_start_ns'] <= packet['from_ns'] <= packet['through_ns'] <= monotonic_ns(),
                     'accounting_feed_numbers')
-            # Only authenticated initial observations for the live systemd
-            # identities can open a new measurement epoch. Neither subject
-            # carries counters, pending brackets or coverage across restart.
+            # A changed feed has no continuity with its predecessor, even if
+            # Native and Probe keep their identities. Keep the preceding
+            # qualified epoch until both replacement streams authenticate
+            # sequence-one observations. A partial feed can never mint or
+            # inherit counters, brackets, or an epoch.
             changed = identities != self.generation
-            old = None if changed else self.rows.get(packet['subject'])
+            if changed:
+                if self.pending_generation != identities:
+                    self.pending_generation, self.pending_rows = identities, {}
+                old = self.pending_rows.get(packet['subject'])
+            else:
+                self.pending_generation, self.pending_rows = None, {}
+                old = self.rows.get(packet['subject'])
             if old is None:
                 require(packet['sequence'] == 1 and packet['from_ns'] == packet['coverage_start_ns'],
                         'accounting_feed_initial')
@@ -84,13 +135,14 @@ class FooAccountingOwner:
                         and all(packet[k] >= old[k] for k in ('model_calls', 'live_effects', 'lost_events')),
                         'accounting_feed_discontinuity')
             require(self._identities() == identities, 'accounting_identity_changed')
-            if changed:
-                self.generation = identities
-                self.rows.clear()
+            target = self.pending_rows if changed else self.rows
+            target[packet['subject']] = dict(packet, _feed=asdict(feed))
+            if changed and set(self.pending_rows) == {'native', 'probe'}:
+                self.generation, self.rows = identities, self.pending_rows
+                self.pending_generation, self.pending_rows = None, {}
                 self.brackets.clear()
                 self.epoch = secrets.token_hex(32)
                 self.sequence = 0
-            self.rows[packet['subject']] = dict(packet, _feed=asdict(feed))
             self.progress.notify_all()
 
     def snapshot(self, request, peer):
@@ -120,7 +172,8 @@ class FooAccountingOwner:
             for row, subject in zip(rows, (native, probe)):
                 require(row['selected'] == asdict(subject) and row['_feed'] == asdict(feed)
                         and row['coverage_start_ns'] <= request['through_ns'] <= row['through_ns']
-                        and row['lost_events'] == 0, 'accounting_incomplete_coverage')
+                        and row['lost_events'] == row['pending_model_calls']
+                        == row['pending_live_effects'] == 0, 'accounting_incomplete_coverage')
             key = request['nonce']
             binding = (request['continuation_sha256'], request['deployment_sha256'], identities)
             if request['phase'] == 'before':
@@ -162,6 +215,7 @@ class FooAccountingOwner:
     def serve(self, listener, *, ingest=False, stopped):
         """Run on an already bound owner socket; no installation or service control."""
         listener.settimeout(0.2)
+        last_refusal = None
         while not stopped.is_set():
             try:
                 connection, _ = listener.accept()
@@ -169,7 +223,16 @@ class FooAccountingOwner:
                 continue
             try:
                 self.serve_connection(connection, ingest=ingest)
-            except (Hold, OSError, ValueError):
+            except (Hold, OSError, ValueError) as exc:
+                # Reasons are stable codes, not peer-supplied text or payloads.
+                now = monotonic_ns()
+                if last_refusal is None or now - last_refusal >= 30_000_000_000:
+                    reason = str(exc) if isinstance(exc, Hold) else type(exc).__name__
+                    if not re.fullmatch(r'(?:accounting_|ordinary_owner_transport_)[a-z0-9_]+', reason):
+                        reason = type(exc).__name__
+                    logging.getLogger(__name__).warning('Foo accounting %s refused: %s',
+                        'ingest' if ingest else 'snapshot', reason)
+                    last_refusal = now
                 # An invalid/unavailable feed never receives a fabricated snapshot.
                 continue
 
@@ -191,8 +254,10 @@ def bind_foo_accounting_owner(*, enrollment_path, enrollment_sha256, feed_path, 
         require(protected_record(enrollment_path) == enrollment and protected_record(feed_path) == feed
                 and os.geteuid() == enrollment['uid'], 'accounting_enrollment_changed')
 
+    manager = bind_accounting_identity_batch((enrollment['unit'], enrollment['destination_unit'],
+                                               feed['probe_unit'], feed['unit']))
     return FooAccountingOwner(owner=bind_control_systemd_identity(enrollment['unit']),
         native=bind_control_systemd_identity(enrollment['destination_unit']),
         probe=bind_control_systemd_identity(feed['probe_unit']),
         feed=bind_control_systemd_identity(feed['unit']), probe_uid=feed['probe_uid'],
-        feed_uid=feed['uid'], check_enrollment=check)
+        feed_uid=feed['uid'], check_enrollment=check, observe_identities=manager)

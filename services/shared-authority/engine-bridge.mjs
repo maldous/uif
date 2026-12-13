@@ -8,6 +8,7 @@ import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { canonical, digest } from './protocol.mjs';
+import { bindStoppedAuthorEnrollment } from './stopped-author-enrollment.mjs';
 import { bindLocalLinear } from './local-linear-binding.mjs';
 process.umask(0o077);
 const [dbPath, configPath, retirementFD, retirementInstallation] = process.argv.slice(2);
@@ -40,11 +41,13 @@ const storage = {
 };
 const normalMembers=['authority.mjs','normal-delivery.mjs','receiver.py','foo_normal_delivery_pins.py',
   'engine-bridge.mjs','protocol.mjs','source-overlay.mjs','chat-tool-envelope.mjs',
-  'fresh-assessment-report.mjs','openrouter-metadata.mjs','local-linear-binding.mjs'];
+  'fresh-assessment-report.mjs','openrouter-metadata.mjs','local-linear-binding.mjs',
+  'stopped-author-enrollment.mjs'];
 const normalReleaseSHA=normal_delivery ? createHash('sha256').update(canonical(Object.fromEntries(
   normalMembers.map(name=>[name,createHash('sha256').update(readFileSync(join(dirname(fileURLToPath(import.meta.url)),name))).digest('hex')])))).digest('hex') : null;
 const authority = new Authority(storage, configuration, {trust, normalDelivery:normal_delivery,
-  normalDeliveryReleaseSHA:normalReleaseSHA, ...bindLocalLinear(local_effects)});
+  normalDeliveryReleaseSHA:normalReleaseSHA, stoppedAuthor:bindStoppedAuthorEnrollment(
+    dirname(configPath), process.env.UIF_FOO_STOPPED_AUTHOR_ENROLLMENT_SHA256), ...bindLocalLinear(local_effects)});
 await authority.realmReady;
 if (retirementEnrolled) authority.initializeInstallation();
 console.log(JSON.stringify({ready:true}));

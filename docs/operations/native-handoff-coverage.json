@@ -1,0 +1,268 @@
+{
+  "schema": "uif.foo-native-handoff-coverage/1",
+  "scope": "standalone-native; offline evidence map, not live acceptance",
+  "transitions": [
+    {
+      "edge": "source-to-plan",
+      "owner": "Source and independent Native reader",
+      "receipt": "Canonical revision, protected selection and exact verified bundle",
+      "recover": "Hold drift; recover the same retained intent before another source selection.",
+      "checks": {
+        "exact": {
+          "module": "test_foo_source_maintenance",
+          "test": "test_verify_only_then_effect_and_exact_readback_are_generic"
+        },
+        "failure": {
+          "module": "test_foo_source_maintenance",
+          "test": "test_moved_develop_between_intent_and_replace_cannot_apply"
+        }
+      },
+      "unresolved": "Pre-first-publication maintenance requires a qualified live Source verify-only enrollment."
+    },
+    {
+      "edge": "plan-to-admission",
+      "owner": "Control and Native",
+      "receipt": "Approved issue scope and exact workspace-bound claim",
+      "recover": "Do not acquire a second claim for a stale or already claimed plan.",
+      "checks": {
+        "exact": {
+          "module": "test_stokowski_writable_author_runtime",
+          "test": "test_bind_acquires_exact_original_and_restores_core_context"
+        },
+        "failure": {
+          "module": "test_stokowski_writable_author_runtime",
+          "test": "test_bad_admission_or_prior_claim_inhibits_acquisition"
+        }
+      },
+      "unresolved": null
+    },
+    {
+      "edge": "admission-to-assess",
+      "owner": "Native and enrolled assessment sender",
+      "receipt": "Exact admitted dispatcher operation and authenticated result",
+      "recover": "Keep the original pending when the provider response is unknown; never resend on absence.",
+      "checks": {
+        "exact": {
+          "module": "test_fresh_assessment_dispatch",
+          "test": "test_marked_first_current_dispatch_enters_once_and_inherits_claim"
+        },
+        "failure": {
+          "module": "test_fresh_assessment_dispatch",
+          "test": "test_uncertain_absent_original_keeps_intent_without_resend"
+        }
+      },
+      "unresolved": null
+    },
+    {
+      "edge": "assess-to-author",
+      "owner": "Control and Native workspace owner",
+      "receipt": "Stage decision and separately verified writable workspace and claim",
+      "recover": "Keep the assessment evidence; do not treat it as a writable grant or infer Author launch.",
+      "checks": {
+        "exact": {
+          "module": "test_stokowski_full_native_delivery",
+          "test": "test_normal_core_delivers_candidate_then_frees_slot_for_waiting_issue"
+        },
+        "failure": {
+          "module": "test_stokowski_writable_author_runtime",
+          "test": "test_missing_prologue_record_preserves_original_without_settlement"
+        }
+      },
+      "unresolved": "The exact check is adjacent Author evidence only: it starts with a bound claim and does not prove an Assess-to-writable-Author transition."
+    },
+    {
+      "edge": "author-to-review",
+      "owner": "Writer and independent reviewer",
+      "receipt": "Sealed retained candidate and exact independent reviewer attempt",
+      "recover": "Read the retained original after restart without a second provider turn.",
+      "checks": {
+        "exact": {
+          "module": "test_stokowski_full_native_delivery",
+          "test": "test_normal_core_delivers_candidate_then_frees_slot_for_waiting_issue"
+        },
+        "failure": {
+          "module": "test_stokowski_native_guarded_review",
+          "test": "test_unacknowledged_attempt_is_observed_after_reopening_without_a_second_send"
+        }
+      },
+      "unresolved": "The joined witness checks the sealed Author receipt and Reviewer consumption, requires pinned Core and UID1000, and cannot certify other workflow configurations."
+    },
+    {
+      "edge": "author-stopped-to-disposition",
+      "owner": "Native observer, separate workspace observer, Control and Authority",
+      "receipt": "Exact pre-Author observation, workspace quiescence and negative Authority completion",
+      "recover": "Keep originals held on an unknown send, changed workspace, live lease or conflicting generation.",
+      "checks": {
+        "exact": {
+          "module": "test_stokowski_control_stopped_author",
+          "test": "test_exact_negative_completion_and_restart_do_not_resubmit"
+        },
+        "failure": {
+          "module": "test_stokowski_control_stopped_author",
+          "test": "test_unknown_send_and_changed_workspace_held"
+        }
+      },
+      "unresolved": "Authority and Control component tests do not mount the authentic enrolled observations, Control handler or negative Native release."
+    },
+    {
+      "edge": "review-to-publish",
+      "owner": "Independent Review and protected publisher",
+      "receipt": "Independent verdict and canonical merge on the exact candidate",
+      "recover": "Reconcile the same publish original; do not repeat a merge after a lost acknowledgement.",
+      "checks": {
+        "exact": {
+          "module": "test_stokowski_native_guarded_review",
+          "test": "test_full_report_crosses_the_real_git_publication_boundary"
+        },
+        "failure": {
+          "module": "test_stokowski_native_git_publisher",
+          "test": "test_merge_before_lost_ack_recovers_same_original_without_second_write"
+        }
+      },
+      "unresolved": null
+    },
+    {
+      "edge": "publish-to-deployment",
+      "owner": "Installer and independent deployment probe",
+      "receipt": "Exact install receipt, selected process and independent readback",
+      "recover": "Reconcile the exact install operation; lost connection is not a verified idle observer.",
+      "checks": {
+        "exact": {
+          "module": "test_stokowski_foo_install_notice",
+          "test": "test_durable_original_lost_reply_reconciles_and_consumer_reads"
+        },
+        "failure": {
+          "module": "test_stokowski_foo_effect_feed",
+          "test": "test_process_change_and_lost_connection_never_count_as_idle"
+        }
+      },
+      "unresolved": null
+    },
+    {
+      "edge": "deployment-to-terminal",
+      "owner": "Control attester and Native settlement",
+      "receipt": "Publication-only completion for the exact deployed and probed formation",
+      "recover": "Refuse a different release or changed probe; preserve legacy terminal originals.",
+      "checks": {
+        "exact": {
+          "module": "test_stokowski_foo_publication_completion",
+          "test": "test_exact_release_evidence_does_not_assert_linear_done"
+        },
+        "failure": {
+          "module": "test_stokowski_foo_publication_completion",
+          "test": "test_another_release_or_changed_probe_refuses"
+        }
+      },
+      "unresolved": null
+    },
+    {
+      "edge": "terminal-to-release-and-refill",
+      "owner": "Native and shared Authority",
+      "receipt": "Exact original release readback followed by unattended pickup of a distinct eligible issue",
+      "recover": "Do not replay release or treat a stale waiting plan as valid after publication.",
+      "checks": {
+        "exact": {
+          "module": "test_stokowski_foo_publication_refill",
+          "test": "test_reconciled_publication_starts_distinct_issue_without_linear_done"
+        },
+        "failure": {
+          "module": "test_foo_release_transition_lock",
+          "test": "test_cancelled_release_keeps_lock_until_started_thread_finishes"
+        }
+      },
+      "unresolved": null
+    },
+    {
+      "edge": "terminal-to-linear-done",
+      "owner": "Independent terminal owner and Linear destination reader",
+      "receipt": "Exact authenticated Linear Done receipt for the selected original",
+      "recover": "Preserve a denied or uncertain tracker effect rather than posting again or using publication as proof.",
+      "checks": {
+        "exact": {
+          "module": "test_stokowski_native_terminal_settlement",
+          "test": "test_owner_original_and_independent_readbacks_complete_without_legacy_writer"
+        },
+        "failure": {
+          "module": "test_stokowski_native_terminal_settlement",
+          "test": "test_denied_original_never_retried_even_after_external_done"
+        }
+      },
+      "unresolved": "In publication-only mode, Linear Done is a separately qualified path."
+    },
+    {
+      "edge": "release-to-cutover-or-rollback",
+      "owner": "Maintenance owner, Native, Authority and observers",
+      "receipt": "Verified effective predecessors, paused originals, selected targets and rollback bytes",
+      "recover": "Only restore a pinned applied prefix, preserve originals and reconstruct the observer epoch.",
+      "checks": {
+        "exact": {
+          "module": "test_rehearse_foo_combined_rollback",
+          "test": "test_all_forward_and_reverse_interruptions"
+        },
+        "failure": {
+          "module": "test_stokowski_foo_normal_install_handoff",
+          "test": "test_without_authoritative_no_effect_evidence_cannot_rollback"
+        }
+      },
+      "unresolved": null
+    }
+  ],
+  "contexts": [
+    {
+      "context": "owner-or-generation-changed",
+      "expected": "Refuse the previous owner or generation before any effect.",
+      "check": {
+        "module": "test_stokowski_control_stopped_author",
+        "test": "test_live_or_replaced_lease_held"
+      }
+    },
+    {
+      "context": "expiry-or-source-drift",
+      "expected": "Preserve the original when approval expires or canonical source moves.",
+      "check": {
+        "module": "test_foo_source_maintenance",
+        "test": "test_pending_release_and_expiry_after_native_read_preserve_source"
+      }
+    },
+    {
+      "context": "reply-lost-after-effect",
+      "expected": "Observe the same retained operation, never generate a second send.",
+      "check": {
+        "module": "test_stokowski_native_git_publisher",
+        "test": "test_merge_before_lost_ack_recovers_same_original_without_second_write"
+      }
+    },
+    {
+      "context": "provider-unqualified-or-quota",
+      "expected": "Hold the affected owner route without substituting a different model or paid account for the original.",
+      "check": {
+        "module": "test_stokowski_dynamic_roster",
+        "test": "test_raw_unbound_paid_and_foreign_rows_cannot_reserve"
+      }
+    },
+    {
+      "context": "partial-forward-or-rollback",
+      "expected": "Reverse only the matching applied prefix; a missing member is not verified absence.",
+      "check": {
+        "module": "test_rehearse_foo_combined_rollback",
+        "test": "test_missing_or_duplicate_members_are_not_absence"
+      }
+    },
+    {
+      "context": "observer-disconnected-or-restarted",
+      "expected": "After feed loss require both current subjects; never reuse the old bracket or count a stale peer as idle.",
+      "check": {
+        "module": "test_stokowski_foo_effect_feed",
+        "test": "test_replacement_epoch_requires_fresh_native_and_probe_before_exact_readback"
+      }
+    },
+    {
+      "context": "task-cancelled-during-effect",
+      "expected": "Retain the effect fence until the actual worker returns, including task shutdown.",
+      "check": {
+        "module": "test_foo_release_transition_lock",
+        "test": "test_cancelled_release_keeps_lock_until_started_thread_finishes"
+      }
+    }
+  ]
+}

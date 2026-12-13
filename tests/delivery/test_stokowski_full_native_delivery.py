@@ -483,7 +483,7 @@ class FullNativeDeliveryTest(unittest.IsolatedAsyncioTestCase):
         repository=Path(__file__).resolve().parents[2]
         normal_members=('authority.mjs','normal-delivery.mjs','receiver.py','foo_normal_delivery_pins.py',
             'engine-bridge.mjs','protocol.mjs','source-overlay.mjs','chat-tool-envelope.mjs',
-            'fresh-assessment-report.mjs','openrouter-metadata.mjs','local-linear-binding.mjs')
+            'fresh-assessment-report.mjs','openrouter-metadata.mjs','local-linear-binding.mjs', 'stopped-author-enrollment.mjs')
         release_sha=digest({name:sha256((repository/'services/shared-authority'/name).read_bytes()).hexdigest()
                             for name in normal_members})
         config_path.write_text(json.dumps({'configuration':engine_config,'trust':None,'normal_delivery':{

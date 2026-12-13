@@ -158,7 +158,7 @@ class NormalDeliveryReleaseTest(TestCase):
     def fixture(self, *, installed=False, literal=None):
         names = ['authority.mjs', 'normal-delivery.mjs', 'receiver.py', 'foo_normal_delivery_pins.py',
                  'engine-bridge.mjs', 'protocol.mjs', 'source-overlay.mjs', 'chat-tool-envelope.mjs',
-                 'fresh-assessment-report.mjs', 'openrouter-metadata.mjs', 'local-linear-binding.mjs']
+                 'fresh-assessment-report.mjs', 'openrouter-metadata.mjs', 'local-linear-binding.mjs', 'stopped-author-enrollment.mjs']
         if installed:
             names.append('claimed_recovery_pins.py')
         if literal is None:
@@ -182,7 +182,7 @@ class NormalDeliveryReleaseTest(TestCase):
         return {'normal_delivery': normal}, authority
 
     def test_uses_actual_pinned_engine_list_for_both_release_shapes(self):
-        for installed, count in ((False, 11), (True, 12)):
+        for installed, count in ((False, 12), (True, 13)):
             with self.subTest(installed=installed):
                 envelope, authority = self.fixture(installed=installed)
                 enrollment._normal_delivery_release(envelope, authority)
