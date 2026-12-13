@@ -43,6 +43,7 @@ class HeldNativeFailedCheckpoint:
 def capture_foo_held_failed_checkpoint(owner, *, project, issue_id, issue_identifier,
                                        read_custody, verify_exclusion):
     """Snapshot one target without removing or reclassifying any owner row."""
+    import asyncio
     from stokowski.models import RunAttempt
     from stokowski.pool import ConcurrencyPool
 
@@ -62,8 +63,12 @@ def capture_foo_held_failed_checkpoint(owner, *, project, issue_id, issue_identi
                 and set(pool.per_project_caps) <= pool.paused
                 and set(pool.running_per_project) <= pool.paused
                 and issue_id in running and issue_id in claimed and slots == {issue_id}
-                and claimed <= set(running) and not timers and issue_id not in tasks
-                and all(callable(getattr(task, "done", None)) and task.done() for task in tasks.values())
+                and claimed <= set(running) and not timers
+                # A failed exit may leave its completed Core task in the map.
+                # Observe it on the owner loop without clearing or joining it.
+                and all(isinstance(task, asyncio.Task) and task.done()
+                        and not task.cancelled() and not task.cancelling()
+                        and task.get_loop() is asyncio.get_running_loop() for task in tasks.values())
                 and pool.project_running(project) == pool.total_running() == 1,
                 "foo_held_checkpoint_owner")
         attempt = running[issue_id]

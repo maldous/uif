@@ -40,7 +40,7 @@ def bind_foo_held_installer(*, intent, expected_projects, operation_directory,
                             verify_installer_exclusion, verify_artifacts,
                             observe_installer_original, quiesce_effects, switch, restore, clock=time,
                             journal_owners_path=None, journal_owners_sha256=None,
-                            journal_owner_readers=None, startup_owners=None):
+                            journal_owner_readers=None, startup_owners=None, activity_bindings=None):
     """Bind one reviewed operation under the existing global exclusion.
 
     verify_artifacts checks the selected direction's effective files, manifest
@@ -94,6 +94,11 @@ def bind_foo_held_installer(*, intent, expected_projects, operation_directory,
             verify_installer_exclusion=verify_installer_exclusion)
     else:
         require(callable(read_journal_inventory), 'foo_held_installer_journal_binding')
+    if activity_bindings is not None:
+        from .stokowski_foo_held_transport import bind_measured_held_activity
+        require(read_activity is None, 'foo_held_installer_activity_binding')
+        read_activity = bind_measured_held_activity(intent=intent, startup_owners=startup_owners,
+                                                    bindings=activity_bindings)
     state = bind_foo_held_state_readback(
         read_activity=read_activity, read_authority=authority,
         read_journal_inventory=read_journal_inventory,

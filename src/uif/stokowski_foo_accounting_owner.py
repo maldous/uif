@@ -29,9 +29,13 @@ COUNTERS = ('model_calls', 'live_effects', 'pending_model_calls', 'pending_live_
 
 def bind_accounting_identity_batch(units):
     """Observe all four service identities in one bounded manager query."""
-    require(type(units) is tuple and len(units) == 4 and all(type(unit) is str
+    return _bind_identity_batch(units, 4)
+
+
+def _bind_identity_batch(units, size):
+    require(type(units) is tuple and len(units) == size and all(type(unit) is str
             and re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.@-]*[.]service', unit)
-            for unit in units) and len(set(units)) == 4, 'accounting_manager_units')
+            for unit in units) and len(set(units)) == size, 'accounting_manager_units')
     fields = ('Id', 'MainPID', 'InvocationID', 'ActiveState')
 
     def observe():

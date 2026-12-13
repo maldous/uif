@@ -1,0 +1,118 @@
+import asyncio
+from dataclasses import asdict
+import os
+import socket
+import threading
+import unittest
+from types import SimpleNamespace
+from unittest.mock import patch
+
+from uif.handoff_store import Hold, digest
+from uif.stokowski_foo_admission_publication_transport import ControlProcessIdentity
+from uif.stokowski_foo_held_loop import HeldNativeLoop
+
+
+try:
+    from stokowski.models import RetryEntry, RunAttempt
+    from stokowski.orchestrator import MultiOrchestrator
+    from stokowski.pool import ConcurrencyPool
+except ModuleNotFoundError:
+    MultiOrchestrator = None
+
+
+@unittest.skipUnless(MultiOrchestrator is not None, 'requires pinned Native Core')
+class HeldLoopTests(unittest.TestCase):
+    def setUp(self):
+        from uif import stokowski_foo_effect_feed as feed
+        from uif.stokowski_cloudflare.retained_failed_holds import HeldFailedReservation
+
+        self.issue = '4d77dd5b-3953-471f-aecc-a0ba78deeef1'
+        self.pins = {name: char * 64 for name, char in zip(
+            ('claim_sha256', 'fence_sha256', 'journal_sha256', 'replay_fence_sha256',
+             'owner_sha256', 'workspace_sha256', 'original_sha256'), '1234567')}
+        manager = object.__new__(MultiOrchestrator)
+        manager.pool = ConcurrencyPool(global_cap=8, per_project_caps={'UIF': 8, 'Other': 1},
+            running_per_project={'UIF': 1}, paused={'UIF', 'Other'})
+        failed = RunAttempt(issue_id=self.issue, issue_identifier='UIF-2', attempt=None,
+            state_name='investigate', status='failed', session_id=None, error='held')
+        saved = HeldFailedReservation(issue_id=failed.issue_id,
+            issue_identifier=failed.issue_identifier, attempt=failed.attempt,
+            state_name=failed.state_name, status=failed.status,
+            session_id=failed.session_id, error=failed.error, **self.pins)
+        failed._uif_retained_failed, failed._uif_retained_recipient = saved, True
+        settled = RunAttempt(issue_id='00000000-0000-4000-8000-000000000001',
+            issue_identifier='UIF-1', status='settling')
+        retry = RetryEntry(issue_id='5d77dd5b-3953-471f-aecc-a0ba78deeef1',
+            identifier='UIF-3', attempt=2, error='paused')
+        uif = SimpleNamespace(project_name='UIF', pool=manager.pool, _running=True,
+            running={self.issue: failed, settled.issue_id: settled}, claimed={self.issue},
+            _slot_held={self.issue}, _tasks={}, _retry_timers={},
+            retry_attempts={retry.issue_id: retry}, _retained_startup_failed_ids=frozenset({self.issue}),
+            _retained_startup_retry_ids=frozenset({retry.issue_id}),
+            get_state_snapshot=lambda: {'counts': {'tracked_tasks': 0}})
+        other = SimpleNamespace(project_name='Other', pool=manager.pool, _tasks={}, _slot_held=set(),
+            running={}, claimed=set(), get_state_snapshot=lambda: {'counts': {'tracked_tasks': 0}})
+        manager.orchestrators = {'UIF': uif, 'Other': other}
+        self.manager, self.uif = manager, uif
+        self.selection = dict(schema='uif.stokowski-commissioned-normal/1', mode='normal',
+            unit='native.service', launcher_sha256='a'*64, release_sha256='b'*64)
+        self.destination = SimpleNamespace(selection_path='/fixture/selection', unit='native.service')
+        self.native = ControlProcessIdentity(os.getpid(), 'a'*32)
+        self.feed_identity = ControlProcessIdentity(os.getpid() + 1, 'b'*32)
+        left, right = socket.socketpair(socket.AF_UNIX, socket.SOCK_SEQPACKET)
+        self.enterContext(left); self.enterContext(right)
+        self.stream = feed.EventStream(left, path='/fixture/feed', feed=lambda: self.feed_identity,
+            feed_uid=os.getuid(), selected=self.feed_identity)
+        self.enterContext(patch.object(feed, '_stream', self.stream))
+        self.enterContext(patch('uif.stokowski_cloudflare.remote_authority.protected_record',
+            return_value=self.selection))
+        self.enterContext(patch('uif.stokowski_cloudflare.ordinary_owner_transport._peer_equals'))
+        self.enterContext(patch('uif.stokowski_foo_production_readbacks.bind_foo_live_destination_observer',
+            return_value=lambda _: (self.native, 'c'*64, 'a'*64)))
+        self.bridge = HeldNativeLoop(destination=self.destination, installation_sha256='1'*64,
+            operation_sha256='2'*64, selection_sha256=digest(self.selection),
+            verify_exclusion=lambda: True, read_custody=lambda issue: dict(self.pins))
+        self.original = MultiOrchestrator.start
+
+    def tearDown(self):
+        MultiOrchestrator.start = self.original
+        MultiOrchestrator.__dict__.get('_uif_held_native_loop') and delattr(MultiOrchestrator, '_uif_held_native_loop')
+
+    def test_foreign_thread_read_uses_actual_core_loop_and_stable_held_rows(self):
+        ready, release = threading.Event(), threading.Event()
+
+        async def prior(manager):
+            ready.set()
+            await asyncio.to_thread(release.wait)
+
+        MultiOrchestrator.start = prior
+        self.bridge.install(MultiOrchestrator)
+        thread = threading.Thread(target=lambda: asyncio.run(MultiOrchestrator.start(self.manager)), daemon=True)
+        thread.start()
+        self.addCleanup(release.set)
+        self.assertTrue(ready.wait(2))
+        activity, checkpoint, retries = self.bridge.read()
+        self.assertEqual((activity.active_workers, activity.active_writes), (0, 0))
+        self.assertEqual(checkpoint.row['issue_id'], self.issue)
+        self.assertEqual(retries, (dict(issue_id='5d77dd5b-3953-471f-aecc-a0ba78deeef1',
+            issue_identifier='UIF-3', attempt=2, error='paused', status=None,
+            state_name=None, session_id=None),))
+        release.set(); thread.join(3)
+        self.assertFalse(thread.is_alive())
+        with self.assertRaisesRegex(Hold, 'unavailable'):
+            self.bridge.read()
+
+    def test_same_loop_and_changed_retained_rows_refuse(self):
+        async def prior(manager):
+            with self.assertRaisesRegex(Hold, 'same_loop'):
+                self.bridge.read()
+
+        MultiOrchestrator.start = prior
+        self.bridge.install(MultiOrchestrator)
+        asyncio.run(MultiOrchestrator.start(self.manager))
+        self.assertIsNone(self.bridge.loop)
+
+    def test_retry_that_overlaps_live_owner_state_refuses(self):
+        self.uif.claimed.add('5d77dd5b-3953-471f-aecc-a0ba78deeef1')
+        with self.assertRaisesRegex(Hold, 'loop_retries'):
+            self.bridge._retry_rows(self.uif)

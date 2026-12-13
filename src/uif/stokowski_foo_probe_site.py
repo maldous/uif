@@ -96,7 +96,7 @@ def native_listener(endpoint, unit):
     return observe
 
 
-def bind_probe_site(profile_path, profile_sha256, enrollment_path):
+def bind_probe_site(profile_path, profile_sha256, enrollment_path, *, held_binding=None):
     """Bind the protected probe profile to authenticated readers, without a trigger."""
     from .stokowski_foo_effect_feed import read_stream_profile
     from .stokowski_foo_normal_owner_configuration import read_foo_normal_owner_configuration
@@ -177,6 +177,18 @@ def bind_probe_site(profile_path, profile_sha256, enrollment_path):
                 and attest(proof).claim(proof) == proof.claim)
         return observer(destination)
 
+    held_read = None
+    if held_binding is not None:
+        from .stokowski_foo_held_transport import HeldReadBinding, bind_held_probe_read
+        require(type(held_binding) is HeldReadBinding and held_binding.destination == destination
+                and held_binding.row['installation_sha256'] == config.installation_sha256
+                and held_binding.units == (destination.unit, profile['owner_unit'], trigger['installer_unit'])
+                and held_binding.uids[0] == active.uid
+                and held_binding.endpoints == (active.path, _path(profile['socket']))
+                and held_binding.accounting == accounting_path
+                and held_binding.row['accounting_sha256'] == registration['accounting_sha256'],
+                'foo_held_probe_roles')
+        held_read = bind_held_probe_read(held_binding)
     return ProbeServiceCallbacks(pin, authority, status, installed, native_listener(active, destination.unit),
         trace, lambda proof, op: attest(proof, op).canonical(proof, op),
-        lambda proof: attest(proof).claim(proof))
+        lambda proof: attest(proof).claim(proof), held_read=held_read)

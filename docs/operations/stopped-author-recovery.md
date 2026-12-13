@@ -187,6 +187,39 @@ Both actual packages must support this preservation before switching.
 An offline rehearsal using two instances of the candidate verifies the
 adapter only. It cannot qualify an installed predecessor that lacks it.
 
+### Reading a running owner before a coordinated stop
+
+On a release equipped for held recovery, the Native launch composition
+passes a trusted `HeldNativePort` to `bind_configured_normal_launcher`.
+Probe receives its own `HeldReadBinding` in the installed entry point.
+Leave these arguments absent on a site without the protected enrollment.
+An operator cannot supply them through the command line or a request.
+
+The bindings independently read the same protected
+`uif.foo-held-readers/1` enrollment for the selected direction. It
+identifies the operation, installation, release and selection, participating
+units and sockets, Native UID, destination, Accounting enrollment,
+continuation and deployment. Each role must verify installer exclusion
+locally. Native must also have its own custody reader for the actual
+failed issue. Neither input can be a constant success callback.
+
+The installer calls `bind_installer_held_read` for a measured observation.
+Probe uses the existing installer channel and Accounting bracket. Only the
+enrolled Probe can request the corresponding read through the existing
+Native workspace channel. Native samples on its own event loop. A finished
+task may remain referenced after a failed exit. Preserve the reference
+and refuse an active, canceled or replaced task. Return the failed row
+and paused retries together. Keep raw owner observations in protected
+custody. A historical dispatch log may corroborate the expected retry
+number and error but cannot authenticate the current mutable owner.
+
+Bind the three enrolled directions to the installer using
+`activity_bindings` and `read_activity=None`. Each measured read compares
+the capture with the protected original and rechecks the selector.
+These readers cannot acquire exclusion, start a reporter, or replace a
+running owner's code. If a required binding is absent before stopping,
+leave the existing operation and reservations in place.
+
 ### Binding both directions to the same original
 
 The running Native owner calls `capture_foo_held_failed_checkpoint`

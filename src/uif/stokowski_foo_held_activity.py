@@ -29,8 +29,11 @@ class NativeHeldActivity:
     active_writes: int
     native: ControlProcessIdentity
     retained_projection_sha256: str | None = None
+    capture_sha256: str | None = None
 
     def __post_init__(self):
+        if self.capture_sha256 is not None:
+            pinned_sha(self.capture_sha256)
         if self.retained_projection_sha256 is not None:
             pinned_sha(self.retained_projection_sha256)
         for pin in (self.installation_sha256, self.release_sha256, self.operation_sha256):

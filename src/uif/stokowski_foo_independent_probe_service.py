@@ -43,6 +43,7 @@ class ProbeServiceCallbacks:
     observe_effect_trace: Callable
     observe_canonical: Callable
     observe_current_claim: Callable
+    held_read: Callable | None = None
 
 
 @dataclass(frozen=True)
@@ -153,6 +154,7 @@ def bind_foo_probe_service(*, profile_path, profile_sha256, callbacks, check_onl
             and all(callable(getattr(callbacks, k)) for k in ("observe_status",
                 "observe_installed_source", "observe_listener", "observe_effect_trace",
                 "observe_canonical", "observe_current_claim")), "foo_probe_service_callbacks")
+    require(callbacks.held_read is None or callable(callbacks.held_read), "foo_probe_service_callbacks")
     require(all(type(row[k]) is int and 0 < row[k] < 2**32-1 for k in ("peer_uid", "peer_gid"))
             and row["peer_unit"] != row["owner_unit"], "foo_probe_service_peer")
     trigger = _trigger_enrollment(row)
@@ -258,6 +260,17 @@ def bind_foo_probe_service(*, profile_path, profile_sha256, callbacks, check_onl
                 and connection.family == socket.AF_UNIX and connection.type == socket.SOCK_STREAM,
                 "foo_probe_trigger_peer")
         _peer_equals(connection, 0, installer_peer.pid)
+        if type(message) is dict and message.get("schema") == "uif.foo-held-probe-read/1":
+            require(_trigger_enrollment(row) == trigger and live_installer() == installer_peer
+                    and owner() == selected and callable(callbacks.held_read),
+                    "foo_probe_held_read_enrollment")
+            result = callbacks.held_read(connection, request)
+            require(type(result) is bytes and 0 < len(result) <= 65536
+                    and connection.family == socket.AF_UNIX and connection.type == socket.SOCK_STREAM
+                    and owner() == selected and live_installer() == installer_peer
+                    and _trigger_enrollment(row) == trigger,
+                    "foo_probe_held_read_changed")
+            return result
         message, locator = _probe_request(request, _TRIGGER)
         require(_trigger_enrollment(row) == trigger and live_installer() == installer_peer
                 and owner() == selected, "foo_probe_trigger_enrollment_changed")

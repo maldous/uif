@@ -39,6 +39,36 @@ class HeldCheckpointTests(unittest.TestCase):
         verify = bind_foo_held_failed_verifier(checkpoint, read_custody=lambda: dict(self.pins), verify_exclusion=lambda: self.excluded)
         self.assertTrue(verify(dict(checkpoint.row)))
 
+    def test_finished_core_task_is_observed_in_place_only_on_its_owner_loop(self):
+        import asyncio
+
+        async def check():
+            task = asyncio.create_task(asyncio.sleep(0))
+            self.owner._tasks[self.issue] = task
+            with self.assertRaises(Hold):
+                self.capture()
+            await task
+            self.assertIsNone(self.capture().row['attempt'])
+            self.assertIs(self.owner._tasks[self.issue], task)
+
+        asyncio.run(check())
+
+        async def other_loop():
+            with self.assertRaises(Hold):
+                self.capture()
+
+        asyncio.run(other_loop())
+
+        async def canceled():
+            task = asyncio.create_task(asyncio.sleep(0))
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+            self.owner._tasks[self.issue] = task
+            with self.assertRaises(Hold):
+                self.capture()
+
+        asyncio.run(canceled())
+
     def test_tasks_slot_claim_and_custody_drift_refuse(self):
         for mutate in (lambda: self.owner._tasks.update({self.issue: SimpleNamespace(done=lambda: False)}),
                        lambda: self.owner._slot_held.remove(self.issue),
