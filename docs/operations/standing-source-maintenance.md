@@ -73,8 +73,8 @@ exclusively; release holds it in shared mode from immutable release intent
 through Authority readback and the durable notice. If another writer holds
 the lock, Native leaves the exact settlement pending. An intent without a
 notice blocks maintenance and remains available for same-original release
-reconciliation. Cancellation retains the lock until a started bounded effect
-returns. The normal observer never treats the intent as a release notice.
+reconciliation. Cancellation, including process task shutdown, retains the lock until a
+started bounded worker returns. The worker owns no cancellable task. The normal observer never treats the intent as a release notice.
 After a real normal release, use the release-driven refresh path; the
 pre-first-publication repair does not remove or retire release evidence. Qualify that Source and Native are using the same enrolled directory
 and current package before enabling the repair; a path alone is not proof.
