@@ -23,3 +23,23 @@ class NormalReceiverSelectionTest(TestCase):
         self.assertTrue(bound({'normal_delivery':profile}))
         for change in ({'release_sha256':None},{'native_session':'control'}, {'schema':'other'}):
             self.assertFalse(bound({'normal_delivery':profile|change}))
+
+    def test_stopped_author_requires_a_separate_current_control_packet(self):
+        from types import SimpleNamespace
+
+        eligible = self.receiver['stopped_author_packet']
+        route = '/v1/ordinary/delivery/stopped-author/attest'
+        wire = self.receiver['settlement_wire']
+        packet = wire({'fixture': 'owner-pinned'})
+        server = SimpleNamespace(caller_uid=983, role_session='control', normal_delivery_bound=True)
+        self.assertFalse(eligible(server, route, packet))
+        server.stopped_author_mount = lambda session, action: (
+            packet if (session, action) == ('control', route) else None)
+        self.assertTrue(eligible(server, route, packet))
+        self.assertFalse(eligible(server, '/v1/ordinary/delivery/stopped-author/read', packet))
+        self.assertFalse(eligible(server, route, wire({'fixture': 'caller-asserted'})))
+        server.caller_uid = 1000
+        self.assertFalse(eligible(server, route, packet))
+        server.caller_uid = 983
+        server.normal_delivery_bound = False
+        self.assertFalse(eligible(server, route, packet))

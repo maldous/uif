@@ -108,7 +108,7 @@ function fixture() {
     quotaVerifier: async () => ctx.observation,
   };
   ctx.restart = () => new Authority(storage, config, {...options, normalDelivery:ctx.normalDelivery,
-    normalDeliveryReleaseSHA:ctx.normalDeliveryReleaseSHA});
+    normalDeliveryReleaseSHA:ctx.normalDeliveryReleaseSHA, stoppedAuthor:ctx.stoppedAuthor});
   ctx.a = ctx.restart();
   ctx.call = (role, path, body, permit) => ctx.a.handle('/v1/' + path, body, peers[role], permit);
   ctx.resume = () =>
@@ -4631,4 +4631,248 @@ test('standing initial original distinguishes absence, pre-effect reservation, o
   assert.equal(ctx.a.row('SELECT 1 FROM normal_delivery_receipts WHERE peer=? AND id=?',
     ctx.peers.control.session_id,changed.request_id),undefined);
   assert.equal(ctx.calls.length,0);
+});
+
+const stoppedRead = 'ordinary/delivery/stopped-author/read';
+const stoppedAttest = 'ordinary/delivery/stopped-author/attest';
+
+async function stoppedFixture({renew = false, reason = 'confirmed-not-invoked'} = {}) {
+  const {normalDeliveryScope, reserveNormalDeliveryOriginal} = await import('../normal-delivery.mjs');
+  const ctx = fixture();
+  await ctx.resume();
+  const {binding, issue: scope, pin: source} = projectFixture('UIF', 'maldous/uif');
+  await ctx.call('control', 'project/enroll', projectEnrollment(binding));
+  await selectNormalEdition(ctx);
+  const {native, control} = ctx.peers;
+  async function send(role, path, body) {
+    const peer = ctx.peers[role], route = '/v1/' + path;
+    const issue = await normalDeliveryScope(ctx.a, route, body, peer);
+    await reserveNormalDeliveryOriginal(ctx.a, issue, route, body, peer);
+    return ctx.call(role, path, body);
+  }
+  const attempt_id = 'first-author', scope_sha256 = hex('e'), reconstruction_sha256 = hex('d');
+  const grant = {scope, source, sessions: [native.session_id], attempt_ids: [attempt_id],
+    reconstruction_sha256, valid_until: start + 800, allow_comments: false, allow_uploads: false,
+    allow_provider: true, review_of: {}, result_retention: {max_response_bytes: 4096,
+      max_retained_results: 1, readers: [native.session_id], evidence_sha256: hex('a')}};
+  const original = {grant, previous_sha256: null, request_id: 'first-grant'};
+  const {grant_sha256} = await send('control', 'grant', original);
+  const claim_request_id = await digest({claim: scope, recovery: reconstruction_sha256,
+    authority: identity(ctx.config, native), epoch: 2});
+  const first = await send('native', 'claim', {scope, source, reconstruction_sha256, request_id: claim_request_id,
+    expected_coordinator_epoch: 2, expected_grant_sha256: grant_sha256, attempt_id});
+  const {fence} = first.lease;
+  let lease = first.lease;
+  if (renew) {
+    ctx.setTime(start + 100);
+    ({lease} = await ctx.call('native', 'renew', {request_id: 'renew-once', current: lease, attempt_id}));
+  }
+  ctx.setTime(lease.expires_at);
+  const hint = {project: 'UIF', issue_id: scope.key.issue_id, scope_sha256};
+  const assignment = {scope, source, reconstruction_sha256, scope_sha256,
+    expected_coordinator_epoch: 2, attempts: [attempt_id], previous: null,
+    previous_completion_sha256: null, first_intent_sha256: null, expected_grant_sha256: grant_sha256};
+  const workspace = '/fixture/project', workspace_directory = [12, 34], baseline = hex('b');
+  const admission = {project: 'UIF', issue_identifier: 'FIXTURE-1', assignment, workspace, workspace_directory,
+    approved_paths: ['src/owned.py'], placement_sha256: hex('2')};
+  const admission_sha256 = await digest({project: 'UIF', identifier: admission.issue_identifier, assignment,
+    workspace, directory: workspace_directory, paths: admission.approved_paths, placement_sha256: admission.placement_sha256});
+  const saved = {schema: 'uif.author-only-admission/1', fence, admission_sha256, baseline_sha256: baseline};
+  const admission_original_sha256 = await digest(saved);
+  const proof = {schema: 'uif.native-author-only-no-start/1', attempt_id, fence, workspace,
+    candidate_sha256: baseline, no_start: reason, successor: null};
+  const observer = {observer_id: 'workspace', session_id: 'independent', deployment_sha256: hex('a'),
+    policy_sha256: hex('b')};
+  const writer = {author_original_sha256: admission_original_sha256, workspace, workspace_directory,
+    writer_invocation: 'writer', writer_namespace: 10, publisher_namespace: 11};
+  const quiet = {observer, writer, workspace_sha256: baseline, quiescent: true};
+  const stopped_predecessor = {schema: 'uif.claimed-author-stopped-completion/1',
+    disposition: 'stopped-before-author', fence, attempt_id, claim_request_id, grant_sha256,
+    admission_original_sha256, before_author_evidence_sha256: await digest(proof),
+    workspace_quiescence_sha256: await digest(quiet)};
+  const request_id = await digest({schema: stopped_predecessor.schema, fence});
+  const lookup = {installation_sha256: ctx.a.realm, session_id: control.session_id, request_id};
+  const intent = {...lookup, lease, stopped_predecessor};
+  const result = {completion: {fence, accepted: false, receipt_sha256: await digest(stopped_predecessor)}};
+  const evidence = structuredClone({
+    control: {original, admission, source, source_verified: true},
+    native: {claim_request_id, admission_original: canonical(saved), no_start_original: canonical(proof),
+      provider_sent: false, launch_count: 0},
+    quiet: {observer, writer: {...writer, isolated: true, quiescent: true}, workspace_sha256: baseline},
+  });
+  ctx.stoppedAuthor = {binding: {installation_sha256: ctx.a.realm, control_session: control.session_id,
+    fence, scope_sha256, admission_original_sha256, workspace_observer: observer},
+    readControl: () => evidence.control, readNative: () => evidence.native, readWorkspace: () => evidence.quiet};
+  const restart = async () => {ctx.a = ctx.restart(); await ctx.a.realmReady;};
+  const read = () => send('control', stoppedRead, hint);
+  const submit = () => send('control', stoppedAttest, intent);
+  const observe = () => send('control', 'transition/original', lookup);
+  const issue = scope.key.workspace_id + ':' + scope.key.issue_id;
+  return {ctx, issue, hint, first, lookup, intent, result, evidence, send, restart, read, submit, observe};
+}
+
+test('stopped Author is unmounted by default and only the enrolled Control original is eligible', async () => {
+  const {ctx, hint, intent, lookup, send, restart, read, submit, observe} = await stoppedFixture();
+  await assert.rejects(read(), /stopped_author_unbound/);
+  await assert.rejects(ctx.call('control', stoppedAttest, intent), /stopped_author_unbound/);
+  await assert.rejects(observe(), /normal_delivery_original_unbound/);
+  await restart();
+  await assert.rejects(ctx.a.handle('/v1/' + stoppedAttest, intent, ctx.peers.control,
+    undefined, {readOnly:true}), /stopped_author_read_only/);
+  await assert.rejects(ctx.call('native', stoppedRead, hint), /peer_role_not_granted/);
+  await assert.rejects(ctx.call('native', stoppedAttest, intent), /peer_role_not_granted/);
+  await assert.rejects(ctx.a.handle('/v1/' + stoppedRead, hint, {...ctx.peers.control, session_id: 'other'}),
+    /peer_role_not_granted/);
+  await assert.rejects(send('control', stoppedRead, {...hint, scope_sha256: hex('f')}), /original_changed/);
+  await assert.rejects(send('control', 'transition/original', {...lookup, request_id: hex('0')}),
+    /normal_delivery_original_unbound/);
+  for (const change of [{request_id: hex('0')}, {provider_sent: false}, {accepted: false},
+    {lease: {...intent.lease, expires_at: 1}}, {stopped_predecessor: {...intent.stopped_predecessor,
+      workspace_quiescence_sha256: hex('0')}}]) {
+    await assert.rejects(send('control', stoppedAttest, {...intent, ...change}), /original_changed/);
+  }
+  ctx.a.normalDeliveryReleaseSHA = hex('9');
+  await assert.rejects(submit(), /normal_delivery_edition_unselected/);
+  assert.equal(ctx.a.row('SELECT 1 FROM completions'), undefined);
+});
+
+test('stopped Author journals one negative completion and reconciles a lost reply without changing the lease', async () => {
+  for (const renew of [false, true]) {
+    const {ctx, issue, first, intent, result, restart, read, submit, observe} =
+      await stoppedFixture({renew, reason: renew ? 'no-route' : 'confirmed-not-invoked'});
+    await restart();
+    const original = ctx.a.row('SELECT * FROM claims WHERE issue=?', issue);
+    const writes = () => ctx.a.row('SELECT total_changes() AS count').count;
+    const before = writes();
+    const {attempt_id, claim_request_id, grant_sha256} = intent.stopped_predecessor;
+    const retained = {claim: {project: 'UIF', attempt_id, lease: intent.lease}, state: 'active',
+      claim_request_id, grant_sha256};
+    assert.deepEqual(await read(), retained);
+    await assert.rejects(observe(), e => e.status === 404 && e.message === 'original_transition_absent');
+    assert.equal(writes(), before);
+    await submit(); // reply lost
+    await restart();
+    const after = writes();
+    assert.deepEqual(await observe(), result);
+    assert.deepEqual(await read(), retained);
+    assert.deepEqual(await submit(), result);
+    assert.equal(writes(), after);
+    assert.deepEqual(await ctx.call('native', 'completion/read', {current: intent.lease}), result.completion);
+    assert.deepEqual(ctx.a.row('SELECT * FROM claims WHERE issue=?', issue), original);
+    assert.equal(ctx.a.row('SELECT count(*) AS n FROM completions').n, 1);
+    assert.equal(ctx.a.row('SELECT count(*) AS n FROM facts').n, 1);
+    assert.equal(ctx.a.row('SELECT count(*) AS n FROM claim_generations').n, 1);
+    assert.equal(ctx.a.row('SELECT 1 FROM effects'), undefined);
+    assert.equal(ctx.calls.length, 0);
+    await assert.rejects(ctx.call('native', 'renew', {request_id: 'late', current: first.lease}), /expired/);
+  }
+});
+
+test('stopped Author refuses unverified source, Native and independent workspace evidence', async () => {
+  const {ctx, evidence, restart, read, submit} = await stoppedFixture();
+  await restart();
+  const saved = structuredClone(evidence);
+  for (const change of [
+    e => {e.control = null;},
+    e => {delete e.control.source_verified;},
+    e => {e.control.source_verified = false;},
+    e => {e.control.source = {...e.control.source, head: git('9')};},
+    e => {e.control.admission.approved_paths.push('other');},
+    e => {e.control.admission.assignment.expected_grant_sha256 = hex('0');},
+    e => {e.native = null;},
+    e => {e.native.provider_sent = null;},
+    e => {e.native.provider_sent = true;},
+    e => {e.native.launch_count = false;},
+    e => {e.native.launch_count = 1;},
+    e => {e.native.claim_request_id = hex('1');},
+    e => {e.native.admission_original += ' ';},
+    e => {e.native.no_start_original = null;},
+    e => {e.native.no_start_original = e.native.no_start_original.replace('confirmed-not-invoked', 'unknown');},
+    e => {e.quiet = null;},
+    e => {e.quiet.observer.session_id = ctx.peers.native.session_id;},
+    e => {e.quiet.writer.isolated = false;},
+    e => {e.quiet.writer.quiescent = false;},
+    e => {e.quiet.writer.writer_namespace = e.quiet.writer.publisher_namespace;},
+    e => {e.quiet.writer.workspace_directory = [1, 3];},
+    e => {e.quiet.workspace_sha256 = hex('1');},
+  ]) {
+    Object.assign(evidence, structuredClone(saved));
+    change(evidence);
+    await assert.rejects(read(), /stopped_author/);
+    await assert.rejects(submit(), /stopped_author/);
+  }
+  Object.assign(evidence, saved);
+  ctx.stoppedAuthor.readWorkspace = ctx.stoppedAuthor.readNative;
+  await assert.rejects(submit(), /stopped_author_unbound/);
+  assert.equal(ctx.a.row('SELECT 1 FROM completions'), undefined);
+  assert.equal(ctx.a.row('SELECT 1 FROM facts'), undefined);
+});
+
+test('stopped Author checks retained ownership, exact protected originals and every effect outcome', async () => {
+  const renewed = await stoppedFixture({renew: true});
+  await renewed.restart();
+  renewed.ctx.setTime(renewed.first.lease.expires_at); // Only the original lease has expired.
+  await assert.rejects(renewed.read(), /requires_noncurrent_claim/);
+  await assert.rejects(renewed.submit(), /requires_noncurrent_claim/);
+  for (const change of [
+    a => a.put("UPDATE claims SET state='revoked'"),
+    a => a.put("UPDATE claims SET attempt='another'"),
+    a => a.put("UPDATE claims SET lease=json_set(lease,'$.fence.generation',2)"),
+    a => a.put("UPDATE claims SET lease=json_set(lease,'$.fence.lease_id','replaced')"),
+    a => a.put("UPDATE claims SET lease=json_set(lease,'$.expires_at',1)"),
+    a => a.put('UPDATE control SET epoch=epoch+1'),
+    a => a.put('UPDATE control SET stopped=1'),
+    a => a.put("UPDATE grants SET body=json_set(body,'$.valid_until',?)", start + 900),
+    a => a.put("UPDATE claim_generations SET record=json_set(record,'$.request_id','different')"),
+    (a, s) => a.put('DELETE FROM normal_delivery_receipts WHERE id=?', s.claim_request_id),
+    a => a.put("DELETE FROM receipts WHERE id='first-grant'"),
+    (a, s) => a.put('UPDATE receipts SET fingerprint=? WHERE id=?', hex('1'), s.claim_request_id),
+    (a, s, f) => a.put('INSERT INTO receipts VALUES (?,?,?,?)', a.peerKey(f.ctx.peers.control),
+      f.intent.request_id, hex('0'), '{}'),
+    (a, s, f) => a.put('INSERT INTO normal_delivery_receipts VALUES (?,?,?,?)',
+      f.intent.session_id, f.intent.request_id, f.issue, hex('0')),
+    (a, s) => a.put('INSERT INTO completions VALUES (?,?)', canonical(s.fence),
+      canonical({fence: s.fence, accepted: true, receipt_sha256: hex('5')})),
+    (a, s) => a.put('INSERT INTO next_attempts VALUES (?,?,?)', canonical(s.fence), s.attempt_id, 'review'),
+    (a, s) => a.put('INSERT INTO source_attempts VALUES (?,?,?,0,0,0,NULL)', s.attempt_id, canonical(s.fence), '{}'),
+    ...['sending', 'unknown', 'verified'].map(state => (a, s, f) =>
+      a.put('INSERT INTO effects VALUES (?,?,?,?,?,0,?,NULL,NULL)', 'op', f.issue, '{}', s.attempt_id, 'account', state)),
+  ]) {
+    const f = await stoppedFixture();
+    await f.restart();
+    const a = f.ctx.a;
+    change(a, f.intent.stopped_predecessor, f);
+    const count = a.row('SELECT total_changes() AS n').n;
+    await assert.rejects(f.read(), /claim|stopped_author|original|owner|historical|invalid_json/);
+    await assert.rejects(f.submit(), /claim|stopped_author|original|owner|historical|invalid_json/);
+    assert.equal(a.row('SELECT total_changes() AS n').n, count);
+  }
+});
+
+test('stopped Author rechecks at commit, rolls back a failed receipt and serializes duplicates', async () => {
+  const {ctx, evidence, intent, result, restart, submit, read, observe} = await stoppedFixture();
+  await restart();
+  const original = ctx.stoppedAuthor.readWorkspace;
+  let reads = 0;
+  ctx.stoppedAuthor.readWorkspace = () => {
+    const quiet = original();
+    if (++reads === 2) return {...quiet, writer: {...quiet.writer, writer_invocation: 'changed'}};
+    return quiet;
+  };
+  await assert.rejects(submit(), /stopped_author_evidence_changed/);
+  ctx.stoppedAuthor.readWorkspace = original;
+  ctx.a.put("CREATE TRIGGER fail_receipt BEFORE INSERT ON receipts BEGIN SELECT RAISE(ABORT,'lost disk'); END");
+  await assert.rejects(submit(), /lost disk/);
+  assert.equal(ctx.a.row('SELECT 1 FROM completions'), undefined);
+  assert.equal(ctx.a.row('SELECT 1 FROM facts'), undefined);
+  assert.equal(ctx.a.row("SELECT 1 FROM authorizations WHERE kind='fact'"), undefined);
+  assert.equal(ctx.a.row('SELECT 1 FROM normal_delivery_receipts WHERE id=?', intent.request_id), undefined);
+  await assert.rejects(observe(), /original_transition_absent/);
+  ctx.a.put('DROP TRIGGER fail_receipt');
+  assert.deepEqual(await Promise.all([submit(), submit()]), [result, result]);
+  const count = ctx.a.row('SELECT total_changes() AS n').n;
+  evidence.quiet.writer.writer_invocation = 'another';
+  await assert.rejects(read(), /original_request_changed/);
+  await assert.rejects(submit(), /stopped_author_original_changed/);
+  assert.equal(ctx.a.row('SELECT total_changes() AS n').n, count);
 });

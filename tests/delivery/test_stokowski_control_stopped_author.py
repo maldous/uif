@@ -13,6 +13,7 @@ from uif.stokowski_cloudflare.shared_admission import NativeClaim
 from uif.stokowski_control_normal_delivery import ApprovedNormalDeliveryPlan, NormalDeliveryGrant
 from uif.stokowski_control_stopped_author import (
     AuthorWorkspaceQuiescence, NativeAuthorNoStart, RetainedAuthorReservation, bind_stopped_author_control,
+    bind_enrolled_stopped_author_control,
 )
 from uif.stokowski_foo_enrolled_workspace_freeze import EnrolledWriterWorkspace
 from uif.stokowski_writable_author_runtime import author_admission_record, author_no_start_record
@@ -186,3 +187,31 @@ class StoppedAuthorTest(TestCase):
         with self.assertRaisesRegex(Hold, "stopped_author_no_start"):
             self.run_original(run)
         self.assertFalse(self.sent)
+
+    def test_control_owner_factory_uses_exact_authority_wire_and_reconciles(self):
+        scope_read = "/v1/ordinary/delivery/stopped-author/read"
+        scope_attest = "/v1/ordinary/delivery/stopped-author/attest"
+
+        def transport(path, body=None, **kwargs):
+            if path == scope_read:
+                self.assertEqual(body, asdict(self.p.hint))
+                return asdict(self.held)
+            if path == scope_attest:
+                self.assertEqual(set(body), {"installation_sha256", "session_id", "request_id",
+                                             "lease", "stopped_predecessor"})
+                self.assertEqual(body["installation_sha256"], self.binding.installation_sha256)
+                self.assertEqual(body["session_id"], self.control_identity.session_id)
+                self.assertEqual(body["lease"], asdict(self.held.claim.lease))
+                self.submit(body["request_id"], self.held.claim.lease, wire(body["stopped_predecessor"]))
+                return {"reply": "not-authoritative"}
+            return self.read(path, body, **kwargs)
+
+        self.transport.request = transport
+        bound = bind_enrolled_stopped_author_control(binding=self.binding,
+            read_retained_plan=lambda _: self.plan, read_native_no_start=lambda *_: self.native,
+            workspace_observer=self.observer, read_quiescence=lambda _: self.quiet, clock=lambda: self.clock)
+        self.ack = "lost"
+        stopped, completion = self.run_original(bound)
+        self.assertEqual(completion.receipt_sha256, digest(stopped))
+        self.assertEqual(self.run_original(bound), (stopped, completion))
+        self.assertEqual(len(self.sent), 1)

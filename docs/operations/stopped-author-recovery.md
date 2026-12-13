@@ -24,8 +24,11 @@ assertions or credentials. There is no default runtime wiring or new socket.
 3. An enrolled Authority owner must provide a scoped atomic stop action
    that revalidates all supplied evidence and excludes conflicting sends or
    outcomes at the effect boundary. It must durably journal a negative
-   completion on the fixed original keyed by the fence. This repository
-   adapter does not implement or authorize that Authority action.
+   completion on the fixed original keyed by the fence. The offline
+   Authority component now supplies the scoped read and transaction.
+   It is disabled without an explicit enrollment in both the receiver
+   and Authority engine. The Control transport wrapper uses only that
+   enrolled Unix route; deploying it does not supply the owner inputs.
 4. The adapter persists one exact intent in the existing Control journal.
    After any uncertain reply, observe the same Authority original instead
    of resubmitting it. Return only the exact negative completion matched
@@ -41,8 +44,11 @@ Do not substitute the legacy after-send operator-decline helper or create
 a second ledger, issue-specific runtime path, or manual tracker outcome.
 An independent review of both the installed owner binding and the
 Authority callback is required under the existing rollout process.
-The tests exercise an offline fake authority; passing does not qualify
-the deployed Authority, release a reservation, or demonstrate BAU.
+The tests exercise the Authority transaction with SQLite fixtures and
+the Control transport with synthetic owner evidence. They do not supply
+the protected receiver/engine wiring or independently authenticated live
+Native and workspace inputs. Passing does not qualify the deployed
+Authority, release a reservation, or demonstrate BAU.
 
 The evidence and incident scope are tracked on
 [UIF-1348](https://linear.app/maldous/issue/UIF-1348).

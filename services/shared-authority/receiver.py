@@ -410,6 +410,26 @@ def normal_delivery_packet_required(path):
     # Shared legacy routes retain their independently pinned original path.
     return path in NORMAL_DELIVERY_ROLES and path not in ISSUER_ROLES
 
+# Neither standing delivery nor a normal packet file selects these actions.
+# An enrolled owner can supply the exact Control hint and retained intent.
+STOPPED_AUTHOR_ROUTES = frozenset({
+    '/v1/ordinary/delivery/stopped-author/read',
+    '/v1/ordinary/delivery/stopped-author/attest',
+})
+
+def stopped_author_packet(server, path, data):
+    mount = getattr(server, 'stopped_author_mount', None)
+    if (path not in STOPPED_AUTHOR_ROUTES or not callable(mount)
+            or server.caller_uid != ISSUER_ROLES['/v1/grant']
+            or not getattr(server, 'normal_delivery_bound', False)):
+        return False
+    try:
+        expected = mount(server.role_session, path)
+        return (type(expected) is bytes and data == expected
+                and settlement_wire(settlement_json(data)) == data)
+    except (OSError, ValueError, TypeError, KeyError):
+        return False
+
 class Handler(http.server.BaseHTTPRequestHandler):
     def setup(self):
         self.request.settimeout(6); super().setup()
@@ -425,7 +445,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if not re.fullmatch(r'/v1/[a-z/-]+',path) or (self.command=='GET')!=(path=='/v1/status'):
             return self.fail(404,'authority_route')
         linear_bound = getattr(self.server, 'linear_bound', False)
-        if path not in {'/v1/status','/v1/project/read','/v1/control','/v1/startup/read','/v1/transition/original','/v1/claim/read','/v1/claim/no-write','/v1/native/assignment/read','/v1/renew','/v1/completion/read','/v1/release',ASSESS_ATTEST,ASSESS_REGISTER,AUTHOR_ATTEST,AUTHOR_REGISTER} and path not in ISSUER_ROLES and path not in NORMAL_DELIVERY_ROLES and not (linear_bound and path in LOCAL_LINEAR_ROUTES):
+        if path in STOPPED_AUTHOR_ROUTES:
+            if not callable(getattr(self.server, 'stopped_author_mount', None)):
+                return self.fail(503,'candidate_paused')
+        elif path not in {'/v1/status','/v1/project/read','/v1/control','/v1/startup/read','/v1/transition/original','/v1/claim/read','/v1/claim/no-write','/v1/native/assignment/read','/v1/renew','/v1/completion/read','/v1/release',ASSESS_ATTEST,ASSESS_REGISTER,AUTHOR_ATTEST,AUTHOR_REGISTER} and path not in ISSUER_ROLES and path not in NORMAL_DELIVERY_ROLES and not (linear_bound and path in LOCAL_LINEAR_ROUTES):
             return self.fail(503,'candidate_paused')
         # Effects must bind actual sender/verifier ports, not the claim-only receiver.
         if path.startswith(('/v1/send','/v1/provider/','/v1/linear/')) and not (linear_bound and path in LOCAL_LINEAR_ROUTES):
@@ -445,6 +468,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
             legacy_packet = (path in ISSUER_ROLES and pinned_engineering_original(path,self.server.caller_uid,data))
             normal_standing = (not legacy_packet and getattr(self.server,'normal_delivery_bound',False)
                 and self.server.caller_uid in NORMAL_DELIVERY_ROLES.get(path,()))
+            if path in STOPPED_AUTHOR_ROUTES:
+                if not stopped_author_packet(self.server, path, data):
+                    return self.fail(403,'stopped_author_unbound')
+                normal_standing = True  # Keep the current owner PID and engine scope checks.
             normal_packet = pinned_normal_delivery_original(path, self.server.caller_uid, data) or normal_standing
             if normal_delivery_packet_required(path):
                 if not normal_packet:

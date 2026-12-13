@@ -12,7 +12,7 @@ from .stokowski_cloudflare.launcher import OrdinaryAdmissionCandidate
 from .stokowski_cloudflare.native_composition import _retain_handoff_original
 from .stokowski_cloudflare.ordinary_control_launch import ControlLaunchBinding, verify_control_authority
 from .stokowski_cloudflare.ordinary_grant_caller import FirstOrdinaryGrant
-from .stokowski_cloudflare.remote_authority import AuthorityUnavailable, UnixAuthorityTransport, _receipt
+from .stokowski_cloudflare.remote_authority import AuthorityUnavailable, UnixAuthorityTransport, _lease, _receipt
 from .stokowski_cloudflare.shared_admission import NativeClaim
 from .stokowski_control_normal_delivery import ApprovedNormalDeliveryPlan
 from .stokowski_foo_enrolled_workspace_freeze import EnrolledWriterWorkspace, enrolled_writer_record
@@ -167,3 +167,36 @@ def bind_stopped_author_control(*, binding, read_retained_plan, read_current_ori
         return stopped, Completion(lease.fence, row["accepted"], row["receipt_sha256"])
 
     return process
+
+def bind_enrolled_stopped_author_control(*, binding, read_retained_plan, read_native_no_start,
+                                         workspace_observer, read_quiescence, clock):
+    """Use the enrolled Control Unix transport for both scoped Authority actions."""
+    transport = binding.transport
+
+    def read_current(hint):
+        raw = transport.request("/v1/ordinary/delivery/stopped-author/read", asdict(hint))
+        require(type(raw) is dict and set(raw) == {"claim", "state", "claim_request_id", "grant_sha256"}
+                and type(raw["claim"]) is dict and set(raw["claim"]) == {"project", "attempt_id", "lease"},
+                "stopped_author_current_reply")
+        claim = raw["claim"]
+        try:
+            value = RetainedAuthorReservation(NativeClaim(token(claim["project"]), token(claim["attempt_id"]),
+                _lease(claim["lease"])), raw["state"], pinned_sha(raw["claim_request_id"]),
+                pinned_sha(raw["grant_sha256"]))
+        except (KeyError, TypeError):
+            require(False, "stopped_author_current_reply")
+        require(value.state == "active" and wire(asdict(value)) == wire(raw), "stopped_author_current_reply")
+        return value
+
+    def submit(operation, lease, stopped):
+        transport.request("/v1/ordinary/delivery/stopped-author/attest", {
+            "installation_sha256": binding.installation_sha256,
+            "session_id": binding.control_identity.session_id,
+            "request_id": operation, "lease": asdict(lease),
+            "stopped_predecessor": decode(stopped),
+        })
+
+    return bind_stopped_author_control(binding=binding, read_retained_plan=read_retained_plan,
+        read_current_original=read_current, read_native_no_start=read_native_no_start,
+        workspace_observer=workspace_observer, read_quiescence=read_quiescence,
+        submit_stopped=submit, clock=clock)
