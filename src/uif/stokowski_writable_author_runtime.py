@@ -15,6 +15,7 @@ from threading import Lock
 from .effect_authority import Completion, ReleaseReceipt, pinned_sha
 from .handoff_store import Hold, decode, digest, require, wire
 from .native_model_adapter import Unavailable
+from .stokowski_author_admission_record import author_admission_record
 from .provider_pool import ProviderRoute
 from .shared_issue_coordinator import _fence
 from .stokowski_cloudflare.native_composition import (
@@ -41,16 +42,6 @@ class WritableAuthorRuntime:
     settle_author_dispatch: object
     resolve_author_admission: object
     observe_no_start_baseline: object
-
-
-def author_admission_record(admission, fence, baseline):
-    """Canonical pre-dispatch original shared by Native and Control readback."""
-    return {"schema": "uif.author-only-admission/1", "admission_sha256": digest({
-        "project": admission.project, "identifier": admission.issue_identifier,
-        "assignment": asdict(admission.assignment), "workspace": str(admission.workspace),
-        "directory": list(admission.workspace_directory), "paths": list(admission.approved_paths),
-        "placement_sha256": admission.placement_sha256,
-    }), "fence": asdict(fence), "baseline_sha256": baseline}
 
 
 def author_no_start_record(admission, fence, baseline, reason):

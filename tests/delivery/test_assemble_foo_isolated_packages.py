@@ -2,6 +2,9 @@ from hashlib import sha256
 import importlib.util
 from pathlib import Path
 import os
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
 import json
 from unittest import TestCase
 
@@ -34,7 +37,7 @@ class AssembleIsolatedPackagesTests(TestCase):
             b'    _StartupSys.path.insert(0, str(_Site))\n'
         )
         payloads = {name: (ROOT / 'src' / name).read_bytes()
-                    for name in M._RENDER.MEMBERS}
+                    for name in M._RENDER.ISOLATED_MEMBERS}
         payloads[M._RENDER.ISOLATED_STARTUP] = b'pass\n'
         owners = {name: (ROOT / name).read_bytes() for name in M.OWNER_MEMBERS}
         self.options = dict(
@@ -171,6 +174,38 @@ class AssembleIsolatedPackagesTests(TestCase):
         )
         files, manifest = M.assemble(**options)
         self.assertEqual(manifest['forward']['launcher_sha256'], sha256(files['forward/launch.py']).hexdigest())
+
+        # Use only the actual packaged Python sources over the installed base.
+        # Executing an entry point or reading a production profile is out of scope.
+        check = """
+import importlib, importlib.abc, importlib.util, json, pathlib, sys
+sys.path.insert(0, sys.argv[1])
+root = pathlib.Path(sys.argv[2])
+sources = json.loads((root / 'sources.json').read_text())
+class Overlay(importlib.abc.MetaPathFinder):
+    def find_spec(self, fullname, path, target=None):
+        if fullname in sources:
+            return importlib.util.spec_from_file_location(fullname, root / sources[fullname])
+sys.meta_path.insert(0, Overlay())
+for name, path in sorted(sources.items()):
+    assert pathlib.Path(importlib.import_module(name).__file__) == root / path
+"""
+        for direction in ('forward', 'inverse'):
+            with self.subTest(direction=direction), TemporaryDirectory() as td:
+                sources = {}
+                site = 'venv/lib/python3.12/site-packages/'
+                for name, raw in files.items():
+                    for prefix in ('owners/src/', site, direction + '/' + site):
+                        if name.startswith(prefix):
+                            key = name[len(prefix):-3].replace('/', '.')
+                            self.assertNotIn(key, sources)
+                            sources[key] = name
+                            path = Path(td) / name
+                            path.parent.mkdir(parents=True, exist_ok=True)
+                            path.write_bytes(raw)
+                (Path(td) / 'sources.json').write_text(json.dumps(sources))
+                subprocess.run([sys.executable, '-I', '-B', '-S', '-c', check, core, td],
+                               check=True, timeout=30, cwd=td)
 
     def test_rejects_rebound_operation_and_incomplete_or_reordered_members(self):
         for change in (dict(original_operation='other-operation'), dict(owner_pins={}),

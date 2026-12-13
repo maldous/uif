@@ -18,7 +18,7 @@ from .stokowski_cloudflare.native_composition import _handoff_directory, _retain
 from .stokowski_cloudflare.ordinary_owner_dispatch import _plan_key
 from .stokowski_cloudflare.ordinary_provisioning import OrdinaryPlan
 from .stokowski_cloudflare.remote_authority import NativeAssignment
-from .stokowski_writable_author_runtime import author_admission_record
+from .stokowski_author_admission_record import author_admission_record
 from .stokowski_writable_native_admission import WritableNativeAuthorAdmission, _placement
 
 

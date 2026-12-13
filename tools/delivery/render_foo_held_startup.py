@@ -40,7 +40,7 @@ MEMBERS = (
 )
 
 ISOLATED_STARTUP = 'uif/stokowski_foo_isolated_startup.py'
-ISOLATED_MEMBERS = MEMBERS + (ISOLATED_STARTUP,)
+ISOLATED_MEMBERS = MEMBERS + (ISOLATED_STARTUP, 'uif/stokowski_author_admission_record.py')
 
 
 def _pin(value):

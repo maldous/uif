@@ -59,8 +59,7 @@ class RenderHeldStartupTests(TestCase):
             M.render_pair(**self.options)
 
     def test_isolated_pair_binds_independent_directional_records(self):
-        payloads = dict(self.options['module_payloads'])
-        payloads[M.ISOLATED_STARTUP] = (ROOT/'src'/M.ISOLATED_STARTUP).read_bytes()
+        payloads = {name: (ROOT/'src'/name).read_bytes() for name in M.ISOLATED_MEMBERS}
         isolated = dict(
             forward=self.options['forward'], inverse=self.options['inverse'],
             previous=self.options['previous'],
@@ -82,7 +81,7 @@ class RenderHeldStartupTests(TestCase):
             self.assertEqual(dict(ast.literal_eval(loop.iter)), isolated['module_pins'])
 
     def test_isolated_pair_refuses_missing_module_or_shared_direction_records(self):
-        payloads = dict(self.options['module_payloads'])
+        payloads = {name: (ROOT/'src'/name).read_bytes() for name in M.ISOLATED_MEMBERS}
         payloads[M.ISOLATED_STARTUP] = b'pass\n'
         options = dict(
             forward=self.options['forward'], inverse=self.options['inverse'],
