@@ -185,6 +185,7 @@ class WriterBarrier:
                 and intent.installation_sha256 == self.installation_sha256
                 and intent.operation_sha256 == self.operation_sha256
                 and type(readback) is SuccessorSendReadback
+                and readback.identity.invocation != intent.predecessor_invocation
                 and readback.operation_sha256 == intent.operation_sha256
                 and readback.selection_sha256 == pinned_sha(selection)
                 and readback.release_sha256 == intent.successor_release_sha256
@@ -219,11 +220,15 @@ class WriterBarrier:
             raw = wire(first)
             existing = self._successor_record(fd, self.successor_leaf)
             if existing is None:
+                require(self._successor(intent, manifest, selection, read_successor(), expected_projects) == first
+                        and self._successor_record(fd, self.leaf) == seal and verify_exclusion() is True,
+                        'foo_writer_successor_changed')
                 _publish_at(fd, self.successor_leaf, raw, 0)
             else:
                 require(existing == raw, 'foo_writer_successor_already_sealed')
             require(self._successor(intent, manifest, selection, read_successor(), expected_projects) == first
-                    and verify_exclusion() is True,
+                    and self._successor_record(fd, self.leaf) == seal
+                    and self._successor_record(fd) == raw and verify_exclusion() is True,
                     'foo_writer_successor_changed')
         return SuccessorSendBinding(self, first, seal, expected_projects=expected_projects,
                                     read_successor=read_successor,

@@ -9,7 +9,10 @@ from collections.abc import Callable
 from dataclasses import asdict, dataclass
 from hashlib import sha256
 from pathlib import Path
+import os
 from time import time
+from types import MethodType
+from functools import partial
 
 from .effect_authority import pinned_sha
 from .handoff_store import decode, digest, require, wire
@@ -26,6 +29,16 @@ from .stokowski_foo_held_cutover import (
 )
 
 
+def _port_identity(port):
+    # A bound method lookup creates a fresh method object each time.
+    # Treat partial applications of the same effect as the same port too.
+    while isinstance(port, partial):
+        port = port.func
+    if isinstance(port, MethodType):
+        return id(port.__self__), id(port.__func__)
+    return id(port)
+
+
 @dataclass(frozen=True)
 class SuccessorControl:
     """Existing protected Control ports. No alternative authority to resume."""
@@ -35,6 +48,7 @@ class SuccessorControl:
     resume_uif: Callable
     observe_resume: Callable
     read_successor: Callable
+    read_accounted_activity: Callable
 
 
 @dataclass(frozen=True)
@@ -81,6 +95,20 @@ def bind_foo_held_installer(*, intent, expected_projects, operation_directory,
             and all(callable(port) for port in (verify_artifacts, observe_installer_original,
                                                quiesce_effects, switch, restore))
             and switch is not restore, 'foo_held_installer_binding')
+    control = successor_control
+    if control is not None:
+        require(type(control) is SuccessorControl, 'foo_held_installer_control')
+        readers = (control.verify_control, control.observe_resume, control.read_successor,
+                   control.read_accounted_activity)
+        ports = (control.resume_uif, *readers)
+        require(all(callable(port) for port in ports)
+                and len({_port_identity(port) for port in ports}) == len(ports)
+                and not {_port_identity(port) for port in ports} & {_port_identity(port) for port in (
+                    switch, restore, quiesce_effects)}
+                and _port_identity(control.resume_uif) not in {_port_identity(port) for port in (
+                    observe_authority, read_journal_inventory, read_activity, verify_installer_exclusion,
+                    verify_artifacts, observe_installer_original, quiesce_effects, switch, restore, clock)},
+                'foo_held_installer_control')
     manifest = pinned_sha(manifest_sha256)
     authority = bind_foo_held_authority_readback(
         enrollment_path=authority_path, enrollment_sha256=authority_sha256,
@@ -127,20 +155,18 @@ def bind_foo_held_installer(*, intent, expected_projects, operation_directory,
         verify_installer_exclusion=verify_installer_exclusion)
     directory = operation_directory.stat()
     original = protected_record(operation_directory / 'intent.json')
-    require(type(original) is dict and original.get('operation') == operation_directory.name
+    require(type(original) is dict and 'isolated_readers' not in original
+            and original.get('operation') == operation_directory.name
             and original.get('manifest') == manifest
             and original.get('held_intent_sha256') == digest(asdict(intent))
             and (barrier is None or original.get('writer_barrier_sha256') == barrier.pin)
             and sha256(operation_directory.name.encode()).hexdigest() == intent.operation_sha256,
             'foo_held_installer_operation')
 
-    control = successor_control
     if control is not None:
-        require(type(control) is SuccessorControl and barrier is not None
-                and original.get('successor_control_sha256') == pinned_sha(control.enrollment_sha256)
-                and all(callable(port) for port in (control.verify_control, control.resume_uif,
-                        control.observe_resume, control.read_successor))
-                and control.resume_uif is not control.observe_resume, 'foo_held_installer_control')
+        require(barrier is not None
+                and original.get('successor_control_sha256') == pinned_sha(control.enrollment_sha256),
+                'foo_held_installer_control')
 
     def excluded():
         current = operation_directory.lstat()
@@ -333,11 +359,29 @@ def bind_foo_held_installer(*, intent, expected_projects, operation_directory,
             def read():
                 result = control.read_successor()
                 require(type(result) is SuccessorSendReadback and result.identity.invocation == invocation
-                        and control.observe_resume(intent.operation_sha256, digest(original_resume)) == dict(
+                        and wire(control.observe_resume(intent.operation_sha256, digest(original_resume))) == wire(dict(
                             operation_sha256=intent.operation_sha256, entry_sha256=digest(original_resume),
                             invocation=invocation, project='UIF', selection_sha256=selection,
-                            accounting_epoch=original_resume['accounting_epoch']),
+                            accounting_epoch=original_resume['accounting_epoch'], user_stop=False)),
                         'foo_held_installer_return_unverified')
+                activity = control.read_accounted_activity()
+                require(type(activity) is HeldReadback and 0 <= clock() - activity.observed_at <= 5
+                        and activity.installation_sha256 == intent.installation_sha256
+                        and activity.release_sha256 == intent.successor_release_sha256
+                        and activity.invocation == invocation and activity.paused_projects == result.paused_projects
+                        and activity.reservations == result.reservations
+                        and activity.accounting_epoch == original_resume['accounting_epoch']
+                        and activity.accounting_baseline == original_resume['accounting_baseline']
+                        and activity.active_workers == activity.active_writes == 0
+                        and activity.epoch_model_calls == activity.epoch_live_effects == 0,
+                        'foo_held_installer_return_activity')
+                from .stokowski_foo_held_startup import _binding
+                checkpoint, _ = _binding(startup_owners.checkpoint_path, startup_owners.checkpoint_sha256)
+                require(activity.settlements_sha256 == checkpoint['settlements_sha256']
+                        and activity.retained_projection_sha256 == digest(dict(
+                            operation_sha256=intent.operation_sha256, invocation=invocation, project='UIF',
+                            failed_sha256=checkpoint['failed_sha256'],
+                            retrying_sha256=checkpoint['retrying_sha256'])), 'foo_held_installer_return_projection')
                 return result
 
             require(verify() and entry(fd, 'rollback') is None, 'foo_held_installer_return')
@@ -349,3 +393,83 @@ def bind_foo_held_installer(*, intent, expected_projects, operation_directory,
     return CoupledHeldInstaller(preflight, lambda: run(False), lambda: reconcile(False),
                                 lambda: run(True), lambda: reconcile(True),
                                 lambda: handoff(False), lambda: handoff(True))
+
+
+def bind_foo_isolated_startup_reads(*, intent, manifest_sha256, operation_directory, projects,
+                                    owners, verify_installer_exclusion):
+    """Installer-local read side only, under an already entered original.
+
+    The current preflight cannot enter an isolation stop. This adapter can
+    neither create an entry nor substitute an isolated row for a predecessor.
+    It returns the cold-start server and the corresponding post-start read.
+    """
+    from .stokowski_foo_isolated_startup import IsolatedStartupOwners
+    from .stokowski_foo_held_transport import HeldReadBinding
+    require(type(owners) is IsolatedStartupOwners and type(owners.binding) is HeldReadBinding
+            and type(intent) is HeldOverlayIntent and isinstance(operation_directory, Path)
+            and operation_directory.is_absolute() and operation_directory != Path('/')
+            and sha256(operation_directory.name.encode()).hexdigest() == intent.operation_sha256
+            and callable(verify_installer_exclusion), 'foo_isolated_installer_binding')
+    manifest = pinned_sha(manifest_sha256)
+    direction = owners.binding.row.get('isolated_direction')
+    require(direction in ('forward', 'rollback'), 'foo_isolated_installer_direction')
+    phases = ('apply',) if direction == 'forward' else ('apply', 'rollback')
+    barrier = owners.binding.barrier
+    path = operation_directory / 'intent.json'
+    original = protected_record(path)
+    require(type(original) is dict and original.get('operation') == operation_directory.name
+            and original.get('manifest') == manifest
+            and original.get('held_intent_sha256') == digest(asdict(intent))
+            and original.get('writer_barrier_sha256') == barrier.pin
+            and type(original.get('isolated_readers')) is dict
+            and set(original['isolated_readers']) == {'forward', 'rollback'}
+            and all(type(item) is dict and set(item) == {'binding_sha256', 'checkpoint_sha256'}
+                    and pinned_sha(item['binding_sha256']) and pinned_sha(item['checkpoint_sha256'])
+                    for item in original['isolated_readers'].values())
+            and all(len({item[key] for item in original['isolated_readers'].values()}) == 2
+                    for key in ('binding_sha256', 'checkpoint_sha256'))
+            and original['isolated_readers'][direction] == {
+                'binding_sha256': owners.binding.pin, 'checkpoint_sha256': owners.checkpoint_sha256},
+            'foo_isolated_installer_operation')
+    directory = operation_directory.lstat()
+
+    def entries():
+        require(verify_installer_exclusion() is True and wire(protected_record(path)) == wire(original),
+                'foo_isolated_installer_exclusion')
+        result = []
+        with _handoff_directory(operation_directory) as fd:
+            current = os.fstat(fd)
+            require((directory.st_dev, directory.st_ino) == (current.st_dev, current.st_ino),
+                    'foo_isolated_installer_changed')
+            for phase in ('apply', 'rollback', 'resume'):
+                try:
+                    raw = _retained_handoff_bytes(fd, 'held-' + phase + '.json', 4096)
+                except FileNotFoundError:
+                    require(phase not in phases, 'foo_isolated_installer_missing')
+                    continue
+                value = decode(raw, limit=4096)
+                require(phase in phases and type(value) is dict and raw == wire(dict(
+                        schema='uif.foo-coupled-held-intent/1', direction=phase,
+                        manifest_sha256=manifest, intent=asdict(intent), original_sha256=digest(original),
+                        writer_barrier_sha256=barrier.pin, capture_sha256=pinned_sha(value.get('capture_sha256')),
+                        accounting_epoch=pinned_sha(value.get('accounting_epoch')),
+                        accounting_baseline=pinned_sha(value.get('accounting_baseline')))),
+                        'foo_isolated_installer_entry')
+                result.append(value)
+        require(len({item['accounting_epoch'] for item in result}) == len(phases)
+                and len({item['capture_sha256'] for item in result}) == 1
+                and verify_installer_exclusion() is True, 'foo_isolated_installer_history')
+        return tuple(result)
+
+    prior = entries()
+
+    def excluded():
+        return entries() == prior
+
+    def observe():
+        require(excluded(), 'foo_isolated_installer_changed')
+        value = owners._observe(intent, manifest, projects, direction, entries)
+        require(excluded(), 'foo_isolated_installer_changed')
+        return value
+
+    return owners._bind(intent, manifest, projects, direction, excluded), observe

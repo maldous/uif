@@ -147,8 +147,8 @@ def render_isolated_pair(*, forward, inverse, previous, forward_profile,
     prior = _reference(previous)
     forward_refs = tuple(map(_reference, (forward_profile, forward_checkpoint)))
     inverse_refs = tuple(map(_reference, (inverse_profile, inverse_checkpoint)))
-    if (len(set((prior, *forward_refs))) != 3 or len(set((prior, *inverse_refs))) != 3
-            or not set(forward_refs).isdisjoint(inverse_refs)):
+    references = (prior, *forward_refs, *inverse_refs)
+    if any(len(set(items)) != len(references) for items in zip(*references)):
         raise ValueError('Isolated profile and checkpoint references overlap')
     if (type(module_pins) is not dict or set(module_pins) != set(ISOLATED_MEMBERS)
             or type(module_payloads) is not dict or set(module_payloads) != set(ISOLATED_MEMBERS)):

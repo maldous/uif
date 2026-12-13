@@ -117,7 +117,7 @@ class WriterTests(TestCase):
         selected = gate.SuccessorSendReadback(self.intent.operation_sha256, '6'*64,
             self.intent.successor_release_sha256, ControlProcessIdentity(101, '7'*32),
             ('ANQR', 'CIX', 'OffMenu'), (reservation,))
-        observations = [selected, selected, selected, selected]
+        observations = [selected] * 5
         binding = self.barrier.activate_successor(self.intent, self.manifest, '6'*64,
             expected_projects=projects,
             read_successor=lambda: observations.pop(0), verify_exclusion=lambda: True)
@@ -136,7 +136,12 @@ class WriterTests(TestCase):
             self.intent.successor_release_sha256, ControlProcessIdentity(101, '7'*32),
             ('ANQR', 'CIX', 'OffMenu'), (reservation,))
         changed = replace(original, identity=ControlProcessIdentity(102, '8'*32))
-        values = [original, original, original, changed]
+        values = [original, changed]
+        with self.assertRaisesRegex(Hold, 'successor_changed'):
+            self.barrier.activate_successor(self.intent, self.manifest, '6'*64,
+                expected_projects=projects, read_successor=lambda: values.pop(0), verify_exclusion=lambda: True)
+        self.assertFalse(self.barrier.successor_entered())
+        values = [original, original, original, original, changed]
         binding = self.barrier.activate_successor(self.intent, self.manifest, '6'*64,
             expected_projects=projects,
             read_successor=lambda: values.pop(0), verify_exclusion=lambda: True)

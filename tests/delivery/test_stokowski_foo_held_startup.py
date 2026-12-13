@@ -173,6 +173,11 @@ class HeldStartupTests(TestCase):
         row = dict(self.row, direction=direction, attempt={'unavailable':'attempt'}, error={'unavailable':'error'})
         hold = parse_inert_original(wire(dict(schema='uif.isolated-failed-original/1', hold=row)),
                                     direction=direction)
+        from hashlib import sha256
+        from uif.stokowski_foo_held_installer import bind_foo_isolated_startup_reads
+        self.directory = self.root / 'operation'
+        self.directory.mkdir(mode=0o700)
+        self.operation = self.refdoc['operation_sha256'] = sha256(b'operation').hexdigest()
         self.projects = ('Other', 'UIF')
         self.refdoc['failed_sha256'] = digest([row])
         self.doc.update(schema='uif.native-isolated-startup/1', failed=[row], direction=direction,
@@ -190,7 +195,7 @@ class HeldStartupTests(TestCase):
         binding.uids = (1000, 0, 0)
         binding.path = self.root/'binding'
         binding.destination = SimpleNamespace(selection_path=self.root/'selection')
-        binding.barrier = SimpleNamespace(sealed=lambda *_: True, successor_entered=lambda: False)
+        binding.barrier = SimpleNamespace(pin='7'*64, sealed=lambda *_: True, successor_entered=lambda: False)
         binding.verify = lambda: self.excluded
         startup.protected_record.side_effect = {self.profile:self.doc, self.ref:self.refdoc,
             binding.path: binding.row, binding.destination.selection_path:{'release':release}}.__getitem__
@@ -205,13 +210,33 @@ class HeldStartupTests(TestCase):
         self.ports = IsolatedStartupOwners(self.ref, digest(self.refdoc), binding,
             lambda op, inv, way: hold if (op, inv, way) == (self.operation, 'c'*32, direction) else None,
             lambda key: dict(self.pins) if key == self.row['issue_id'] else {}, lambda: (reservation,), self.review)
-        self.args = intent, '9'*64, self.projects, direction
+        other = 'forward' if direction == 'rollback' else 'rollback'
+        original = dict(operation='operation', manifest='9'*64, held_intent_sha256=digest(asdict(intent)),
+            writer_barrier_sha256=binding.barrier.pin, isolated_readers={
+                direction:dict(binding_sha256=binding.pin, checkpoint_sha256=self.ports.checkpoint_sha256),
+                other:dict(binding_sha256='2'*64, checkpoint_sha256='3'*64)})
+        self.enterContext(patch('uif.stokowski_foo_held_installer.protected_record',return_value=original))
+        def write(phase, epoch):
+            path = self.directory / ('held-' + phase + '.json')
+            path.write_bytes(wire(dict(schema='uif.foo-coupled-held-intent/1', direction=phase,
+                manifest_sha256='9'*64, intent=asdict(intent), original_sha256=digest(original),
+                writer_barrier_sha256=binding.barrier.pin, capture_sha256='8'*64,
+                accounting_epoch=epoch, accounting_baseline='4'*64)))
+            path.chmod(0o600)
+        self.write_marker = write
+        write('apply','1'*64)
+        if direction == 'rollback':
+            write('rollback','2'*64)
+        self.reads_port = lambda: bind_foo_isolated_startup_reads(intent=intent, manifest_sha256='9'*64,
+            operation_directory=self.directory, projects=self.projects, owners=self.ports,
+            verify_installer_exclusion=lambda: self.excluded)
+        self.handler, self.observe = self.reads_port()
         self.owner._observe_terminal = self.owner._claim_slot = self.owner._retains_recipient_entry = self.fail
         self.register = lambda way: bind_verified_isolated_startup(self.profile, digest(self.doc),
             checkpoint_path=self.ref, checkpoint_sha256=digest(self.refdoc), direction=way)
 
     def start_isolated(self, direction):
-        handler = self.ports.bind(*self.args, lambda: self.excluded)
+        handler = self.handler
         def serve():
             try:
                 handler(self.server.accept()[0])
@@ -239,10 +264,20 @@ class HeldStartupTests(TestCase):
         self.assertFalse(self.owner.running or self.owner._tasks or self.owner._retry_timers)
         self.assertEqual(set(self.owner.retry_attempts), {self.retry['issue_id']})
         self.assertFalse(self.owner._claim_slot(self.row['issue_id']))
-        observed = self.ports.observe(*self.args, prior_epochs=('1'*64, '2'*64))
+        observed = self.observe()
         self.assertEqual(observed.reservations, self.ports.read_reservations())
+        self.write_marker('apply', 'b'*64)
+        with self.assertRaisesRegex(Hold, 'installer_changed'):
+            self.observe()
         with self.assertRaisesRegex(Hold, 'readback'):
-            self.ports.observe(*self.args, prior_epochs=('1'*64, 'b'*64))
+            self.reads_port()[1]()
+        if direction == 'rollback':
+            self.write_marker('apply', '2'*64)
+            with self.assertRaisesRegex(Hold, 'installer_history'):
+                self.reads_port()
+            (self.directory/'held-rollback.json').unlink()
+            with self.assertRaisesRegex(Hold, 'installer_missing'):
+                self.reads_port()
 
     def test_isolated_forward(self):
         self.check_isolated('forward')
@@ -268,4 +303,4 @@ class HeldStartupTests(TestCase):
         self.review.return_value = True
         self.ports.binding.barrier.successor_entered = lambda: True
         with self.assertRaisesRegex(Hold, 'selection'):
-            self.ports.observe(*self.args, prior_epochs=('1'*64, '2'*64))
+            self.observe()

@@ -161,15 +161,17 @@ class IsolatedStartupOwners:
         selected()
         return record, hold, reservations
 
-    def bind(self, intent, manifest, projects, direction, verify_exclusion):
+    def _bind(self, intent, manifest, projects, direction, verify_exclusion):
         record, identities = startup._binding(self.checkpoint_path, self.checkpoint_sha256)
         return startup._startup_server(record, identities, self.checkpoint_sha256, verify_exclusion,
             lambda pair: self._check(intent, manifest, projects, direction, pair))
 
-    def observe(self, intent, manifest, projects, direction, *, prior_epochs):
+    def _observe(self, intent, manifest, projects, direction, read_entries):
         """Rejoin a fresh paused Probe bracket to the exact surviving originals."""
         _, identities = startup._binding(self.checkpoint_path, self.checkpoint_sha256)
         pair = identities()
+        entries = read_entries()
+        prior_epochs = tuple(item['accounting_epoch'] for item in entries)
         before = self._check(intent, manifest, projects, direction, pair)
         observed = bind_installer_held_read(self.binding)()
         record, hold, reservations = self._check(intent, manifest, projects, direction, pair)
@@ -182,7 +184,8 @@ class IsolatedStartupOwners:
                 and activity.invocation == pair[1].invocation and activity.paused_projects == projects
                 and activity.retained_projection_sha256 == projection
                 and activity.settlements_sha256 == record['settlements_sha256']
-                and type(prior_epochs) is tuple and len(prior_epochs) >= (1 if direction == 'forward' else 2)
+                and entries == read_entries()
+                and len(set(prior_epochs)) == len(prior_epochs) == (1 if direction == 'forward' else 2)
                 and all(pinned_sha(epoch) for epoch in prior_epochs)
                 and activity.accounting_epoch not in prior_epochs
                 and activity.epoch_model_calls == activity.epoch_live_effects == 0

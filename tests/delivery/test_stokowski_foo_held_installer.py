@@ -472,14 +472,26 @@ class HeldInstallerTests(TestCase):
                     self.current = replace(self.current, paused_projects=self.projects[:-1])
                     control_reads[key] = dict(operation_sha256=intent.operation_sha256, entry_sha256=key,
                         invocation=self.current.invocation, project='UIF', selection_sha256=selected,
-                        accounting_epoch=self.current.accounting_epoch)
+                        accounting_epoch=self.current.accounting_epoch, user_stop=False)
                     raise TimeoutError
                 def observe():
                     return SuccessorSendReadback(self.intent.operation_sha256, selected,
                         self.current.release_sha256, ports.ControlProcessIdentity(100, self.current.invocation),
                         self.current.paused_projects, held.reservations)
                 binding['successor_control'] = SuccessorControl('9'*64, lambda *_: self.locked,
-                    resume_uif, lambda op, key: control_reads.get(key), observe)
+                    resume_uif, lambda op, key: control_reads.get(key), observe,
+                    lambda: replace(self.current, reservations=held.reservations))
+                from functools import partial
+                class Misbound:
+                    def resume(self, *args):
+                        raise AssertionError('resume must never run as a reader')
+                control = Misbound()
+                bad_ports = replace(binding['successor_control'], resume_uif=control.resume)
+                for name in ('verify_control', 'observe_resume', 'read_successor'):
+                    for alias in (bad_ports.resume_uif, control.resume, partial(control.resume, 'UIF')):
+                        with self.subTest(port=name), self.assertRaisesRegex(Hold, 'installer_control'):
+                            self.bind(**(binding | dict(successor_control=replace(bad_ports, **{name: alias}))))
+                self.assertFalse((self.operation/'held-resume.json').exists())
                 with self.assertRaisesRegex(Hold, 'return_missing'):
                     self.bind(**binding).reconcile_resume()
                 with self.assertRaises(TimeoutError):
@@ -494,8 +506,18 @@ class HeldInstallerTests(TestCase):
                 with self.assertRaisesRegex(Hold, 'return_unverified'):
                     owner.reconcile_resume()
                 self.assertFalse(gate.successor_entered())
+                control_reads[key] = dict(original, user_stop=True)
+                with self.assertRaisesRegex(Hold, 'return_unverified'):
+                    owner.reconcile_resume()
                 control_reads[key] = original
-                self.current = replace(self.current, paused_projects=self.projects[1:-1])
+                quiet = self.current
+                for drift in (dict(active_workers=1), dict(active_writes=1), dict(epoch_live_effects=1),
+                              dict(epoch_model_calls=1), dict(accounting_epoch='9'*64)):
+                    self.current = replace(quiet, **drift)
+                    with self.assertRaisesRegex(Hold, 'return_activity'):
+                        owner.reconcile_resume()
+                    self.assertFalse(gate.successor_entered())
+                self.current = replace(quiet, paused_projects=self.projects[1:-1])
                 with self.assertRaisesRegex(Hold, 'successor_eligibility'):
                     owner.reconcile_resume()
                 self.current = replace(self.current, paused_projects=self.projects[:-1])

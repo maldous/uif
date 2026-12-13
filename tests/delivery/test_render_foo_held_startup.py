@@ -95,7 +95,9 @@ class RenderHeldStartupTests(TestCase):
             module_pins={name: sha256(raw).hexdigest() for name, raw in payloads.items()},
         )
         for change in (dict(module_pins={}),
-                       dict(inverse_checkpoint=options['forward_checkpoint'])):
+                       dict(inverse_checkpoint=options['forward_checkpoint']),
+                       dict(inverse_checkpoint=dict(options['forward_checkpoint'], sha256='0'*64)),
+                       dict(inverse_profile=dict(options['inverse_profile'], sha256='d'*64))):
             with self.subTest(change=change), self.assertRaises(ValueError):
                 M.render_isolated_pair(**(options | change))
 
