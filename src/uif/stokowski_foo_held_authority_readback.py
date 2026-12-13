@@ -1,6 +1,7 @@
 """Read the enrolled Authority's held-claim inventory without altering it."""
 
 from contextlib import closing
+from hashlib import sha256
 from pathlib import Path
 import sqlite3
 
@@ -22,6 +23,151 @@ def _canonical(value):
     row = decode(raw, limit=262144)
     require(wire(row) == raw, 'foo_held_authority_wire')
     return row
+
+
+def _history_pin(db, issue, attempt, lease, original):
+    """Pin the Authority rows that can replay or settle this retained claim.
+
+    The ledger deliberately retains earlier generations.  A current lease alone
+    is therefore insufficient for a restart guard: an old completion or receipt
+    could otherwise be changed while the current claim remains byte-identical.
+    Every selected row is joined through this issue's recorded generations,
+    fences, attempts, or original request ids.  The query contains no broad
+    table snapshots, so unrelated projects cannot make this claim's custody
+    digest volatile.
+    """
+    # Bound both row counts and cumulative material before building the pin.
+    remaining = 32 * 1024 * 1024
+
+    def select(sql, parameters):
+        nonlocal remaining
+        result = []
+        for row in db.execute(sql, parameters):
+            remaining -= sum(len(v) if isinstance(v, bytes) else len(str(v).encode()) for v in row)
+            require(remaining >= 0 and len(result) < 4096, 'foo_held_authority_history_size')
+            result.append(row)
+        return result
+
+    generation_rows = select(
+        'SELECT generation,record FROM claim_generations WHERE issue=? ORDER BY generation',
+        (issue,))
+    require(generation_rows, 'foo_held_authority_history_generation')
+    generations, fences, request_ids, attempt_ids = [], set(), set(), {attempt}
+    for generation, raw in generation_rows:
+        record = _canonical(raw)
+        record_lease, grant = record.get('lease'), record.get('grant')
+        require(type(generation) is int and generation > 0 and type(record_lease) is dict
+                and type(grant) is dict and type(record.get('request_id')) is str
+                and type(record_lease.get('fence')) is dict
+                and type(grant.get('attempt_ids')) is list
+                and all(type(value) is str and token(value) for value in grant['attempt_ids']),
+                'foo_held_authority_history_generation')
+        scope_key = _fence(record_lease['fence']).scope.key
+        require(issue == scope_key.workspace_id + ':' + scope_key.issue_id
+                and generation == record_lease['fence']['generation'], 'foo_held_authority_history_scope')
+        fence = wire(record_lease['fence']).decode()
+        fences.add(fence)
+        request_ids.add(record['request_id'])
+        attempt_ids.update(grant['attempt_ids'])
+        generations.append((generation, record))
+    require(wire(original['lease']['fence']).decode() in fences
+            and wire(lease['fence']).decode() in fences,
+            'foo_held_authority_history_generation')
+    attempts = select('SELECT id,issue FROM attempts WHERE issue=? ORDER BY id', (issue,))
+    require(all(type(row[0]) is str and token(row[0]) and row[1] == issue for row in attempts),
+            'foo_held_authority_history_attempt')
+    # The Authority can retain a legitimate later attempt beyond the static
+    # grant list.  Retain and pin it instead of rejecting the live claim.
+    attempt_ids.update(row[0] for row in attempts)
+    normal_deliveries = select(
+        'SELECT issue,control_session,request_id,body FROM normal_deliveries WHERE issue=? ORDER BY issue',
+        (issue,))
+    require(all(type(row[2]) is str and token(row[2]) for row in normal_deliveries),
+            'foo_held_authority_history_delivery')
+    request_ids.update(row[2] for row in normal_deliveries)
+    require(len(request_ids | attempt_ids) + 4 * len(fences) <= 4096, 'foo_held_authority_history_size')
+    identifiers = tuple(sorted(request_ids | attempt_ids))
+    placeholders = ','.join('?' for _ in identifiers)
+    fences = tuple(sorted(fences))
+    fence_marks = ','.join('?' for _ in fences)
+    # These exact keys are the Authority's durable replay and terminal history.
+    # A missing table is a failed enrollment, never an empty history fallback.
+    rows = {
+        'attempts': attempts,
+        'current_grant': select('SELECT issue,body FROM grants WHERE issue=?', (issue,)),
+        'effects': select('SELECT id,issue,op,attempt,account,amount,state,receipt,settled_at FROM effects '
+                          'WHERE issue=? ORDER BY id', (issue,)),
+        'destinations': select('SELECT d.id,d.result FROM destination_results d JOIN effects e '
+                               'ON e.id=d.id WHERE e.issue=? ORDER BY d.id', (issue,)),
+        'dispatches': select("SELECT peer,id,body FROM morgan_dispatch WHERE "
+                             "json_extract(body,'$.claim.scope.key.workspace_id') || ':' || "
+                             "json_extract(body,'$.claim.scope.key.issue_id')=? ORDER BY peer,id", (issue,)),
+        'facts': select("SELECT f.id,f.body,a.realm FROM facts f LEFT JOIN authorizations a "
+                        "ON a.kind='fact' AND a.id=f.id WHERE "
+                        "json_extract(f.body,'$.completion.fence') IN (" + fence_marks
+                        + ") OR json_extract(f.body,'$.current.fence') IN (" + fence_marks
+                        + ") OR json_extract(f.body,'$.operation.fence') IN (" + fence_marks
+                        + ") OR json_extract(f.body,'$.fence') IN (" + fence_marks
+                        + ") OR f.id IN (SELECT 'gemma-settlement:' || receipt FROM effects WHERE issue=? "
+                        "UNION ALL SELECT 'openrouter-settlement:' || receipt FROM effects WHERE issue=?) "
+                        "ORDER BY f.id", (*fences, *fences, *fences, *fences, issue, issue)),
+        'source_attempts': select('SELECT attempt,fence,approval,revision,byte_count,history_bytes,sealed '
+                                  'FROM source_attempts WHERE attempt IN (' + placeholders
+                                  + ') ORDER BY attempt', identifiers),
+        'source_recovery': select('SELECT attempt,session,anchor FROM source_recovery WHERE attempt IN ('
+                                  + placeholders + ') ORDER BY attempt,session', identifiers),
+        'source_changes': select('SELECT attempt,revision,path,post_sha,body FROM source_changes WHERE attempt IN ('
+                                 + placeholders + ') ORDER BY attempt,revision', identifiers),
+        'source_paths': select('SELECT attempt,path,writable,mode,base_sha,git_blob,body FROM source_paths '
+                               'WHERE attempt IN (' + placeholders + ') ORDER BY attempt,path', identifiers),
+        'normal_deliveries': normal_deliveries,
+        # Renewals create their own request ids.  Their receipts retain the
+        # exact lease fence, so include both common result shapes as well as
+        # all direct original ids.
+        'receipts': select('SELECT peer,id,fingerprint,result FROM receipts WHERE id IN (' + placeholders
+                               + ') OR json_extract(result,\'$.lease.fence\') IN (' + fence_marks
+                               + ') OR json_extract(result,\'$.fence\') IN (' + fence_marks
+                               + ") OR json_extract(result,'$.revoked') IN (" + fence_marks
+                               + ") OR json_extract(result,'$.completion.fence') IN (" + fence_marks
+                               + ') ORDER BY peer,id', (*identifiers, *fences, *fences, *fences, *fences)),
+        'normal_delivery_receipts': select(
+            'SELECT peer,id,issue,fingerprint FROM normal_delivery_receipts WHERE issue=? '
+            'OR id IN (' + placeholders + ') ORDER BY peer,id', (issue, *identifiers)),
+        'completions': select('SELECT fence,completion FROM completions WHERE fence IN (' + fence_marks
+                                  + ') ORDER BY fence', fences),
+        'historical_completions': select(
+            'SELECT fence,record FROM historical_completions WHERE fence IN (' + fence_marks
+            + ') ORDER BY fence', fences),
+        'recovery_entries': select('SELECT fence,attempt,original,permit_sha FROM recovery_entries '
+                                       'WHERE fence IN (' + fence_marks + ') ORDER BY fence', fences),
+        'next_attempts': select('SELECT fence,previous,successor FROM next_attempts WHERE fence IN ('
+                                    + fence_marks + ') ORDER BY fence,previous,successor', fences),
+        'assessment_attestations': select(
+            'SELECT fence,previous,successor,issuer,body FROM assessment_attestations WHERE fence IN ('
+            + fence_marks + ') ORDER BY fence,previous,successor,issuer', fences),
+        'assessment_dispatch': select('SELECT attempt,issue,intent_sha,fence,permit_sha,provider_op,'
+                                          'report_binding_sha FROM assessment_dispatch WHERE issue=? '
+                                          'OR attempt IN (' + placeholders + ') ORDER BY attempt',
+                                          (issue, *identifiers)),
+        'review_bindings': select('SELECT attempt,body FROM review_bindings WHERE attempt IN ('
+                                      + placeholders + ') ORDER BY attempt', identifiers),
+        'provider_results': select('SELECT id,response,gateway,issue,policy,body_sha,ack FROM provider_results '
+                                       'WHERE issue=? OR id IN (' + placeholders + ') ORDER BY id',
+                                       (issue, *identifiers)),
+    }
+    require(all(type(row) is tuple for table in rows.values() for row in table),
+            'foo_held_authority_history_rows')
+    # provider_results.response is intentionally a BLOB.  Preserve its exact
+    # byte identity without handing binary data to the JSON custody format.
+    def stable(value):
+        if isinstance(value, bytes):
+            return {'sha256': sha256(value).hexdigest(), 'size': len(value)}
+        if isinstance(value, tuple):
+            return tuple(stable(item) for item in value)
+        require(value is None or type(value) in (str, int), 'foo_held_authority_history_value')
+        return value
+    return digest({'generations': generations,
+                   **{name: tuple(stable(row) for row in table) for name, table in rows.items()}})
 
 
 def _claim_pins(db, installation, epoch):
@@ -62,7 +208,8 @@ def _claim_pins(db, installation, epoch):
         key_pin = digest(lease['fence'])
         require(key_pin not in pins, 'foo_held_authority_duplicate_fence')
         pins[key_pin] = digest(dict(issue=issue, attempt=attempt, state=state,
-                                    lease=lease, generation=original))
+                                    lease=lease, generation=original,
+                                    replay_history=_history_pin(db, issue, attempt, lease, original)))
     return tuple(sorted(pins.items()))
 
 
@@ -103,6 +250,7 @@ def bind_foo_held_authority_readback(*, enrollment_path, enrollment_sha256,
             with closing(sqlite3.connect(path.as_uri() + '?mode=ro', uri=True, timeout=.25,
                                          isolation_level=None)) as db:
                 db.enable_load_extension(False)
+                db.setlimit(sqlite3.SQLITE_LIMIT_LENGTH, 16 * 1024 * 1024)
                 db.execute('PRAGMA trusted_schema=OFF')
                 db.execute('PRAGMA query_only=ON')
                 remaining = 10000

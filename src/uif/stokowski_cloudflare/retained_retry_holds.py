@@ -31,6 +31,11 @@ def restore_detached_retry_holds(owner, rows, *, project, retry_entry):
     the separately pinned, verified checkpoint. This does not make the owner
     eligible for production start or replace existing startup/cleanup rules.
     """
+    holds, entries = _prepare_retries(owner, rows, project, retry_entry)
+    return _install_retries(owner, holds, entries)
+
+
+def _prepare_retries(owner, rows, project, retry_entry):
     require(type(project) is str and owner.project_name == project
             and not owner._running and not owner.retry_attempts
             and not owner.running and not owner._retry_timers
@@ -50,6 +55,11 @@ def restore_detached_retry_holds(owner, rows, *, project, retry_entry):
     entries = {hold.issue_id: retry_entry(issue_id=hold.issue_id, identifier=hold.identifier,
                  attempt=hold.attempt, due_at_ms=0, error="paused") for hold in holds}
 
+    return tuple(holds), entries
+
+
+def _install_retries(owner, holds, entries):
+    ids = frozenset(entries)
     eligible, dispatch = owner._is_eligible, owner._dispatch
     schedule, handle = owner._schedule_retry, owner._handle_retry
 
@@ -77,37 +87,77 @@ def restore_detached_retry_holds(owner, rows, *, project, retry_entry):
     return tuple(holds)
 
 
-def bind_retained_startup(path, expected_sha256):
+def bind_retained_startup(path, expected_sha256, *, verify_failed=None):
     """Load the installer's protected projection, not operator-supplied issue data."""
     from ..effect_authority import pinned_sha
     from ..handoff_store import digest
     from .remote_authority import protected_record
 
     record = protected_record(path)
-    require(type(record) is dict and set(record) == {
-        "schema", "project", "checkpoint_sha256", "paused_projects", "retrying",
-    } and record["schema"] == "uif.native-retained-startup/1"
+    v1_fields = {"schema", "project", "checkpoint_sha256", "paused_projects", "retrying"}
+    v2_fields = v1_fields | {"failed"}
+    require(type(record) is dict and set(record) in (v1_fields, v2_fields)
+        and record["schema"] in ("uif.native-retained-startup/1", "uif.native-retained-startup/2")
+        and ((record["schema"].endswith("/1") and set(record) == v1_fields)
+             or (record["schema"].endswith("/2") and set(record) == v2_fields))
         and digest(record) == pinned_sha(expected_sha256)
         and type(record["project"]) is str
         and type(record["paused_projects"]) is list
         and all(type(name) is str and name for name in record["paused_projects"])
         and len(set(record["paused_projects"])) == len(record["paused_projects"])
         and record["project"] in record["paused_projects"]
-        and type(record["retrying"]) is list and bool(record["retrying"]),
+        and type(record["retrying"]) is list and bool(record["retrying"])
+        and (record["schema"].endswith("/1") or type(record["failed"]) is list and bool(record["failed"])),
         "native_retained_startup_binding")
     pinned_sha(record["checkpoint_sha256"])
+    failed = record["schema"].endswith("/2")
+    if failed:
+        retry_ids = {row.get("issue_id") for row in record["retrying"] if type(row) is dict}
+        failed_ids = {row.get("issue_id") for row in record["failed"] if type(row) is dict}
+        retry_names = {row.get("issue_identifier") for row in record["retrying"] if type(row) is dict}
+        failed_names = {row.get("issue_identifier") for row in record["failed"] if type(row) is dict}
+        require(not (retry_ids & failed_ids or retry_names & failed_names), "retained_startup_overlap")
+
+    restored_pool = None
 
     def before_register(owner):
         from stokowski.models import RetryEntry
 
-        require(owner.project_name in record["paused_projects"] and owner.pool is not None
-                and owner.pool.total_running() == 0, "native_retained_startup_active")
-        for name in record["paused_projects"]:
-            owner.pool.pause(name)
-        if owner.project_name != record["project"]:
+        nonlocal restored_pool
+        project = record["project"]
+        pool = owner.pool
+        require(owner.project_name in record["paused_projects"] and pool is not None,
+                "native_retained_startup_project")
+        other = owner.project_name != project
+        if failed:
+            require(callable(verify_failed), "retained_failed_verifier_required")
+            require(not owner._running and not owner._tasks and not owner._slot_held
+                    and not owner.running and not owner.claimed, "native_retained_startup_active")
+        # Later callbacks share only the exact restored, still-paused pool.
+        if failed and other and restored_pool is not None:
+            require(pool is restored_pool and pool.total_running() == len(record["failed"])
+                    and pool.project_running(project) == pool.total_running()
+                    and all(pool.is_paused(name) for name in record["paused_projects"]),
+                    "native_retained_startup_active")
             return None
-        holds = restore_detached_retry_holds(owner, record["retrying"],
-                                            project=record["project"], retry_entry=RetryEntry)
+        require(pool.total_running() == 0, "native_retained_startup_active")
+        for name in record["paused_projects"]:
+            pool.pause(name)
+        if other:
+            return None
+        # Prepare both sets before publishing either projection. All work
+        # here is synchronous on a cold owner under startup exclusion.
+        retries, entries = _prepare_retries(owner, record["retrying"], project, RetryEntry)
+        holds = ()
+        if failed:
+            from stokowski.models import RunAttempt
+            from .retained_failed_holds import restore_detached_failed_holds
+            require(all(pool.is_paused(name) for name in record["paused_projects"]),
+                    "native_retained_startup_pauses")
+            holds = restore_detached_failed_holds(owner, record["failed"], project=project,
+                                                  run_attempt=RunAttempt, verify_failed=verify_failed)
+            restored_pool = pool
+        holds = _install_retries(owner, retries, entries) + holds
         # This profile starts parked. Terminal-state cleanup could delete the
         # workspaces before exact retained effects can be reconciled.
         cleanup = owner._startup_cleanup

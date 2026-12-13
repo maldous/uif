@@ -33,7 +33,28 @@ class HeldAuthorityTests(TestCase):
                 CREATE TABLE control(singleton, epoch, stopped);
                 CREATE TABLE claims(issue, attempt, lease, state);
                 CREATE TABLE claim_generations(issue, generation, record);
-                CREATE TABLE effects(id, state);
+                CREATE TABLE effects(id, issue, op, attempt, account, amount, state, receipt, settled_at);
+                CREATE TABLE grants(issue, body);
+                CREATE TABLE facts(id, body);
+                CREATE TABLE authorizations(kind, id, realm);
+                CREATE TABLE destination_results(id, result);
+                CREATE TABLE morgan_dispatch(peer, id, body);
+                CREATE TABLE source_attempts(attempt, fence, approval, revision, byte_count, history_bytes, sealed);
+                CREATE TABLE source_recovery(attempt, session, anchor);
+                CREATE TABLE source_changes(attempt, revision, path, post_sha, body);
+                CREATE TABLE source_paths(attempt, path, writable, mode, base_sha, git_blob, body);
+                CREATE TABLE attempts(id, issue);
+                CREATE TABLE receipts(peer, id, fingerprint, result);
+                CREATE TABLE normal_deliveries(issue, control_session, request_id, body);
+                CREATE TABLE normal_delivery_receipts(peer, id, issue, fingerprint);
+                CREATE TABLE completions(fence, completion);
+                CREATE TABLE historical_completions(fence, record);
+                CREATE TABLE recovery_entries(fence, attempt, original, permit_sha);
+                CREATE TABLE next_attempts(fence, previous, successor);
+                CREATE TABLE assessment_attestations(fence, previous, successor, issuer, body);
+                CREATE TABLE assessment_dispatch(attempt, issue, intent_sha, fence, permit_sha, provider_op, report_binding_sha);
+                CREATE TABLE review_bindings(attempt, body);
+                CREATE TABLE provider_results(id, response, gateway, issue, policy, body_sha, ack);
             """)
             db.execute('INSERT INTO installation VALUES (?,?)', (1, fixture.p.installation))
             db.execute('INSERT INTO control VALUES (?,?,?)', (1, self.epoch, 0))
@@ -60,14 +81,76 @@ class HeldAuthorityTests(TestCase):
 
     def test_exact_readback_includes_lease_and_generation_without_database_change(self):
         before = self.path.read_bytes()
+        history = digest(dict(generations=[(self.lease['fence']['generation'], self.original)],
+                              attempts=[], normal_deliveries=[], receipts=[], normal_delivery_receipts=[], completions=[],
+                              historical_completions=[], recovery_entries=[], next_attempts=[],
+                              assessment_attestations=[], assessment_dispatch=[], review_bindings=[],
+                              provider_results=[], current_grant=[], effects=[], source_attempts=[],
+                              source_recovery=[], source_changes=[], source_paths=[],
+                              destinations=[], dispatches=[], facts=[]))
         expected = digest(dict(issue=self.issue, attempt=self.attempt, state='active',
-                               lease=self.lease, generation=self.original))
+                               lease=self.lease, generation=self.original, replay_history=history))
         self.assertEqual(self.observe(), ((digest(self.lease['fence']), expected),))
         self.assertEqual(self.path.read_bytes(), before)
 
+    def test_durable_replay_history_change_refuses_stable_claim_pin(self):
+        before = self.observe()
+        with sqlite3.connect(self.path) as db:
+            db.execute('INSERT INTO receipts VALUES (?,?,?,?)',
+                       ('native', self.original['request_id'], 'a' * 64, '{}'))
+        changed = self.observe()
+        self.assertNotEqual(changed, before)
+        with sqlite3.connect(self.path) as db:
+            db.execute('UPDATE receipts SET result=?', ('{"changed":true}',))
+        self.assertNotEqual(self.observe(), changed)
+
+    def test_grant_source_renewal_and_binary_result_changes_are_visible(self):
+        previous = self.observe()
+        for insert, args in (
+                ('INSERT INTO grants VALUES (?,?)', (self.issue, '{}')),
+                ('INSERT INTO source_changes VALUES (?,1,?,?,?)', (self.attempt, 'file', 'a'*64, 'body')),
+                ('INSERT INTO receipts VALUES (?,?,?,?)',
+                 ('native', 'another-id', 'c'*64, wire({'lease': self.lease}).decode())),
+                ('INSERT INTO provider_results VALUES (?,?,NULL,?,?,?,NULL)',
+                 ('operation', b'\xff', self.issue, 'policy', 'b'*64))):
+            with sqlite3.connect(self.path) as db:
+                db.execute(insert, args)
+            current = self.observe()
+            self.assertNotEqual(previous, current)
+            previous = current
+
+    def test_only_scoped_dispatch_destination_and_settlement_history_is_pinned(self):
+        before = self.observe()
+        with sqlite3.connect(self.path) as db:
+            db.execute("INSERT INTO morgan_dispatch VALUES ('morgan','other','{}')")
+            db.execute("INSERT INTO facts VALUES ('other','{}')")
+            db.execute("INSERT INTO destination_results VALUES ('other','{}')")
+        self.assertEqual(before, self.observe())
+        for sql, args in (
+                ("INSERT INTO morgan_dispatch VALUES ('morgan','matched',?)",
+                 (wire({'claim': {'scope': self.lease['fence']['scope']}}).decode(),)),
+                ("INSERT INTO effects(id,issue,state,receipt) VALUES ('op',?,'verified','receipt')", (self.issue,)),
+                ("INSERT INTO destination_results VALUES ('op','{}')", ()),
+                ("INSERT INTO facts VALUES ('gemma-settlement:receipt','{}')", ()),
+                ("INSERT INTO facts VALUES ('terminal',?)", (wire({'completion': self.lease}).decode(),)),
+                ("INSERT INTO facts VALUES (?,?)", ('openrouter-free-leg:' + self.attempt + ':0',
+                                                       wire({'fence': self.lease['fence']}).decode())),
+                ("INSERT INTO authorizations VALUES ('fact','terminal','realm')", ())):
+            with sqlite3.connect(self.path) as db:
+                db.execute(sql, args)
+            current = self.observe()
+            self.assertNotEqual(before, current)
+            before = current
+
+    def test_retained_history_attempt_is_pinned(self):
+        before = self.observe()
+        with sqlite3.connect(self.path) as db:
+            db.execute('INSERT INTO attempts VALUES (?,?)', ('unrelated-attempt', self.issue))
+        self.assertNotEqual(self.observe(), before)
+
     def test_unresolved_effect_and_lease_generation_mismatch_refuse(self):
         with sqlite3.connect(self.path) as db:
-            db.execute("INSERT INTO effects VALUES ('x','sending')")
+            db.execute("INSERT INTO effects(id,state) VALUES ('x','sending')")
         with self.assertRaisesRegex(Hold, 'unresolved_effect'):
             self.observe()
         with sqlite3.connect(self.path) as db:

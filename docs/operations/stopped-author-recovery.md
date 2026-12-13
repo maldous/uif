@@ -141,6 +141,43 @@ A refused ingest logs a bounded reason and never returns a false acknowledgement
 If an acknowledgement is missing or invalid, do not resume the old epoch;
 the paired fresh owner streams must establish coverage again.
 
+## Preserving failed reservations during a coupled switch
+
+The coupled owner binds `bind_foo_held_installer` to the same installer
+lock, protected operation directory and reviewed forward and inverse
+artifacts. Its `quiesce_effects` context must exclude external effects
+through the final read and switch. A paused admission pool alone leaves
+settlement and other write paths possible. The owner records the old
+epoch, cumulative baseline and entry digest in its actual stop receipt.
+After an uncertain reply, use only `reconcile_apply` or
+`reconcile_rollback` for that original. A missing start receipt leaves
+the operation held. Rechecking a running process cannot replace it.
+
+The Native journal owner uses `bind_foo_held_native_journal_readback`
+with `read_retained_control_decision` from `bind_foo_author_attempt_readers`.
+This compares the prepared workspace identity, original request, attempt,
+fence and dispatch preimage. Author admissions also require the protected
+policy, source bundle and placement receipt. The generic file inventory
+refuses Native placement records. An older generation in the same issue
+directory cannot stand in for the held generation. Keep an absent or
+ambiguous workspace unresolved. Do not create directories to fill gaps.
+These checks identify initial placements only. Each later stage owner
+must still account for its own journal and any unacknowledged effect.
+Authority pins the stored generations, current grant and related durable
+replay history in the same read-only transaction as the claim.
+
+The protected `uif.native-retained-startup/2` projection extends the
+paused retry checkpoint with exact failed rows. Both startup directions
+require an enrolled `verify_failed` reader for the original Native record,
+claim, workspace and journal pins. Keep every project paused during
+cold reconstruction. The adapter reconstitutes existing occupied capacity
+and protects each failed row from redispatch and ordinary reconciliation.
+It cannot infer an attempt from a dashboard that omits it. The older
+retry-only startup profile cannot recover a failed occupied reservation.
+Both actual packages must support this preservation before switching.
+An offline rehearsal using two instances of the candidate verifies the
+adapter only. It cannot qualify an installed predecessor that lacks it.
+
 The fixed Foo Control and Native site modules each expose
 `bind_stopped_author_owner` for their enrolled maintenance composition.
 They check the local role and release/installation binding, and Native

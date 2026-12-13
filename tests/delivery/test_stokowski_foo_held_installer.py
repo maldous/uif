@@ -9,12 +9,13 @@ from unittest import TestCase, skipIf
 from unittest.mock import patch
 
 import test_stokowski_foo_held_authority_readback as fixtures
+from test_stokowski_foo_held_native_original import native_pair, spec as native_spec
 from uif.handoff_store import Hold, digest
 from uif.stokowski_foo_held_cutover import (
     HeldCutoverIntent, HeldReadback, HeldReservation, custody_sha256,
 )
 from uif.stokowski_foo_held_installer import bind_foo_held_installer
-from uif.stokowski_foo_held_journal_readback import bind_foo_held_journal_readback
+from uif.stokowski_foo_held_journal_readback import bind_foo_held_native_journal_readback
 
 
 @skipIf(os.geteuid() == 0, 'journal reader requires the enrolled non-root identity')
@@ -39,21 +40,21 @@ class HeldInstallerTests(TestCase):
         self.projects = ('ANQR', 'CIX', 'CQ', 'Cloud', 'OffMenu', 'UIF')
         installation = db.manifest['installation_sha256']
         fence, claim = db.observe()[0]
-        spec = dict(fence_sha256=fence)
-        for kind in ('journal', 'replay'):
-            path = self.root / kind
-            path.mkdir(mode=0o700)
-            member = path / 'original'
-            member.write_bytes(kind.encode())
-            member.chmod(0o600)
-            spec[kind] = dict(path=str(path), members={'original': sha256(member.read_bytes()).hexdigest()})
+        author = fixtures.stopped.StoppedAuthorTest()
+        author.setUp()
+        self.addCleanup(author.doCleanups)
+        journal, replay = native_pair(self.root, author)
+        self.admission = author.retained
+        self.marker = next(replay.iterdir())
+        spec = dict(fence_sha256=fence, journal=native_spec(journal), replay=native_spec(replay))
         enrollment = dict(schema='uif.foo-held-journal-enrollment/1', installation_sha256=installation,
                           owner_uid=os.geteuid(), rows=[spec])
         module = 'uif.stokowski_foo_held_'
         self.enterContext(patch(module+'journal_readback.protected_record', return_value=enrollment))
         self.enterContext(patch(module+'authority_readback.protected_record', return_value=db.manifest))
         self.enterContext(patch(module+'authority_readback._files', side_effect=lambda p: p.stat().st_ino))
-        self.journals = bind_foo_held_journal_readback(
+        self.journals = bind_foo_held_native_journal_readback(
+            read_retained_admission=lambda *_: author.retained,
             enrollment_path=self.root/'journals.json', enrollment_sha256=digest(enrollment),
             installation_sha256=installation, verify_owner=lambda: True,
             verify_installer_exclusion=lambda: self.locked)
@@ -119,6 +120,69 @@ class HeldInstallerTests(TestCase):
             self.bind().apply()
         self.assertEqual(self.calls, ['successor-started', 'rollback-started'])
 
+    def test_both_cold_owners_restore_exact_failed_slot_across_lost_replies(self):
+        try:
+            from stokowski.orchestrator import Orchestrator
+            from stokowski.pool import ConcurrencyPool
+        except ModuleNotFoundError:
+            self.skipTest('requires pinned Native Core')
+        from uif.stokowski_cloudflare.retained_retry_holds import bind_retained_startup
+
+        initial = self.owner.preflight()
+        reservation, = initial.reservations
+        failed = dict(issue_id=self.admission.assignment.scope.key.issue_id,
+                      issue_identifier=self.admission.issue_identifier,
+                      state_name='investigate', status='failed', session_id=None, attempt=None, error=None,
+                      owner_sha256=digest(initial.invocation), original_sha256=sha256(self.marker.read_bytes()).hexdigest(),
+                      workspace_sha256=self.admission.placement_sha256, fence_sha256=reservation.fence_sha256,
+                      claim_sha256=reservation.claim_sha256, journal_sha256=reservation.journals_sha256,
+                      replay_fence_sha256=reservation.replay_fence_sha256)
+        retry = dict(issue_id='00000000-0000-4000-8000-000000000043', issue_identifier='UIF-43',
+                     attempt=2, session_id=None, state_name=None, status=None, error='paused')
+        checkpoint = dict(schema='uif.native-retained-startup/2', project='UIF',
+                          checkpoint_sha256=self.intent.custody_sha256, paused_projects=list(self.projects),
+                          retrying=[retry], failed=[failed])
+        restored = []
+        def verify(row):
+            return (row == failed and self.locked
+                    and self.db.observe() == ((row['fence_sha256'], row['claim_sha256']),)
+                    and self.journals() == ((row['fence_sha256'], row['journal_sha256'],
+                                             row['replay_fence_sha256']),)
+                    and sha256(self.marker.read_bytes()).hexdigest() == row['original_sha256'])
+
+        def cold_start(rollback, *args):
+            pool = ConcurrencyPool(global_cap=2)
+            with patch('uif.stokowski_cloudflare.remote_authority.protected_record', return_value=checkpoint):
+                bind = bind_retained_startup(self.root/'retained.json', digest(checkpoint), verify_failed=verify)
+            owners = {}
+            for name in ('UIF', *[n for n in self.projects if n != 'UIF']):
+                owners[name] = Orchestrator(self.root/'workflow', name, pool)
+                bind(owners[name])
+            owner = owners['UIF']
+            self.assertEqual(pool.paused, set(self.projects))
+            self.assertEqual(pool.total_running(), 1)
+            self.assertEqual(owner._slot_held, {failed['issue_id']})
+            self.assertEqual(owner.claimed, owner._slot_held)
+            self.assertFalse(owner._tasks or owner._retry_timers)
+            self.assertEqual(set(owner.retry_attempts), {retry['issue_id']})
+            attempt = owner.running[failed['issue_id']]
+            self.assertEqual(asdict(attempt._uif_retained_failed), failed)
+            restored.append(attempt)
+            self.restart(rollback, *args)
+
+        self.lost = True
+        bound = self.bind(switch=lambda *args: cold_start(False, *args),
+                          restore=lambda *args: cold_start(True, *args))
+        for action, read in ((bound.apply, bound.reconcile_apply), (bound.rollback, bound.reconcile_rollback)):
+            with self.assertRaises(TimeoutError):
+                action()
+            self.assertEqual(read().reservations, initial.reservations)
+            with self.assertRaisesRegex(Hold, 'replay'):
+                action()
+        self.assertEqual(len(restored), 2)
+        self.assertIsNot(restored[0], restored[1])
+        self.assertEqual(restored[0]._uif_retained_failed, restored[1]._uif_retained_failed)
+
     def test_running_successor_without_original_cannot_authorize_rollback_or_retry(self):
         self.missing = True
         with self.assertRaisesRegex(Hold, 'cutover_original'):
@@ -130,8 +194,8 @@ class HeldInstallerTests(TestCase):
 
     def test_custody_drift_blocks_reverse_switch(self):
         self.owner.apply()
-        (self.root/'replay'/'original').write_bytes(b'replaced')
-        with self.assertRaisesRegex(Hold, 'journal_changed'):
+        self.marker.write_bytes(self.marker.read_bytes().replace(b'e'*64, b'0'*64))
+        with self.assertRaisesRegex(Hold, 'original_changed'):
             self.owner.rollback()
         self.assertEqual(self.calls, ['successor-started'])
 
@@ -144,7 +208,7 @@ class HeldInstallerTests(TestCase):
             self.owner.apply()
         self.images[self.intent.predecessor_release_sha256] = b'previous'
         with sqlite3.connect(self.db.path) as db:
-            db.execute("INSERT INTO effects VALUES ('x','sending')")
+            db.execute("INSERT INTO effects(id,state) VALUES ('x','sending')")
         with self.assertRaisesRegex(Hold, 'unresolved_effect'):
             self.owner.apply()
         self.assertFalse(list(self.operation.iterdir()))

@@ -8,6 +8,7 @@ from .effect_authority import pinned_sha
 from .handoff_store import digest, require, wire
 from .stokowski_cloudflare.native_composition import _handoff_directory, _retained_handoff_sha
 from .stokowski_cloudflare.remote_authority import protected_record
+from .stokowski_foo_held_native_original import verify_native_original
 
 _SCHEMA = 'uif.foo-held-journal-enrollment/1'
 _LIMIT = 256 * 1024
@@ -27,8 +28,19 @@ def _directory(document):
     return path, document['members']
 
 
-def bind_foo_held_journal_readback(*, enrollment_path, enrollment_sha256,
-                                   installation_sha256, verify_owner, verify_installer_exclusion):
+def bind_foo_held_native_journal_readback(*, read_retained_admission, **bindings):
+    """Native owner port for retained initial placements under installer exclusion."""
+    require(callable(read_retained_admission), 'foo_held_native_admission_reader')
+    return _bind(read_retained_admission=read_retained_admission, **bindings)
+
+
+def bind_foo_held_journal_readback(**bindings):
+    """Generic file inventory for owners without Native placement semantics."""
+    return _bind(read_retained_admission=None, **bindings)
+
+
+def _bind(*, read_retained_admission, enrollment_path, enrollment_sha256,
+          installation_sha256, verify_owner, verify_installer_exclusion):
     """Inventory only each owner's enrolled private per-reservation directories."""
     require(isinstance(enrollment_path, Path) and enrollment_path.is_absolute()
             and all(callable(p) for p in (verify_owner, verify_installer_exclusion)),
@@ -54,6 +66,10 @@ def bind_foo_held_journal_readback(*, enrollment_path, enrollment_sha256,
         fence = pinned_sha(row['fence_sha256'])
         require(fence not in specs, 'foo_held_journal_duplicate')
         pair = _directory(row['journal']), _directory(row['replay'])
+        if read_retained_admission is None:
+            require(all('ordinary-workspace.original' not in names
+                        and not any(n.endswith(('.ordinary-start', '.author-only-admission')) for n in names)
+                        for _, names in pair), 'foo_held_native_admission_reader')
         specs[fence] = pair
         roots.extend(path for path, _ in pair)
     require(len(set(roots)) == len(roots)
@@ -73,7 +89,12 @@ def bind_foo_held_journal_readback(*, enrollment_path, enrollment_sha256,
     def observe():
         require(verify_owner() is True and verify_installer_exclusion() is True
                 and wire(enrollment()) == wire(first), 'foo_held_journal_exclusion')
-        result = tuple((key, scan(pair[0]), scan(pair[1])) for key, pair in sorted(specs.items()))
+        def read_pair(key, pair):
+            if read_retained_admission is not None:
+                verify_native_original(*pair, key, read_retained_admission)
+            return key, scan(pair[0]), scan(pair[1])
+
+        result = tuple(read_pair(key, pair) for key, pair in sorted(specs.items()))
         require(verify_owner() is True and verify_installer_exclusion() is True
                 and wire(enrollment()) == wire(first), 'foo_held_journal_exclusion')
         return result
