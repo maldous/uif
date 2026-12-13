@@ -247,7 +247,14 @@ def bind_foo_probe_service(*, profile_path, profile_sha256, callbacks, check_onl
         try:
             if callbacks.writer_barrier is None:
                 return publish(locator)
-            with callbacks.writer_barrier.sending():
+            from .stokowski_foo_writer_barrier import guard_send
+            from .stokowski_foo_writer_barrier import DeferredSuccessor, WriterBarrier
+            require(type(callbacks.writer_barrier) in (WriterBarrier, DeferredSuccessor),
+                    'foo_probe_service_writer_barrier')
+            if type(callbacks.writer_barrier) is DeferredSuccessor:
+                with callbacks.writer_barrier.sending():
+                    return publish(locator)
+            with guard_send(callbacks.writer_barrier):
                 return publish(locator)
         finally:
             _ACTIVE.reset(token)

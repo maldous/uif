@@ -22,6 +22,61 @@ from .stokowski_foo_isolated_hold import (
 )
 
 
+def _rehydrate_settlements(owner, rows):
+    """Restore exact settlement objects, but never create a continuation task."""
+    from .stokowski_cloudflare.native_composition import _handoff_directory, _retained_handoff_bytes
+    from stokowski.models import RunAttempt
+
+    from .handoff_store import decode
+    from .stokowski_foo_held_loop import _settlement_pins
+    from .stokowski_foo_held_settlements import _row_identity
+
+    require(type(rows) is list and not owner.running and not owner.claimed and not owner._tasks,
+            'foo_isolated_startup_settlements_cold')
+    restored = {}
+    for row in rows:
+        _row_identity(row)
+        require(row['project'] == owner.project_name and row['issue_id'] not in restored,
+                'foo_isolated_startup_settlement')
+        workspace = owner.cfg.workspace.resolved_root() / row['issue_identifier']
+        with _handoff_directory(workspace / '.stokowski') as directory:
+            record = decode(_retained_handoff_bytes(directory, 'settlement.json', 512 * 1024),
+                            limit=512 * 1024)
+        attempt = RunAttempt(issue_id=row['issue_id'], issue_identifier=row['issue_identifier'],
+            attempt=row['attempt'], state_name=row['state_name'], status='settling',
+            session_id=row['session_id'], report=record.get('report'),
+            result_text=record.get('result_text', ''), report_posted=record.get('report_posted', False),
+            publication_event=record.get('publication_event'))
+        attempt.settlement_record = record
+        require(_settlement_pins(owner, attempt) == {
+                    'settlement_sha256': row['settlement_sha256'],
+                    'workspace_sha256': row['workspace_sha256']},
+                'foo_isolated_startup_settlement')
+        restored[attempt.issue_id] = attempt
+    owner.running.update(restored)
+    owner.claimed.update(restored)
+    return tuple(restored.values())
+
+
+def _gate_first_admitted_tick(owner):
+    """Do not let Core poll until the enrolled successor is actually admitted."""
+    tick = owner._tick
+    admitted = False
+
+    async def gated_tick():
+        nonlocal admitted
+        if not admitted:
+            if owner.pool.is_paused(owner.project_name):
+                return None
+            from . import stokowski_foo_writer_barrier as barrier
+            if barrier.successor_ready() is not True:
+                return None
+            admitted = True
+        return await tick()
+
+    owner._tick = gated_tick
+
+
 def bind_verified_isolated_startup(path, expected_sha256, *, checkpoint_path,
                                    checkpoint_sha256, direction):
     """The reviewed launcher supplies the direction. No ordinary profile fallback."""
@@ -69,6 +124,7 @@ def bind_verified_isolated_startup(path, expected_sha256, *, checkpoint_path,
                 and not owner._running and not owner._tasks and not owner._slot_held
                 and not owner.running and not owner.claimed and not owner._retry_timers
                 and not owner.retry_attempts and callable(owner._startup_cleanup)
+                and (name != "UIF" or callable(getattr(owner, "_tick", None)))
                 and not getattr(owner, '_uif_isolated_unavailable_holds', None),
                 'foo_isolated_startup_cold')
         count = int('UIF' in seen)
@@ -84,6 +140,7 @@ def bind_verified_isolated_startup(path, expected_sha256, *, checkpoint_path,
         if name != 'UIF':
             return None
         holds, entries = _prepare_retries(owner, list(retries), name, RetryEntry)
+        settlements = _rehydrate_settlements(owner, record['settlements'])
         restored = restore_inert_unavailable_hold(owner, hold, project=name, verify=verify)
         retained = _install_retries(owner, holds, entries)
         cleanup = owner._startup_cleanup
@@ -92,7 +149,8 @@ def bind_verified_isolated_startup(path, expected_sha256, *, checkpoint_path,
             owner._startup_cleanup = cleanup
 
         owner._startup_cleanup = preserve_checkpoint_on_start
-        return retained + (restored,)
+        _gate_first_admitted_tick(owner)
+        return settlements + retained + (restored,)
 
     return before_register
 
@@ -171,7 +229,8 @@ class IsolatedStartupOwners:
         _, identities = startup._binding(self.checkpoint_path, self.checkpoint_sha256)
         pair = identities()
         entries = read_entries()
-        prior_epochs = tuple(item['accounting_epoch'] for item in entries)
+        prior_epochs = tuple(item['accounting_epoch'] for item in entries
+                             if item['accounting_epoch'] is not None)
         before = self._check(intent, manifest, projects, direction, pair)
         observed = bind_installer_held_read(self.binding)()
         record, hold, reservations = self._check(intent, manifest, projects, direction, pair)
@@ -185,7 +244,8 @@ class IsolatedStartupOwners:
                 and activity.retained_projection_sha256 == projection
                 and activity.settlements_sha256 == record['settlements_sha256']
                 and entries == read_entries()
-                and len(set(prior_epochs)) == len(prior_epochs) == (1 if direction == 'forward' else 2)
+                and len(entries) == (1 if direction == 'forward' else 2)
+                and len(set(prior_epochs)) == len(prior_epochs)
                 and all(pinned_sha(epoch) for epoch in prior_epochs)
                 and activity.accounting_epoch not in prior_epochs
                 and activity.epoch_model_calls == activity.epoch_live_effects == 0

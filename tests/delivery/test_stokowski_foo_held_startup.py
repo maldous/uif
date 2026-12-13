@@ -5,7 +5,7 @@ from tempfile import TemporaryDirectory
 from threading import Thread, current_thread, main_thread
 from types import SimpleNamespace
 from unittest import TestCase, skipUnless
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 from uif.handoff_store import Hold, digest
 from uif.stokowski_foo_admission_publication_transport import ControlProcessIdentity
@@ -66,7 +66,7 @@ class HeldStartupTests(TestCase):
             running={}, retry_attempts={}, _retry_timers={}, claimed=set(),
             pool=ConcurrencyPool(global_cap=3, per_project_caps={'UIF': 1, 'Other': 2}, paused=set()),
             _is_eligible=self.fail, _dispatch=self.fail, _schedule_retry=self.fail,
-            _handle_retry=self.fail, _release_slot=self.fail, _startup_cleanup=self.fail)
+            _handle_retry=self.fail, _release_slot=self.fail, _startup_cleanup=self.fail, _tick=AsyncMock())
 
     def bind(self):
         return startup.bind_verified_held_startup(self.profile, digest(self.doc),

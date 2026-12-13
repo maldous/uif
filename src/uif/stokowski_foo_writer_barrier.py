@@ -18,7 +18,7 @@ from .quota_handoff import token
 from .stokowski_foo_admission_publication_transport import ControlProcessIdentity
 from .stokowski_foo_held_cutover import HeldOverlayIntent, HeldReservation
 
-_active = _active_successor = None
+_active = _active_successor = _pending_successor = None
 
 
 @dataclass(frozen=True)
@@ -274,12 +274,15 @@ class WriterBarrier:
             return _read_record_at(fd, self.leaf, 0) == expected
 
 
-def enroll_writer(barrier):
+def enroll_writer(barrier, *, deferred=None):
     """Launcher-only enrollment. Sealed owners may start for paused readback."""
-    global _active
-    require(_active is None and type(barrier) is WriterBarrier, 'foo_writer_enrollment')
+    global _active, _pending_successor
+    require(_active is None and type(barrier) is WriterBarrier
+            and (deferred is None or type(deferred) is DeferredSuccessor
+                 and deferred.barrier == barrier), 'foo_writer_enrollment')
     with barrier._lock(fcntl.LOCK_SH):
         _active = barrier
+        _pending_successor = deferred
 
 
 def enroll_successor_writer(binding):
@@ -293,8 +296,66 @@ def enroll_successor_writer(binding):
     _active_successor = binding
 
 
-def guard_send():
-    # Services outside the held profile keep their original behavior.
-    if _active_successor is not None:
+@dataclass(frozen=True)
+class DeferredSuccessor:
+    """Reopen the admission under the original seal on each send, including the first."""
+
+    barrier: WriterBarrier
+    intent: HeldOverlayIntent
+    manifest: str
+    selection: str
+    expected_projects: tuple[str, ...]
+    reader_factory: object
+
+    def __post_init__(self):
+        require(type(self.barrier) is WriterBarrier and type(self.intent) is HeldOverlayIntent
+                and callable(self.reader_factory) and type(self.expected_projects) is tuple
+                and 'UIF' in self.expected_projects
+                and tuple(sorted(set(self.expected_projects))) == self.expected_projects,
+                'foo_writer_successor_factory')
+        self.barrier._record(self.intent, self.manifest)
+        pinned_sha(self.selection)
+
+    def check_scope(self, binding, config):
+        row = binding.row
+        require(binding.barrier == config.writer_barrier == self.barrier
+                and row.get('isolated_direction') == 'forward'
+                and row['installation_sha256'] == self.intent.installation_sha256 == config.installation_sha256
+                and row['operation_sha256'] == self.intent.operation_sha256
+                and row['release_sha256'] == self.intent.successor_release_sha256 == config.release_sha256
+                and row['selection_sha256'] == self.selection, 'foo_writer_successor_scope')
+
+    @contextmanager
+    def sending(self):
+        require(self.barrier.successor_entered(), 'foo_writer_successor_missing')
+        readers = self.reader_factory()
+        require(type(readers) is tuple and len(readers) == 2 and all(callable(item) for item in readers),
+                'foo_writer_successor_factory')
+        binding = self.barrier.bind_successor(self.intent, self.manifest,
+            expected_projects=self.expected_projects, read_successor=readers[0], verify_exclusion=readers[1])
+        require(binding.record['selection_sha256'] == self.selection, 'foo_writer_successor_scope')
+        with binding.sending():
+            yield
+
+
+def guard_send(barrier=None):
+    """Enter only the enrolled successor for this barrier, never a global bypass."""
+    require(barrier is None or type(barrier) is WriterBarrier, 'foo_writer_guard_binding')
+    if _pending_successor is not None and (barrier is None or _pending_successor.barrier == barrier):
+        return _pending_successor.sending()
+    if _active_successor is not None and (barrier is None or _active_successor.barrier == barrier):
         return _active_successor.sending()
+    if barrier is not None:
+        return barrier.sending()
     return nullcontext() if _active is None else _active.sending()
+
+
+def successor_ready():
+    """Check admission without sending. A raw or absent enrollment cannot start a tick."""
+    deferred = _pending_successor
+    if type(deferred) is not DeferredSuccessor or deferred.barrier != _active:
+        return False
+    if not deferred.barrier.successor_entered():
+        return False
+    with deferred.sending():
+        return True

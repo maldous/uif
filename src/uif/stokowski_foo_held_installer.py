@@ -448,6 +448,13 @@ def bind_foo_isolated_startup_reads(*, intent, manifest_sha256, operation_direct
                     require(phase not in phases, 'foo_isolated_installer_missing')
                     continue
                 value = decode(raw, limit=4096)
+                if type(value) is dict and value.get('schema') == 'uif.foo-isolation-intent/1':
+                    from .stokowski_foo_isolation_issuer import validate_isolation_entry
+                    require(phase in phases and raw == wire(value), 'foo_isolated_installer_entry')
+                    validate_isolation_entry(value, intent=intent, manifest=manifest,
+                                             original=original, barrier=barrier, phase=phase)
+                    result.append(value)
+                    continue
                 require(phase in phases and type(value) is dict and raw == wire(dict(
                         schema='uif.foo-coupled-held-intent/1', direction=phase,
                         manifest_sha256=manifest, intent=asdict(intent), original_sha256=digest(original),

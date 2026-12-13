@@ -96,6 +96,22 @@ def read_foo_normal_owner_configuration(path, expected_sha256):
     return FooNormalOwnerConfiguration(**values)
 
 
+def enroll_configured_writer(config, successor=None):
+    """Only the reviewed process wrapper may supply the scoped successor ports."""
+    if successor is None:
+        if config.writer_barrier is not None:
+            enroll_writer(config.writer_barrier)
+        return
+    from .stokowski_foo_held_transport import HeldReadBinding
+    from .stokowski_foo_writer_barrier import DeferredSuccessor
+    require(type(successor) is tuple and len(successor) == 2
+            and type(successor[0]) is HeldReadBinding
+            and type(successor[1]) is DeferredSuccessor, 'foo_configured_writer_ports')
+    binding, deferred = successor
+    deferred.check_scope(binding, config)
+    enroll_writer(config.writer_barrier, deferred=deferred)
+
+
 def _site(config, observe_source):
     require(type(config) is FooNormalOwnerConfiguration, "foo_normal_owner_configuration")
     return bind_foo_writable_site_policy(policy_path=None, policy_sha256=None,
@@ -106,7 +122,7 @@ def _site(config, observe_source):
 
 def build_foo_configured_normal_control(*, config, assembly, material, binding, observe_issue, observe_source,
         resolve_delivery_policy_pin, observe_candidate, clock, read_retained_plan, pin_retained_plan,
-        observe_retained_source, read_terminal=None, publication_only=False):
+        observe_retained_source, read_terminal=None, publication_only=False, successor=None):
     require(type(config) is FooNormalOwnerConfiguration and type(assembly) is EnrolledAssembly
             and type(material) is FooControlMaterial and assembly.role == "control"
             and assembly.uid == material.control_uid == config.control_endpoint.uid
@@ -116,8 +132,7 @@ def build_foo_configured_normal_control(*, config, assembly, material, binding, 
             and material.native_workspace_endpoint == config.native_workspace_endpoint
             and material.workspace_roots.get("UIF") == config.workspace_root,
             "foo_normal_control_configuration_selection")
-    if config.writer_barrier is not None:
-        enroll_writer(config.writer_barrier)
+    enroll_configured_writer(config, successor)
     site = _site(config, observe_source)
     control = bind_foo_normal_control_package(site=site, material=material, observe_issue=observe_issue,
         normal_context={"delivery_policy_root": config.stage_policies,
@@ -190,7 +205,7 @@ def build_foo_configured_admission_publisher(*, config, observe_source):
         admission_root=config.admission_leaves)
 
 async def run_foo_configured_admission_publisher(*, configuration_path, configuration_sha256,
-                                                  observe_source=None):
+                                                  observe_source=None, successor=None):
     """Entry point for a protected, socket-activated admission Publisher.
 
     The owner startup source supplies the enrolled observer. Neither an
@@ -201,8 +216,7 @@ async def run_foo_configured_admission_publisher(*, configuration_path, configur
             and os.environ.get("LISTEN_FDS") == "1"
             and (observe_source is None or callable(observe_source)), "foo_normal_publisher_activation")
     config = read_foo_normal_owner_configuration(configuration_path, configuration_sha256)
-    if config.writer_barrier is not None:
-        enroll_writer(config.writer_barrier)
+    enroll_configured_writer(config, successor)
     if observe_source is None:
         observe_source = bind_native_publisher_source_client(endpoint=config.native_workspace_endpoint,
                                                             release_sha256=config.release_sha256)

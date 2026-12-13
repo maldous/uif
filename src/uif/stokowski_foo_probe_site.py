@@ -96,7 +96,7 @@ def native_listener(endpoint, unit):
     return observe
 
 
-def bind_probe_site(profile_path, profile_sha256, enrollment_path, *, held_binding=None):
+def bind_probe_site(profile_path, profile_sha256, enrollment_path, *, held_binding=None, successor_writer=None):
     """Bind the protected probe profile to authenticated readers, without a trigger."""
     from .stokowski_foo_effect_feed import read_stream_profile
     from .stokowski_foo_normal_owner_configuration import read_foo_normal_owner_configuration
@@ -178,6 +178,7 @@ def bind_probe_site(profile_path, profile_sha256, enrollment_path, *, held_bindi
         return observer(destination)
 
     require((held_binding is None) == (config.writer_barrier is None), 'foo_held_probe_barrier')
+    require(successor_writer is None or held_binding is not None, 'foo_held_probe_successor')
     held_read = None
     if held_binding is not None:
         from .stokowski_foo_held_transport import HeldReadBinding, bind_held_probe_read
@@ -190,8 +191,12 @@ def bind_probe_site(profile_path, profile_sha256, enrollment_path, *, held_bindi
                 and held_binding.accounting == accounting_path
                 and held_binding.row['accounting_sha256'] == registration['accounting_sha256'],
                 'foo_held_probe_roles')
+        if successor_writer is not None:
+            from .stokowski_foo_writer_barrier import DeferredSuccessor
+            require(type(successor_writer) is DeferredSuccessor, 'foo_held_probe_successor')
+            successor_writer.check_scope(held_binding, config)
         held_read = bind_held_probe_read(held_binding)
     return ProbeServiceCallbacks(pin, authority, status, installed, native_listener(active, destination.unit),
         trace, lambda proof, op: attest(proof, op).canonical(proof, op),
         lambda proof: attest(proof).claim(proof), held_read=held_read,
-        writer_barrier=held_binding.barrier if held_binding is not None else None)
+        writer_barrier=successor_writer or (held_binding.barrier if held_binding is not None else None))

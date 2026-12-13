@@ -1,0 +1,159 @@
+from hashlib import sha256
+import importlib.util
+from pathlib import Path
+import os
+import json
+from unittest import TestCase
+
+
+ROOT = Path(__file__).resolve().parents[2]
+from uif.handoff_store import digest, wire
+SPEC = importlib.util.spec_from_file_location(
+    'isolated_packages', ROOT / 'tools/delivery/assemble_foo_isolated_packages.py'
+)
+M = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(M)
+
+
+def pinned(raw):
+    return raw, sha256(raw).hexdigest()
+
+
+class AssembleIsolatedPackagesTests(TestCase):
+    def setUp(self):
+        launcher = (
+            b'def start(owner):\n'
+            b'    from uif.stokowski_cloudflare.retained_retry_holds import bind_retained_startup\n'
+            b'    _restore_retained_startup = bind_retained_startup("/opt/prior", "' + b'a' * 64 + b'")\n'
+            b'    _restore_retained_startup(owner)\n'
+            b'if __name__ == "__main__":\n'
+            b'    _StartupSys.path.insert(0, str(_Site))\n'
+        )
+        payloads = {name: (ROOT / 'src' / name).read_bytes()
+                    for name in M._RENDER.MEMBERS}
+        payloads[M._RENDER.ISOLATED_STARTUP] = b'pass\n'
+        owners = {name: (ROOT / name).read_bytes() for name in M.OWNER_MEMBERS}
+        self.options = dict(
+            owner_payloads=owners, owner_pins={name: sha256(raw).hexdigest() for name,raw in owners.items()},
+            forward=pinned(launcher + b'# forward\n'), inverse=pinned(launcher),
+            previous={'path': '/opt/prior', 'sha256': 'a' * 64},
+            module_payloads=payloads,
+            module_pins={name: sha256(raw).hexdigest() for name, raw in payloads.items()},
+            source_commit='1' * 40,
+            original_operation='offline-assembly',
+        )
+        failed = dict(issue_id='4d77dd5b-3953-471f-aecc-a0ba78deeef1', issue_identifier='UIF-1',
+            state_name='investigate', status='failed', session_id=None,
+            **{name: value * 64 for name, value in zip(
+                ('claim_sha256', 'fence_sha256', 'journal_sha256', 'replay_fence_sha256',
+                 'owner_sha256', 'workspace_sha256', 'original_sha256'), '1234567')})
+        retry = dict(issue_id='5d77dd5b-3953-471f-aecc-a0ba78deeef1', issue_identifier='UIF-2',
+            attempt=1, error='paused', status=None, state_name=None, session_id=None)
+        settlement = dict(project='UIF', issue_id='00000000-0000-4000-8000-000000000001',
+            issue_identifier='UIF-3', state_name='publish', attempt=1, session_id='attempt-1',
+            status='settling', settlement_sha256='8'*64, workspace_sha256='9'*64)
+        original = dict(issue_id=settlement['issue_id'], attempt_id=settlement['session_id'],
+            fence_sha256='a'*64, claim_sha256='b'*64, journals_sha256='c'*64,
+            replay_fence_sha256='d'*64)
+        custody = dict(
+            failed=failed, global_cap=64, projects=['UIF'], retrying=[{
+                key: retry[key] for key in ('issue_id', 'issue_identifier', 'attempt', 'error')}],
+            settling=[dict(issue_id=settlement['issue_id'], issue_identifier=settlement['issue_identifier'],
+                           status='settling', session_sha256=digest(settlement['session_id']))], uif_cap=64,
+            unavailable=['attempt', 'error'],
+        )
+        reservations = [dict(fence_sha256=original['fence_sha256'], claim_sha256=original['claim_sha256'],
+                             journals_sha256=original['journals_sha256'],
+                             replay_fence_sha256=original['replay_fence_sha256']),
+                        dict(fence_sha256=failed['fence_sha256'], claim_sha256=failed['claim_sha256'],
+                             journals_sha256=failed['journal_sha256'],
+                             replay_fence_sha256=failed['replay_fence_sha256'])]
+
+        reservations.sort(key=lambda row: row['fence_sha256'])
+
+        def pair(direction):
+            failed_row = dict(failed, direction=direction,
+                attempt={'unavailable': 'attempt'}, error={'unavailable': 'error'})
+            checkpoint = dict(schema='uif.foo-held-startup-checkpoint/2',
+                operation_sha256=sha256(b'offline-assembly').hexdigest(), native_unit='native.service', native_uid=1000,
+                installer_unit='installer.service', socket=f'/run/{direction}.sock', project='UIF',
+                predecessor_invocation='a'*32,
+                failed_sha256=digest([failed_row]), retrying_sha256=digest([retry]),
+                settlements_sha256=digest([settlement]), settlements=[settlement],
+                settlement_originals=[original])
+            checkpoint_raw = wire(checkpoint)
+            profile = dict(schema='uif.native-isolated-startup/1', project='UIF',
+                checkpoint_sha256=digest(checkpoint), paused_projects=['UIF'], direction=direction,
+                failed=[failed_row], retrying=[retry])
+            return wire(profile), checkpoint_raw
+
+        forward_profile, forward_checkpoint = pair('forward')
+        inverse_profile, inverse_checkpoint = pair('rollback')
+        self.options.update(
+            custody=custody, custody_sha256=digest(custody), reservations=reservations,
+            forward_profile={'path': '/opt/forward-profile', 'sha256': digest(json.loads(forward_profile))},
+            forward_checkpoint={'path': '/opt/forward-checkpoint', 'sha256': digest(json.loads(forward_checkpoint))},
+            inverse_profile={'path': '/opt/inverse-profile', 'sha256': digest(json.loads(inverse_profile))},
+            inverse_checkpoint={'path': '/opt/inverse-checkpoint', 'sha256': digest(json.loads(inverse_checkpoint))},
+            forward_profile_payload=forward_profile, forward_checkpoint_payload=forward_checkpoint,
+            inverse_profile_payload=inverse_profile, inverse_checkpoint_payload=inverse_checkpoint,
+            operation_sha256=sha256(b'offline-assembly').hexdigest(),
+            reservation_custody_sha256=digest(dict(projects=('UIF',), reservations=reservations)),
+        )
+
+    def test_returns_two_directional_launchers_and_complete_pinned_closure(self):
+        files, manifest = M.assemble(**self.options)
+        self.assertEqual(manifest['forward']['profile'], self.options['forward_profile'])
+        self.assertEqual(manifest['inverse']['checkpoint'], self.options['inverse_checkpoint'])
+        self.assertEqual(manifest['custody_sha256'], self.options['custody_sha256'])
+        self.assertIn(b"direction='forward'", files['forward/launch.py'])
+        self.assertIn(b"direction='rollback'", files['inverse/launch.py'])
+        self.assertEqual(set(files), set(manifest['files']))
+        self.assertIn('owners/tools/delivery/run_foo_probe_owner.py', files)
+        self.assertIn('owners/src/uif/stokowski_foo_isolation_roles.py', files)
+        self.assertEqual(manifest['payload_sha256'], digest(manifest['files']))
+        self.assertNotIn('source_commit', manifest)
+        self.assertEqual(manifest['files']['forward/launch.py'], sha256(files['forward/launch.py']).hexdigest())
+        self.assertEqual(files['forward/profile.json'], self.options['forward_profile_payload'])
+        self.assertEqual(files['inverse/checkpoint.json'], self.options['inverse_checkpoint_payload'])
+        self.assertIn('venv/lib/python3.12/site-packages/uif/stokowski_foo_isolated_startup.py', files)
+
+    def test_rejects_unpinned_closure_and_invalid_operation_identity(self):
+        with self.assertRaises(ValueError):
+            M.assemble(**(self.options | {'module_pins': {}}))
+        with self.assertRaises(ValueError):
+            M.assemble(**(self.options | {'original_operation': '../not-an-operation'}))
+        with self.assertRaises(ValueError):
+            M.assemble(**(self.options | {'custody_sha256': '0' * 64}))
+
+    def test_uses_the_readable_338_launcher_preimage_when_present(self):
+        core = os.environ.get('UIF_FULL_NATIVE_CORE')
+        if not core or len(Path(core).parents) < 4:
+            self.skipTest('requires offline Foo launcher input')
+        stage = Path(core).parents[3]
+        launcher = stage / 'launch.py'
+        if not launcher.is_file():
+            self.skipTest('requires readable #338 launcher')
+        raw = launcher.read_bytes()
+        if sha256(raw).hexdigest() != 'e66fbbf5a5825b77cc71cd68f2a91dddcdeeb28a62ac863d5541a9e6482f3f25':
+            self.skipTest('different predecessor')
+        payloads = {name: (ROOT / 'src' / name).read_bytes()
+                    for name in M._RENDER.ISOLATED_MEMBERS}
+        options = self.options | dict(
+            forward=pinned(raw), inverse=pinned(raw),
+            previous={'path': str(stage / 'retained-startup.json'),
+                      'sha256': 'b755fdf96bb11e2c182f843c721a2a108c743fb8f95f043ba8e1a923bbec277b'},
+            module_payloads=payloads,
+            module_pins={name: sha256(value).hexdigest() for name, value in payloads.items()},
+            source_commit='1b4b45190d08926b12cb0910625fbabdfb6108cf',
+        )
+        files, manifest = M.assemble(**options)
+        self.assertEqual(manifest['forward']['launcher_sha256'], sha256(files['forward/launch.py']).hexdigest())
+
+    def test_rejects_rebound_operation_and_incomplete_or_reordered_members(self):
+        for change in (dict(original_operation='other-operation'), dict(owner_pins={}),
+                       dict(reservations=self.options['reservations'][:1]),
+                       dict(reservations=self.options['reservations'][::-1]),
+                       dict(forward_profile_payload=self.options['forward_profile_payload'] + b' ')):
+            with self.subTest(change=tuple(change)), self.assertRaises(ValueError):
+                M.assemble(**(self.options | change))

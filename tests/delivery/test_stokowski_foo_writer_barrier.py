@@ -46,6 +46,7 @@ class WriterTests(TestCase):
         self.barrier = owner_directory(self, root/'writers', self.intent)
         self.manifest = '1'*64
         self.enterContext(patch.object(gate, '_active', None))
+        self.enterContext(patch.object(gate, '_pending_successor', None))
         self.enterContext(patch.object(gate, '_active_successor', None))
 
     def seal(self):
@@ -171,7 +172,10 @@ class WriterTests(TestCase):
             gate.enroll_successor_writer(binding)
         gate.enroll_writer(self.barrier)
         gate.enroll_successor_writer(binding)
-        with gate.guard_send():
+        with gate.guard_send(self.barrier):
+            pass
+        # Native's actual measured send boundary uses the no-argument form.
+        with observe_attempt():
             pass
 
     def test_seventeen_held_reservations_are_pinned_without_storing_them(self):
@@ -191,3 +195,55 @@ class WriterTests(TestCase):
         (self.barrier.directory/self.barrier.successor_leaf).chmod(0o644)
         with self.assertRaises(Hold):
             self.barrier.successor_entered()
+
+    def test_cold_then_admitted_in_same_process(self):
+        from types import SimpleNamespace
+        reservation = HeldReservation('1'*64,'2'*64,'3'*64,'4'*64)
+        projects = ('CIX', 'UIF')
+        self.intent = replace(self.intent, custody_sha256=digest(dict(projects=projects,
+            reservations=[asdict(reservation)])))
+        self.seal()
+        selected = gate.SuccessorSendReadback(self.intent.operation_sha256, '6'*64,
+            self.intent.successor_release_sha256, ControlProcessIdentity(101, '7'*32),
+            ('CIX',), (reservation,))
+        called = []
+        def readers():
+            called.append(True)
+            return (lambda: selected, lambda: True)
+        pending = gate.DeferredSuccessor(self.barrier, self.intent, self.manifest,
+            selected.selection_sha256, projects, readers)
+        row = dict(isolated_direction='forward', installation_sha256=self.intent.installation_sha256,
+                   operation_sha256=self.intent.operation_sha256, release_sha256=selected.release_sha256,
+                   selection_sha256=selected.selection_sha256)
+        config = SimpleNamespace(writer_barrier=self.barrier, release_sha256=selected.release_sha256,
+                                 installation_sha256=self.intent.installation_sha256)
+        self.assertFalse(gate.successor_ready())
+        pending.check_scope(SimpleNamespace(barrier=self.barrier, row=row), config)
+        for key, value in (('isolated_direction','rollback'),('release_sha256','8'*64),
+                           ('selection_sha256','9'*64), ('operation_sha256','0'*64)):
+            with self.assertRaisesRegex(Hold, 'successor_scope'):
+                pending.check_scope(SimpleNamespace(barrier=self.barrier,row={**row,key:value}), config)
+        from uif.stokowski_foo_normal_owner_configuration import enroll_configured_writer
+        from uif.stokowski_foo_held_transport import HeldReadBinding
+        binding = object.__new__(HeldReadBinding)
+        binding.row, binding.barrier = row, self.barrier
+        with self.assertRaisesRegex(Hold, 'configured_writer_ports'):
+            enroll_configured_writer(config, (binding, object()))
+        with self.assertRaisesRegex(Hold, 'successor_scope'):
+            enroll_configured_writer(config, (binding, replace(pending, selection='9'*64)))
+        self.assertIsNone(gate._active)
+        enroll_configured_writer(config, (binding, pending))
+        with self.assertRaisesRegex(Hold, 'successor_missing'), observe_attempt():
+            self.fail('send before distinct admission')
+        self.assertFalse(gate.successor_ready())
+        self.assertEqual(called, [])
+        self.barrier.activate_successor(self.intent, self.manifest, '6'*64,
+            expected_projects=projects, read_successor=lambda: selected, verify_exclusion=lambda: True)
+        self.assertTrue(gate.successor_ready())
+        with observe_attempt(), pending.sending():
+            self.assertEqual(len(called), 3)
+        with self.assertRaisesRegex(Hold, 'successor_scope'), replace(pending, selection='9'*64).sending():
+            self.fail('send under wrong selection')
+        selected = replace(selected, identity=ControlProcessIdentity(102, '8'*32))
+        with self.assertRaises(Hold), observe_attempt():
+            self.fail('send under new invocation')

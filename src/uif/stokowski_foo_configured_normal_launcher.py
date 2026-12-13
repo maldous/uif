@@ -75,7 +75,8 @@ def _recovery(profile, config):
     return fence, ports
 
 
-def bind_configured_normal_launcher(*, profile_path, profile_sha256, held_native=None):
+def bind_configured_normal_launcher(*, profile_path, profile_sha256, held_native=None,
+                                    successor_writer=None):
     profile = protected_record(profile_path)
     require(type(profile) is dict and set(profile) - {"publish_recovery", "effect_stream"} == {"schema","owner","publisher","source","review",
             "author_manifest","author_manifest_sha256","stock","stock_metadata","stock_class",
@@ -87,6 +88,8 @@ def bind_configured_normal_launcher(*, profile_path, profile_sha256, held_native
     config = read_foo_normal_owner_configuration(*reference)
     fence, recovery = _recovery(profile, config)
     require((held_native is None) == (config.writer_barrier is None), 'foo_held_launcher_barrier')
+    require(successor_writer is None or config.writer_barrier is not None,
+            'foo_held_launcher_successor')
     if held_native is not None:
         from .stokowski_foo_held_transport import HeldNativePort
         require(type(held_native) is HeldNativePort and 'effect_stream' in profile
@@ -153,8 +156,11 @@ def bind_configured_normal_launcher(*, profile_path, profile_sha256, held_native
         from .stokowski_foo_effect_feed import start_enrolled_reporting
         require(fence is not None, "foo_effect_stream_requires_recovery")
         if held_native is not None:
-            from .stokowski_foo_writer_barrier import enroll_writer
-            enroll_writer(held_native.binding.barrier)
+            from .stokowski_foo_writer_barrier import DeferredSuccessor, enroll_writer
+            if successor_writer is not None:
+                require(type(successor_writer) is DeferredSuccessor, 'foo_held_launcher_successor')
+                successor_writer.check_scope(held_native.binding, config)
+            enroll_writer(held_native.binding.barrier, deferred=successor_writer)
         start_enrolled_reporting(profile["effect_stream"], "native",
                                  profile["publish_recovery"]["native_unit"])
     return FooNormalLauncherHooks(config=config,build_author=build_author,build_delivery=build_delivery)

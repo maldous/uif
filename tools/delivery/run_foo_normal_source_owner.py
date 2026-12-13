@@ -11,7 +11,7 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
 from uif.effect_authority import SourcePin, pinned_sha
-from uif.stokowski_foo_writer_barrier import enroll_writer, guard_send
+from uif.stokowski_foo_writer_barrier import guard_send
 from uif.handoff_store import Hold, digest, require, wire
 from uif.stokowski_cloudflare.ordinary_native_evidence_transport import bind_native_publisher_source_client
 from uif.stokowski_cloudflare.ordinary_owner_transport import _read_deadline
@@ -359,7 +359,7 @@ def bind_configured_maintenance(*, config, profile, profile_sha256, enrollment_p
     return run
 
 
-def main():
+def main(*, successor=None):
     parser = argparse.ArgumentParser()
     for argument in ("configuration","profile"):
         parser.add_argument("--"+argument,type=Path,required=True)
@@ -429,8 +429,8 @@ def main():
         print(json.dumps({"status":"source-owner-configured","effects":False}))
         return
     require(os.getresuid()==(0,0,0) and owner().pid==os.getpid(), "foo_source_service_owner")
-    if config.writer_barrier is not None:
-        enroll_writer(config.writer_barrier)
+    from uif.stokowski_foo_normal_owner_configuration import enroll_configured_writer
+    enroll_configured_writer(config, successor)
     if args.process_listener:
         from uif.stokowski_foo_process_listener import owner_listener, OwnerEndpoint
         listener = owner_listener(OwnerEndpoint(endpoint, 0), profile["native_gid"])
