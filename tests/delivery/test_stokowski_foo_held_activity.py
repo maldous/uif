@@ -1,4 +1,4 @@
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from unittest import TestCase
 
 from uif.handoff_store import Hold, digest
@@ -115,7 +115,7 @@ class NativeSampleTests(TestCase):
                                        running_per_project={'UIF': 1}, paused={'Other', 'UIF'})
         self.workers = 0
         manager.orchestrators = {
-            name: SimpleNamespace(project_name=name, pool=manager.pool, _tasks={},
+            name: SimpleNamespace(project_name=name, pool=manager.pool, _tasks={}, _slot_held=set(),
                 get_state_snapshot=lambda n=name: dict(counts=dict(tracked_tasks=self.workers if n == 'UIF' else 0)))
             for name in manager.pool.per_project_caps}
         self.manager = manager
@@ -166,7 +166,7 @@ class NativeSampleTests(TestCase):
             self.read()
 
     def test_measured_projection_requires_exact_object_and_capacity(self):
-        from stokowski.models import RunAttempt
+        from stokowski.models import RetryEntry, RunAttempt
         from uif.stokowski_cloudflare.retained_failed_holds import HeldFailedReservation
         owner = self.manager.orchestrators['UIF']
         key = '4d77dd5b-3953-471f-aecc-a0ba78deeef1'
@@ -178,10 +178,39 @@ class NativeSampleTests(TestCase):
         item._uif_retained_failed, item._uif_retained_recipient = saved, True
         owner._retained_startup_failed_ids = frozenset({key})
         owner._slot_held, owner.claimed, owner.running = {key}, {key}, {key:item}
-        owner._retry_timers, owner.retry_attempts = {}, {}
+        retry_key = '5d77dd5b-3953-471f-aecc-a0ba78deeef1'
+        retry = RetryEntry(issue_id=retry_key, identifier='UIF-3', attempt=2, error='paused')
+        retry_row = dict(issue_id=retry_key, issue_identifier='UIF-3', attempt=2, error='paused',
+                         status=None, state_name=None, session_id=None)
+        owner._retained_startup_retry_ids = frozenset({retry_key})
+        owner._retry_timers, owner.retry_attempts = {}, {retry_key: retry}
         row = self.read()
         self.assertEqual(row.retained_projection_sha256, digest(dict(operation_sha256='2'*64,
-            invocation=row.native.invocation, project='UIF', failed_sha256=digest([asdict(saved)]))))
+            invocation=row.native.invocation, project='UIF', failed_sha256=digest([asdict(saved)]),
+            retrying_sha256=digest([retry_row]))))
+        owner.retry_attempts.clear()
+        with self.assertRaisesRegex(Hold, 'retained_retries'):
+            self.read()
+        owner.retry_attempts[retry_key] = replace(retry, due_at_ms=1)
+        with self.assertRaisesRegex(Hold, 'retained_retry_row'):
+            self.read()
+        owner.retry_attempts[retry_key] = replace(retry, attempt=3)
+        self.assertNotEqual(self.read().retained_projection_sha256, row.retained_projection_sha256)
+        owner.retry_attempts[retry_key] = retry
+        owner._retry_timers[retry_key] = object()
+        with self.assertRaisesRegex(Hold, 'retained_retries'):
+            self.read()
+        owner._retry_timers.clear()
+        owner.claimed.add('settling-original')
+        with self.assertRaisesRegex(Hold, 'retained_slots'):
+            self.read()
+        owner.running['settling-original'] = RunAttempt(issue_id='settling-original',
+            issue_identifier='UIF-2', status='settling')
+        self.assertEqual(self.read().retained_projection_sha256, row.retained_projection_sha256)
+        self.manager.orchestrators['Other']._slot_held.add('extra')
+        with self.assertRaisesRegex(Hold, 'retained_slots'):
+            self.read()
+        self.manager.orchestrators['Other']._slot_held.clear()
         item.attempt = 1
         with self.assertRaisesRegex(Hold, 'retained_row'):
             self.read()

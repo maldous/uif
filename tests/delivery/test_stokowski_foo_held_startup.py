@@ -29,17 +29,18 @@ class HeldStartupTests(TestCase):
         self.row = dict(issue_id='4d77dd5b-3953-471f-aecc-a0ba78deeef1', issue_identifier='UIF-1',
                         attempt=None, state_name='investigate', status='failed', session_id=None,
                         error='uncertain', **self.pins)
+        self.retry = dict(issue_id='04c15ed4-5893-4561-a2f0-61970af302dd', issue_identifier='UIF-2',
+                          attempt=1, session_id=None, state_name=None, status=None, error='paused')
         self.original = HeldNativeFailedCheckpoint(dict(self.row))
         self.operation = 'a'*64
         self.refdoc = dict(schema='uif.foo-held-startup-checkpoint/1', operation_sha256=self.operation,
                            native_unit='native.service', native_uid=1000, installer_unit='installer.service',
                            socket=str(self.root/'reader.sock'), project='UIF',
-                           failed_sha256=digest([self.row]), predecessor_invocation='c'*32)
+                           failed_sha256=digest([self.row]), retrying_sha256=digest([self.retry]),
+                           predecessor_invocation='c'*32)
         self.doc = dict(schema='uif.native-retained-startup/2', project='UIF', failed=[dict(self.row)],
                         checkpoint_sha256=digest(self.refdoc), paused_projects=['UIF', 'Other'],
-                        retrying=[dict(issue_id='04c15ed4-5893-4561-a2f0-61970af302dd',
-                                       issue_identifier='UIF-2', attempt=1, session_id=None, state_name=None,
-                                       status=None, error='paused')])
+                        retrying=[dict(self.retry)])
         read = {self.profile: self.doc, self.ref: self.refdoc}.__getitem__
         self.enterContext(patch.object(startup, 'protected_record', side_effect=read))
         self.enterContext(patch('uif.stokowski_cloudflare.remote_authority.protected_record', side_effect=read))
@@ -126,6 +127,11 @@ class HeldStartupTests(TestCase):
         with self.assertRaisesRegex(Hold, 'profile'):
             self.bind()
         self.doc['failed'][0]['attempt'] = None
+        self.doc['checkpoint_sha256'] = digest(self.refdoc)
+        self.doc['retrying'][0]['attempt'] = 2
+        with self.assertRaisesRegex(Hold, 'profile'):
+            self.bind()
+        self.doc['retrying'][0]['attempt'] = 1
         self.doc['checkpoint_sha256'] = 'f'*64
         with self.assertRaisesRegex(Hold, 'profile'):
             self.bind()

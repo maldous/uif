@@ -219,7 +219,10 @@ exclusion. The cold Native launcher uses `bind_verified_held_startup`
 to check its current peer and the reply to its fresh request before
 restoring the failed slot. After each start, Probe's measured sample must
 match the new Native invocation and exact restored failure fields,
-claim membership and occupied slot. A lost response leaves the operation held
+claim membership and occupied slot. The same checkpoint pins the paused
+retry rows sorted by issue ID. Compare the restored retry objects to that
+digest and verify that they have no timer, deadline, task or claim.
+A lost response leaves the operation held
 for same-original reconciliation. Rendering alone cannot furnish a
 checkpoint, enroll a listener or retrofit a running predecessor.
 

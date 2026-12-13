@@ -121,7 +121,8 @@ class HeldInstallerTests(TestCase):
         if serve is not None and getattr(self, 'projected', None):
             self.current = replace(self.current, retained_projection_sha256=digest(dict(
                 operation_sha256=intent.operation_sha256, invocation=invocation,
-                project='UIF', failed_sha256=self.projected)))
+                project='UIF', failed_sha256=self.projected,
+                retrying_sha256=self.retries_projected)))
         if not self.missing:
             self.receipts[intent.operation_sha256, phase] = dict(phase=phase, invocation=invocation, before_stop=barrier,
                 operation_sha256=intent.operation_sha256, intent_sha256=digest(asdict(intent)))
@@ -359,9 +360,12 @@ class HeldInstallerTests(TestCase):
         capture = HeldNativeFailedCheckpoint(dict(issue_id=self.admission.assignment.scope.key.issue_id,
             issue_identifier=self.admission.issue_identifier, state_name='investigate',
             status='failed', session_id=None, attempt=None, error=None, **pins))
+        retrying = [dict(issue_id='04c15ed4-5893-4561-a2f0-61970af302dd', issue_identifier='UIF-2',
+                         attempt=1, session_id=None, state_name=None, status=None, error='paused')]
         record = dict(schema='uif.foo-held-startup-checkpoint/1', operation_sha256=self.intent.operation_sha256,
                       native_unit='native.service', native_uid=1000, installer_unit='installer.service',
                       socket='/fixture/installer.sock', project='UIF', failed_sha256=digest([capture.row]),
+                      retrying_sha256=digest(sorted(retrying, key=lambda row: row['issue_id'])),
                       predecessor_invocation=self.intent.predecessor_invocation)
         binding['startup_owners'] = HeldStartupOwners(self.root/'checkpoint', digest(record),
             lambda invocation: (capture,) if invocation == record['predecessor_invocation'] else (),
@@ -379,9 +383,10 @@ class HeldInstallerTests(TestCase):
                 self.bind(**binding).rollback()
             # A fresh Native read of the original now attests its projection.
             self.projected = record['failed_sha256']
+            self.retries_projected = record['retrying_sha256']
             self.current = replace(self.current, retained_projection_sha256=digest(dict(
                 operation_sha256=self.intent.operation_sha256, invocation=self.current.invocation,
-                project='UIF', failed_sha256=self.projected)))
+                project='UIF', failed_sha256=self.projected, retrying_sha256=self.retries_projected)))
             self.bind(**binding).reconcile_apply()
             self.lost = True
             with self.assertRaises(TimeoutError):

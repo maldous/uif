@@ -29,7 +29,7 @@ def _binding(path, pin):
     record = protected_record(path)
     require(type(record) is dict and set(record) == {
         'schema', 'operation_sha256', 'native_unit', 'native_uid', 'installer_unit',
-        'socket', 'project', 'failed_sha256', 'predecessor_invocation'}
+        'socket', 'project', 'failed_sha256', 'retrying_sha256', 'predecessor_invocation'}
         and digest(record) == pinned_sha(pin)
         and record['schema'] == 'uif.foo-held-startup-checkpoint/1'
         and type(record['native_uid']) is int and record['native_uid'] > 0
@@ -43,6 +43,7 @@ def _binding(path, pin):
         'foo_held_startup_enrollment')
     pinned_sha(record['operation_sha256'])
     pinned_sha(record['failed_sha256'])
+    pinned_sha(record['retrying_sha256'])
     installer = bind_control_systemd_identity(record['installer_unit'])
     native = bind_control_systemd_identity(record['native_unit'])
 
@@ -77,7 +78,8 @@ class HeldStartupOwners:
         captures = _originals(record, self.read_captures, self.read_custody, verify_exclusion)
         if state.invocation != intent.predecessor_invocation:
             expected = digest(dict(operation_sha256=intent.operation_sha256, invocation=state.invocation,
-                                   project=record['project'], failed_sha256=record['failed_sha256']))
+                                   project=record['project'], failed_sha256=record['failed_sha256'],
+                                   retrying_sha256=record['retrying_sha256']))
             require(state.retained_projection_sha256 == expected, 'foo_held_startup_projection')
         by_fence = {r.fence_sha256: r for r in state.reservations}
         for capture in captures:
@@ -146,7 +148,8 @@ def bind_held_startup_read(*, checkpoint_path, checkpoint_sha256, operation_sha2
                     'foo_held_startup_changed')
             connection.settimeout(5)
             connection.sendall(wire(dict(schema=_SCHEMA, request_sha256=digest(packet),
-                                         failed_sha256=record['failed_sha256'])))
+                                         failed_sha256=record['failed_sha256'],
+                                         retrying_sha256=record['retrying_sha256'])))
 
     return serve
 
@@ -155,11 +158,15 @@ def bind_verified_held_startup(path, expected_sha256, *, checkpoint_path, checkp
     """Bind the existing cold Native callback to the installer's verified read."""
     record, identities = _binding(checkpoint_path, checkpoint_sha256)
     profile = protected_record(path)
+    retries = profile.get('retrying') if type(profile) is dict else None
     require(type(profile) is dict and profile.get('schema') == 'uif.native-retained-startup/2'
             and profile.get('project') == record['project']
             and profile.get('checkpoint_sha256') == checkpoint_sha256
             and digest(profile) == pinned_sha(expected_sha256)
             and digest(profile.get('failed')) == record['failed_sha256']
+            and type(retries) is list and bool(retries)
+            and all(type(row) is dict and type(row.get('issue_id')) is str for row in retries)
+            and digest(sorted(retries, key=lambda row: row['issue_id'])) == record['retrying_sha256']
             and Path(checkpoint_path) != Path(path), 'foo_held_startup_profile')
 
     def verified(row):
@@ -177,7 +184,8 @@ def bind_verified_held_startup(path, expected_sha256, *, checkpoint_path, checkp
             connection.shutdown(socket.SHUT_WR)
             raw = _read_deadline(connection, 5, limit=_LIMIT)
         require(raw == wire(dict(schema=_SCHEMA, request_sha256=digest(packet),
-                                 failed_sha256=record['failed_sha256']))
+                                 failed_sha256=record['failed_sha256'],
+                                 retrying_sha256=record['retrying_sha256']))
                 and pair == identities() and wire(protected_record(path)) == wire(profile),
                 'foo_held_startup_unverified')
         return True

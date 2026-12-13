@@ -118,7 +118,7 @@ def bind_foo_held_activity_readback(*, installation_sha256, release_sha256,
 
 def _retained_projection(manager, operation, native):
     """Read the actual cold-restored objects, independent of durable records."""
-    from stokowski.models import RunAttempt
+    from stokowski.models import RetryEntry, RunAttempt
     from .stokowski_cloudflare.retained_failed_holds import HeldFailedReservation
     from .handoff_store import wire
 
@@ -127,7 +127,10 @@ def _retained_projection(manager, operation, native):
         ids = getattr(owner, '_retained_startup_failed_ids', frozenset())
         if not ids:
             continue
-        require(type(ids) is frozenset and ids == owner._slot_held and ids <= owner.claimed
+        require(type(ids) is frozenset and ids == owner._slot_held
+                and ids <= owner.claimed <= set(owner.running)
+                and all(type(item) is RunAttempt and item.issue_id == key
+                        and (key in ids or item.status == 'settling') for key, item in owner.running.items())
                 and manager.pool.project_running(project) == len(ids)
                 and ids == {key for key, item in owner.running.items() if item.status == 'failed'},
                 'foo_held_native_retained_slots')
@@ -143,14 +146,32 @@ def _retained_projection(manager, operation, native):
                         for name in ('issue_id', 'issue_identifier', 'attempt', 'state_name',
                                      'status', 'session_id', 'error')), 'foo_held_native_retained_row')
             rows.append(asdict(saved))
-        projections.append((project, rows))
+        retry_ids = getattr(owner, '_retained_startup_retry_ids', None)
+        require(type(retry_ids) is frozenset and retry_ids and retry_ids == set(owner.retry_attempts)
+                and retry_ids.isdisjoint(owner.running) and retry_ids.isdisjoint(owner.claimed)
+                and retry_ids.isdisjoint(owner._tasks) and not owner._retry_timers,
+                'foo_held_native_retained_retries')
+        retries = []
+        for key in sorted(retry_ids):
+            retry = owner.retry_attempts[key]
+            require(type(retry) is RetryEntry and retry.issue_id == key
+                    and type(retry.attempt) is int and retry.attempt > 0
+                    and type(retry.due_at_ms) in (int, float) and retry.due_at_ms == 0
+                    and retry.error == 'paused', 'foo_held_native_retained_retry_row')
+            retries.append(dict(issue_id=key, issue_identifier=retry.identifier,
+                                attempt=retry.attempt, error=retry.error,
+                                status=None, state_name=None, session_id=None))
+        projections.append((project, rows, retries))
     if not projections:
         return None
     require(len(projections) == 1 and manager.pool.total_running() == len(projections[0][1]),
             'foo_held_native_retained_slots')
-    project, rows = projections[0]
+    project, rows, retries = projections[0]
+    require(all(not lane._slot_held and manager.pool.project_running(name) == 0
+                for name, lane in manager.orchestrators.items() if name != project),
+            'foo_held_native_retained_slots')
     return digest(dict(operation_sha256=operation, invocation=native.invocation,
-                       project=project, failed_sha256=digest(rows)))
+                       project=project, failed_sha256=digest(rows), retrying_sha256=digest(retries)))
 
 
 def bind_native_held_sample(*, manager, destination, installation_sha256, operation_sha256,
