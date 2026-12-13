@@ -2,8 +2,9 @@
 
 ## Claim
 
-The bounded model proves safety for every finite or infinite execution of
-its specified transition relation. It does **not** prove the full program
+The exhaustive check proves the stated invariants for every finite or
+infinite execution of the specified abstract transition graph, assuming
+its evidence predicates are correct. It does **not** prove the full program
 refines that model, that all possible real failures were modelled, or that
 the selected installation supplies evidence today. In particular, the
 claim that the current wiring supports recovery under every condition is
@@ -35,25 +36,31 @@ next issue, and quiescence. Unrecognised events and missing evidence
 stutter. The three separately modelled connections are Source verification,
 stopped-Author recovery, and independent deployment observation.
 
-The checker starts from the defined initial states and from four selected
-retained-state scenarios. It computes the reachable fixed point for each
-wiring permutation. Every reachable state is processed once per run, and
+The checker computes the reachable fixed point for each wiring permutation from both
+initial states. Each of four selected retained states is checked under
+its missing-route scenario and in an all-wired comparison. Every reachable state is processed once per run, and
 every event × evidence choice is checked there. Inductively, if a trace is
 at a reachable state, its next step is already in the checked relation;
 therefore the verified invariants extend to arbitrary trace length in
-this finite abstraction. There is no depth cutoff.
+this finite abstraction. There is no depth cutoff. The checker validates states, including retained
+initial states, and checks independent evidence separately from rule guards;
+mutation tests verify that removing selected guards fails the proof. Python
+optimized mode is rejected so it cannot disable proof assertions.
 
 - A state-changing event has the exact owner and original.
-- Author, publish, release and install effects are recorded at most once
-  per modelled original. Lost replies do not erase committed effects.
+- Abstract Author, publish and release events occur at most once per
+  modelled original. Committed versus observed states are separate.
+  Restart, cancellation and timeout are identity steps by assumption;
+  this cannot establish real durability or restart reconstruction.
 - Negative Author settlement performs no Author or publication effect.
 - Publication requires independent review; a release requires a
   positive or negative disposition. Only an observed **positive** release
   can witness completion-driven refill, and only for a distinct issue
   against current source.
-- Cutover requires quiescence. Intake does not resume until the selected
-  deployment is independently verified. Rollback requires matching
-  retained prefix evidence.
+- Modelled cutover requires quiescence. Intake does not resume until
+  deployment is independently verified. Rollback is reachable only from
+  partial or selected states with matching evidence assumed by the inputs.
+  This is a phase check, not a proof of real file effects or prefix identity.
 
 With all routes available, reverse reachability verifies that every
 reachable state has a path to an authorised outcome when the remaining
@@ -87,9 +94,10 @@ does not perform a service restart. The actual maintenance transaction
 must still start the roles together and retain the active release's
 originals. This is not inferred from the offline result.
 
-Coverage does not include arbitrary concurrent issues, SQL/process crash
-internals, every provider, network partition recovery, generated workflow
-variants, or real-time liveness. Linear Done is a separate contract and
+Coverage does not represent persistent evidence identity or invalidation,
+generation changes, partial member writes, actual rollback bytes, arbitrary
+concurrent issues, SQL/process crash internals, every provider, network
+partition recovery, generated workflow variants, or real-time liveness. Linear Done is a separate contract and
 is not simulated by the publication-only refill proof. Extend the
 abstraction and add an implementation witness when making any stronger
 claim; never count skipped or fixture-qualified cases as live proof.

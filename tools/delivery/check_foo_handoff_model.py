@@ -14,6 +14,8 @@ OWNER, ORIGINAL, RECEIPT, INDEPENDENT, CURRENT, DISTINCT, QUIESCENT = (
     1 << index for index in range(7)
 )
 MASKS = range(128)
+if not __debug__:
+    raise RuntimeError("proof requires Python assertions; do not run under optimization")
 SOURCE_WIRE, STOP_WIRE, OBSERVER_WIRE = (1 << index for index in range(3))
 ALL_WIRING = 7
 
@@ -77,17 +79,38 @@ def step(state, event, mask, wiring, rules):
     return state
 
 
-def safety(previous, current, mask, rules):
+DELIVERY_EFFECTS = {
+    **dict.fromkeys(("stale", "ready", "claimed", "assessed", "author-stopped", "negative"), ()),
+    **dict.fromkeys(("negative-unobserved", "negative-released"), ("release",)),
+    **dict.fromkeys(("author-unknown", "authored", "reviewed"), ("author",)),
+    **dict.fromkeys(("publication-unobserved", "published", "deployed", "positive"), ("author", "publish")),
+    **dict.fromkeys(("release-unobserved", "released", "refilled"), ("author", "publish", "release")),
+}
+CUTOVER_EFFECTS = {
+    **dict.fromkeys(("incumbent", "paused", "prepared"), ()),
+    **dict.fromkeys(("partial", "selected", "verified", "live", "rolled-back"), ("install",)),
+}
+REQUIRES_INDEPENDENCE = {"attest-stopped", "independent-review", "observe-deployment",
+                         "attest-publication", "prepare", "verify-selected",
+                         "rollback-partial-prefix", "rollback-selected-prefix"}
+
+
+def invariant(state, delivery):
+    expected = DELIVERY_EFFECTS if delivery else CUTOVER_EFFECTS
+    assert state.phase in expected and state.effects == expected[state.phase], "state effect invariant"
+    assert len(set(state.effects)) == len(state.effects), "duplicate abstract effect"
+
+
+def safety(previous, current, event, mask, delivery):
+    invariant(current, delivery)
     if current == previous:
         return
-    assert mask & (OWNER | ORIGINAL) == OWNER | ORIGINAL
-    assert len(set(current.effects)) == len(current.effects), "duplicate physical effect"
-    if rules is DELIVERY:
-        if current.phase in {"negative", "negative-unobserved", "negative-released"}:
-            assert "author" not in current.effects and "publish" not in current.effects
+    assert mask & (OWNER | ORIGINAL | RECEIPT) == OWNER | ORIGINAL | RECEIPT
+    if event in REQUIRES_INDEPENDENCE:
+        assert mask & INDEPENDENT, "missing independent evidence"
+    if delivery:
         if current.phase == "refilled":
             assert previous.phase == "released" and mask & DISTINCT and mask & CURRENT
-            assert current.effects == ("author", "publish", "release")
         if "publish" in current.effects and "publish" not in previous.effects:
             assert previous.phase == "reviewed"
         if "release" in current.effects and "release" not in previous.effects:
@@ -95,12 +118,13 @@ def safety(previous, current, mask, rules):
     else:
         assert mask & QUIESCENT
         if current.phase == "live":
-            assert previous.phase == "verified" and current.effects == ("install",)
+            assert previous.phase == "verified"
         if current.phase == "rolled-back":
-            assert previous.phase in {"partial", "selected"} and mask & INDEPENDENT
+            assert previous.phase in {"partial", "selected"}
 
-
-def explore(initial, rules, wiring):
+def explore(initial, rules, wiring, *, delivery=None):
+    delivery = rules is DELIVERY if delivery is None else delivery
+    invariant(initial, delivery)
     labels = sorted({r.event for r in rules} | {"timeout", "restart", "cancel", "foreign-event"})
     assert len({(r.start, r.event) for r in rules}) == len(rules)
     queue = deque([initial])
@@ -111,7 +135,7 @@ def explore(initial, rules, wiring):
         for event, mask in product(labels, MASKS):
             current = step(previous, event, mask, wiring, rules)
             count += 1
-            safety(previous, current, mask, rules)
+            safety(previous, current, event, mask, delivery)
             if current not in discovered:
                 discovered[current] = discovered[previous] + [event]
                 queue.append(current)
@@ -170,7 +194,10 @@ def prove():
         checked += cases
         reachable += len(result)
         assert all(s.phase != goal for s in result)
-        assert any(s.phase == goal for s in explore(start, rules, ALL_WIRING)[0])
+        comparison, comparison_cases = explore(start, rules, ALL_WIRING)
+        checked += comparison_cases
+        reachable += len(comparison)
+        assert any(s.phase == goal for s in comparison)
         witnesses[name] = {"from": start.phase, "unreachable": goal}
     return {"state_event_evidence_cases": checked, "reachable_states_across_runs": reachable,
             "wiring_permutations": 8, "evidence_permutations_per_event": len(MASKS),
