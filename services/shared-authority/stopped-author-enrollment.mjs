@@ -42,8 +42,11 @@ export function bindStoppedAuthorEnrollment(directory, expected, read = readProt
   const manifestPath = join(directory, 'stopped-author-enrollment.json');
   const checked = () => read(manifestPath, expected);
   const initial = checked();
-  fields(initial, 'schema', 'binding', 'evidence', 'read_sha256', 'attest_sha256');
-  need(initial.schema === schema && sha(initial.read_sha256) && sha(initial.attest_sha256),
+  const releasePinned = Object.hasOwn(initial, 'native_release_sha256');
+  fields(initial, 'schema', 'binding', 'evidence', 'read_sha256', 'attest_sha256',
+    ...(releasePinned ? ['native_release_sha256'] : []));
+  need(initial.schema === schema && sha(initial.read_sha256) && sha(initial.attest_sha256)
+    && (!releasePinned || sha(initial.native_release_sha256)),
     'stopped_author_enrollment_schema');
   const {binding, evidence} = initial;
   fields(binding, 'installation_sha256', 'control_session', 'fence', 'scope_sha256',
@@ -70,7 +73,8 @@ export function bindStoppedAuthorEnrollment(directory, expected, read = readProt
   function permits(path, body) {
     if (canonical(checked()) !== original) return false;
     const expected = path === '/v1/ordinary/delivery/stopped-author/read' ? initial.read_sha256
-      : path === '/v1/ordinary/delivery/stopped-author/attest' ? initial.attest_sha256 : null;
+      : path === '/v1/ordinary/delivery/stopped-author/attest' ? initial.attest_sha256 : ['/v1/ordinary/delivery/stopped-author/release', '/v1/ordinary/delivery/stopped-author/release-original'].includes(path)
+        ? initial.native_release_sha256 ?? null : null;
     return expected !== null && pin(Buffer.from(canonical(body))) === expected;
   }
   return {binding, permits, readControl:reader('control', 0), readNative:reader('native', 1),

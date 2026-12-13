@@ -417,6 +417,13 @@ STOPPED_AUTHOR_ROUTES = frozenset({
     '/v1/ordinary/delivery/stopped-author/attest',
 })
 
+STOPPED_AUTHOR_NATIVE_ROUTES = frozenset({
+    '/v1/ordinary/delivery/stopped-author/release',
+    '/v1/ordinary/delivery/stopped-author/release-original',
+})
+STOPPED_AUTHOR_ALL_ROUTES = STOPPED_AUTHOR_ROUTES | STOPPED_AUTHOR_NATIVE_ROUTES
+
+
 def stopped_author_enrollment(state_dir, expected):
     """Load the fixed packet pins, not a caller-supplied enrollment or evidence."""
     if expected is None:
@@ -437,27 +444,37 @@ def stopped_author_enrollment(state_dir, expected):
                     or hashlib.sha256(raw).hexdigest() != expected):
                 raise ValueError('stopped Author enrollment digest')
         row = settlement_json(raw)
-        if (type(row) is not dict or set(row) != {'schema', 'binding', 'evidence', 'read_sha256', 'attest_sha256'}
+        required_pins = {'read_sha256', 'attest_sha256'}
+        if type(row) is dict and 'native_release_sha256' in row:
+            required_pins.add('native_release_sha256')
+        if (type(row) is not dict or set(row) != {'schema', 'binding', 'evidence'} | required_pins
                 or row['schema'] != 'uif.foo-stopped-author-enrollment/1' or settlement_wire(row) != raw
                 or any(type(row[k]) is not str or re.fullmatch('[a-f0-9]{64}', row[k]) is None
-                       for k in ('read_sha256', 'attest_sha256'))):
+                       for k in required_pins)):
             raise ValueError('stopped Author enrollment schema')
         return row
     original = read()
-    session = original['binding']['control_session']
+    selected = original['binding']
     def match(role_session, path, data):
-        if path not in STOPPED_AUTHOR_ROUTES or role_session != session or read() != original:
+        if path in STOPPED_AUTHOR_NATIVE_ROUTES:
+            pin, session = 'native_release_sha256', selected.get('fence', {}).get('owner_session')
+        elif path in STOPPED_AUTHOR_ROUTES:
+            pin = 'read_sha256' if path.endswith('/read') else 'attest_sha256'
+            session = selected['control_session']
+        else:
             return False
-        pin = 'read_sha256' if path.endswith('/read') else 'attest_sha256'
-        return hashlib.sha256(data).hexdigest() == original[pin]
+        return (session is not None and role_session == session and read() == original
+                and hashlib.sha256(data).hexdigest() == original.get(pin))
     return match
 
 
 def stopped_author_packet(server, path, data):
     mount = getattr(server, 'stopped_author_mount', None)
     digest_mount = getattr(server, 'stopped_author_digest_mount', None)
-    if (path not in STOPPED_AUTHOR_ROUTES or callable(mount) == callable(digest_mount)
-            or server.caller_uid != ISSUER_ROLES['/v1/grant']
+    release = path in STOPPED_AUTHOR_NATIVE_ROUTES
+    expected_uid = 1000 if release else ISSUER_ROLES['/v1/grant']
+    if (path not in STOPPED_AUTHOR_ALL_ROUTES or callable(mount) == callable(digest_mount)
+            or (release and not callable(digest_mount)) or server.caller_uid != expected_uid
             or not getattr(server, 'normal_delivery_bound', False)):
         return False
     try:
@@ -485,7 +502,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if not re.fullmatch(r'/v1/[a-z/-]+',path) or (self.command=='GET')!=(path=='/v1/status'):
             return self.fail(404,'authority_route')
         linear_bound = getattr(self.server, 'linear_bound', False)
-        if path in STOPPED_AUTHOR_ROUTES:
+        if path in STOPPED_AUTHOR_ALL_ROUTES:
             if not any(callable(getattr(self.server, name, None)) for name in
                        ('stopped_author_mount', 'stopped_author_digest_mount')):
                 return self.fail(503,'candidate_paused')
@@ -509,7 +526,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             legacy_packet = (path in ISSUER_ROLES and pinned_engineering_original(path,self.server.caller_uid,data))
             normal_standing = (not legacy_packet and getattr(self.server,'normal_delivery_bound',False)
                 and self.server.caller_uid in NORMAL_DELIVERY_ROLES.get(path,()))
-            if path in STOPPED_AUTHOR_ROUTES:
+            if path in STOPPED_AUTHOR_ALL_ROUTES:
                 if not stopped_author_packet(self.server, path, data):
                     return self.fail(403,'stopped_author_unbound')
                 normal_standing = True  # Keep the current owner PID and engine scope checks.
@@ -642,6 +659,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     if (verified['status']!=200
                             or settlement_wire(settlement_json(readback))!=settlement_wire(settlement['completion'])):
                         return self.fail(409,'engineering_completion_unverified')
+                if path in STOPPED_AUTHOR_NATIVE_ROUTES:
+                    try:
+                        if caller_pid != service_pid('stokowski-foo.service'):
+                            return self.fail(403,'normal_delivery_owner_not_current')
+                    except (OSError,ValueError,subprocess.SubprocessError):
+                        return self.fail(403,'normal_delivery_owner_not_current')
                 reply,blob=call_engine(path,body,self.headers.get('uif-dispatch-permit'),
                     normal_only=(self.command=='POST' and normal_standing))
                 if (settlement is not None and settlement['schema'] in (ASSESS_SETTLEMENT, AUTHOR_SETTLEMENT)
@@ -730,7 +753,7 @@ if __name__=='__main__':
             server.linear_bound=local_linear_bound(envelope)
             server.normal_delivery_bound=normal_delivery_standing(envelope)
             server.retirement_fence = retirement_fence
-            if role == 'control' and stopped_mount is not None:
+            if stopped_mount is not None:
                 server.stopped_author_digest_mount = stopped_mount
             server.role_session=envelope['configuration']['peers'][r['peer']]['session_id']
             servers.append((server,member,st.st_ino))

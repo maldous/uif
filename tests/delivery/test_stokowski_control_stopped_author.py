@@ -1,5 +1,8 @@
 from dataclasses import asdict, replace
+from http.server import BaseHTTPRequestHandler
 import os
+import socketserver
+from threading import Thread
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase
@@ -7,7 +10,8 @@ from unittest.mock import Mock, patch
 
 import test_stokowski_foo_writable_policy as policy_fixture
 import test_ordinary_control_launch as binding_fixture
-from uif.effect_authority import ClaimFence, Lease, LeaseReceipt, ObserverIdentity, lease_request_sha256
+from uif.effect_authority import (ClaimFence, Lease, LeaseReceipt, ObserverIdentity, ReleaseRequest,
+                                  transition_request_sha256, lease_request_sha256)
 from uif.handoff_store import Hold, decode, digest, wire
 from uif.stokowski_cloudflare.remote_authority import AuthorityUnavailable, UnixAuthorityTransport
 from uif.stokowski_cloudflare.shared_admission import NativeClaim
@@ -16,6 +20,7 @@ from uif.stokowski_control_stopped_author import (
     AuthorWorkspaceQuiescence, NativeAuthorNoStart, RetainedAuthorReservation, bind_stopped_author_control,
     bind_enrolled_stopped_author_control,
 )
+from uif.stokowski_native_stopped_author_release import bind_native_stopped_author_release
 from uif.stokowski_foo_enrolled_workspace_freeze import EnrolledWriterWorkspace
 from uif.stokowski_writable_author_runtime import author_admission_record, author_no_start_record
 
@@ -244,3 +249,109 @@ class StoppedAuthorTest(TestCase):
             self.assertEqual(completion.receipt_sha256, digest(stopped))
             self.assertEqual(self.run_original(bound), (stopped, completion))
             self.assertEqual(len(self.sent), 1)
+
+
+    def test_native_release_looks_up_pinned_negative_original_after_lost_ack(self):
+        _, completion = self.run_original()
+        request = ReleaseRequest(self.native_identity, completion, digest({'release': asdict(completion)}))
+        sent = []
+        def call(path, body=None, allow_absent=False, **kwargs):
+            if path == '/v1/status':
+                return self.native_status()
+            self.assertEqual(body, {'request_id': request.request_id, 'completion': asdict(completion)})
+            if path.endswith('/release-original'):
+                self.assertTrue(allow_absent)
+                return None if not sent else {'request_id': request.request_id, 'request_kind': request.kind,
+                    'request_sha256': transition_request_sha256(request), 'completion': asdict(completion)}
+            self.assertTrue((self.journal / (request.request_id + '.stopped-author-release')).is_file())
+            sent.append(path)
+            raise AuthorityUnavailable('fixture_lost_ack')
+        self.transport.request = call
+        def bind(value=completion):
+            return bind_native_stopped_author_release(transport=self.transport, identity=self.native_identity,
+                journal_root=self.journal, installation_sha256=self.p.installation, observe_disposition=lambda: value)
+        self.assertEqual(bind()().completion, completion)
+        self.assertEqual(bind()().completion, completion)
+        self.assertEqual(len(sent), 1)
+        with self.assertRaisesRegex(Hold, 'stopped_author_native_release_disposition'):
+            bind(replace(completion, accepted=True))()
+
+    def test_native_release_uncertain_absence_leaves_one_original_without_second_send(self):
+        _, completion = self.run_original()
+        self.transport.request = Mock(side_effect=lambda path, *_, **__: self.native_status()
+                                      if path == '/v1/status' else None)
+        for _ in range(2):
+            release = bind_native_stopped_author_release(transport=self.transport, identity=self.native_identity,
+                journal_root=self.journal, installation_sha256=self.p.installation,
+                observe_disposition=lambda: completion)
+            with self.assertRaisesRegex(Hold, 'stopped_author_native_release_unconfirmed'):
+                release()
+        calls = [call.args[0] for call in self.transport.request.call_args_list]
+        self.assertEqual(calls.count('/v1/ordinary/delivery/stopped-author/release'), 1)
+
+
+    def native_status(self):
+        return {**asdict(self.native_identity), 'role': 'native',
+                'installation_sha256': self.p.installation, 'commissioned_sha256': self.p.installation}
+
+    def test_native_release_foreign_realm_fails_before_the_original_lookup(self):
+        _, completion = self.run_original()
+        self.transport.request = Mock(return_value=self.native_status() | {'commissioned_sha256': '0' * 64})
+        release = bind_native_stopped_author_release(transport=self.transport, identity=self.native_identity,
+            journal_root=self.journal, installation_sha256=self.p.installation,
+            observe_disposition=lambda: completion)
+        with self.assertRaisesRegex(Hold, 'stopped_author_native_release_realm'):
+            release()
+        self.transport.request.assert_called_once_with('/v1/status')
+
+
+    def test_native_release_client_runs_through_actual_unix_transport(self):
+        _, completion = self.run_original()
+        expected = ReleaseRequest(self.native_identity, completion, digest({'release': asdict(completion)}))
+        status = self.native_status()
+        effects = []
+        receipt = {'request_id': expected.request_id, 'request_kind': expected.kind,
+                   'request_sha256': transition_request_sha256(expected), 'completion': asdict(completion)}
+
+        class Fixture(BaseHTTPRequestHandler):
+            def log_message(self, *_):
+                pass
+
+            def respond(self, code, result):
+                raw = wire(result)
+                self.send_response(code)
+                self.send_header('Content-Type', 'application/json')
+                self.send_header('Content-Length', str(len(raw)))
+                self.end_headers()
+                self.wfile.write(raw)
+
+            def do_GET(self):
+                self.respond(200, status)
+
+            def do_POST(self):
+                body = decode(self.rfile.read(int(self.headers['Content-Length'])))
+                if body != {'request_id': expected.request_id, 'completion': asdict(completion)}:
+                    return self.respond(409, {'error': 'fixture_unexpected_release'})
+                if self.path.endswith('/release-original'):
+                    return self.respond(200, receipt) if effects else self.respond(
+                        404, {'error': 'original_transition_absent'})
+                if self.path != '/v1/ordinary/delivery/stopped-author/release':
+                    return self.respond(404, {'error': 'fixture_wrong_route'})
+                effects.append(body)
+                self.respond(200, receipt)
+
+        path = self.journal / 'native.sock'
+        with socketserver.UnixStreamServer(str(path), Fixture) as server:
+            thread = Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            try:
+                transport = UnixAuthorityTransport(path, peer_uid=os.geteuid(), directory_uid=os.geteuid())
+                run = bind_native_stopped_author_release(transport=transport, identity=self.native_identity,
+                    journal_root=self.journal, installation_sha256=self.p.installation,
+                    observe_disposition=lambda: completion)
+                self.assertEqual(run().completion, completion)
+                self.assertEqual(run().completion, completion)
+                self.assertEqual(len(effects), 1)
+            finally:
+                server.shutdown()
+                thread.join(timeout=2)

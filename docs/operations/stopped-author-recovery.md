@@ -55,7 +55,9 @@ The local Authority accepts an optional maintenance-owner pin
 `UIF_FOO_STOPPED_AUTHOR_ENROLLMENT_SHA256` for the fixed
 `stopped-author-enrollment.json` in its existing private state directory.
 With no pin, there is no stopped-Author listener capability. Its canonical
-record binds one exact recovery fence and the two expected request digests.
+record binds one exact recovery fence and the two expected Control request
+digests. The optional `native_release_sha256` pins the same exact negative
+release request for both Native release and same-original readback.
 Separately pinned Control, Native and workspace observations are read from
 fixed files under the same private state directory. The receiving role and
 engine independently enforce the enrollment; neither writes a witness or
@@ -64,12 +66,11 @@ the enrolled observer in each role. A reconstructed forensic report is not
 a substitute. The normal Authority release digest covers the loader and
 must be recomputed and reviewed with the complete Authority closure.
 
-The tests exercise the Authority transaction with SQLite fixtures and
-the Control transport with synthetic owner evidence. They do not supply
-the protected receiver/engine wiring, a Native receiver binding for this
-negative completion, or independently authenticated live
-Native and workspace inputs. Passing does not qualify the deployed
-Authority, release a reservation, or demonstrate BAU.
+The tests exercise the receiver, Authority transaction and Native release
+client with synthetic owner evidence. They do not supply real Control and
+Native site callbacks or independently authenticated live Native and
+workspace observations. Passing does not qualify the installed release,
+release a reservation, or demonstrate BAU.
 
 The evidence and incident scope are tracked on
 [UIF-1348](https://linear.app/maldous/issue/UIF-1348).
