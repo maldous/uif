@@ -4768,6 +4768,31 @@ test('stopped Author journals one negative completion and reconciles a lost repl
   }
 });
 
+test('stopped Author completion is consumable by the existing exact Native release transaction', async () => {
+  const {ctx, issue, intent, result, restart, submit, observe} = await stoppedFixture();
+  const {completion} = result;
+  const release = {request_id: 'fixture-native-release', completion};
+  await restart();
+  await assert.rejects(ctx.call('native', 'release', release), /independent_original_evidence_missing/);
+  await submit();
+  assert.deepEqual(await ctx.call('native', 'completion/read', {current: intent.lease}), completion);
+  await assert.rejects(ctx.call('control', 'release', release), /peer_role_not_granted/);
+  for (const change of [{accepted: true}, {receipt_sha256: hex('0')}]) {
+    await assert.rejects(ctx.call('native', 'release', {...release, completion: {...completion, ...change}}));
+    assert.equal(ctx.a.row('SELECT state FROM claims WHERE issue=?', issue).state, 'active');
+  }
+  const released = await ctx.call('native', 'release', release);
+  assert.deepEqual(released.completion, completion);
+  await restart();
+  assert.deepEqual(await ctx.call('native', 'release', release), released);
+  assert.deepEqual(await observe(), result);
+  assert.equal(ctx.a.row('SELECT state FROM claims WHERE issue=?', issue).state, 'released');
+  assert.equal(ctx.a.row('SELECT count(*) AS n FROM completions').n, 1);
+  assert.equal(ctx.a.row('SELECT count(*) AS n FROM claim_generations').n, 1);
+  assert.equal(ctx.a.row('SELECT 1 FROM effects'), undefined);
+  assert.equal(ctx.calls.length, 0);
+});
+
 test('stopped Author refuses unverified source, Native and independent workspace evidence', async () => {
   const {ctx, evidence, restart, read, submit} = await stoppedFixture();
   await restart();

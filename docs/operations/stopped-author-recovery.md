@@ -35,18 +35,26 @@ assertions or credentials. There is no default runtime wiring or new socket.
    by authenticated Authority readback. No Control callback performs a
    Native release.
 5. Native verifies the issuer receipt, releases the exact predecessor
-   through the existing enrolled release path, and reads back the result.
-   Only then may the existing successor path compare a fresh grant. There
+   through the existing Authority release transaction, and reads back the
+   result. The receiver must first have an enrolled binding for this exact
+   negative completion: the existing accepted-only settlement pins do not
+   admit it. Do not convert a negative completion into an accepted one or
+   bypass the receiver. Only then may the existing successor path compare a fresh grant. There
    is no automated retry of the old provider request.
 
 Retain all existing enrollment, review, rollout and rollback requirements.
 Do not substitute the legacy after-send operator-decline helper or create
 a second ledger, issue-specific runtime path, or manual tracker outcome.
+The existing unstarted-revocation and named-successor handoff is also a
+separate procedure: it requires an original grant naming both peers and
+independent outage and quiescence evidence. It cannot transfer this
+single-owner ordinary grant or establish that the provider was never invoked.
 An independent review of both the installed owner binding and the
 Authority callback is required under the existing rollout process.
 The tests exercise the Authority transaction with SQLite fixtures and
 the Control transport with synthetic owner evidence. They do not supply
-the protected receiver/engine wiring or independently authenticated live
+the protected receiver/engine wiring, a Native receiver binding for this
+negative completion, or independently authenticated live
 Native and workspace inputs. Passing does not qualify the deployed
 Authority, release a reservation, or demonstrate BAU.
 
