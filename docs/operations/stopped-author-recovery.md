@@ -110,8 +110,16 @@ The fixed Foo Control and Native site modules each expose
 They check the local role and release/installation binding, and Native
 revalidates current composition before each use. Neither adds a public
 listener, enables the route at startup, or selects callbacks from an RPC.
-The selected maintenance profiles must invoke these factories with their
-real protected owner readers.
+The fixed entry points `run_foo_stopped_author_control` and
+`run_foo_stopped_author_native` invoke these factories with the selected
+maintenance profiles' real protected owner readers. Use the same
+root-owned hash-pinned target record across both profiles. It identifies
+the original project, issue scope, attempt, claim request, admission
+original and full fence, under the exact selected installation and release.
+It supplies no no-start, workspace or disposition evidence. Control checks
+the fence against the original Authority claim before attest; Native checks
+the enrolled disposition's fence before release and returns only the
+same-original Authority readback. Absent or mismatched originals remain held.
 
 Tests exercise the receiver, Authority transaction and both site factories
 with synthetic owner evidence, including same-original Native readback over

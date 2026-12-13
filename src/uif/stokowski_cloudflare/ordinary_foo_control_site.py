@@ -369,7 +369,7 @@ def get_inputs(*, assembly, stop, normal_owner=None):
 
 def bind_stopped_author_owner(*, assembly, binding, read_retained_plan,
                               read_native_no_start, workspace_observer,
-                              read_quiescence, clock):
+                              read_quiescence, clock, expected_fence_sha256=None):
     """Mount only under the selected Control owner, outside normal intake.
 
     The fixed owner site supplies these readers from the enrolled custody
@@ -391,7 +391,7 @@ def bind_stopped_author_owner(*, assembly, binding, read_retained_plan,
     attest = bind_enrolled_stopped_author_control(
         binding=binding, read_retained_plan=read_retained_plan,
         read_native_no_start=read_native_no_start, workspace_observer=workspace_observer,
-        read_quiescence=read_quiescence, clock=clock)
+        read_quiescence=read_quiescence, clock=clock, expected_fence_sha256=expected_fence_sha256)
 
     def process(hint, attempt, claim_request, admission_original):
         verify_owner()

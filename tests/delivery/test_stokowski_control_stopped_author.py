@@ -26,6 +26,9 @@ from uif.stokowski_control_normal_delivery import ApprovedNormalDeliveryPlan, No
 from uif.stokowski_control_stopped_author import (
     AuthorWorkspaceQuiescence, NativeAuthorNoStart, RetainedAuthorReservation, bind_stopped_author_control,
 )
+from uif.stokowski_foo_stopped_author_maintenance import (
+    run_foo_stopped_author_control, run_foo_stopped_author_native,
+)
 from uif.stokowski_native_stopped_author_release import bind_native_stopped_author_release
 from uif.stokowski_foo_enrolled_workspace_freeze import EnrolledWriterWorkspace
 from uif.stokowski_writable_author_runtime import author_admission_record, author_no_start_record
@@ -200,6 +203,15 @@ class StoppedAuthorTest(TestCase):
             self.run_original(run)
         self.assertFalse(self.sent)
 
+    def maintenance_target(self):
+        return dict(schema='uif.foo-stopped-author-maintenance-original/1',
+                    installation_sha256=self.p.installation,
+                    release_sha256=self.binding.release_binding_sha256,
+                    hint=asdict(self.p.hint), attempt_id=self.first.attempt_id,
+                    claim_request_id=self.request.request_id,
+                    admission_original_sha256=self.admission_sha,
+                    fence_sha256=digest(asdict(self.held.claim.lease.fence)))
+
     def test_control_owner_factory_uses_exact_authority_wire_and_reconciles(self):
         scope_read = "/v1/ordinary/delivery/stopped-author/read"
         scope_attest = "/v1/ordinary/delivery/stopped-author/attest"
@@ -257,11 +269,25 @@ class StoppedAuthorTest(TestCase):
                         replace(assembly, installation_sha256='0' * 64)):
                 with self.assertRaisesRegex(Hold, 'foo_stopped_author_control_owner'):
                     bind_control_owner(assembly=bad, **args)
-            bound = bind_control_owner(assembly=assembly, **args)
+            target = self.maintenance_target()
+            path = self.journal / 'target.json'
+            def run(row, pin):
+                with patch('uif.stokowski_foo_stopped_author_maintenance.protected_record',
+                           return_value=row) as protected:
+                    result = run_foo_stopped_author_control(assembly=assembly, target_path=path,
+                                                           target_sha256=pin, **args)
+                    protected.assert_called_once_with(path)
+                    return result
+            wrong = target | {'fence_sha256': '0' * 64}
+            with self.assertRaisesRegex(Hold, 'foo_stopped_author_target_pin'):
+                run(wrong, digest(target))
+            with self.assertRaisesRegex(Hold, 'stopped_author_original_fence'):
+                run(wrong, digest(wrong))
+            self.assertEqual(self.sent, [])
             self.ack = "lost"
-            stopped, completion = self.run_original(bound)
+            stopped, completion = run(target, digest(target))
             self.assertEqual(completion.receipt_sha256, digest(stopped))
-            self.assertEqual(self.run_original(bound), (stopped, completion))
+            self.assertEqual(run(target, digest(target)), (stopped, completion))
             self.assertEqual(len(self.sent), 1)
 
 
@@ -376,8 +402,21 @@ class StoppedAuthorTest(TestCase):
                             bind_native_owner(assembly=bad, material=native, composition=composition,
                                               observe_disposition=lambda: completion)
                     read_installation.assert_not_called()
-                    run = bind_native_owner(assembly=assembly, material=native, composition=composition,
-                                            observe_disposition=lambda: completion)
+                    target = self.maintenance_target()
+                    path = self.journal / 'target.json'
+                    def read(hint, attempt, request, admission):
+                        self.assertEqual((hint, attempt, request, admission), (
+                            self.p.hint, self.first.attempt_id, self.request.request_id, self.admission_sha))
+                        return completion
+                    def run(row=target):
+                        with patch('uif.stokowski_foo_stopped_author_maintenance.protected_record',
+                                   return_value=row):
+                            return run_foo_stopped_author_native(assembly=assembly, material=native,
+                                composition=composition, target_path=path, target_sha256=digest(row),
+                                read_enrolled_disposition=read)
+                    with self.assertRaisesRegex(Hold, 'foo_stopped_author_disposition_target'):
+                        run(target | {'fence_sha256': '0' * 64})
+                    self.assertEqual(effects, [])
                     self.assertEqual(run().completion, completion)
                     self.assertEqual(run().completion, completion)
                     read_installation.side_effect = Hold('authority_installation_changed')
