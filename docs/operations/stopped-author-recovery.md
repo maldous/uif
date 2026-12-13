@@ -128,7 +128,12 @@ mode with existing WAL custody and the installer lock held. It includes
 each unreleased claim's exact lease and generation record and refuses
 unresolved effects. The readback join requires identical fence lists
 from Authority and the independent journal owner, then re-reads both
-inventories between live activity observations. The installer must not
+inventories between live activity observations. The journal reader accepts
+only enrolled, private per-reservation journal and replay-fence directories
+under their actual owner. It rechecks all file names and hashes, rejects
+unknown members and aliases, and returns only stable digests. An enrolled
+inventory is not permission to create a fence or assign old bytes to a
+new owner; the installed runtime still has to apply the same replay fence. The installer must not
 substitute process status for authenticated effect-accounting coverage.
 Accounting reads all four manager identities together in one bounded
 query and rechecks the same identities at its existing validation boundaries.
