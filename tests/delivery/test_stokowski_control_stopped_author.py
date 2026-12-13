@@ -26,8 +26,10 @@ from uif.stokowski_control_normal_delivery import ApprovedNormalDeliveryPlan, No
 from uif.stokowski_control_stopped_author import (
     AuthorWorkspaceQuiescence, NativeAuthorNoStart, RetainedAuthorReservation, bind_stopped_author_control,
 )
+from uif.stokowski_foo_stopped_author_evidence import bind_foo_stopped_author_evidence
 from uif.stokowski_foo_stopped_author_maintenance import (
-    run_foo_stopped_author_control, run_foo_stopped_author_native,
+    run_foo_stopped_author_control, run_foo_stopped_author_control_from_enrollment,
+    run_foo_stopped_author_native,
 )
 from uif.stokowski_native_stopped_author_release import bind_native_stopped_author_release
 from uif.stokowski_foo_enrolled_workspace_freeze import EnrolledWriterWorkspace
@@ -203,6 +205,61 @@ class StoppedAuthorTest(TestCase):
             self.run_original(run)
         self.assertFalse(self.sent)
 
+    def evidence_fixture(self):
+        def envelope(role, session, payload):
+            return dict(schema='uif.foo-stopped-author-observation/1', role=role,
+                        session_id=session, installation_sha256=self.p.installation,
+                        admission_original_sha256=self.admission_sha, payload=payload)
+        native = asdict(self.native)
+        native.update(admission_original=self.native.admission_original.decode(),
+                      no_start_original=self.native.no_start_original.decode())
+        quiet = asdict(self.quiet)
+        quiet['writer']['workspace'] = str(self.quiet.writer.workspace)
+        quiet['writer']['workspace_directory'] = list(self.quiet.writer.workspace_directory)
+        records = {
+            'native': envelope('native', self.native_identity.session_id, native),
+            'workspace': envelope('workspace', self.observer.session_id, quiet),
+        }
+        manifest = dict(schema='uif.foo-stopped-author-enrollment/1', binding=dict(
+            installation_sha256=self.p.installation, control_session=self.control_identity.session_id,
+            fence=asdict(self.held.claim.lease.fence), scope_sha256=self.p.hint.scope_sha256,
+            admission_original_sha256=self.admission_sha, workspace_observer=asdict(self.observer)),
+            evidence=dict(control='1'*64, **{role: digest(row) for role, row in records.items()}),
+            read_sha256='2'*64, attest_sha256='3'*64)
+        def load(path, *, secret):
+            self.assertTrue(secret)
+            role = path.stem.removeprefix('stopped-author-')
+            if role == 'enrollment':
+                return manifest
+            if role not in records:
+                raise FileNotFoundError(path)
+            return records[role]
+        return manifest, records, load
+
+    def test_enrolled_readers_require_two_role_pinned_observations(self):
+        manifest, records, load = self.evidence_fixture()
+        with patch('uif.stokowski_foo_stopped_author_evidence.protected_record', side_effect=load):
+            no_start, observer, workspace = bind_foo_stopped_author_evidence(
+                directory=self.journal, enrollment_sha256=digest(manifest),
+                installation_sha256=self.p.installation, control_session=self.control_identity.session_id,
+                native_session=self.native_identity.session_id)
+            self.assertEqual(observer, self.observer)
+            self.assertEqual(no_start(self.first.attempt_id, self.request.request_id), self.native)
+            self.assertEqual(workspace(self.admission_sha), self.quiet)
+            with self.assertRaisesRegex(Hold, 'evidence_native'):
+                no_start('different-attempt', self.request.request_id)
+            with self.assertRaisesRegex(Hold, 'evidence_workspace'):
+                workspace('0'*64)
+            records['native']['payload']['launch_count'] = False
+            with self.assertRaisesRegex(Hold, 'evidence_observation'):
+                no_start(self.first.attempt_id, self.request.request_id)
+            records['workspace']['session_id'] = self.native_identity.session_id
+            with self.assertRaisesRegex(Hold, 'evidence_observation'):
+                workspace(self.admission_sha)
+            del records['workspace']
+            with self.assertRaises(FileNotFoundError):
+                workspace(self.admission_sha)
+
     def maintenance_target(self):
         return dict(schema='uif.foo-stopped-author-maintenance-original/1',
                     installation_sha256=self.p.installation,
@@ -285,9 +342,17 @@ class StoppedAuthorTest(TestCase):
                 run(wrong, digest(wrong))
             self.assertEqual(self.sent, [])
             self.ack = "lost"
-            stopped, completion = run(target, digest(target))
+            manifest, _, read_evidence = self.evidence_fixture()
+            def run_enrolled():
+                with patch('uif.stokowski_foo_stopped_author_maintenance.protected_record',
+                           return_value=target), patch(
+                           'uif.stokowski_foo_stopped_author_evidence.protected_record', side_effect=read_evidence):
+                    return run_foo_stopped_author_control_from_enrollment(assembly=assembly, target_path=path,
+                        target_sha256=digest(target), binding=binding, read_retained_plan=lambda _: self.plan,
+                        evidence_directory=self.journal, enrollment_sha256=digest(manifest), clock=lambda: self.clock)
+            stopped, completion = run_enrolled()
             self.assertEqual(completion.receipt_sha256, digest(stopped))
-            self.assertEqual(run(target, digest(target)), (stopped, completion))
+            self.assertEqual(run_enrolled(), (stopped, completion))
             self.assertEqual(len(self.sent), 1)
 
 

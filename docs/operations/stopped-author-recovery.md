@@ -121,6 +121,16 @@ the fence against the original Authority claim before attest; Native checks
 the enrolled disposition's fence before release and returns only the
 same-original Authority readback. Absent or mismatched originals remain held.
 
+The Control profile can use
+`run_foo_stopped_author_control_from_enrollment` to load both observers
+from root-protected, Control-readable copies of Authority's enrolled
+manifest and observation files, using the same enrollment digest.
+Keep the Authority originals in their existing private custody. The
+copies are read-only to Control; the readers refuse missing files,
+changed bytes, wrong roles or sessions, and another claim or workspace.
+The copies must come from actual enrolled owner observations, not a
+forensic reconstruction or fixture.
+
 Tests exercise the receiver, Authority transaction and both site factories
 with synthetic owner evidence, including same-original Native readback over
 a Unix socket. They do not provide the protected live owner readers or

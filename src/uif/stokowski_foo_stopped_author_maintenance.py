@@ -57,3 +57,16 @@ def run_foo_stopped_author_native(*, assembly, target_path, target_sha256, mater
     release = bind_native(assembly=assembly, material=material, composition=composition,
                           observe_disposition=observe)
     return release()
+
+
+def run_foo_stopped_author_control_from_enrollment(*, assembly, target_path, target_sha256,
+        binding, read_retained_plan, evidence_directory, enrollment_sha256, clock):
+    """Feed Control the exact protected observations already enrolled at Authority."""
+    from .stokowski_foo_stopped_author_evidence import bind_foo_stopped_author_evidence
+
+    no_start, observer, quiet = bind_foo_stopped_author_evidence(directory=evidence_directory,
+        enrollment_sha256=enrollment_sha256, installation_sha256=binding.installation_sha256,
+        control_session=binding.control_identity.session_id, native_session=binding.identity.session_id)
+    return run_foo_stopped_author_control(assembly=assembly, target_path=target_path,
+        target_sha256=target_sha256, binding=binding, read_retained_plan=read_retained_plan,
+        read_native_no_start=no_start, workspace_observer=observer, read_quiescence=quiet, clock=clock)
