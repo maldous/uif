@@ -1,4 +1,5 @@
 """Use isolated protected data and a pure Native-read fixture; no live effects."""
+from contextlib import nullcontext
 from dataclasses import asdict, replace
 import os
 from pathlib import Path
@@ -53,6 +54,8 @@ class SourceMaintenanceTests(TestCase):
         self.observe = Mock(return_value=self.seen)
         self.configuration = Mock(return_value=True)
         self.now = 50
+        self.enterContext(patch("uif.stokowski_foo_source_maintenance.release_transition_lock",
+                                return_value=nullcontext(lambda: None)))
         self.event_read = self.enterContext(patch("uif.stokowski_foo_source_maintenance._event_names",
             side_effect=lambda root, uid: os.listdir(root)))
         self.verify, self.apply = self.bind()
@@ -136,7 +139,8 @@ class SourceMaintenanceTests(TestCase):
             self.apply()
 
     def test_pending_release_and_expiry_after_native_read_preserve_source(self):
-        for path in (self.events / ("a"*64 + ".notice"), self.refresh / ("a"*64 + ".source-intent"),
+        for path in (self.events / ("a"*64 + ".notice"), self.events / ("a"*64 + ".release-intent"),
+                     self.refresh / ("a"*64 + ".source-intent"),
                      self.checkout / ("approved-" + "a"*64 + ".json")):
             with self.subTest(path=path):
                 path.touch()

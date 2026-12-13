@@ -67,6 +67,16 @@ does not disable the ordinary Source owner. An invalid optional enrollment
 also leaves the normal Source owner running; a configuration check reports
 the error instead of certifying the enrollment.
 
+Maintenance and the approved Native publication-only release share the
+enrolled Native event directory inode as their lock. Maintenance takes it
+exclusively; release holds it in shared mode from immutable release intent
+through Authority readback and the durable notice. If another writer holds
+the lock, Native leaves the exact settlement pending. An intent without a
+notice blocks maintenance and remains available for same-original release
+reconciliation. The normal observer never treats the intent as a release
+notice. Qualify that Source and Native are using the same enrolled directory
+and current package before enabling the repair; a path alone is not proof.
+
 Before live enrollment, stage the verified bundle and source record through
 existing owner custody so Native can observe them. The adapter does not stage
 or export a bundle. No absence of a readback, successful offline test, or

@@ -4,15 +4,45 @@ The notice names an operation. It is never evidence of authority release:
 the enrolled refill handler independently re-reads the actual release.
 """
 import asyncio
+from contextlib import contextmanager
+import fcntl
+import stat
 from dataclasses import asdict
 import os
 from pathlib import Path
 import re
 
-from .effect_authority import ReleaseReceipt
+from .effect_authority import ReleaseReceipt, pinned_sha
 from .handoff_store import Hold, digest, require, wire
 from .stokowski_cloudflare.native_composition import _handoff_directory, _retain_handoff_original
 from .stokowski_native_terminal_settlement import NativeTerminalOriginal
+
+
+@contextmanager
+def release_transition_lock(root, native_uid, *, exclusive):
+    """The enrolled Native-owned event directory is the shared lock object."""
+    require(isinstance(root, Path) and root.is_absolute() and root != Path("/")
+            and ".." not in root.parts and type(native_uid) is int and native_uid > 0,
+            "foo_release_transition_binding")
+    fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
+    try:
+        def current():
+            info = os.fstat(fd)
+            require(root.resolve(strict=True) == root and os.path.samestat(root.lstat(), info)
+                    and info.st_uid == native_uid and stat.S_IMODE(info.st_mode) == 0o700,
+                    "foo_release_transition_custody")
+            return fd
+
+        current()
+        try:
+            fcntl.flock(fd, (fcntl.LOCK_EX if exclusive else fcntl.LOCK_SH) | fcntl.LOCK_NB)
+        except BlockingIOError as error:
+            raise Hold("foo_release_transition_busy") from error
+        current()
+        yield current
+        current()
+    finally:
+        os.close(fd)
 
 
 class FooNativeReleaseEvents:
@@ -47,6 +77,16 @@ class FooNativeReleaseEvents:
         name = original.operation + ".notice"
         _retain_handoff_original(self._root, name, wire({"terminal_operation": original.operation,
             "release_sha256": digest(asdict(receipt))}), 8192)
+
+    def publication_transition(self, native_uid):
+        return release_transition_lock(self._root, native_uid, exclusive=False)
+
+    async def record_publication_intent(self, completion_sha256, request_sha256):
+        """Commit intent under the release fence before touching Authority."""
+        pin = pinned_sha(completion_sha256)
+        await asyncio.to_thread(_retain_handoff_original, self._root, pin + ".release-intent",
+            wire({"publication_completion_sha256": pin, "release_request_sha256":
+                  pinned_sha(request_sha256)}), 8192)
 
     async def record_publication(self, proof, receipt, completion_sha256):
         """Write an existing release notice using the non-Linear completion digest."""

@@ -198,7 +198,9 @@ def bind_foo_publication_runtime(*, config, composition, publication, journal_ro
 
         return selected
 
-    return (FooPublicationOnlyPorts(composition, journal, capture, attest_async, notify),
+    return (FooPublicationOnlyPorts(composition, journal, capture, attest_async, notify,
+                release_transition=lambda: events.publication_transition(config.native_workspace_endpoint.uid),
+                reserve_release=events.record_publication_intent),
             FooReleaseRefill(composition.remote, read_retained, observe_refresh, refresh_source,
                             select_standing_source, can_refill, request_refill, subscribe,
                             publication_completion=True),

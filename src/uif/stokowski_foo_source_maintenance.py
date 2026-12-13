@@ -17,6 +17,7 @@ from .stokowski_cloudflare.ordinary_standing_source import (
 )
 from .stokowski_cloudflare.remote_authority import protected_record
 from .stokowski_foo_plan_ready import Selection
+from .stokowski_foo_release_events import release_transition_lock
 from .stokowski_foo_standing_source_publish import (
     _LIMIT, _owner_lock, _private_original, _replace_standing_source,
 )
@@ -131,17 +132,21 @@ def bind_source_maintenance(*, project, authority, installation, release,
         return False
 
     def no_release_transition():
+        # A crash between authority release and its durable notice is still
+        # pending; the release writer records intent before either effect.
         require(not any(name.endswith((".publish-intent", ".published"))
                         for name in os.listdir(publication_journal))
                 and not any(name.endswith(".source-intent") for name in os.listdir(refresh_journal))
-                and not any(re.fullmatch(r"[a-f0-9]{64}\.(notice|delivered)", name)
+                and not any(re.fullmatch(r"[a-f0-9]{64}\.(notice|delivered|release-intent)", name)
                             for name in _event_names(release_events, native_uid))
                 and not any(re.fullmatch(r"approved-[a-f0-9]{64}\.json", name)
                             for name in os.listdir(checkout_approvals)),
                 "foo_source_maintenance_publication_active")
 
     def execute(*, apply):
-        with _owner_lock(source_root) as fd:
+        with release_transition_lock(release_events, native_uid, exclusive=True) as event_current, \
+                _owner_lock(source_root) as fd:
+            event_current()
             row, source, pointer, predecessor = approval()
             op = pointer["operation"]
             intent_name, receipt_name = op + ".intent", op + ".receipt"
@@ -182,6 +187,7 @@ def bind_source_maintenance(*, project, authority, installation, release,
                         "foo_source_maintenance_native_source")
                 require(approval()[0] == row and clock() < row["valid_until"],
                         "foo_source_maintenance_expired_or_changed")
+                event_current()
                 no_release_transition()
                 require(protected_record(selected) == previous, "foo_source_maintenance_predecessor")
                 return True
