@@ -305,6 +305,11 @@ def bind_foo_isolation_artifacts(*, manifest_path, manifest_sha256,
                     if 'stage' in selector:
                         require(str(_path(selector['stage']) / 'launch.py') == binding['launcher'],
                                 'foo_isolation_artifact_selector')
+        if 'successor_control_sha256' in original:
+            control_pin = pinned_sha(original['successor_control_sha256'])
+            readers = directions['forward']['roles']['control']['readers']
+            require(sum(members[path]['forward']['artifact']['sha256'] == control_pin
+                        for path in readers) == 1, 'foo_isolation_artifact_control_enrollment')
         # Caller retains the installer exclusion; this is a sequential reader,
         # not an atomic snapshot or a replacement release lock.
         _read(manifest_path, manifest_sha256)

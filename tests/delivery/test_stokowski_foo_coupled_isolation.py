@@ -102,12 +102,9 @@ class IntegratedInstallerTests(TestCase):
         self.admitted = False
         if real_lock:
             from test_stokowski_foo_writer_barrier import owner_directory
-            from uif.handoff_store import wire
             self.barrier = owner_directory(self, self.directory.parent/'writer', self.intent)
             for direction in ('forward', 'rollback'):
                 self.bindings[direction+'_owners'].binding.barrier = self.barrier
-            path = self.directory/'intent.json'
-            path.write_bytes(wire(dict(json.loads(path.read_bytes()),writer_barrier_sha256=self.barrier.pin)))
         else:
             self.barrier.successor_entered = lambda:self.admitted
         def activate(intent, manifest, selection, *, expected_projects, read_successor, verify_exclusion):
@@ -133,7 +130,9 @@ class IntegratedInstallerTests(TestCase):
                 self.current.paused_projects,self.current.reservations)
         control = self.control = SuccessorControl('f'*64,lambda *a:True,resume,
             lambda op,entry:self.resume_receipts.get(entry),successor,lambda:self.current)
+        (self.directory/'intent.json').unlink()  # Discard the unentered fixture only.
         owner = coupled.bind_coupled_isolation(**self.ops, successor_control=control)
+        owner.issue()
         owner.transaction.stop()
         owner.transaction.apply()
         self.current = replace(self.current,invocation='f'*32,
@@ -150,6 +149,22 @@ class IntegratedInstallerTests(TestCase):
         self.assertEqual(len(self.resume_calls), 1)
         owner.reconcile_resume()
         self.assertEqual(len(self.resume_calls), 1)
+
+    def test_substituted_control_cannot_resume_or_reconstruct(self):
+        self.resume_owner()
+        original = json.loads((self.directory/'intent.json').read_bytes())
+        self.assertEqual(original['successor_control_sha256'], self.control.enrollment_sha256)
+        other = replace(self.control, enrollment_sha256='6'*64)
+        with self.assertRaises(Hold):
+            coupled.bind_coupled_isolation(**self.ops, successor_control=other).resume()
+        with self.assertRaises(Hold):
+            coupled.bind_coupled_isolation_resume(artifacts=self.ops['artifacts'],
+                **self.bindings, expected_original_sha256=digest(original),
+                read_reservations=self.ops['read_reservations'],
+                verify_installer_exclusion=self.ops['verify_installer_exclusion'],
+                verify_persistent_exclusion=self.ops['verify_persistent_exclusion'],
+                successor_control=other,clock=self.ops['clock'])
+        self.assertFalse(self.resume_calls)
 
     def test_resume_only_uif_after_postflight_preserves_all_originals(self):
         owner = self.resume_owner()

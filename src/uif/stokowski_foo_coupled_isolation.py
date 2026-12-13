@@ -111,6 +111,8 @@ def bind_coupled_isolation(*, artifacts, intent, manifest_sha256, operation_dire
     bindings = dict(intent=intent, manifest_sha256=manifest_sha256, operation_directory=operation_directory,
                     projects=projects, forward_owners=replace(forward_owners, read_reservations=preserved),
                     rollback_owners=replace(rollback_owners, read_reservations=preserved))
+    if control is not None:
+        bindings['successor_control_sha256'] = control.enrollment_sha256
     original = _original(**bindings)
     original['project_inventory_sha256'] = _inventory(read_project_inventory, intent, projects, clock)
 
@@ -187,7 +189,8 @@ def _bind_resume(*, intent, original, operation_directory, projects, forward_own
     directory_identity = operation_directory.lstat()
     def handoff(recover):
         """One Control original, then one immutable admission beside the old seal."""
-        require(control is not None, 'foo_coupled_isolation_control')
+        require(control is not None and original.get('successor_control_sha256')
+                == pinned_sha(control.enrollment_sha256), 'foo_coupled_isolation_control')
         barrier = forward_owners.binding.barrier
         selection = pinned_sha(forward_owners.binding.row['selection_sha256'])
         manifest = original['manifest']
@@ -340,7 +343,8 @@ def bind_coupled_isolation_resume(*, artifacts, intent, manifest_sha256, operati
            control.read_successor, control.read_accounted_activity, clock)
     bindings = dict(intent=intent, manifest_sha256=manifest_sha256,
         operation_directory=operation_directory, projects=projects,
-        forward_owners=forward_owners, rollback_owners=rollback_owners)
+        forward_owners=forward_owners, rollback_owners=rollback_owners,
+        successor_control_sha256=control.enrollment_sha256)
     original = protected_record(operation_directory/'intent.json')
     expected = _original(**bindings)
     require(type(original) is dict and digest(original) == pinned_sha(expected_original_sha256)

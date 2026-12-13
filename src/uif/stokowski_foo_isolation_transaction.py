@@ -35,7 +35,7 @@ class IsolationTransaction:
 def bind_foo_isolation_transaction(*, isolation_installer, intent, manifest_sha256,
         operation_directory, forward_owners, rollback_owners, projects,
         verify_installer_exclusion, verify_reviewed_packages, read_project_inventory,
-        verify_persistent_exclusion, switch, restore, observe_start, clock=time):
+        verify_persistent_exclusion, switch, restore, observe_start, clock=time, successor_control_sha256=None):
     """Bind protected capabilities; callers first stop, then apply that direction.
 
     switch/restore receive (intent, manifest, switch_entry_sha256, startup_server).
@@ -45,7 +45,8 @@ def bind_foo_isolation_transaction(*, isolation_installer, intent, manifest_sha2
     """
     bindings = dict(intent=intent, manifest_sha256=manifest_sha256,
         operation_directory=operation_directory, forward_owners=forward_owners,
-        rollback_owners=rollback_owners, projects=projects)
+        rollback_owners=rollback_owners, projects=projects,
+        successor_control_sha256=successor_control_sha256)
     original = _original(**bindings)
     require(type(isolation_installer) is IsolationInstaller, 'foo_isolation_transaction_installer')
     readers = (verify_installer_exclusion, verify_reviewed_packages, read_project_inventory,

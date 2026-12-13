@@ -129,7 +129,7 @@ def validate_isolation_entry(value, *, intent, manifest, original, barrier, phas
 
 
 def _original(*, intent, manifest_sha256, operation_directory, forward_owners,
-              rollback_owners, projects):
+              rollback_owners, projects, successor_control_sha256=None):
     require(type(intent) is HeldOverlayIntent and isinstance(operation_directory, Path)
             and operation_directory.is_absolute() and operation_directory != Path('/')
             and '..' not in operation_directory.parts
@@ -150,9 +150,12 @@ def _original(*, intent, manifest_sha256, operation_directory, forward_owners,
     require(forward_owners.binding.barrier == rollback_owners.binding.barrier
             and all(len({r[key] for r in readers.values()}) == 2 for key in
                     ('binding_sha256', 'checkpoint_sha256')), 'foo_isolation_pair')
-    return dict(operation=operation_directory.name, manifest=pinned_sha(manifest_sha256),
+    result = dict(operation=operation_directory.name, manifest=pinned_sha(manifest_sha256),
                 held_intent_sha256=digest(asdict(intent)),
                 writer_barrier_sha256=forward_owners.binding.barrier.pin, isolated_readers=readers)
+    if successor_control_sha256 is not None:
+        result['successor_control_sha256'] = pinned_sha(successor_control_sha256)
+    return result
 
 
 def _ports(stop, *readers):

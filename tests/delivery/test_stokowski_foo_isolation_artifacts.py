@@ -119,6 +119,14 @@ class IsolationArtifactsTests(TestCase):
                 custody=member[self.live_direction]['custody']) for target, member in self.members.items()},
             observed_at=100)
 
+    def test_successor_control_is_bound_to_reviewed_forward_reader(self):
+        ports = self.bind()
+        self.original['successor_control_sha256'] = sha256(b'reader').hexdigest()
+        self.assertTrue(ports.verify_reviewed_packages(self.intent, self.original))
+        self.original['successor_control_sha256'] = '1'*64
+        with self.assertRaisesRegex(Hold, 'control_enrollment'):
+            ports.verify_reviewed_packages(self.intent, self.original)
+
     def test_pair_binds_same_legacy_owner_and_distinct_physical_releases(self):
         base = dict(schema='uif.foo-normal-owner-configuration/1',
                     installation_sha256='1'*64, release_sha256='a'*64, control_unit='old.service')
