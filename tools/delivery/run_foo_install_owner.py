@@ -27,7 +27,7 @@ def bind_coupled_owner(*, manifest_path, review_path, review_sha256, installer_e
 
 
 def serve_coupled_owner(*, site_paths, handoff, owners, intent, manifest_sha256, peer_gid,
-                        read_successor, verify_writer_scope, startup_server=None):
+                        read_successor, verify_writer_scope, startup_server=None, control_directory=None):
     """Keep observations in the installer MainPID, including after the switch.
 
     Cold-start service exists only for the entered switch. The transaction's
@@ -49,7 +49,8 @@ def serve_coupled_owner(*, site_paths, handoff, owners, intent, manifest_sha256,
         verify_writer_scope=verify_writer_scope)
     startup = None if startup_server is None else (
         OwnerEndpoint(Path(record['socket']), 0), startup_server)
-    return serve_installer_observations(handlers=handlers, peer_gid=peer_gid, startup=startup)
+    return serve_installer_observations(handlers=handlers, peer_gid=peer_gid, startup=startup,
+                                       control_directory=control_directory)
 
 
 def main(argv=None):

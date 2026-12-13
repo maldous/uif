@@ -6,6 +6,7 @@ after verification. A stale file cannot admit a writer: the seal, enrolled
 installer process, current selection and successor receipt are checked live.
 """
 from dataclasses import asdict, fields
+from contextlib import contextmanager
 import os
 from pathlib import Path
 from uuid import UUID
@@ -40,7 +41,9 @@ def role_enrollment(*, role, role_unit, role_uid, installer_unit, observer_socke
     for unit in (role_unit, installer_unit):
         bind_control_systemd_identity(unit)
     endpoint = _path(observer_socket)
-    require(endpoint.parent.parent == Path('/run') and endpoint.suffix == '.sock'
+    private_control = role == 'control' and endpoint.parent.name == 'control-read-' + pinned_sha(operation_sha256)[:16]
+    require((private_control or endpoint.parent.parent == Path('/run'))
+            and endpoint.suffix == '.sock' and len(os.fsencode(endpoint)) < 108
             and _path(handoff_path) != endpoint, 'foo_isolation_site_endpoint')
     return dict(schema=_SITE, role=role, role_unit=role_unit, role_uid=role_uid,
                 installer_unit=installer_unit, observer_socket=observer_socket,
@@ -167,14 +170,57 @@ def bind_installer_observers(*, site_paths, handoff, binding, intent, manifest_s
     return {role: handler(site) for role, site in sites.items()}
 
 
-def serve_installer_observations(*, handlers, peer_gid, startup=None):
+@contextmanager
+def _control_listener(endpoint, custody):
+    """Dedicated root-owned setgid directory, separate from the installer inbox."""
+    import socket
+    import stat
+
+    path = endpoint.path
+    require(os.getresuid() == (0,)*3 and endpoint.uid == 0
+            and type(custody) is tuple and len(custody) == 3
+            and all(type(v) is int and v > 0 for v in custody)
+            and path.parent.resolve(strict=True) == path.parent
+            and all(p.lstat().st_uid == 0 and not p.lstat().st_mode & 0o022 for p in path.parents),
+            'foo_control_listener_role')
+    directory = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        def verify_directory():
+            d = os.fstat(directory)
+            require((d.st_dev,d.st_ino,d.st_gid) == custody and d.st_uid == 0
+                    and stat.S_IMODE(d.st_mode) == 0o2710 and os.path.samestat(d,path.parent.lstat()),
+                    'foo_control_listener_directory')
+        verify_directory()
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as server:
+            server.bind(str(path))
+            node = os.stat(path.name,dir_fd=directory,follow_symlinks=False)
+            require(stat.S_ISSOCK(node.st_mode) and (node.st_uid,node.st_gid) == (0,custody[2]),
+                    'foo_control_listener_node')
+            try:
+                verify_directory()
+                os.chmod(path.name,0o660,dir_fd=directory)
+                current = path.lstat()
+                require(os.path.samestat(current,node) and stat.S_IMODE(current.st_mode) == 0o660,
+                        'foo_control_listener_node')
+                server.listen(8)
+                yield server
+            finally:
+                verify_directory()
+                current = os.stat(path.name,dir_fd=directory,follow_symlinks=False)
+                require(os.path.samestat(current,node), 'foo_control_listener_replaced')
+                os.unlink(path.name,dir_fd=directory)
+    finally:
+        os.close(directory)
+
+
+def serve_installer_observations(*, handlers, peer_gid, startup=None, control_directory=None):
     """Serve on process-owned sockets while the enrolled installer holds custody.
 
     A separate thread per endpoint keeps nested Native custody reads off the
     cold-start handler. A failed peer receives no reply. No request can start,
     stop, resume, switch or publish.
     """
-    from contextlib import contextmanager, ExitStack
+    from contextlib import ExitStack
     from threading import Event, Thread
 
     from .handoff_store import Hold
@@ -215,7 +261,10 @@ def serve_installer_observations(*, handlers, peer_gid, startup=None):
             spec = list(handlers.values()) + ([startup] if startup is not None else [])
             listeners = []
             for endpoint, handler in spec:
-                server = stack.enter_context(owner_listener(endpoint, peer_gid))
+                if endpoint == handlers['control'][0] and control_directory is not None:
+                    server = stack.enter_context(_control_listener(endpoint, control_directory))
+                else:
+                    server = stack.enter_context(owner_listener(endpoint, peer_gid))
                 server.settimeout(0.1)
                 listeners.append(Thread(target=listen, args=(server, handler,
                     startup is not None and endpoint == startup[0]), daemon=True))

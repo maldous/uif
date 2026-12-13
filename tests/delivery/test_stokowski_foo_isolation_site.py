@@ -179,3 +179,16 @@ class SiteTests(TestCase):
             enroll_configured_writer(config,successor)
         with self.assertRaisesRegex(Hold,'inverse_writer'):
             launch.writer(writer)
+
+    def test_control_path_bound_to_operation_without_exposing_installer_inbox(self):
+        values = {k:v for k,v in self.sites['control'].items() if k != 'schema'}
+        path = '/var/lib/test/control-read-' + self.intent.operation_sha256[:16] + '/control.sock'
+        values.update(observer_socket=path)
+        self.assertEqual(site.role_enrollment(**values)['observer_socket'],path)
+        for bad in (dict(role='probe'),dict(operation_sha256='f'*64),
+                    dict(observer_socket=path.replace('/control.sock','/'+('a'*108)+'.sock'))):
+            with self.assertRaises(Hold):
+                site.role_enrollment(**(values | bad))
+        with self.assertRaises(Hold),site._control_listener(
+                transport.OwnerEndpoint(self.root/'test.sock',0),(1,2,3)):
+            self.fail('must not serve an unprotected endpoint')
