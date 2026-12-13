@@ -455,13 +455,18 @@ def stopped_author_enrollment(state_dir, expected):
 
 def stopped_author_packet(server, path, data):
     mount = getattr(server, 'stopped_author_mount', None)
-    if (path not in STOPPED_AUTHOR_ROUTES or not callable(mount)
+    digest_mount = getattr(server, 'stopped_author_digest_mount', None)
+    if (path not in STOPPED_AUTHOR_ROUTES or callable(mount) == callable(digest_mount)
             or server.caller_uid != ISSUER_ROLES['/v1/grant']
             or not getattr(server, 'normal_delivery_bound', False)):
         return False
     try:
-        return (mount(server.role_session, path, data) is True
-                and settlement_wire(settlement_json(data)) == data)
+        if callable(digest_mount):
+            accepted = digest_mount(server.role_session, path, data) is True
+        else:
+            expected = mount(server.role_session, path)
+            accepted = type(expected) is bytes and data == expected
+        return accepted and settlement_wire(settlement_json(data)) == data
     except (OSError, ValueError, TypeError, KeyError):
         return False
 
@@ -481,7 +486,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self.fail(404,'authority_route')
         linear_bound = getattr(self.server, 'linear_bound', False)
         if path in STOPPED_AUTHOR_ROUTES:
-            if not callable(getattr(self.server, 'stopped_author_mount', None)):
+            if not any(callable(getattr(self.server, name, None)) for name in
+                       ('stopped_author_mount', 'stopped_author_digest_mount')):
                 return self.fail(503,'candidate_paused')
         elif path not in {'/v1/status','/v1/project/read','/v1/control','/v1/startup/read','/v1/transition/original','/v1/claim/read','/v1/claim/no-write','/v1/native/assignment/read','/v1/renew','/v1/completion/read','/v1/release',ASSESS_ATTEST,ASSESS_REGISTER,AUTHOR_ATTEST,AUTHOR_REGISTER} and path not in ISSUER_ROLES and path not in NORMAL_DELIVERY_ROLES and not (linear_bound and path in LOCAL_LINEAR_ROUTES):
             return self.fail(503,'candidate_paused')
@@ -725,7 +731,7 @@ if __name__=='__main__':
             server.normal_delivery_bound=normal_delivery_standing(envelope)
             server.retirement_fence = retirement_fence
             if role == 'control' and stopped_mount is not None:
-                server.stopped_author_mount = stopped_mount
+                server.stopped_author_digest_mount = stopped_mount
             server.role_session=envelope['configuration']['peers'][r['peer']]['session_id']
             servers.append((server,member,st.st_ino))
             threading.Thread(target=server.serve_forever,daemon=True).start()

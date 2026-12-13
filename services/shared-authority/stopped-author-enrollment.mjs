@@ -67,5 +67,12 @@ export function bindStoppedAuthorEnrollment(directory, expected, read = readProt
       return r.payload;
     };
   }
-  return {binding, readControl:reader('control', 0), readNative:reader('native', 1), readWorkspace:reader('workspace', 2)};
+  function permits(path, body) {
+    if (canonical(checked()) !== original) return false;
+    const expected = path === '/v1/ordinary/delivery/stopped-author/read' ? initial.read_sha256
+      : path === '/v1/ordinary/delivery/stopped-author/attest' ? initial.attest_sha256 : null;
+    return expected !== null && pin(Buffer.from(canonical(body))) === expected;
+  }
+  return {binding, permits, readControl:reader('control', 0), readNative:reader('native', 1),
+    readWorkspace:reader('workspace', 2)};
 }

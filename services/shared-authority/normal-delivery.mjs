@@ -332,6 +332,10 @@ async function stoppedEvidence(a, {binding, control, native, quiet}) {
 
 export async function stoppedAuthorAction(a, path, body, peer, { readOnly = false } = {}) {
   need(!readOnly || path === stoppedRead, 'stopped_author_read_only', 403);
+  const mount = stoppedMount(a, peer);
+  if (mount.permits !== undefined)
+    need(typeof mount.permits === 'function' && mount.permits(path, body) === true,
+      'stopped_author_enrollment_request', 403);
   const snapshot = stoppedSnapshot(a, peer), evidence = JSON.parse(snapshot);
   const {stopped, claim, original, project, requestSHA} = await stoppedEvidence(a, evidence);
   const {fence, attempt_id, claim_request_id, grant_sha256} = stopped;
