@@ -232,7 +232,10 @@ unavailable owner port or missing exact checkpoint leaves the switch held.
 
 The protected `uif.foo-held-startup-checkpoint/2` also pins
 `settlements_sha256`. This covers the ordered project, issue ID, identifier,
-stage, retry number, session and status of every settling Core row. The
+stage, retry number, session and status of every settling Core row.
+Each sample compares the full in-memory continuation with the retained
+settlement file and pins its exact bytes plus the workspace path, device
+and inode. A change in the hidden continuation also fails verification. The
 checkpoint retains the ordered rows and binds each session to its exact
 Authority fence, claim, owner journal digest and replay fence. The
 Native owner compares object identities within a read. The digest excludes

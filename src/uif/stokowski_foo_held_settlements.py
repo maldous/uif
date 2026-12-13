@@ -14,7 +14,7 @@ from .stokowski_foo_held_cutover import HeldReservation
 
 
 _ROW_KEYS = frozenset(("project", "issue_id", "issue_identifier", "state_name",
-                       "attempt", "session_id", "status"))
+                       "attempt", "session_id", "status", "settlement_sha256", "workspace_sha256"))
 _ORIGINAL_KEYS = frozenset(("issue_id", "attempt_id", "fence_sha256", "claim_sha256",
                             "journals_sha256", "replay_fence_sha256"))
 _IDENTIFIER = re.compile(r"[A-Z][A-Z0-9]+-[1-9][0-9]*")
@@ -38,6 +38,8 @@ def _row_identity(row):
             and row["status"] == "settling",
             "foo_held_settlements_row")
     _uuid(row["issue_id"], "foo_held_settlements_row")
+    pinned_sha(row["settlement_sha256"])
+    pinned_sha(row["workspace_sha256"])
     token(row["project"])
     token(row["session_id"])
     return row["project"], row["issue_id"], row["issue_identifier"], row["session_id"]

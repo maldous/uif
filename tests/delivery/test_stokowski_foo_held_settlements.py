@@ -12,7 +12,7 @@ class HeldSettlementsTests(unittest.TestCase):
             '1234')}
         self.rows = [dict(project='UIF', issue_id='00000000-0000-4000-8000-000000000001',
             issue_identifier='UIF-1', state_name='publish', attempt=1,
-            session_id='attempt-1', status='settling')]
+            session_id='attempt-1', status='settling', settlement_sha256='5'*64, workspace_sha256='6'*64)]
         self.originals = [dict(issue_id=self.rows[0]['issue_id'], attempt_id='attempt-1', **self.pins)]
         self.reservations = [HeldReservation(**self.pins)]
 

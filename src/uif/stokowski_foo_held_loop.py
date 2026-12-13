@@ -10,9 +10,35 @@ import asyncio
 from concurrent.futures import TimeoutError as FutureTimeout
 from dataclasses import asdict, replace
 from functools import wraps
+from hashlib import sha256
+import os
+from pathlib import Path
 import threading
 
-from .handoff_store import Hold, digest, require
+from .handoff_store import Hold, decode, digest, require, wire
+
+
+def _settlement_pins(owner, attempt):
+    """Compare the exact Core continuation with its private on-disk original."""
+    from .stokowski_cloudflare.native_composition import _handoff_directory, _retained_handoff_bytes
+
+    root = owner.cfg.workspace.resolved_root()
+    require(isinstance(root, Path) and root.is_absolute(), 'foo_held_loop_settlement_root')
+    workspace = root / attempt.issue_identifier
+    limit = 512 * 1024
+    with _handoff_directory(workspace) as work, _handoff_directory(workspace / '.stokowski') as fd:
+        info = os.fstat(work)
+        raw = _retained_handoff_bytes(fd, 'settlement.json', limit)
+        record = decode(raw, limit=limit)
+        require(wire(record) == wire(getattr(attempt, 'settlement_record', None))
+                and record.get('issue_id') == attempt.issue_id
+                and record.get('identifier') == attempt.issue_identifier
+                and record.get('state') == attempt.state_name
+                and record.get('session_id') == attempt.session_id
+                and wire(record.get('attempt')) == wire(attempt.attempt)
+                and record.get('phase') != 'complete', 'foo_held_loop_settlement_original')
+        return dict(settlement_sha256=sha256(raw).hexdigest(),
+                    workspace_sha256=digest(dict(path=str(workspace), device=info.st_dev, inode=info.st_ino)))
 
 
 class HeldNativeLoop:
@@ -128,7 +154,8 @@ class HeldNativeLoop:
                     identifiers.add(attempt.issue_identifier)
                     rows.append(dict(project=project, issue_id=issue_id,
                         issue_identifier=attempt.issue_identifier, state_name=attempt.state_name,
-                        attempt=attempt.attempt, session_id=attempt.session_id, status=attempt.status))
+                        attempt=attempt.attempt, session_id=attempt.session_id, status=attempt.status,
+                        **_settlement_pins(owner, attempt)))
                     objects.append((project, issue_id, id(attempt)))
         return tuple(rows), tuple(objects)
 

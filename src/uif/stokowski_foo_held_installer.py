@@ -98,6 +98,9 @@ def bind_foo_held_installer(*, intent, expected_projects, operation_directory,
             verify_installer_exclusion=verify_installer_exclusion)
     else:
         require(callable(read_journal_inventory), 'foo_held_installer_journal_binding')
+    if type(intent) is HeldOverlayIntent:
+        require(read_activity is None and activity_bindings is not None,
+                'foo_held_installer_activity_binding')
     if activity_bindings is not None:
         from .stokowski_foo_held_transport import bind_measured_held_activity
         require(read_activity is None, 'foo_held_installer_activity_binding')

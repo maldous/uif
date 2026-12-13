@@ -376,6 +376,46 @@ class HeldInstallerTests(TestCase):
             lambda key: dict(pins) if key == capture.row['issue_id'] else {})
         receipt = HeldObservation(self.current, capture, tuple(retrying))
         binding['held_capture'] = HeldCapture(self.fail, owners, lambda: receipt, self.operation)
+        with self.assertRaisesRegex(Hold, 'installer_activity_binding'):
+            self.bind(**binding)
+        with self.assertRaisesRegex(Hold, 'installer_activity_binding'):
+            self.bind(**binding, read_activity=None)
+        with self.assertRaisesRegex(Hold, 'measured_directions'):
+            self.bind(**binding, read_activity=None, activity_bindings=())
+
+        from types import SimpleNamespace
+        from uif import stokowski_foo_held_transport as ports
+        from uif.handoff_store import decode, wire
+
+        def select(path):
+            return record if path == owners.checkpoint_path else {'release': self.current.release_sha256}
+
+        def direction(release):
+            # Substitute only the wire exchange. The installer must still
+            # choose the correct one of the three measured readers.
+            reader = object.__new__(ports.HeldReadBinding)
+            reader.row = dict(operation_sha256=self.intent.operation_sha256,
+                installation_sha256=self.intent.installation_sha256,
+                selection_sha256=digest({'release': release}), release_sha256=release)
+            reader.destination = SimpleNamespace(selection_path=self.live)
+            reader.units = ('native.service', 'probe.service', 'installer.service')
+            reader.uids = (1000, 0, 0)
+            reader.verify = lambda: self.locked
+
+            def read(role):
+                self.assertEqual(role, 1)
+                self.assertEqual(release, self.current.release_sha256)
+                return (ports.ControlProcessIdentity(100, self.current.invocation),
+                        dict(activity=decode(wire(asdict(self.current))), failed=capture.row, retrying=retrying))
+            reader.read = read
+            return reader
+
+        readers = tuple(direction(release) for release in self.images)
+        self.enterContext(patch.object(ports, 'protected_record', side_effect=select))
+        self.enterContext(patch.object(ports, 'time', return_value=101))
+        with self.assertRaisesRegex(Hold, 'installer_activity_binding'):
+            self.bind(**binding, activity_bindings=readers)
+        binding.update(read_activity=None, activity_bindings=readers)
         with patch('uif.stokowski_foo_held_startup.protected_record', return_value=record):
             with self.assertRaisesRegex(Hold, 'installer_startup_owners'):
                 self.bind(**(binding | dict(held_capture=replace(binding['held_capture'],
@@ -397,7 +437,7 @@ class HeldInstallerTests(TestCase):
                 operation_sha256=self.intent.operation_sha256, invocation=self.current.invocation,
                 project='UIF', failed_sha256=self.projected, retrying_sha256=self.retries_projected)))
             self.current = replace(self.current, settlements_sha256='f'*64)
-            with self.assertRaisesRegex(Hold, 'startup_settlements'):
+            with self.assertRaisesRegex(Hold, 'measured_original|installer_read_changed'):
                 self.bind(**binding).reconcile_apply()
             self.current = replace(self.current, settlements_sha256=digest([]))
             self.bind(**binding).reconcile_apply()
@@ -410,7 +450,7 @@ class HeldInstallerTests(TestCase):
                 self.bind(**binding).reconcile_rollback()
             receipt = good_receipt
             self.current = replace(self.current, settlements_sha256=None)
-            with self.assertRaisesRegex(Hold, 'startup_settlements'):
+            with self.assertRaisesRegex(Hold, 'measured_original|installer_read_changed'):
                 self.bind(**binding).reconcile_rollback()
             self.current = replace(self.current, settlements_sha256=digest([]))
             self.assertEqual(self.bind(**binding).reconcile_rollback().release_sha256, inverse)

@@ -2,12 +2,14 @@ import asyncio
 from dataclasses import asdict
 import os
 import socket
+from pathlib import Path
+from tempfile import TemporaryDirectory
 import threading
 import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from uif.handoff_store import Hold, digest
+from uif.handoff_store import Hold, digest, wire
 from uif.stokowski_foo_admission_publication_transport import ControlProcessIdentity
 from uif.stokowski_foo_held_loop import HeldNativeLoop
 
@@ -41,7 +43,17 @@ class HeldLoopTests(unittest.TestCase):
             session_id=failed.session_id, error=failed.error, **self.pins)
         failed._uif_retained_failed, failed._uif_retained_recipient = saved, True
         settled = RunAttempt(issue_id='00000000-0000-4000-8000-000000000001',
-            issue_identifier='UIF-1', status='settling')
+            issue_identifier='UIF-1', status='settling', session_id='attempt-one', state_name='investigate')
+        self.workspace = Path(self.enterContext(TemporaryDirectory()))
+        self.directory = self.workspace / settled.issue_identifier
+        self.directory.mkdir(mode=0o700)
+        (self.directory / '.stokowski').mkdir(mode=0o700)
+        self.file = self.directory / '.stokowski/settlement.json'
+        settled.settlement_record = dict(issue_id=settled.issue_id, identifier=settled.issue_identifier,
+            state=settled.state_name, session_id=settled.session_id, attempt=settled.attempt,
+            phase='report-unknown', result_text='original result')
+        self.file.write_bytes(wire(settled.settlement_record))
+        self.file.chmod(0o600)
         retry = RetryEntry(issue_id='5d77dd5b-3953-471f-aecc-a0ba78deeef1',
             identifier='UIF-3', attempt=2, error='paused')
         uif = SimpleNamespace(project_name='UIF', pool=manager.pool, _running=True,
@@ -50,6 +62,7 @@ class HeldLoopTests(unittest.TestCase):
             retry_attempts={retry.issue_id: retry}, _retained_startup_failed_ids=frozenset({self.issue}),
             _retained_startup_retry_ids=frozenset({retry.issue_id}),
             get_state_snapshot=lambda: {'counts': {'tracked_tasks': 0}})
+        uif.cfg = SimpleNamespace(workspace=SimpleNamespace(resolved_root=lambda: self.workspace))
         other = SimpleNamespace(project_name='Other', pool=manager.pool, _tasks={}, _slot_held=set(),
             running={}, claimed=set(), get_state_snapshot=lambda: {'counts': {'tracked_tasks': 0}})
         manager.orchestrators = {'UIF': uif, 'Other': other}
@@ -124,13 +137,28 @@ class HeldLoopTests(unittest.TestCase):
         replacement = RunAttempt(issue_id=prior.issue_id, issue_identifier=prior.issue_identifier,
             attempt=prior.attempt, state_name=prior.state_name, status='settling',
             session_id=prior.session_id, error=prior.error)
+        replacement.settlement_record = dict(prior.settlement_record)
         self.uif.running[prior.issue_id] = replacement
         after, replacement_objects = self.bridge._settled_rows(self.manager)
         self.assertEqual(digest(list(before)), digest(list(after)))
         self.assertNotEqual(objects, replacement_objects)
-        replacement.state_name = 'changed'
+        replacement.settlement_record['result_text'] = 'changed'
+        with self.assertRaisesRegex(Hold, 'settlement_original'):
+            self.bridge._settled_rows(self.manager)
+        self.file.write_bytes(wire(replacement.settlement_record))
         changed, _ = self.bridge._settled_rows(self.manager)
         self.assertNotEqual(digest(list(after)), digest(list(changed)))
+
+    def test_rewritten_bytes_or_workspace_replacement_changes_the_digest(self):
+        before, _ = self.bridge._settled_rows(self.manager)
+        self.file.write_bytes(self.file.read_bytes() + b'\n')
+        changed, _ = self.bridge._settled_rows(self.manager)
+        self.assertNotEqual(before[0]['settlement_sha256'], changed[0]['settlement_sha256'])
+        prior = self.directory.rename(self.workspace / 'prior')
+        self.directory.mkdir(mode=0o700)
+        (prior / '.stokowski').rename(self.directory / '.stokowski')
+        moved, _ = self.bridge._settled_rows(self.manager)
+        self.assertNotEqual(changed[0]['workspace_sha256'], moved[0]['workspace_sha256'])
 
     def test_duplicate_settlement_identifier_refuses(self):
         duplicate = RunAttempt(issue_id='00000000-0000-4000-8000-000000000002',
