@@ -29,6 +29,19 @@ class FooNormalOwnerConfigurationTest(TestCase):
         with patch(MODULE + ".protected_record", return_value=self.record):
             self.config = read_foo_normal_owner_configuration(self.path, digest(self.record))
 
+    def test_coupled_barrier_requires_pinned_version_and_dedicated_directory(self):
+        gate = dict(directory='/protected/writers', device=3, inode=4, operation_sha256='c'*64)
+        row = dict(self.record, schema='uif.foo-normal-owner-configuration/2', writer_barrier=gate)
+        with patch(MODULE + ".protected_record", return_value=row):
+            config = read_foo_normal_owner_configuration(self.path, digest(row))
+            self.assertEqual(config.writer_barrier.installation_sha256, self.config.installation_sha256)
+            self.assertEqual(config.writer_barrier.directory, Path(gate['directory']))
+        for bad in (dict(row, schema=self.record['schema']), dict(row, writer_barrier=None),
+                    dict(row, writer_barrier=dict(gate, directory=self.record['workspace_root'])),
+                    dict(self.record, schema=row['schema'])):
+            with patch(MODULE + ".protected_record", return_value=bad), self.assertRaises(Hold):
+                read_foo_normal_owner_configuration(self.path, digest(bad))
+
     def test_requires_exact_pin_and_separate_roots(self):
         with patch(MODULE + ".protected_record", return_value=self.record):
             with self.assertRaisesRegex(Hold, "configuration_pin"):
@@ -114,6 +127,7 @@ class FooNormalPublisherActivationTest(IsolatedAsyncioTestCase):
               patch(MODULE + '.socket.socket') as inherit,
               patch(MODULE + '.asyncio.get_running_loop', return_value=loop),
               patch(MODULE + '.serve_foo_admission_publisher', new_callable=AsyncMock) as serve):
+            read.return_value.writer_barrier = None
             inherit.return_value.__enter__.return_value = listener
             await run_foo_configured_admission_publisher(configuration_path=Path('/protected/config.json'),
                                                          configuration_sha256='f'*64, observe_source=source)

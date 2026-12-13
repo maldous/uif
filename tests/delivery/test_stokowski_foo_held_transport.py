@@ -27,7 +27,8 @@ class HeldTransportTests(TestCase):
         self.state.role = 2
         self.locked = True
         self.documents = {self.selection: {'release':'current'}}
-        self.row = dict(schema='uif.foo-held-readers/1', native_uid=1000, native_socket=str(root/'native'),
+        self.row = dict(schema='uif.foo-held-readers/2', native_uid=1000, native_socket=str(root/'native'),
+            writer_directory=str(root/'writers'), writer_device=1, writer_inode=2,
             probe_socket=str(root/'probe'), probe_unit=self.units[1], installer_unit=self.units[2],
             accounting_path=str(root/'accounting'), destination=dict(repository='maldous/uif',
             unit=self.units[0], selection_path=str(self.selection), entry_path=str(root/'entry'),

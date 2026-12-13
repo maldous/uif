@@ -119,6 +119,9 @@ def main():
         resolve_writer = bind_foo_custody_writer_proof(configuration=config,
             launcher_profile=Path(profile["writer_launcher_profile"]),
             launcher_sha256=profile["writer_launcher_profile_sha256"])
+    if config.writer_barrier is not None:
+        from uif.stokowski_foo_writer_barrier import enroll_writer
+        enroll_writer(config.writer_barrier)
     asyncio.run(run_ordinary_custody_site(custody_endpoint=OwnerEndpoint(Path(profile["socket"]),0),
         native_uid=config.native_workspace_endpoint.uid, native_gid=profile["native_gid"],
         native_endpoint=config.native_workspace_endpoint, release_sha256=config.release_sha256,

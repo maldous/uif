@@ -106,6 +106,7 @@ def bind_foo_held_installer(*, intent, expected_projects, operation_directory,
         require(read_activity is None, 'foo_held_installer_activity_binding')
         read_activity = bind_measured_held_activity(intent=intent, startup_owners=startup_owners,
                                                     bindings=activity_bindings)
+    barrier = activity_bindings[0].barrier if startup_owners is not None else None
     state = bind_foo_held_state_readback(
         read_activity=read_activity, read_authority=authority,
         read_journal_inventory=read_journal_inventory,
@@ -115,6 +116,7 @@ def bind_foo_held_installer(*, intent, expected_projects, operation_directory,
     require(type(original) is dict and original.get('operation') == operation_directory.name
             and original.get('manifest') == manifest
             and original.get('held_intent_sha256') == digest(asdict(intent))
+            and (barrier is None or original.get('writer_barrier_sha256') == barrier.pin)
             and sha256(operation_directory.name.encode()).hexdigest() == intent.operation_sha256,
             'foo_held_installer_operation')
 
@@ -142,6 +144,7 @@ def bind_foo_held_installer(*, intent, expected_projects, operation_directory,
                     accounting_epoch=pinned_sha(epoch), accounting_baseline=pinned_sha(baseline))
         if held_capture is not None:
             value['capture_sha256'] = capture_pin()
+            value['writer_barrier_sha256'] = barrier.pin
         return value
 
     def entry(fd, direction):
@@ -179,6 +182,8 @@ def bind_foo_held_installer(*, intent, expected_projects, operation_directory,
         require((prior is not None) == (rollback or entered)
                 and (replacement is not None) == (rollback and entered),
                 'foo_held_installer_replay' if not entered else 'foo_held_installer_original')
+        if barrier is not None and (entered or rollback):
+            require(barrier.sealed(intent, manifest), 'foo_held_installer_missing_seal')
         successor = rollback != entered
         release = (intent.successor_release_sha256 if successor else
                    intent.inverse_release if rollback else intent.predecessor_release_sha256)
@@ -224,8 +229,17 @@ def bind_foo_held_installer(*, intent, expected_projects, operation_directory,
                         and current.accounting_baseline == previous.accounting_baseline,
                         'foo_held_installer_coverage_changed')
 
-            with quiesce_effects(intent, previous) as fenced:
-                require(callable(fenced) and fenced() is True, 'foo_held_installer_exclusion')
+            with quiesce_effects(intent, previous) as remote_exclusion:
+                require(callable(remote_exclusion) and remote_exclusion() is True, 'foo_held_installer_exclusion')
+                if barrier is not None and not rollback:
+                    excluded()
+                    barrier.seal(intent, manifest, lambda: verify_installer_exclusion() is True
+                                 and remote_exclusion() is True)
+
+                def fenced():
+                    return remote_exclusion() is True and (barrier is None or barrier.sealed(intent, manifest))
+
+                require(fenced() is True, 'foo_held_installer_exclusion')
                 _publish_private_original(fd, 'held-' + direction + '.json', wire(record),
                                           prefix='.held-', before_publish=final_check)
                 require(entry(fd, direction) == record and fenced() is True, 'foo_held_installer_intent')

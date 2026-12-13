@@ -13,7 +13,7 @@ class HeldCutoverTests(TestCase):
         self.projects = ('ANQR', 'CIX', 'Cloud', 'OffMenu', 'UIF', 'cq')
         self.reservation = HeldReservation('1'*64, '2'*64, '3'*64, '4'*64)
         self.previous = HeldReadback('5'*64, '6'*64, 'prior', 1000, self.projects, 0, 0,
-                                     (self.reservation,))
+                                     (self.reservation,), 'a'*64, 'b'*64, 0, 0)
         self.next = replace(self.previous, release_sha256='7'*64, invocation='successor')
         self.restored = replace(self.previous, invocation='restored')
         self.intent = HeldCutoverIntent(self.previous.installation_sha256, self.previous.release_sha256,
@@ -24,6 +24,12 @@ class HeldCutoverTests(TestCase):
             expected_projects=self.projects, read_enrolled_state=lambda: self.current,
             observe_installer_original=lambda operation, task: self.receipts.get((operation, task)),
             verify_installer_exclusion=lambda: self.excluded, clock=lambda: self.now)
+
+    def test_custody_without_measured_coverage_is_not_inactivity(self):
+        self.current = replace(self.previous, accounting_epoch=None, accounting_baseline=None,
+                               epoch_model_calls=None, epoch_live_effects=None)
+        with self.assertRaisesRegex(Hold, 'foo_held_cutover_custody'):
+            self.before(self.intent)
 
     def retain(self, phase, invocation, **change):
         self.receipts[(self.intent.operation_sha256, phase)] = dict(

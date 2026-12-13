@@ -11,6 +11,7 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
 from uif.effect_authority import SourcePin, pinned_sha
+from uif.stokowski_foo_writer_barrier import enroll_writer, guard_send
 from uif.handoff_store import Hold, digest, require, wire
 from uif.stokowski_cloudflare.ordinary_native_evidence_transport import bind_native_publisher_source_client
 from uif.stokowski_cloudflare.ordinary_owner_transport import _read_deadline
@@ -50,6 +51,10 @@ def bind_first_standing_source(*, config, source_root, approval_root, journal_ro
     selected = source_root / 'UIF.json'
 
     def bootstrap(selection, verify_selection):
+        with guard_send():
+            return guarded_bootstrap(selection, verify_selection)
+
+    def guarded_bootstrap(selection, verify_selection):
         require(type(selection) is Selection and selection.installation == config.installation_sha256
                 and selection.project == 'UIF', 'foo_first_source_selection')
         try:
@@ -241,8 +246,9 @@ def bind_service(config, profile, pin, *, metadata=None, retirement=None):
         observe_release=observe_release, observe_source=source)
 
     async def prepare_and_refresh(witness):
-        await prepare(witness)
-        return await refresh(witness)
+        with guard_send():
+            await prepare(witness)
+            return await refresh(witness)
 
     receive = bind_foo_normal_source_owner(installation_sha256=config.installation_sha256,
         release_sha256=config.release_sha256,repository=authority.repository,
@@ -423,6 +429,8 @@ def main():
         print(json.dumps({"status":"source-owner-configured","effects":False}))
         return
     require(os.getresuid()==(0,0,0) and owner().pid==os.getpid(), "foo_source_service_owner")
+    if config.writer_barrier is not None:
+        enroll_writer(config.writer_barrier)
     if args.process_listener:
         from uif.stokowski_foo_process_listener import owner_listener, OwnerEndpoint
         listener = owner_listener(OwnerEndpoint(endpoint, 0), profile["native_gid"])
@@ -470,7 +478,8 @@ def main():
                 "foo_source_service_inherited_socket")
         if maintenance is not None:
             try:
-                print(json.dumps(maintenance(), sort_keys=True), flush=True)
+                with guard_send():
+                    print(json.dumps(maintenance(), sort_keys=True), flush=True)
             except (Hold, OSError, ValueError, KeyError, TypeError, TimeoutError) as error:
                 # An optional maintenance original cannot disable the normal owner.
                 print(json.dumps({"status": "source-maintenance-held",

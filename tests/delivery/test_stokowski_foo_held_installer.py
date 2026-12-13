@@ -390,10 +390,14 @@ class HeldInstallerTests(TestCase):
         def select(path):
             return record if path == owners.checkpoint_path else {'release': self.current.release_sha256}
 
+        from test_stokowski_foo_writer_barrier import owner_directory
+        gate = owner_directory(self, self.root/'writers', self.intent)
+
         def direction(release):
             # Substitute only the wire exchange. The installer must still
             # choose the correct one of the three measured readers.
             reader = object.__new__(ports.HeldReadBinding)
+            reader.barrier = gate
             reader.row = dict(operation_sha256=self.intent.operation_sha256,
                 installation_sha256=self.intent.installation_sha256,
                 selection_sha256=digest({'release': release}), release_sha256=release)
@@ -417,6 +421,9 @@ class HeldInstallerTests(TestCase):
             self.bind(**binding, activity_bindings=readers)
         binding.update(read_activity=None, activity_bindings=readers)
         with patch('uif.stokowski_foo_held_startup.protected_record', return_value=record):
+            with self.assertRaisesRegex(Hold, 'installer_operation'):
+                self.bind(**binding)
+            self.original['writer_barrier_sha256'] = gate.pin
             with self.assertRaisesRegex(Hold, 'installer_startup_owners'):
                 self.bind(**(binding | dict(held_capture=replace(binding['held_capture'],
                     operation_directory=self.root/'unrelated'))))
@@ -441,6 +448,8 @@ class HeldInstallerTests(TestCase):
                 self.bind(**binding).reconcile_apply()
             self.current = replace(self.current, settlements_sha256=digest([]))
             self.bind(**binding).reconcile_apply()
+            with self.assertRaisesRegex(Hold, 'writer_sealed'), gate.sending():
+                self.fail()
             self.lost = True
             with self.assertRaises(TimeoutError):
                 self.bind(**binding).rollback()

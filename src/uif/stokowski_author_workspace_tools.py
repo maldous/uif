@@ -102,7 +102,8 @@ class _WorkspaceTools:
         await self._assert_current()
         published = False
         try:
-            with self._parent(path) as (parent, leaf):
+            from .stokowski_foo_writer_barrier import guard_send
+            with guard_send(), self._parent(path) as (parent, leaf):
                 raw, _, before = self._read(parent, leaf)
                 offset = raw.find(old_raw)
                 if (sha256(raw).hexdigest() != expected_sha256 or offset < 0

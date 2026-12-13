@@ -44,6 +44,7 @@ class ProbeServiceCallbacks:
     observe_canonical: Callable
     observe_current_claim: Callable
     held_read: Callable | None = None
+    writer_barrier: object | None = None
 
 
 @dataclass(frozen=True)
@@ -244,7 +245,10 @@ def bind_foo_probe_service(*, profile_path, profile_sha256, callbacks, check_onl
         require(_ACTIVE.get() is None, "foo_probe_service_busy")
         token = _ACTIVE.set(locator)
         try:
-            return publish(locator)
+            if callbacks.writer_barrier is None:
+                return publish(locator)
+            with callbacks.writer_barrier.sending():
+                return publish(locator)
         finally:
             _ACTIVE.reset(token)
 

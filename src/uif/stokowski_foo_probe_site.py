@@ -177,10 +177,12 @@ def bind_probe_site(profile_path, profile_sha256, enrollment_path, *, held_bindi
                 and attest(proof).claim(proof) == proof.claim)
         return observer(destination)
 
+    require((held_binding is None) == (config.writer_barrier is None), 'foo_held_probe_barrier')
     held_read = None
     if held_binding is not None:
         from .stokowski_foo_held_transport import HeldReadBinding, bind_held_probe_read
         require(type(held_binding) is HeldReadBinding and held_binding.destination == destination
+                and held_binding.barrier == config.writer_barrier
                 and held_binding.row['installation_sha256'] == config.installation_sha256
                 and held_binding.units == (destination.unit, profile['owner_unit'], trigger['installer_unit'])
                 and held_binding.uids[0] == active.uid
@@ -191,4 +193,5 @@ def bind_probe_site(profile_path, profile_sha256, enrollment_path, *, held_bindi
         held_read = bind_held_probe_read(held_binding)
     return ProbeServiceCallbacks(pin, authority, status, installed, native_listener(active, destination.unit),
         trace, lambda proof, op: attest(proof, op).canonical(proof, op),
-        lambda proof: attest(proof).claim(proof), held_read=held_read)
+        lambda proof: attest(proof).claim(proof), held_read=held_read,
+        writer_barrier=held_binding.barrier if held_binding is not None else None)

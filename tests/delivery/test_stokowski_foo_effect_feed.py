@@ -12,7 +12,7 @@ from unittest.mock import Mock, patch
 
 from uif.handoff_store import Hold, digest
 from uif import stokowski_foo_effect_feed as feed
-from uif.stokowski_foo_accounting_owner import FooAccountingOwner, COVERAGE, COUNTERS, INGEST, SNAPSHOT
+from uif.stokowski_foo_accounting_owner import FooAccountingOwner, COVERAGE, COUNTERS, INGEST, SNAPSHOT, _startup_sha256
 from uif.stokowski_foo_admission_publication_transport import ControlProcessIdentity as Identity
 from uif.stokowski_foo_independent_observers import bind_foo_accounted_read_trace
 from uif.stokowski_foo_production_readbacks import FooSelectedDestination
@@ -99,6 +99,12 @@ class EffectEvents(unittest.TestCase):
         self.assertEqual((pending['pending_live_effects'], active['pending_model_calls']), (1, 1))
         self.assertEqual([final[k] for k in feed.COUNTERS], [1, 1, 0, 0])
 
+    def test_first_watermark_carries_raw_startup_frame_identity_digest(self):
+        packet = self.sample()
+        frame = feed._FRAME.pack(b'S', 1, self.reader.start)
+        expected = feed.sha256(frame + feed.wire(dict(subject='native', selected=asdict(self.selected)))).hexdigest()
+        self.assertEqual(packet['startup_sha256'], expected)
+
     def test_gap_poison_and_identity_change(self):
         self.stream.sequence += 1
         with self.assertRaisesRegex(Hold, 'gap'):
@@ -170,14 +176,18 @@ class EffectEvents(unittest.TestCase):
         owner = FooAccountingOwner(**{role: lambda r=role: roles[r] for role in roles},
                                    probe_uid=uid, feed_uid=uid, check_enrollment=lambda: None)
 
+        start = 10
+
         def packet(subject, identity=None):
             return dict(schema=INGEST, subject=subject, sequence=1, coverage=list(COVERAGE),
-                        selected=asdict(identity or roles[subject]), coverage_start_ns=10,
-                        from_ns=10, through_ns=30, lost_events=0, **dict.fromkeys(COUNTERS, 0))
+                        selected=asdict(identity or roles[subject]), coverage_start_ns=start,
+                        from_ns=start, through_ns=start+20,
+                        startup_sha256=_startup_sha256(subject, identity or roles[subject], start),
+                        lost_events=0, **dict.fromkeys(COUNTERS, 0))
 
         def snapshot(phase, nonce):
             return owner.snapshot(dict(schema=SNAPSHOT, phase=phase, nonce=nonce,
-                continuation_sha256='1'*64, deployment_sha256='2'*64, through_ns=20,
+                continuation_sha256='1'*64, deployment_sha256='2'*64, through_ns=start+10,
                 selected=asdict(roles['native']), probe_pid=roles['probe'].pid),
                 (roles['probe'].pid, uid))
 
@@ -185,6 +195,7 @@ class EffectEvents(unittest.TestCase):
             owner.ingest(packet(subject), (roles['feed'].pid, uid))
         before = snapshot('before', '0'*32)
         old = dict(roles)
+        start = 40
         roles.update(native=Identity(pid+5, 'e'*32), probe=Identity(pid+6, 'f'*32),
                      feed=Identity(pid+7, '1'*32))
         with self.assertRaisesRegex(Hold, 'accounting_missing_coverage'):
@@ -205,7 +216,7 @@ class EffectEvents(unittest.TestCase):
         self.assertEqual(after['epoch'], current['epoch'])
         self.assertEqual(after['selected'], asdict(roles['native']))
         self.assertEqual(after['request_sha256'], digest(dict(schema=SNAPSHOT, phase='after', nonce='4'*32,
-                         continuation_sha256='1'*64, deployment_sha256='2'*64, through_ns=20,
+                         continuation_sha256='1'*64, deployment_sha256='2'*64, through_ns=start+10,
                          selected=asdict(roles['native']), probe_pid=roles['probe'].pid)))
 
     def test_real_independent_peer_streams(self):

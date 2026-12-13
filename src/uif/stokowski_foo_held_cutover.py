@@ -181,6 +181,8 @@ def bind_foo_held_cutover(*, expected_projects, read_enrolled_state, observe_ins
                 and 0 <= now - row.observed_at <= max_age
                 and row.paused_projects == expected_projects
                 and row.active_workers == row.active_writes == 0
+                and row.accounting_epoch is not None and row.accounting_baseline is not None
+                and row.epoch_model_calls is not None and row.epoch_live_effects is not None
                 and bool(row.reservations) and custody_sha256(row) == intent.custody_sha256,
                 'foo_held_cutover_custody')
         require(verify_installer_exclusion() is True, 'foo_held_cutover_exclusion')

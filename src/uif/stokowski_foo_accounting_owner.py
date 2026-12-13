@@ -5,6 +5,7 @@ failures, and publish a barrier only after draining their lossless observations.
 A barrier is affirmative evidence, never inferred from silence or elapsed time.
 """
 from dataclasses import asdict
+from hashlib import sha256
 import logging
 import os
 import re
@@ -21,10 +22,19 @@ from .stokowski_cloudflare.ordinary_owner_transport import _read_deadline
 from .stokowski_cloudflare.remote_authority import protected_record
 from .stokowski_foo_admission_publication_transport import ControlProcessIdentity, bind_control_systemd_identity
 
-SNAPSHOT = 'uif.foo-effect-accounting-snapshot/1'
-INGEST = 'uif.foo-effect-accounting-observation/1'
+SNAPSHOT = 'uif.foo-effect-accounting-snapshot/2'
+INGEST = 'uif.foo-effect-accounting-observation/2'
 COVERAGE = ['model-admission', 'external-effect-attempt']
 COUNTERS = ('model_calls', 'live_effects', 'pending_model_calls', 'pending_live_effects')
+_STARTUP = struct.Struct('!cQQ')
+
+
+def _startup_sha256(subject, selected, started):
+    require(subject in ('native', 'probe') and type(started) is int and started >= 0,
+            'accounting_startup_frame')
+    return sha256(_STARTUP.pack(b'S', 1, started) + wire({
+        'subject': subject, 'selected': asdict(selected),
+    })).hexdigest()
 
 
 def bind_accounting_identity_batch(units):
@@ -102,7 +112,7 @@ class FooAccountingOwner:
             require(peer == (feed.pid, self.feed_uid), 'accounting_feed_peer')
             require(type(packet) is dict and set(packet) == {'schema', 'subject', 'selected',
                     'sequence', 'coverage', 'coverage_start_ns', 'from_ns', 'through_ns',
-                    'lost_events', *COUNTERS} and packet['schema'] == INGEST
+                    'startup_sha256', 'lost_events', *COUNTERS} and packet['schema'] == INGEST
                     and packet['subject'] in ('native', 'probe') and packet['coverage'] == COVERAGE,
                     'accounting_feed_shape')
             subject = native if packet['subject'] == 'native' else probe
@@ -111,6 +121,9 @@ class FooAccountingOwner:
             require(all(type(packet[k]) is int and packet[k] >= 0 for k in numbers)
                     and packet['coverage_start_ns'] <= packet['from_ns'] <= packet['through_ns'] <= monotonic_ns(),
                     'accounting_feed_numbers')
+            require(packet['startup_sha256'] == _startup_sha256(packet['subject'], subject,
+                                                                 packet['coverage_start_ns']),
+                    'accounting_startup_frame')
             # A changed feed has no continuity with its predecessor, even if
             # Native and Probe keep their identities. Keep the preceding
             # qualified epoch until both replacement streams authenticate
@@ -125,12 +138,18 @@ class FooAccountingOwner:
                 self.pending_generation, self.pending_rows = None, {}
                 old = self.rows.get(packet['subject'])
             if old is None:
+                # A replacement Feed cannot replay the old sequence-one frame
+                # even if a reporter's process identity did not change.
+                prior = self.rows.get(packet['subject'])
+                require(prior is None or packet['coverage_start_ns'] > prior['through_ns'],
+                        'accounting_startup_replayed')
                 require(packet['sequence'] == 1 and packet['from_ns'] == packet['coverage_start_ns'],
                         'accounting_feed_initial')
             else:
                 require(old['selected'] == packet['selected'] and old['_feed'] == asdict(feed)
                         and packet['sequence'] == old['sequence'] + 1
                         and packet['coverage_start_ns'] == old['coverage_start_ns']
+                        and packet['startup_sha256'] == old['startup_sha256']
                         and packet['from_ns'] == old['through_ns']
                         and all(packet[k] >= old[k] for k in ('model_calls', 'live_effects', 'lost_events')),
                         'accounting_feed_discontinuity')
@@ -174,6 +193,9 @@ class FooAccountingOwner:
                         and row['coverage_start_ns'] <= request['through_ns'] <= row['through_ns']
                         and row['lost_events'] == row['pending_model_calls']
                         == row['pending_live_effects'] == 0, 'accounting_incomplete_coverage')
+            require(rows[0]['startup_sha256'] != rows[1]['startup_sha256']
+                    and native.invocation != probe.invocation,
+                    'accounting_startup_pair')
             key = request['nonce']
             binding = (request['continuation_sha256'], request['deployment_sha256'], identities)
             if request['phase'] == 'before':
@@ -184,8 +206,10 @@ class FooAccountingOwner:
             require(self._identities() == identities, 'accounting_identity_changed')
             self.sequence += 1
             result = dict(schema=SNAPSHOT, request_sha256=digest(request), owner=asdict(owner),
-                          selected=asdict(native), probe_pid=probe.pid, coverage=list(COVERAGE),
+                          selected=asdict(native), probe=asdict(probe), probe_pid=probe.pid, coverage=list(COVERAGE),
                           epoch=self.epoch, sequence=self.sequence,
+                          native_startup_sha256=rows[0]['startup_sha256'],
+                          probe_startup_sha256=rows[1]['startup_sha256'],
                           coverage_start_ns=max(r['coverage_start_ns'] for r in rows),
                           covered_through_ns=min(r['through_ns'] for r in rows), lost_events=0,
                           **{k: sum(r[k] for r in rows) for k in COUNTERS})

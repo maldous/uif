@@ -16,6 +16,7 @@ from .effect_authority import pinned_sha
 from .handoff_store import decode, digest, require, wire
 from .stokowski_cloudflare.ordinary_owner_transport import OwnerEndpoint, _peer_equals, _read_deadline
 from .stokowski_cloudflare.remote_authority import protected_record
+from .stokowski_foo_accounting_owner import SNAPSHOT
 from .stokowski_foo_admission_publication_transport import ControlProcessIdentity, bind_control_systemd_identity
 from .stokowski_foo_independent_health import BoundedReadTrace
 from .stokowski_foo_independent_probe import InstalledSourceObservation
@@ -127,7 +128,7 @@ def bind_foo_accounted_read_trace(*, enrollment_path, enrollment_sha256, destina
         nonce = secrets.token_hex(16)
 
         def snapshot(phase, barrier):
-            request = {'schema': 'uif.foo-effect-accounting-snapshot/1', 'nonce': nonce, 'phase': phase,
+            request = {'schema': SNAPSHOT, 'nonce': nonce, 'phase': phase,
                 'continuation_sha256': continuation, 'deployment_sha256': deployment,
                 'selected': asdict(target[0]), 'probe_pid': os.getpid(), 'through_ns': barrier}
             require(witness() == owner and protected_record(enrollment_path) == row,
@@ -141,19 +142,26 @@ def bind_foo_accounted_read_trace(*, enrollment_path, enrollment_sha256, destina
                 raw = _read_deadline(connection, 5, limit=8192)
             observed_at = monotonic_ns()
             value = decode(raw, limit=8192)
-            require(type(value) is dict and set(value) == {'schema', 'request_sha256', 'owner', 'selected', 'probe_pid',
+            require(type(value) is dict and set(value) == {'schema', 'request_sha256', 'owner', 'selected', 'probe', 'probe_pid',
                     'coverage', 'epoch', 'sequence', 'coverage_start_ns', 'covered_through_ns',
+                    'native_startup_sha256', 'probe_startup_sha256',
                     'lost_events', 'model_calls', 'live_effects', 'pending_model_calls', 'pending_live_effects'}
                     and raw == wire(value) and value['schema'] == request['schema']
                     and value['request_sha256'] == digest(request) and value['owner'] == asdict(owner)
+                    and type(value['probe']) is dict and set(value['probe']) == {'pid', 'invocation'}
+                    and ControlProcessIdentity(**value['probe']).pid == os.getpid()
+                    and ControlProcessIdentity(**value['probe']).invocation != target[0].invocation
                     and value['probe_pid'] == os.getpid() and value['selected'] == asdict(target[0]) and value['coverage'] == row['coverage'],
                     'foo_accounting_snapshot')
             pinned_sha(value['epoch'])
+            pinned_sha(value['native_startup_sha256'])
+            pinned_sha(value['probe_startup_sha256'])
             numbers = ('sequence', 'coverage_start_ns', 'covered_through_ns', 'lost_events', 'model_calls',
                        'live_effects', 'pending_model_calls', 'pending_live_effects')
             require(all(type(value[k]) is int and value[k] >= 0 for k in numbers)
                     and value['coverage_start_ns'] <= barrier <= value['covered_through_ns'] <= observed_at
                     and value['lost_events'] == value['pending_model_calls'] == value['pending_live_effects'] == 0
+                    and value['native_startup_sha256'] != value['probe_startup_sha256']
                     and witness() == owner, 'foo_accounting_coverage')
             return value
 
@@ -166,6 +174,9 @@ def bind_foo_accounted_read_trace(*, enrollment_path, enrollment_sha256, destina
                 and protected_record(enrollment_path) == row
                 and after['epoch'] == before['epoch']
                 and after['coverage_start_ns'] == before['coverage_start_ns']
+                and after['probe'] == before['probe']
+                and after['native_startup_sha256'] == before['native_startup_sha256']
+                and after['probe_startup_sha256'] == before['probe_startup_sha256']
                 and after['sequence'] > before['sequence']
                 and after['covered_through_ns'] >= before['covered_through_ns']
                 and after['model_calls'] == before['model_calls']
@@ -181,7 +192,8 @@ def bind_foo_accounted_read_trace(*, enrollment_path, enrollment_sha256, destina
             # brackets. A write between two individually clean reads counts.
             baseline = digest({key: after[key] for key in (
                 'owner', 'selected', 'probe_pid', 'epoch', 'coverage_start_ns',
-                'model_calls', 'live_effects')})
+                'probe',
+                'native_startup_sha256', 'probe_startup_sha256', 'model_calls', 'live_effects')})
             return result, after['epoch'], baseline, after['model_calls'], after['live_effects']
         return result
     return trace

@@ -9,6 +9,7 @@ feed may open a new interval, with no continuity across the gap.
 from contextlib import contextmanager
 from dataclasses import asdict
 from functools import wraps
+from hashlib import sha256
 import os
 import socket
 import struct
@@ -145,6 +146,13 @@ class EventStream:
 @contextmanager
 def observe_attempt(model=False):
     """Count a whole admitted operation, including exceptions and cancellation."""
+    from .stokowski_foo_writer_barrier import guard_send
+    with guard_send(), _count_attempt(model):
+        yield
+
+
+@contextmanager
+def _count_attempt(model):
     stream = _stream
     if stream is None:
         yield
@@ -203,6 +211,7 @@ class EventReader:
         _peer_equals(connection, uid, self.selected.pid)
         self.connection = connection
         self.frame = self.sequence = self.through = self.start = self.time = 0
+        self.startup_sha256 = None
         self.totals = dict.fromkeys(COUNTERS, 0)
         self.invalid = False
 
@@ -218,12 +227,16 @@ class EventReader:
             self.time, self.frame = when, index
             if code == b"S":
                 self.start = self.through = when
+                self.startup_sha256 = sha256(raw + wire({"subject": self.subject,
+                    "selected": asdict(self.selected)})).hexdigest()
             elif code == b"T":
                 require(self.identity() == self.selected, "effect_reader_restarted")
+                require(self.startup_sha256 is not None, "effect_reader_startup")
                 self.sequence += 1
                 packet = dict(schema=INGEST, subject=self.subject, selected=asdict(self.selected),
                     coverage=list(COVERAGE), coverage_start_ns=self.start, from_ns=self.through,
-                    through_ns=when, sequence=self.sequence, lost_events=0, **self.totals)
+                    through_ns=when, sequence=self.sequence, startup_sha256=self.startup_sha256,
+                    lost_events=0, **self.totals)
                 self.through = when
                 self.invalid = False
                 return packet

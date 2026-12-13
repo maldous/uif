@@ -1,4 +1,5 @@
 from dataclasses import asdict
+import os
 from pathlib import Path
 import unittest
 from unittest.mock import Mock, patch
@@ -69,7 +70,7 @@ class ProductionObservers(unittest.TestCase):
         with self.assertRaisesRegex(Hold, 'attestation'):
             observe(self.destination)
 
-    def accounting_fixture(self, mutate=None):
+    def accounting_fixture(self, mutate=None, include_coverage=False):
         enrollment = dict(schema='uif.foo-effect-accounting-enrollment/1', unit='accounting.service',
             uid=103, socket='/fixture/accounting', destination_unit=self.destination.unit,
             coverage=['model-admission', 'external-effect-attempt'])
@@ -91,15 +92,18 @@ class ProductionObservers(unittest.TestCase):
             self.requests.append(request)
             after = request['phase'] == 'after'
             value = dict(schema=request['schema'], request_sha256=digest(request), owner=asdict(self.owner),
-                selected=asdict(self.selected), probe_pid=request['probe_pid'], coverage=enrollment['coverage'], epoch='6'*64,
+                selected=asdict(self.selected), probe=asdict(ControlProcessIdentity(request['probe_pid'], 'c'*32)),
+                probe_pid=request['probe_pid'], coverage=enrollment['coverage'], epoch='6'*64,
                 sequence=2 if after else 1, coverage_start_ns=1, covered_through_ns=request['through_ns'],
+                native_startup_sha256='a'*64, probe_startup_sha256='b'*64,
                 lost_events=0, model_calls=17, live_effects=23, pending_model_calls=0, pending_live_effects=0)
             if mutate:
                 mutate(value, after)
             return wire(value)
         self.enterContext(patch(M+'_read_deadline', side_effect=reply))
         trace = bind_foo_accounted_read_trace(enrollment_path=Path('/fixture/accounting.json'),
-            enrollment_sha256=digest(enrollment), destination=self.destination)
+            enrollment_sha256=digest(enrollment), destination=self.destination,
+            include_coverage=include_coverage)
         return trace
 
     def test_accounting_brackets_actual_reads_and_measures_nonzero_baseline(self):
@@ -113,9 +117,20 @@ class ProductionObservers(unittest.TestCase):
         self.assertEqual(self.requests[0]['nonce'], self.requests[1]['nonce'])
         self.assertEqual(self.peer.call_args.args[1:], (103, self.owner.pid))
 
+    def test_coverage_baseline_commits_paired_startup_digests(self):
+        trace = self.accounting_fixture(include_coverage=True)
+        _, epoch, baseline, calls, effects = trace(lambda: (self.selected, '7'*64), '8'*64, '9'*64)
+        self.assertEqual((calls, effects), (17, 23))
+        self.assertEqual(baseline, digest(dict(owner=asdict(self.owner), selected=asdict(self.selected),
+            probe_pid=os.getpid(), epoch=epoch, coverage_start_ns=1,
+            probe=asdict(ControlProcessIdentity(os.getpid(), 'c'*32)),
+            native_startup_sha256='a'*64, probe_startup_sha256='b'*64,
+            model_calls=17, live_effects=23)))
+
     def test_accounting_rejects_effects_resets_gaps_and_incomplete_coverage(self):
         for change in (dict(probe_pid=-1), dict(model_calls=18), dict(live_effects=24), dict(model_calls=16),
                        dict(epoch='0'*64), dict(sequence=1), dict(coverage_start_ns=2),
+                       dict(native_startup_sha256='b'*64),
                        dict(covered_through_ns=0), dict(lost_events=1), dict(pending_model_calls=1),
                        dict(pending_live_effects=1), dict(model_calls=False), dict(coverage=[])):
             with self.subTest(change=change):

@@ -196,10 +196,10 @@ Leave these arguments absent on a site without the protected enrollment.
 An operator cannot supply them through the command line or a request.
 
 The bindings independently read the same protected
-`uif.foo-held-readers/1` enrollment for the selected direction. It
+`uif.foo-held-readers/2` enrollment for the selected direction. It
 identifies the operation, installation, release and selection, participating
 units and sockets, Native UID, destination, Accounting enrollment,
-continuation and deployment. Each role must verify installer exclusion
+continuation, deployment and writer directory identity. Each role must verify installer exclusion
 locally. Native must also have its own custody reader for the actual
 failed issue. Neither input can be a constant success callback.
 
@@ -219,6 +219,49 @@ the capture with the protected original and rechecks the selector.
 These readers cannot acquire exclusion, start a reporter, or replace a
 running owner's code. If a required binding is absent before stopping,
 leave the existing operation and reservations in place.
+
+### Local writer exclusion and fresh Accounting evidence
+
+The normal owner configuration at version 2 pins the same dedicated
+root-owned directory, device, inode and operation as all three held reader
+enrollments. The protected installer original pins `writer_barrier_sha256`.
+Before a change, verify the enrollment and effective code of every participant,
+including separately launched writers. Legacy configuration has no such
+coverage. Do not mix protocol versions in a release.
+
+For enrolled paths, each local admission holds a shared descriptor lock
+through the send. Under the installer's existing exclusion and remote
+quiescence check, the installer takes the exclusive lock without waiting.
+A busy writer refuses the change. It durably publishes the exact one-way
+seal before its change marker and verifies the seal again on reconciliation
+and rollback. The seal survives process loss. A new operation ID cannot
+open it. Never delete it as a retry. The sealed installation is for paused
+verification only. A subsequent authorized return to service needs a
+reviewed way for the normal owners to admit work again. This code has
+no automatic unseal.
+
+A cooperative lock can exclude only participants that hold it. Neither
+the separate plan retirement lock nor the local seal proves that a
+previously accepted remote operation has finished. The independent
+`quiesce_effects` owner must still reconcile upstream outcomes and exclude
+all other senders, including asynchronous descendants. Failure to establish
+that boundary keeps the operation held.
+
+The version 2 Feed and Accounting protocols bind the initial sequence-one
+frame bytes to the selected subject and process. Accounting verifies each
+digest and rejects reuse of a prior covered interval. Probe brackets the
+Native read with the same two startup digests, process identities, epoch
+and counters. A new epoch never repairs a gap in an earlier stream.
+
+### Isolated failed holds under review
+
+The separate `stokowski_foo_isolated_hold` adapter exercises cold restoration
+of an occupied failed reservation when its Core retry number and error
+cannot be recovered. It preserves explicit unavailable tags and requires
+fresh direction-specific verification. The normal startup reader rejects
+these tags. No production launcher selects this adapter. An authenticated
+surviving owner and independently reviewed forward and inverse packages
+are still required. Do not substitute this adapter for a Native capture.
 
 ### Binding both directions to the same original
 

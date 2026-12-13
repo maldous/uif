@@ -22,6 +22,7 @@ from .stokowski_foo_held_activity import NativeHeldActivity, bind_foo_held_activ
 from .stokowski_foo_held_checkpoint import HeldNativeFailedCheckpoint
 from .stokowski_foo_held_cutover import HeldReadback
 from .stokowski_foo_held_loop import HeldNativeLoop
+from .stokowski_foo_writer_barrier import WriterBarrier
 from .stokowski_foo_independent_observers import bind_foo_accounted_read_trace
 from .stokowski_foo_install_notice import _peer
 from .stokowski_foo_production_readbacks import FooSelectedDestination
@@ -49,8 +50,9 @@ class HeldReadBinding:
         row = protected_record(self.path)
         require(type(row) is dict and digest(row) == self.pin and callable(self.verify)
                 and set(row) == {'schema', *_PINS, 'native_uid', 'native_socket', 'probe_socket',
-                                 'probe_unit', 'installer_unit', 'destination', 'accounting_path'}
-                and row['schema'] == 'uif.foo-held-readers/1'
+                                 'probe_unit', 'installer_unit', 'destination', 'accounting_path',
+                                 'writer_directory', 'writer_device', 'writer_inode'}
+                and row['schema'] == 'uif.foo-held-readers/2'
                 and type(row['native_uid']) is int and 0 < row['native_uid'] < 2**32-1,
                 'foo_held_transport_enrollment')
         for key in _PINS:
@@ -66,6 +68,8 @@ class HeldReadBinding:
         self.endpoints = tuple(_path(row[k]) for k in ('native_socket','probe_socket'))
         self.accounting = _path(row['accounting_path'])
         require(len(set(self.units)) == 3 and len(set(self.endpoints)) == 2, 'foo_held_transport_roles')
+        self.barrier = WriterBarrier(_path(row['writer_directory']), row['writer_device'],
+            row['writer_inode'], row['installation_sha256'], row['operation_sha256'])
         self.row = row
 
     def current(self, role):
@@ -147,7 +151,7 @@ class HeldNativePort:
 
     def check_roles(self, *, config, native_unit, probe_unit, installer_unit):
         b = self.binding
-        require(b.units == (native_unit, probe_unit, installer_unit)
+        require(b.barrier == config.writer_barrier and b.units == (native_unit, probe_unit, installer_unit)
                 and b.row['installation_sha256'] == config.installation_sha256
                 and b.endpoints[0] == config.native_workspace_endpoint.path
                 and b.uids[0] == config.native_workspace_endpoint.uid, 'foo_held_native_roles')
@@ -251,7 +255,8 @@ def bind_measured_held_activity(*, intent, startup_owners, bindings):
             and all(type(b) is HeldReadBinding and b.row['operation_sha256'] == intent.operation_sha256
                     and b.row['installation_sha256'] == intent.installation_sha256
                     and b.destination == bindings[0].destination and b.units == bindings[0].units
-                    and b.uids == bindings[0].uids for b in bindings)
+                    and b.uids == bindings[0].uids and type(b.barrier) is WriterBarrier
+                    and b.barrier == bindings[0].barrier for b in bindings)
             and {b.row['release_sha256'] for b in bindings} == {intent.predecessor_release_sha256,
                 intent.successor_release_sha256, intent.inverse_release}
             and len({b.row['selection_sha256'] for b in bindings}) == 3, 'foo_held_measured_directions')

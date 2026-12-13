@@ -51,6 +51,7 @@ class ApprovalImport(IsolatedAsyncioTestCase):
         directory_fields = ('workspace_root', 'plan_heads', 'plan_records', 'stage_policies',
                             'admission_leaves', 'publisher_journal')
         config = asdict(self.config) | {'schema': 'uif.foo-normal-owner-configuration/1'}
+        self.assertIsNone(config.pop('writer_barrier'))  # Version 1 has no writer enrollment.
         for key in directory_fields:
             config[key] = str(config[key])
         for key in ('publisher_endpoint', 'control_endpoint', 'native_workspace_endpoint'):

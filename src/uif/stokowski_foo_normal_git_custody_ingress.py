@@ -191,7 +191,9 @@ async def serve_normal_git_custody(*, listener, endpoint, stop, receive):
                         try:
                             connection.setblocking(True)
                             raw = await asyncio.to_thread(_read_deadline, connection, 15, limit=LIMIT)
-                            reply = await receive(connection, raw)
+                            from .stokowski_foo_writer_barrier import guard_send
+                            with guard_send():
+                                reply = await receive(connection, raw)
                             require(type(reply) is bytes and len(reply) <= LIMIT,
                                     "foo_git_custody_service_reply")
                             await asyncio.to_thread(connection.sendall, reply)
