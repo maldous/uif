@@ -123,6 +123,13 @@ move claims, or enable an installer. A dashboard snapshot alone does not
 authenticate the effect and recovery owners. Until the installed coupled
 owner supplies the live readbacks and preserves the durable holds in
 both directions, refuse switch; existing install paths are unchanged.
+The Authority readback can read its enrolled SQLite inventory in read-only
+mode with existing WAL custody and the installer lock held. It includes
+each unreleased claim's exact lease and generation record and refuses
+unresolved effects. The readback join requires identical fence lists
+from Authority and the independent journal owner, then re-reads both
+inventories between live activity observations. The installer must not
+substitute process status for authenticated effect-accounting coverage.
 
 The fixed Foo Control and Native site modules each expose
 `bind_stopped_author_owner` for their enrolled maintenance composition.

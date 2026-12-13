@@ -5,7 +5,7 @@ systemd, or authorize an installer. An installed owner must supply live
 authenticated readbacks and its existing exclusion lock.
 """
 
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from time import time
 
 from .effect_authority import pinned_sha
@@ -76,6 +76,43 @@ def custody_sha256(readback):
     require(type(readback) is HeldReadback, 'foo_held_cutover_readback')
     return digest({'projects': readback.paused_projects,
                    'reservations': [asdict(row) for row in readback.reservations]})
+
+
+def bind_foo_held_state_readback(*, read_activity, read_authority, read_journal_inventory,
+                                  verify_installer_exclusion):
+    """Join exact enrolled live observations; no dashboard-only fallback.
+
+    Activity returns the selected release and owner invocation, paused lanes
+    and authenticated worker/write counts. The journal observer supplies
+    sorted (fence, journals, replay fence) rows for every Authority hold.
+    Neither reader may declare a missing reservation an empty inventory.
+    """
+    ports = (read_activity, read_authority, read_journal_inventory, verify_installer_exclusion)
+    require(all(callable(port) for port in ports) and len({id(port) for port in ports}) == len(ports),
+            'foo_held_cutover_readers')
+
+    def observe():
+        require(verify_installer_exclusion() is True, 'foo_held_cutover_exclusion')
+        first = read_activity()
+        require(type(first) is HeldReadback and first.reservations == (), 'foo_held_cutover_activity')
+        claims = read_authority()
+        journals = read_journal_inventory()
+        require(type(claims) is tuple and bool(claims) and type(journals) is tuple
+                and all(type(row) is tuple and len(row) == 2 for row in claims)
+                and all(type(row) is tuple and len(row) == 3 for row in journals)
+                and tuple(row[0] for row in claims) == tuple(row[0] for row in journals),
+                'foo_held_cutover_inventory_join')
+        reservations = tuple(HeldReservation(fence, claim, journal, replay)
+            for (fence, claim), (_, journal, replay) in zip(claims, journals, strict=True))
+        require(read_authority() == claims and read_journal_inventory() == journals,
+                'foo_held_cutover_inventory_changed')
+        end = read_activity()
+        require(type(end) is HeldReadback and 0 <= end.observed_at - first.observed_at <= 5
+                and replace(end, observed_at=first.observed_at) == first
+                and verify_installer_exclusion() is True, 'foo_held_cutover_activity_changed')
+        return replace(first, reservations=reservations)
+
+    return observe
 
 
 def bind_foo_held_cutover(*, expected_projects, read_enrolled_state, observe_installer_original,

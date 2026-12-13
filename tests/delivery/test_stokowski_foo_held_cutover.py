@@ -3,7 +3,8 @@ from unittest import TestCase
 
 from uif.handoff_store import Hold, digest
 from uif.stokowski_foo_held_cutover import (
-    HeldCutoverIntent, HeldReadback, HeldReservation, bind_foo_held_cutover, custody_sha256,
+    HeldCutoverIntent, HeldReadback, HeldReservation, bind_foo_held_cutover,
+    bind_foo_held_state_readback, custody_sha256,
 )
 
 
@@ -28,6 +29,24 @@ class HeldCutoverTests(TestCase):
         self.receipts[(self.intent.operation_sha256, phase)] = dict(
             operation_sha256=self.intent.operation_sha256, phase=phase, invocation=invocation,
             intent_sha256=digest(asdict(self.intent))) | change
+
+    def test_join_requires_all_authority_holds_and_stable_independent_readbacks(self):
+        activity = replace(self.previous, reservations=())
+        r = self.reservation
+        claims = ((r.fence_sha256, r.claim_sha256),)
+        journals = ((r.fence_sha256, r.journals_sha256, r.replay_fence_sha256),)
+        def join(samples, claim_reads, journal_reads):
+            a, c, j = iter(samples), iter(claim_reads), iter(journal_reads)
+            return bind_foo_held_state_readback(read_activity=lambda: next(a),
+                read_authority=lambda: next(c), read_journal_inventory=lambda: next(j),
+                verify_installer_exclusion=lambda: True)()
+        self.assertEqual(join([activity, activity], [claims, claims], [journals, journals]), self.previous)
+        with self.assertRaisesRegex(Hold, 'inventory_join'):
+            join([activity], [claims], [()])
+        with self.assertRaisesRegex(Hold, 'inventory_changed'):
+            join([activity], [claims, ()], [journals])
+        with self.assertRaisesRegex(Hold, 'activity_changed'):
+            join([activity, replace(activity, active_writes=1)], [claims, claims], [journals, journals])
 
     def test_exact_claim_journals_and_fence_survive_both_directions(self):
         self.assertIs(self.before(self.intent), self.previous)
