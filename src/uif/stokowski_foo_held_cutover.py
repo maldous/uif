@@ -41,10 +41,13 @@ class HeldReadback:
     accounting_baseline: str | None = None
     epoch_model_calls: int | None = None
     epoch_live_effects: int | None = None
+    retained_projection_sha256: str | None = None
 
     def __post_init__(self):
         pinned_sha(self.installation_sha256)
         pinned_sha(self.release_sha256)
+        if self.retained_projection_sha256 is not None:
+            pinned_sha(self.retained_projection_sha256)
         totals = (self.epoch_model_calls, self.epoch_live_effects)
         if any(value is not None for value in (self.accounting_epoch, self.accounting_baseline, *totals)):
             require(all(type(v) is int and v >= 0 for v in totals), 'foo_held_cutover_totals')
@@ -79,6 +82,30 @@ class HeldCutoverIntent:
         token(self.predecessor_invocation)
         require(self.predecessor_release_sha256 != self.successor_release_sha256,
                 'foo_held_cutover_release')
+
+    @property
+    def inverse_release(self):
+        return self.predecessor_release_sha256
+
+
+@dataclass(frozen=True)
+class HeldOverlayIntent(HeldCutoverIntent):
+    """The reviewed inverse retains the predecessor plus held-startup support.
+
+    Keep the original intent encoding unchanged for exact-byte reversals.
+    The inverse is pinned before preflight and covered by both start receipts.
+    """
+    inverse_release_sha256: str
+
+    def __post_init__(self):
+        super().__post_init__()
+        require(pinned_sha(self.inverse_release_sha256) not in (
+            self.predecessor_release_sha256, self.successor_release_sha256),
+            'foo_held_cutover_inverse')
+
+    @property
+    def inverse_release(self):
+        return self.inverse_release_sha256
 
 
 def custody_sha256(readback):
@@ -142,7 +169,7 @@ def bind_foo_held_cutover(*, expected_projects, read_enrolled_state, observe_ins
             'foo_held_cutover_binding')
 
     def checked(intent, *, release, invocation, max_age=30):
-        require(type(intent) is HeldCutoverIntent and verify_installer_exclusion() is True,
+        require(type(intent) in (HeldCutoverIntent, HeldOverlayIntent) and verify_installer_exclusion() is True,
                 'foo_held_cutover_exclusion')
         row = read_enrolled_state()
         now = clock()
@@ -157,12 +184,12 @@ def bind_foo_held_cutover(*, expected_projects, read_enrolled_state, observe_ins
         return row
 
     def before_switch(intent):
-        require(type(intent) is HeldCutoverIntent, 'foo_held_cutover_intent')
+        require(type(intent) in (HeldCutoverIntent, HeldOverlayIntent), 'foo_held_cutover_intent')
         return checked(intent, release=intent.predecessor_release_sha256,
                        invocation=intent.predecessor_invocation)
 
     def phase(intent, name):
-        require(type(intent) is HeldCutoverIntent and verify_installer_exclusion() is True,
+        require(type(intent) in (HeldCutoverIntent, HeldOverlayIntent) and verify_installer_exclusion() is True,
                 'foo_held_cutover_exclusion')
         original = observe_installer_original(intent.operation_sha256, name)
         require(type(original) is dict and set(original) == {'operation_sha256', 'phase', 'invocation',
@@ -182,6 +209,6 @@ def bind_foo_held_cutover(*, expected_projects, read_enrolled_state, observe_ins
     def after_rollback(intent):
         invocation = phase(intent, 'rollback-started')
         require(invocation != phase(intent, 'successor-started'), 'foo_held_cutover_invocation')
-        return checked(intent, release=intent.predecessor_release_sha256, invocation=invocation)
+        return checked(intent, release=intent.inverse_release, invocation=invocation)
 
     return before_switch, after_restart, before_rollback, after_rollback

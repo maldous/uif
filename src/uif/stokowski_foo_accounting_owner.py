@@ -77,6 +77,8 @@ class FooAccountingOwner:
         self.epoch = secrets.token_hex(32)
         self.rows, self.brackets = {}, {}
         self.generation = None
+        self.pending_generation = None
+        self.pending_rows = {}
         self.sequence = 0
         self.lock = RLock()
         self.progress = Condition(self.lock)
@@ -105,11 +107,19 @@ class FooAccountingOwner:
             require(all(type(packet[k]) is int and packet[k] >= 0 for k in numbers)
                     and packet['coverage_start_ns'] <= packet['from_ns'] <= packet['through_ns'] <= monotonic_ns(),
                     'accounting_feed_numbers')
-            # Only authenticated initial observations for the live systemd
-            # identities can open a new measurement epoch. Neither subject
-            # carries counters, pending brackets or coverage across restart.
+            # A changed feed has no continuity with its predecessor, even if
+            # Native and Probe keep their identities. Keep the preceding
+            # qualified epoch until both replacement streams authenticate
+            # sequence-one observations. A partial feed can never mint or
+            # inherit counters, brackets, or an epoch.
             changed = identities != self.generation
-            old = None if changed else self.rows.get(packet['subject'])
+            if changed:
+                if self.pending_generation != identities:
+                    self.pending_generation, self.pending_rows = identities, {}
+                old = self.pending_rows.get(packet['subject'])
+            else:
+                self.pending_generation, self.pending_rows = None, {}
+                old = self.rows.get(packet['subject'])
             if old is None:
                 require(packet['sequence'] == 1 and packet['from_ns'] == packet['coverage_start_ns'],
                         'accounting_feed_initial')
@@ -121,13 +131,14 @@ class FooAccountingOwner:
                         and all(packet[k] >= old[k] for k in ('model_calls', 'live_effects', 'lost_events')),
                         'accounting_feed_discontinuity')
             require(self._identities() == identities, 'accounting_identity_changed')
-            if changed:
-                self.generation = identities
-                self.rows.clear()
+            target = self.pending_rows if changed else self.rows
+            target[packet['subject']] = dict(packet, _feed=asdict(feed))
+            if changed and set(self.pending_rows) == {'native', 'probe'}:
+                self.generation, self.rows = identities, self.pending_rows
+                self.pending_generation, self.pending_rows = None, {}
                 self.brackets.clear()
                 self.epoch = secrets.token_hex(32)
                 self.sequence = 0
-            self.rows[packet['subject']] = dict(packet, _feed=asdict(feed))
             self.progress.notify_all()
 
     def snapshot(self, request, peer):
@@ -157,7 +168,8 @@ class FooAccountingOwner:
             for row, subject in zip(rows, (native, probe)):
                 require(row['selected'] == asdict(subject) and row['_feed'] == asdict(feed)
                         and row['coverage_start_ns'] <= request['through_ns'] <= row['through_ns']
-                        and row['lost_events'] == 0, 'accounting_incomplete_coverage')
+                        and row['lost_events'] == row['pending_model_calls']
+                        == row['pending_live_effects'] == 0, 'accounting_incomplete_coverage')
             key = request['nonce']
             binding = (request['continuation_sha256'], request['deployment_sha256'], identities)
             if request['phase'] == 'before':

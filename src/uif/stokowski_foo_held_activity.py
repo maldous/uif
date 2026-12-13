@@ -28,8 +28,11 @@ class NativeHeldActivity:
     active_workers: int
     active_writes: int
     native: ControlProcessIdentity
+    retained_projection_sha256: str | None = None
 
     def __post_init__(self):
+        if self.retained_projection_sha256 is not None:
+            pinned_sha(self.retained_projection_sha256)
         for pin in (self.installation_sha256, self.release_sha256, self.operation_sha256):
             pinned_sha(pin)
         require(type(self.observed_at) is int and self.observed_at > 0
@@ -107,6 +110,109 @@ def bind_foo_held_activity_readback(*, installation_sha256, release_sha256,
         return HeldReadback(sample.installation_sha256, sample.release_sha256,
                             sample.native.invocation, sample.observed_at,
                             sample.paused_projects, sample.active_workers,
-                            sample.active_writes, (), epoch, baseline, calls, effects)
+                            sample.active_writes, (), epoch, baseline, calls, effects,
+                            sample.retained_projection_sha256)
 
     return observe
+
+
+def _retained_projection(manager, operation, native):
+    """Read the actual cold-restored objects, independent of durable records."""
+    from stokowski.models import RunAttempt
+    from .stokowski_cloudflare.retained_failed_holds import HeldFailedReservation
+    from .handoff_store import wire
+
+    projections = []
+    for project, owner in manager.orchestrators.items():
+        ids = getattr(owner, '_retained_startup_failed_ids', frozenset())
+        if not ids:
+            continue
+        require(type(ids) is frozenset and ids == owner._slot_held and ids <= owner.claimed
+                and manager.pool.project_running(project) == len(ids)
+                and ids == {key for key, item in owner.running.items() if item.status == 'failed'},
+                'foo_held_native_retained_slots')
+        rows = []
+        for key in sorted(ids):
+            item = owner.running[key]
+            saved = getattr(item, '_uif_retained_failed', None)
+            require(type(item) is RunAttempt and type(saved) is HeldFailedReservation
+                    and saved.issue_id == key and getattr(item, '_uif_retained_recipient', None) is True
+                    and key not in owner._tasks and key not in owner._retry_timers
+                    and key not in owner.retry_attempts and all(
+                        wire(getattr(item, name)) == wire(getattr(saved, name))
+                        for name in ('issue_id', 'issue_identifier', 'attempt', 'state_name',
+                                     'status', 'session_id', 'error')), 'foo_held_native_retained_row')
+            rows.append(asdict(saved))
+        projections.append((project, rows))
+    if not projections:
+        return None
+    require(len(projections) == 1 and manager.pool.total_running() == len(projections[0][1]),
+            'foo_held_native_retained_slots')
+    project, rows = projections[0]
+    return digest(dict(operation_sha256=operation, invocation=native.invocation,
+                       project=project, failed_sha256=digest(rows)))
+
+
+def bind_native_held_sample(*, manager, destination, installation_sha256, operation_sha256,
+                            selection_sha256, verify_exclusion, clock=time):
+    """Sample on the enrolled Native loop inside Probe's independent bracket.
+
+    Count registered tasks (including managed admission and settlement work)
+    separately from reserved capacity. A disconnected reporter cannot present a
+    zero. This read has no authority to freeze, clear or restart anything.
+    """
+    import os
+    from stokowski.orchestrator import MultiOrchestrator
+    from stokowski.pool import ConcurrencyPool
+    from . import stokowski_foo_effect_feed as feed
+    from .stokowski_cloudflare.remote_authority import protected_record
+    from .stokowski_cloudflare.ordinary_owner_transport import _peer_equals
+    from .stokowski_foo_production_readbacks import bind_foo_live_destination_observer
+
+    installation = pinned_sha(installation_sha256)
+    operation = pinned_sha(operation_sha256)
+    selection = pinned_sha(selection_sha256)
+    require(type(manager) is MultiOrchestrator and type(manager.pool) is ConcurrencyPool
+            and callable(verify_exclusion), 'foo_held_native_manager')
+    live = bind_foo_live_destination_observer(destination)
+
+    def sample():
+        require(verify_exclusion() is True, 'foo_held_activity_exclusion')
+        selected = live(destination)
+        native, _, entry = selected
+        record = protected_record(destination.selection_path)
+        require(native.pid == os.getpid() and digest(record) == selection
+                and record['schema'] == 'uif.stokowski-commissioned-normal/1'
+                and record['mode'] == 'normal' and record['unit'] == destination.unit
+                and record['launcher_sha256'] == entry, 'foo_held_native_selection')
+        stream = feed._stream
+        require(type(stream) is feed.EventStream and stream.pid == native.pid
+                and callable(stream.feed), 'foo_held_native_reporter')
+        peer = stream.feed()
+        pool = manager.pool
+        registered = manager.orchestrators
+        require(registered and set(pool.running_per_project) <= set(registered)
+                and set(pool.per_project_caps) <= set(registered)
+                and all(owner.project_name == name and owner.pool is pool
+                        for name, owner in registered.items()), 'foo_held_native_roster')
+        counts = []
+        for owner in registered.values():
+            count = owner.get_state_snapshot()['counts']['tracked_tasks']
+            require(type(count) is int and count >= sum(not t.done() for t in owner._tasks.values()),
+                    'foo_held_native_workers')
+            counts.append(count)
+        require(all(pool.is_paused(name) for name in registered), 'foo_held_native_unpaused')
+        paused = tuple(sorted(registered))
+        projection = _retained_projection(manager, operation, native)
+        with stream.lock:
+            require(stream.connection is not None and stream.selected == peer
+                    and not stream.reconnecting, 'foo_held_native_reporter')
+            _peer_equals(stream.connection, stream.feed_uid, peer.pid)
+            pending = stream.pending
+            observed = int(clock())
+        require(live(destination) == selected and stream is feed._stream and stream.feed() == peer
+                and digest(protected_record(destination.selection_path)) == selection
+                and verify_exclusion() is True, 'foo_held_native_changed')
+        return NativeHeldActivity(installation, record['release_sha256'], operation, observed,
+                                  paused, sum(counts), pending, native, projection)
+    return sample

@@ -95,3 +95,97 @@ class HeldActivityTests(TestCase):
             observe_accounted_trace=twice, verify_installer_exclusion=lambda: True, clock=lambda: 101)
         with self.assertRaisesRegex(Hold, 'multiple_samples'):
             reader()
+
+
+class NativeSampleTests(TestCase):
+    def setUp(self):
+        import os
+        import socket
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        from uif import stokowski_foo_effect_feed as events
+        from uif.stokowski_foo_held_activity import bind_native_held_sample
+        try:
+            from stokowski.orchestrator import MultiOrchestrator
+            from stokowski.pool import ConcurrencyPool
+        except ModuleNotFoundError:
+            self.skipTest('requires pinned Native Core')
+        manager = object.__new__(MultiOrchestrator)
+        manager.pool = ConcurrencyPool(global_cap=3, per_project_caps={'UIF': 2, 'Other': 1},
+                                       running_per_project={'UIF': 1}, paused={'Other', 'UIF'})
+        self.workers = 0
+        manager.orchestrators = {
+            name: SimpleNamespace(project_name=name, pool=manager.pool, _tasks={},
+                get_state_snapshot=lambda n=name: dict(counts=dict(tracked_tasks=self.workers if n == 'UIF' else 0)))
+            for name in manager.pool.per_project_caps}
+        self.manager = manager
+        self.selected = dict(schema='uif.stokowski-commissioned-normal/1', mode='normal',
+                             unit='native.service', launcher_sha256='a'*64, release_sha256='b'*64)
+        target = SimpleNamespace(selection_path='/fixture/selection', unit='native.service')
+        native = ControlProcessIdentity(os.getpid(), 'a'*32)
+        fake = ControlProcessIdentity(os.getpid()+1, 'b'*32)
+        s, other = socket.socketpair(socket.AF_UNIX, socket.SOCK_SEQPACKET)
+        self.enterContext(s)
+        self.enterContext(other)
+        self.stream = events.EventStream(s, path='/fixture/feed', feed=lambda: fake,
+                                         feed_uid=os.getuid(), selected=fake)
+        self.enterContext(patch.object(events, '_stream', self.stream))
+        self.enterContext(patch('uif.stokowski_cloudflare.remote_authority.protected_record',
+                                return_value=self.selected))
+        self.enterContext(patch('uif.stokowski_cloudflare.ordinary_owner_transport._peer_equals'))
+        self.enterContext(patch('uif.stokowski_foo_production_readbacks.bind_foo_live_destination_observer',
+                               return_value=lambda _: (native, 'c'*64, 'a'*64)))
+        self.read = bind_native_held_sample(manager=manager, destination=target, installation_sha256='1'*64,
+            operation_sha256='2'*64, selection_sha256=digest(self.selected), verify_exclusion=lambda: True)
+
+    def test_reservation_is_distinct_from_tasks_and_pending_writes(self):
+        from uif.stokowski_foo_effect_feed import observe_attempt
+        row = self.read()
+        self.assertEqual((row.active_workers, row.active_writes, row.paused_projects), (0, 0, ('Other', 'UIF')))
+        self.workers = 1
+        with observe_attempt():
+            row = self.read()
+            self.assertEqual((row.active_workers, row.active_writes), (1, 1))
+        self.assertEqual(self.manager.pool.total_running(), 1)
+
+    def test_disconnected_stream_never_counts_as_zero(self):
+        self.stream._disconnect_locked()
+        with self.assertRaisesRegex(Hold, 'native_reporter'):
+            self.read()
+
+    def test_changed_selection_refused(self):
+        self.selected['release_sha256'] = 'c'*64
+        with self.assertRaisesRegex(Hold, 'native_selection'):
+            self.read()
+
+    def test_an_unpaused_extra_lane_is_not_omitted(self):
+        from types import SimpleNamespace
+        self.manager.orchestrators['Extra'] = SimpleNamespace(project_name='Extra', pool=self.manager.pool,
+            _tasks={}, get_state_snapshot=lambda: dict(counts=dict(tracked_tasks=0)))
+        with self.assertRaisesRegex(Hold, 'native_unpaused'):
+            self.read()
+
+    def test_measured_projection_requires_exact_object_and_capacity(self):
+        from stokowski.models import RunAttempt
+        from uif.stokowski_cloudflare.retained_failed_holds import HeldFailedReservation
+        owner = self.manager.orchestrators['UIF']
+        key = '4d77dd5b-3953-471f-aecc-a0ba78deeef1'
+        fields = dict(issue_id=key, issue_identifier='UIF-1', attempt=None, session_id=None,
+                      state_name='investigate', status='failed', error='unresolved')
+        item = RunAttempt(**fields)
+        saved = HeldFailedReservation(**fields, **{name+'_sha256': c*64 for name, c in zip(
+            ('claim', 'fence', 'journal', 'replay_fence', 'owner', 'workspace', 'original'), '1234567')})
+        item._uif_retained_failed, item._uif_retained_recipient = saved, True
+        owner._retained_startup_failed_ids = frozenset({key})
+        owner._slot_held, owner.claimed, owner.running = {key}, {key}, {key:item}
+        owner._retry_timers, owner.retry_attempts = {}, {}
+        row = self.read()
+        self.assertEqual(row.retained_projection_sha256, digest(dict(operation_sha256='2'*64,
+            invocation=row.native.invocation, project='UIF', failed_sha256=digest([asdict(saved)]))))
+        item.attempt = 1
+        with self.assertRaisesRegex(Hold, 'retained_row'):
+            self.read()
+        item.attempt = None
+        owner._slot_held.clear()
+        with self.assertRaisesRegex(Hold, 'retained_slots'):
+            self.read()

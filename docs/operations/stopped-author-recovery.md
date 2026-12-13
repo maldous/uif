@@ -141,6 +141,15 @@ A refused ingest logs a bounded reason and never returns a false acknowledgement
 If an acknowledgement is missing or invalid, do not resume the old epoch;
 the paired fresh owner streams must establish coverage again.
 
+On equipped reporters the background heartbeat can reconnect to a
+different authenticated feed invocation once local pending operations
+have drained. Each stream starts at sequence one. Accounting refuses
+a snapshot during partial enrollment and requires both Native and Probe
+in the same generation. Coverage starts at the later of the two new
+baselines. Preserve every uncertain operation from the preceding gap.
+The new counters cover only that fresh interval. The old startup-only
+reporters cannot gain this capability through a feed restart.
+
 ## Preserving failed reservations during a coupled switch
 
 The coupled owner binds `bind_foo_held_installer` to the same installer
@@ -177,6 +186,42 @@ retry-only startup profile cannot recover a failed occupied reservation.
 Both actual packages must support this preservation before switching.
 An offline rehearsal using two instances of the candidate verifies the
 adapter only. It cannot qualify an installed predecessor that lacks it.
+
+### Binding both directions to the same original
+
+The running Native owner calls `capture_foo_held_failed_checkpoint`
+under exclusion. It reads the actual failure fields, including the Core
+retry number or an explicitly recorded null. An Authority attempt token
+identifies a different field. The Native owner also supplies
+`bind_native_held_sample` on its own loop. Probe measures the authenticated
+sample inside its Accounting bracket. A disconnected reporter, an
+unavailable owner port or missing exact checkpoint leaves the switch held.
+
+The installer uses `bind_foo_held_journal_owners` for a protected mapping
+of each fence to its enrolled custodians. Read each inventory under its
+own owner. Role identity, enrollment, all expected rows and repeated
+observations must agree. No caller can supply a replacement issue list.
+
+When bare rollback lacks the failed-row reader, use
+`tools/delivery/render_foo_held_startup.py` on the two independently
+reviewed launcher inputs. It verifies the shared module payloads and
+binds both directions to the same protected profile and checkpoint.
+The enclosing release still owns each complete closure. Pin the exact
+predecessor, successor and reviewed inverse in `HeldOverlayIntent`.
+Only the inverse may satisfy rollback readback for this operation.
+
+The coupled operation supplies `HeldStartupOwners` with the original
+Native capture reader and a separate current custody reader. The installer
+checks the capture against the measured reservations before entering
+either direction. During each switch the existing root installer serves
+the supplied read handler on the protected operation socket under effect
+exclusion. The cold Native launcher uses `bind_verified_held_startup`
+to check its current peer and the reply to its fresh request before
+restoring the failed slot. After each start, Probe's measured sample must
+match the new Native invocation and exact restored failure fields,
+claim membership and occupied slot. A lost response leaves the operation held
+for same-original reconciliation. Rendering alone cannot furnish a
+checkpoint, enroll a listener or retrofit a running predecessor.
 
 The fixed Foo Control and Native site modules each expose
 `bind_stopped_author_owner` for their enrolled maintenance composition.

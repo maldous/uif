@@ -12,10 +12,11 @@ import test_stokowski_foo_held_authority_readback as fixtures
 from test_stokowski_foo_held_native_original import native_pair, spec as native_spec
 from uif.handoff_store import Hold, digest
 from uif.stokowski_foo_held_cutover import (
-    HeldCutoverIntent, HeldReadback, HeldReservation, custody_sha256,
+    HeldCutoverIntent, HeldOverlayIntent, HeldReadback, HeldReservation, custody_sha256,
 )
 from uif.stokowski_foo_held_installer import bind_foo_held_installer
 from uif.stokowski_foo_held_journal_readback import bind_foo_held_native_journal_readback
+from uif.stokowski_foo_held_journal_owners import HeldJournalOwnerObservation, HeldJournalOwnerRow
 
 
 @skipIf(os.geteuid() == 0, 'journal reader requires the enrolled non-root identity')
@@ -77,18 +78,39 @@ class HeldInstallerTests(TestCase):
             clock=lambda: 101)
         return bind_foo_held_installer(**(kwargs | overrides))
 
+    def multi_owner_binding(self):
+        """Build a protected one-role enrollment from the existing Native port."""
+        fence, claim = self.db.observe()[0]
+        custody = dict(schema='uif.foo-held-journal-owners/1',
+                       installation_sha256=self.intent.installation_sha256,
+                       owners=[dict(role='native', owner_sha256='2' * 64,
+                                    enrollment_sha256='3' * 64)],
+                       fences=[dict(fence_sha256=fence, roles=['native'])])
+        rows = tuple(HeldJournalOwnerRow(*row) for row in self.journals())
+        reservation = HeldReservation(fence, claim, digest([('native', rows[0].journals_sha256)]),
+                                      digest([('native', rows[0].replay_fence_sha256)]))
+        self.intent = replace(self.intent, custody_sha256=custody_sha256(
+            replace(self.current, reservations=(reservation,))))
+        self.original['held_intent_sha256'] = digest(asdict(self.intent))
+        observation = lambda: HeldJournalOwnerObservation('native', '2' * 64, '3' * 64, rows)
+        return custody, dict(read_journal_inventory=None,
+                             journal_owners_path=self.root/'journal-owners.json',
+                             journal_owners_sha256=digest(custody),
+                             journal_owner_readers=(observation,))
+
     def verify(self, intent, manifest, release):
         return (self.artifacts and manifest == '7'*64 and intent == self.intent
                 and self.images[release] == self.live.read_bytes()
                 and all(sha256(v).hexdigest() == k for k, v in self.images.items()))
 
-    def restart(self, rollback, intent, manifest, previous, pin_record):
+    def restart(self, rollback, intent, manifest, previous, pin_record, serve=None):
+        self.assertEqual(callable(serve), type(intent) is HeldOverlayIntent)
         phase = 'rollback-started' if rollback else 'successor-started'
         self.calls.append(phase)
         direction = 'rollback' if rollback else 'apply'
         self.assertTrue((self.operation / ('held-' + direction + '.json')).is_file())
         self.assertEqual(manifest, '7'*64)
-        pin = intent.predecessor_release_sha256 if rollback else intent.successor_release_sha256
+        pin = intent.inverse_release if rollback else intent.successor_release_sha256
         barrier = dict(epoch=self.current.accounting_epoch, baseline=self.current.accounting_baseline,
                        entry_sha256=pin_record)
         self.live.write_bytes(self.images[pin])
@@ -96,6 +118,10 @@ class HeldInstallerTests(TestCase):
         self.current = replace(self.current, invocation=invocation, release_sha256=pin,
                                accounting_epoch=invocation * 2, accounting_baseline=digest(invocation),
                                epoch_live_effects=0, epoch_model_calls=0)
+        if serve is not None and getattr(self, 'projected', None):
+            self.current = replace(self.current, retained_projection_sha256=digest(dict(
+                operation_sha256=intent.operation_sha256, invocation=invocation,
+                project='UIF', failed_sha256=self.projected)))
         if not self.missing:
             self.receipts[intent.operation_sha256, phase] = dict(phase=phase, invocation=invocation, before_stop=barrier,
                 operation_sha256=intent.operation_sha256, intent_sha256=digest(asdict(intent)))
@@ -214,6 +240,29 @@ class HeldInstallerTests(TestCase):
         self.assertFalse(list(self.operation.iterdir()))
         self.assertFalse(self.calls)
 
+    def test_role_inventory_drift_refuses_through_coupled_binder(self):
+        fence, _ = self.db.observe()[0]
+        custody = dict(schema='uif.foo-held-journal-owners/1',
+                       installation_sha256=self.intent.installation_sha256,
+                       owners=[dict(role='native', owner_sha256='2' * 64,
+                                    enrollment_sha256='3' * 64)],
+                       fences=[dict(fence_sha256=fence, roles=['native'])])
+        first = self.journals()
+        changed = ((fence, '0' * 64, first[0][2]),)
+        reads = iter((first, changed))
+        reader = lambda: HeldJournalOwnerObservation(
+            'native', '2' * 64, '3' * 64,
+            tuple(HeldJournalOwnerRow(*row) for row in next(reads)))
+        with patch('uif.stokowski_foo_held_journal_owners.protected_record',
+                   return_value=custody):
+            owner = self.bind(read_journal_inventory=None,
+                              journal_owners_path=self.root/'journal-owners.json',
+                              journal_owners_sha256=digest(custody),
+                              journal_owner_readers=(reader,))
+            with self.assertRaisesRegex(Hold, 'journal_owners_changed'):
+                owner.preflight()
+        self.assertFalse(self.calls)
+
     def test_wrong_authority_installation_and_changed_original_refused(self):
         with self.assertRaisesRegex(Hold, 'authority_installation'):
             self.bind(intent=replace(self.intent, installation_sha256='9'*64))
@@ -288,3 +337,68 @@ class HeldInstallerTests(TestCase):
         self.current = replace(self.current, epoch_live_effects=1)
         with self.assertRaisesRegex(Hold, 'startup_activity'):
             self.owner.reconcile_rollback()
+
+    def test_reviewed_inverse_identity_survives_lost_ack_and_rejects_bare_predecessor(self):
+        previous = self.intent.predecessor_release_sha256
+        inverse = sha256(b'previous with retained startup').hexdigest()
+        self.images[inverse] = b'previous with retained startup'
+        custody, binding = self.multi_owner_binding()
+        self.intent = HeldOverlayIntent(**asdict(self.intent), inverse_release_sha256=inverse)
+        self.original['held_intent_sha256'] = digest(asdict(self.intent))
+        from uif.stokowski_foo_held_startup import HeldStartupOwners
+        from uif.stokowski_foo_held_checkpoint import HeldNativeFailedCheckpoint
+        self.enterContext(patch('uif.stokowski_foo_held_journal_owners.protected_record', return_value=custody))
+        with self.assertRaisesRegex(Hold, 'installer_startup_owners'):
+            self.bind(**binding)
+        fence, claim = self.db.observe()[0]
+        _, journal, replay = self.journals()[0]
+        pins = dict(claim_sha256=claim, fence_sha256=fence, journal_sha256=digest([('native', journal)]),
+                    replay_fence_sha256=digest([('native', replay)]), owner_sha256='1'*64,
+                    original_sha256=sha256(self.marker.read_bytes()).hexdigest(),
+                    workspace_sha256=self.admission.placement_sha256)
+        capture = HeldNativeFailedCheckpoint(dict(issue_id=self.admission.assignment.scope.key.issue_id,
+            issue_identifier=self.admission.issue_identifier, state_name='investigate',
+            status='failed', session_id=None, attempt=None, error=None, **pins))
+        record = dict(schema='uif.foo-held-startup-checkpoint/1', operation_sha256=self.intent.operation_sha256,
+                      native_unit='native.service', native_uid=1000, installer_unit='installer.service',
+                      socket='/fixture/installer.sock', project='UIF', failed_sha256=digest([capture.row]),
+                      predecessor_invocation=self.intent.predecessor_invocation)
+        binding['startup_owners'] = HeldStartupOwners(self.root/'checkpoint', digest(record),
+            lambda invocation: (capture,) if invocation == record['predecessor_invocation'] else (),
+            lambda key: dict(pins) if key == capture.row['issue_id'] else {})
+        with patch('uif.stokowski_foo_held_startup.protected_record', return_value=record):
+            pins['claim_sha256'] = '0'*64
+            with self.assertRaisesRegex(Hold, 'checkpoint_custody_changed'):
+                self.bind(**binding).apply()
+            self.assertFalse(self.calls or list(self.operation.iterdir()))
+            pins['claim_sha256'] = claim
+            self.assertEqual(self.bind(**binding).preflight().release_sha256, previous)
+            with self.assertRaisesRegex(Hold, 'startup_projection'):
+                self.bind(**binding).apply()
+            with self.assertRaisesRegex(Hold, 'startup_projection'):
+                self.bind(**binding).rollback()
+            # A fresh Native read of the original now attests its projection.
+            self.projected = record['failed_sha256']
+            self.current = replace(self.current, retained_projection_sha256=digest(dict(
+                operation_sha256=self.intent.operation_sha256, invocation=self.current.invocation,
+                project='UIF', failed_sha256=self.projected)))
+            self.bind(**binding).reconcile_apply()
+            self.lost = True
+            with self.assertRaises(TimeoutError):
+                self.bind(**binding).rollback()
+            self.assertEqual(self.bind(**binding).reconcile_rollback().release_sha256, inverse)
+            with self.assertRaisesRegex(Hold, 'installer_replay'):
+                self.bind(**binding).rollback()
+            self.live.write_bytes(self.images[previous])
+            self.current = replace(self.current, release_sha256=previous)
+            with self.assertRaisesRegex(Hold, 'installer_artifacts'):
+                self.bind(**binding).reconcile_rollback()
+        self.assertEqual(self.calls, ['successor-started', 'rollback-started'])
+
+    def test_overlay_cannot_bypass_multi_owner_enrollment(self):
+        inverse = sha256(b'inverse').hexdigest()
+        self.images[inverse] = b'inverse'
+        self.intent = HeldOverlayIntent(**asdict(self.intent), inverse_release_sha256=inverse)
+        self.original['held_intent_sha256'] = digest(asdict(self.intent))
+        with self.assertRaisesRegex(Hold, 'overlay_journal_owners'):
+            self.bind()

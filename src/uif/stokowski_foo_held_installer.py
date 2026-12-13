@@ -18,8 +18,10 @@ from .stokowski_cloudflare.native_composition import (
     _handoff_directory, _publish_private_original, _retained_handoff_bytes,
 )
 from .stokowski_foo_held_authority_readback import bind_foo_held_authority_readback
+from .stokowski_foo_held_startup import HeldStartupOwners
+from .stokowski_foo_held_journal_owners import bind_foo_held_journal_owners
 from .stokowski_foo_held_cutover import (
-    HeldCutoverIntent, HeldReadback, bind_foo_held_cutover, bind_foo_held_state_readback,
+    HeldCutoverIntent, HeldOverlayIntent, HeldReadback, bind_foo_held_cutover, bind_foo_held_state_readback,
 )
 
 
@@ -36,7 +38,9 @@ def bind_foo_held_installer(*, intent, expected_projects, operation_directory,
                             manifest_sha256, authority_path, authority_sha256,
                             observe_authority, read_journal_inventory, read_activity,
                             verify_installer_exclusion, verify_artifacts,
-                            observe_installer_original, quiesce_effects, switch, restore, clock=time):
+                            observe_installer_original, quiesce_effects, switch, restore, clock=time,
+                            journal_owners_path=None, journal_owners_sha256=None,
+                            journal_owner_readers=None, startup_owners=None):
     """Bind one reviewed operation under the existing global exclusion.
 
     verify_artifacts checks the selected direction's effective files, manifest
@@ -50,10 +54,14 @@ def bind_foo_held_installer(*, intent, expected_projects, operation_directory,
     exclusion. Each start receipt must bind the last observed old-epoch
     totals immediately before stop, including after a lost reply.
 
+    For an inverse with a held-startup overlay, both switch callbacks
+    receive one final argument, the startup read handler. The enrolled root
+    installer serves it on its own socket during the guarded start only.
+
     A durable entry precedes each possible effect. Even a lost reply before
     the start receipt exists permits only readback under the original.
     """
-    require(type(intent) is HeldCutoverIntent and isinstance(operation_directory, Path)
+    require(type(intent) in (HeldCutoverIntent, HeldOverlayIntent) and isinstance(operation_directory, Path)
             and operation_directory.is_absolute() and operation_directory != Path('/')
             and all(callable(port) for port in (verify_artifacts, observe_installer_original,
                                                quiesce_effects, switch, restore))
@@ -63,6 +71,29 @@ def bind_foo_held_installer(*, intent, expected_projects, operation_directory,
         enrollment_path=authority_path, enrollment_sha256=authority_sha256,
         observe_authority=observe_authority, verify_installer_exclusion=verify_installer_exclusion,
         installation_sha256=intent.installation_sha256)
+    owner_binding = (journal_owners_path, journal_owners_sha256, journal_owner_readers)
+    has_legacy_reader = read_journal_inventory is not None
+    has_owner_binding = all(value is not None for value in owner_binding)
+    require(has_legacy_reader != has_owner_binding
+            and (has_owner_binding or not any(value is not None for value in owner_binding)),
+            'foo_held_installer_journal_binding')
+    require(type(intent) is not HeldOverlayIntent or has_owner_binding,
+            'foo_held_installer_overlay_journal_owners')
+    require((type(intent) is HeldOverlayIntent and type(startup_owners) is HeldStartupOwners)
+            or (type(intent) is HeldCutoverIntent and startup_owners is None),
+            'foo_held_installer_startup_owners')
+    if read_journal_inventory is None:
+        require(isinstance(journal_owners_path, Path) and type(journal_owners_sha256) is str
+                and type(journal_owner_readers) is tuple and journal_owner_readers,
+                'foo_held_installer_journal_binding')
+
+        read_journal_inventory = bind_foo_held_journal_owners(
+            custody_path=journal_owners_path, custody_sha256=journal_owners_sha256,
+            installation_sha256=intent.installation_sha256, read_authority=authority,
+            owner_readers=journal_owner_readers,
+            verify_installer_exclusion=verify_installer_exclusion)
+    else:
+        require(callable(read_journal_inventory), 'foo_held_installer_journal_binding')
     state = bind_foo_held_state_readback(
         read_activity=read_activity, read_authority=authority,
         read_journal_inventory=read_journal_inventory,
@@ -124,10 +155,13 @@ def bind_foo_held_installer(*, intent, expected_projects, operation_directory,
                 and (replacement is not None) == (rollback and entered),
                 'foo_held_installer_replay' if not entered else 'foo_held_installer_original')
         successor = rollback != entered
-        release = intent.successor_release_sha256 if successor else intent.predecessor_release_sha256
+        release = (intent.successor_release_sha256 if successor else
+                   intent.inverse_release if rollback else intent.predecessor_release_sha256)
         require(verify_artifacts(intent, manifest, release) is True, 'foo_held_installer_artifacts')
         check_state = (restored if rollback else after) if entered else (undo if rollback else before)
         row = check_state(intent)
+        if startup_owners is not None:
+            startup_owners.check(intent, row, verify_installer_exclusion)
         require(row.accounting_epoch is not None and all(
             row.accounting_epoch != record['accounting_epoch'] for record in (prior, replacement) if record),
                 'foo_held_installer_epoch')
@@ -168,7 +202,20 @@ def bind_foo_held_installer(*, intent, expected_projects, operation_directory,
                                           prefix='.held-', before_publish=final_check)
                 require(entry(fd, direction) == record and fenced() is True, 'foo_held_installer_intent')
                 excluded()
-                (restore if rollback else switch)(intent, manifest, previous, digest(record))
+                change = restore if rollback else switch
+                if startup_owners is None:
+                    change(intent, manifest, previous, digest(record))
+                else:
+                    active = True
+
+                    def still_fenced():
+                        return active and verify_installer_exclusion() is True and fenced() is True
+
+                    try:
+                        serve = startup_owners.bind(intent, still_fenced)
+                        change(intent, manifest, previous, digest(record), serve)
+                    finally:
+                        active = False
                 result = check(fd, rollback, entered=True)
                 require(fenced() is True, 'foo_held_installer_exclusion')
             return result
