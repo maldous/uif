@@ -111,9 +111,18 @@ execution slot while retaining the original Authority claim, but requires a
 sealed Publish continuation and a completed, non-cancelled worker. An
 occupied failed Author with no tracked worker does not meet those conditions.
 Do not recast it as settling, discard its slot record, or apply the
-sealed-Publish proof to it. A separate design to carry such a reservation
-across a cutover would have to prove durable same-original fencing and rule
-out replay across restart and rollback; this document does not enable one.
+sealed-Publish proof to it. The approved held-reservation cutover rule permits the coordinated
+installer to proceed only with all lanes paused, fresh authenticated
+readback of zero active workers and writes, and verified preservation of
+the exact Authority claim, journals and replay fence across both restart
+and rollback. The candidate `bind_foo_held_cutover` implements the guard
+under the existing installer exclusion. It compares the complete held set
+at each boundary against the original custody pin and binds both replacement
+invocations to their original installer receipts. It does not pause lanes,
+move claims, or enable an installer. A dashboard snapshot alone does not
+authenticate the effect and recovery owners. Until the installed coupled
+owner supplies the live readbacks and preserves the durable holds in
+both directions, refuse switch; existing install paths are unchanged.
 
 The fixed Foo Control and Native site modules each expose
 `bind_stopped_author_owner` for their enrolled maintenance composition.
