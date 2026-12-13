@@ -47,7 +47,7 @@ def bind_native_stopped_author_release(*, transport, identity, journal_root,
             if raw is None:
                 return None
             require(type(raw) is dict and set(raw) == {'request_id', 'request_kind',
-                    'request_sha256', 'completion'} and raw['completion'] == asdict(value),
+                    'request_sha256', 'completion'} and wire(raw['completion']) == wire(asdict(value)),
                     'stopped_author_native_release_receipt')
             return _release_reply(request, ReleaseReceipt(raw['request_kind'], raw['request_id'],
                                                           raw['request_sha256'], value))
@@ -56,10 +56,12 @@ def bind_native_stopped_author_release(*, transport, identity, journal_root,
         if observed is not None:
             return observed
         require(observe_disposition() == value, 'stopped_author_native_release_changed')
+        # Read-only failures here are definitive pre-send failures. Do not
+        # strand an intent unless the next step is the actual submission.
+        verify_realm()
         retained = _retain_handoff_original(journal_root, request.request_id + '.stopped-author-release',
             wire({'installation_sha256': realm, 'release': body}), 16384)
         if retained.created:
-            verify_realm()
             try:
                 transport.request(_RELEASE, body)
             except (AuthorityUnavailable, OSError):

@@ -355,3 +355,47 @@ class StoppedAuthorTest(TestCase):
             finally:
                 server.shutdown()
                 thread.join(timeout=2)
+
+
+    def test_native_release_transient_preflight_failure_does_not_strand_intent(self):
+        _, completion = self.run_original()
+        expected = ReleaseRequest(self.native_identity, completion, digest({'release': asdict(completion)}))
+        status_reads, sent = [], []
+        def call(path, *_, **__):
+            if path == '/v1/status':
+                status_reads.append(path)
+                if len(status_reads) == 3:
+                    raise AuthorityUnavailable('fixture_preflight')
+                return self.native_status()
+            if path.endswith('/release-original'):
+                return None if not sent else {'request_id': expected.request_id, 'request_kind': expected.kind,
+                    'request_sha256': transition_request_sha256(expected), 'completion': asdict(completion)}
+            sent.append(path)
+        self.transport.request = call
+        run = bind_native_stopped_author_release(transport=self.transport, identity=self.native_identity,
+            journal_root=self.journal, installation_sha256=self.p.installation,
+            observe_disposition=lambda: completion)
+        with self.assertRaisesRegex(AuthorityUnavailable, 'fixture_preflight'):
+            run()
+        self.assertFalse(list(self.journal.glob('*.stopped-author-release')))
+        self.assertEqual(sent, [])
+        self.assertEqual(run().completion, completion)
+        self.assertEqual(run().completion, completion)
+        self.assertEqual(len(sent), 1)
+
+    def test_native_release_readback_rejects_numeric_booleans_and_boolean_generation(self):
+        _, completion = self.run_original()
+        expected = ReleaseRequest(self.native_identity, completion, digest({'release': asdict(completion)}))
+        for change in ({'accepted': 0}, {'fence': {**asdict(completion.fence), 'generation': True}}):
+            raw = {'request_id': expected.request_id, 'request_kind': expected.kind,
+                   'request_sha256': transition_request_sha256(expected),
+                   'completion': {**asdict(completion), **change}}
+            self.transport.request = Mock(side_effect=lambda path, *_, **__: self.native_status()
+                                          if path == '/v1/status' else raw)
+            run = bind_native_stopped_author_release(transport=self.transport, identity=self.native_identity,
+                journal_root=self.journal, installation_sha256=self.p.installation,
+                observe_disposition=lambda: completion)
+            with self.assertRaisesRegex(Hold, 'stopped_author_native_release_receipt'):
+                run()
+            self.assertEqual([c.args[0] for c in self.transport.request.call_args_list],
+                ['/v1/status', '/v1/ordinary/delivery/stopped-author/release-original', '/v1/status'])
