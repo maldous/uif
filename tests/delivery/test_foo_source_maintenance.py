@@ -194,3 +194,18 @@ class SourceMaintenanceTests(TestCase):
         with self.assertRaisesRegex(Hold, "maintenance_events_custody"):
             self.apply()
         self.assertEqual(protected_record(self.selected), self.before)
+
+    def test_predecessor_maintenance_intent_must_be_complete(self):
+        self.apply()
+        previous = protected_record(self.selected)
+        (self.maintenance / (self.row["operation"] + ".intent")).write_bytes(
+            wire({"record": previous}))
+        self.new = replace(self.new, head="e"*40, base="e"*40)
+        self.observe.return_value = replace(self.seen, source=self.new, current_develop=self.new.base)
+        self.row.update(operation="e"*64, predecessor_sha256=digest(previous),
+                        source=asdict(self.new))
+        self.approval.write_bytes(wire(self.row))
+        _, apply = self.bind()
+        with self.assertRaisesRegex(Hold, "maintenance_lineage"):
+            apply()
+        self.assertEqual(protected_record(self.selected), previous)

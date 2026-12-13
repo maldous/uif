@@ -106,8 +106,9 @@ def bind_source_maintenance(*, project, authority, installation, release,
         elif previous["schema"] == MAINTENANCE_SCHEMA:
             op = previous["operation"]
             held = _private_original(maintenance_journal, op + ".intent")
-            require(type(held) is dict and held.get("record") == previous,
-                    "foo_source_maintenance_lineage")
+            require(type(held) is dict and set(held) == {"record", "previous_sha256"}
+                    and held["record"] == previous, "foo_source_maintenance_lineage")
+            pinned_sha(held["previous_sha256"])
         else:
             require(False, "foo_source_maintenance_publication_active")
 
