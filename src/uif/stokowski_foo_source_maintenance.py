@@ -3,6 +3,7 @@
 from dataclasses import asdict
 import os
 import re
+import stat
 from pathlib import Path
 from time import time
 
@@ -23,8 +24,24 @@ from .stokowski_foo_standing_source_publish import (
 APPROVAL_SCHEMA = "uif.foo-source-maintenance-approval/1"
 
 
+def _event_names(root, native_uid):
+    """Observe the existing Native-owned outbox without changing its custody."""
+    require(isinstance(root, Path) and root.is_absolute() and root != Path("/")
+            and ".." not in root.parts and type(native_uid) is int and native_uid > 0,
+            "foo_source_maintenance_events_binding")
+    fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
+    try:
+        info = os.fstat(fd)
+        require(info.st_uid == native_uid and stat.S_IMODE(info.st_mode) == 0o700
+                and root.resolve(strict=True) == root and root.lstat() == info,
+                "foo_source_maintenance_events_custody")
+        return os.listdir(fd)
+    finally:
+        os.close(fd)
+
+
 def bind_source_maintenance(*, project, authority, installation, release,
-        source_root, publication_journal, refresh_journal, release_events, checkout_approvals,
+        source_root, publication_journal, refresh_journal, release_events, native_uid, checkout_approvals,
         maintenance_journal, approval_path,
         approval_sha256, verify_configuration, observe_source, clock=time):
     """Return fixed verify/apply ports; the caller cannot supply operation inputs.
@@ -39,8 +56,8 @@ def bind_source_maintenance(*, project, authority, installation, release,
             "foo_source_maintenance_binding")
     source_root, publication_journal, maintenance_journal = map(
         _root, (source_root, publication_journal, maintenance_journal))
-    refresh_journal, release_events, checkout_approvals = map(
-        _root, (refresh_journal, release_events, checkout_approvals))
+    refresh_journal, checkout_approvals = map(_root, (refresh_journal, checkout_approvals))
+    _event_names(release_events, native_uid)
     roots = (source_root, publication_journal, maintenance_journal, refresh_journal,
              release_events, checkout_approvals)
     require(isinstance(approval_path, Path),

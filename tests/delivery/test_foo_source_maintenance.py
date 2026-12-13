@@ -53,13 +53,15 @@ class SourceMaintenanceTests(TestCase):
         self.observe = Mock(return_value=self.seen)
         self.configuration = Mock(return_value=True)
         self.now = 50
+        self.enterContext(patch("uif.stokowski_foo_source_maintenance._event_names",
+            side_effect=lambda root, uid: os.listdir(root)))
         self.verify, self.apply = self.bind()
 
     def bind(self):
         return bind_source_maintenance(project=self.project, authority=self.authority,
             installation="a"*64, release="b"*64, source_root=self.source_root,
             publication_journal=self.publication, refresh_journal=self.refresh,
-            release_events=self.events, checkout_approvals=self.checkout,
+            release_events=self.events, native_uid=1001, checkout_approvals=self.checkout,
             maintenance_journal=self.maintenance,
             approval_path=self.approval, approval_sha256=digest(self.row),
             verify_configuration=self.configuration, observe_source=self.observe,

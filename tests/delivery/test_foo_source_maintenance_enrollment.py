@@ -4,6 +4,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import TestCase
 from unittest.mock import Mock, patch
+import stat
 
 from tools.delivery import run_foo_normal_source_owner as launcher
 from uif import stokowski_foo_source_maintenance as maintenance
@@ -15,7 +16,8 @@ class ConfiguredSourceMaintenance(TestCase):
     def setUp(self):
         self.profile = {key:"/protected/" + key for key in (
             "source_root", "publication_journal", "refresh_journal", "approval_root")}
-        self.config = SimpleNamespace(installation_sha256="a"*64, release_sha256="b"*64)
+        self.config = SimpleNamespace(installation_sha256="a"*64, release_sha256="b"*64,
+            native_workspace_endpoint=SimpleNamespace(uid=1001))
         self.enrollment = dict(schema="uif.foo-source-maintenance-enrollment/1",
             profile_sha256=digest(self.profile), installation_sha256="a"*64, release_sha256="b"*64,
             project="Example", repository="example/project", action="verify",
@@ -42,6 +44,7 @@ class ConfiguredSourceMaintenance(TestCase):
         self.apply.assert_not_called()
         kwargs = self.bind.call_args.kwargs
         self.assertEqual(kwargs["project"], "Example")
+        self.assertEqual(kwargs["native_uid"], 1001)
         self.assertEqual(kwargs["authority"].repository, "example/project")
         self.assertEqual(kwargs["approval_path"], Path("/protected/approval.json"))
 
@@ -72,3 +75,18 @@ class ConfiguredSourceMaintenance(TestCase):
         self.enrollment["action"] = "apply"
         with self.assertRaisesRegex(Hold, "maintenance_enrollment_changed"):
             configuration()
+
+    def test_outbox_uses_pinned_native_uid_and_private_mode(self):
+        root = Path("/protected/events")
+        good = SimpleNamespace(st_uid=1001, st_mode=stat.S_IFDIR | 0o700)
+        with patch.object(maintenance.os, "open", return_value=55), \
+             patch.object(maintenance.os, "close") as close, \
+             patch.object(maintenance.os, "fstat", return_value=good), \
+             patch.object(maintenance.os, "listdir", return_value=["notice"]) as names, \
+             patch.object(Path, "resolve", return_value=root), \
+             patch.object(Path, "lstat", return_value=good):
+            self.assertEqual(maintenance._event_names(root, 1001), ["notice"])
+            names.assert_called_once_with(55)
+            with self.assertRaisesRegex(Hold, "maintenance_events_custody"):
+                maintenance._event_names(root, 1002)
+            self.assertEqual(close.call_count, 2)

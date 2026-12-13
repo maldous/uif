@@ -339,7 +339,8 @@ def bind_configured_maintenance(*, config, profile, profile_sha256, enrollment_p
     verify, apply = bind_source_maintenance(project=project, authority=authority,
         installation=config.installation_sha256, release=config.release_sha256,
         source_root=roots[0], publication_journal=roots[1], refresh_journal=roots[2],
-        release_events=release_events, checkout_approvals=roots[3], maintenance_journal=journal,
+        release_events=release_events, native_uid=config.native_workspace_endpoint.uid,
+        checkout_approvals=roots[3], maintenance_journal=journal,
         approval_path=approval, approval_sha256=enrollment["approval_sha256"],
         verify_configuration=verify_binding, observe_source=observe_native)
 
