@@ -1,0 +1,48 @@
+# Same-original recovery after a pre-Author stop
+
+This procedure applies to an expired, retained first Author reservation for
+an enrolled project. It does not recover an unknown or positive provider
+send. A startup error, a matching checkout, absent logs, and lease expiry
+are not independently authenticated no-start evidence.
+
+## Source boundary and enrollment
+
+`bind_stopped_author_control` reuses `ControlLaunchBinding` and the existing
+Control original journal. Only an enrolled Control owner can assemble it.
+The callback inputs are protected owner bindings, not caller-supplied
+assertions or credentials. There is no default runtime wiring or new socket.
+
+1. Read the previously approved plan, exact first grant, and authenticated
+   Native claim original. Independently read the current Authority row for
+   the same exact scope, owner, source, generation, fence, request and grant.
+   Require a still-retained original with an expired lease, not a successor.
+2. Have the enrolled Native observer supply the retained admission bytes and
+   positive proof that the provider was not invoked, with zero launches.
+   The distinct workspace observer must attest the same writer, namespace,
+   workspace identity and baseline digest, with no writer activity. If
+   either observer cannot establish this, preserve the original as held.
+3. An enrolled Authority owner must provide a scoped atomic stop action
+   that revalidates all supplied evidence and excludes conflicting sends or
+   outcomes at the effect boundary. It must durably journal a negative
+   completion on the fixed original keyed by the fence. This repository
+   adapter does not implement or authorize that Authority action.
+4. The adapter persists one exact intent in the existing Control journal.
+   After any uncertain reply, observe the same Authority original instead
+   of resubmitting it. Return only the exact negative completion matched
+   by authenticated Authority readback. No Control callback performs a
+   Native release.
+5. Native verifies the issuer receipt, releases the exact predecessor
+   through the existing enrolled release path, and reads back the result.
+   Only then may the existing successor path compare a fresh grant. There
+   is no automated retry of the old provider request.
+
+Retain all existing enrollment, review, rollout and rollback requirements.
+Do not substitute the legacy after-send operator-decline helper or create
+a second ledger, issue-specific runtime path, or manual tracker outcome.
+An independent review of both the installed owner binding and the
+Authority callback is required under the existing rollout process.
+The tests exercise an offline fake authority; passing does not qualify
+the deployed Authority, release a reservation, or demonstrate BAU.
+
+The evidence and incident scope are tracked on
+[UIF-1348](https://linear.app/maldous/issue/UIF-1348).

@@ -37,6 +37,23 @@ class WorkspaceFreezeReadback:
     receipt: RepositoryMetadataReceipt
 
 
+def enrolled_writer_record(writer, workspace, directory, author_original_sha256):
+    """Check the enrolled writer's identity independently of any freeze action."""
+    require(type(writer) is EnrolledWriterWorkspace and writer.isolated is True
+            and (writer.workspace, writer.workspace_directory, writer.author_original_sha256)
+            == (workspace, directory, author_original_sha256)
+            and type(writer.writer_namespace) is int and type(writer.publisher_namespace) is int
+            and min(writer.writer_namespace, writer.publisher_namespace) > 0
+            and writer.writer_namespace != writer.publisher_namespace
+            and type(writer.writer_invocation) is str and bool(writer.writer_invocation),
+            "foo_workspace_freeze_writer")
+    pinned_sha(writer.author_original_sha256)
+    return {"author_original_sha256": writer.author_original_sha256, "workspace": str(writer.workspace),
+            "workspace_directory": list(writer.workspace_directory),
+            "writer_invocation": writer.writer_invocation, "writer_namespace": writer.writer_namespace,
+            "publisher_namespace": writer.publisher_namespace}
+
+
 def bind_foo_enrolled_workspace_freeze(*, journal_root, observe_writer, freeze_existing_writer, read_barrier):
     """Freeze only the exact current writer, and observe rather than replay an intent."""
     require(isinstance(journal_root, Path) and journal_root.is_absolute()
@@ -57,19 +74,8 @@ def bind_foo_enrolled_workspace_freeze(*, journal_root, observe_writer, freeze_e
             return None
 
     def writer_record(original, writer):
-        require(type(writer) is EnrolledWriterWorkspace and writer.isolated is True
-                and (writer.workspace, writer.workspace_directory, writer.author_original_sha256)
-                == (original.workspace, original.workspace_directory, original.author_original_sha256)
-                and type(writer.writer_namespace) is int and type(writer.publisher_namespace) is int
-                and min(writer.writer_namespace, writer.publisher_namespace) > 0
-                and writer.writer_namespace != writer.publisher_namespace
-                and type(writer.writer_invocation) is str and bool(writer.writer_invocation),
-                "foo_workspace_freeze_writer")
-        pinned_sha(writer.author_original_sha256)
-        return {"author_original_sha256": writer.author_original_sha256, "workspace": str(writer.workspace),
-                "workspace_directory": list(writer.workspace_directory),
-                "writer_invocation": writer.writer_invocation, "writer_namespace": writer.writer_namespace,
-                "publisher_namespace": writer.publisher_namespace}
+        return enrolled_writer_record(writer, original.workspace, original.workspace_directory,
+                                      original.author_original_sha256)
 
     async def observe(original):
         raw = await asyncio.to_thread(read_intent, location(original))

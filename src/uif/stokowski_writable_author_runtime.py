@@ -43,6 +43,24 @@ class WritableAuthorRuntime:
     observe_no_start_baseline: object
 
 
+def author_admission_record(admission, fence, baseline):
+    """Canonical pre-dispatch original shared by Native and Control readback."""
+    return {"schema": "uif.author-only-admission/1", "admission_sha256": digest({
+        "project": admission.project, "identifier": admission.issue_identifier,
+        "assignment": asdict(admission.assignment), "workspace": str(admission.workspace),
+        "directory": list(admission.workspace_directory), "paths": list(admission.approved_paths),
+        "placement_sha256": admission.placement_sha256,
+    }), "fence": asdict(fence), "baseline_sha256": baseline}
+
+
+def author_no_start_record(admission, fence, baseline, reason):
+    require(reason in ("no-route", "confirmed-not-invoked"), "writable_author_unproven_no_start")
+    return {"schema": "uif.native-author-only-no-start/1",
+            "attempt_id": admission.assignment.attempts[0], "fence": asdict(fence),
+            "workspace": str(admission.workspace), "candidate_sha256": baseline,
+            "no_start": reason, "successor": None}
+
+
 def bind_writable_author_runtime(*, composition, native_uid, read_admission, observe_workspace,
                                  resolve_terminal_route, read_control_completion,
                                  read_retained_decision=None):
@@ -126,14 +144,6 @@ def bind_writable_author_runtime(*, composition, native_uid, read_admission, obs
         require(wire(value) == raw, "writable_author_original_wire")
         return value
 
-    def admission_record(admission, fence, baseline):
-        return {"schema": "uif.author-only-admission/1", "admission_sha256": digest({
-            "project": admission.project, "identifier": admission.issue_identifier,
-            "assignment": asdict(admission.assignment), "workspace": str(admission.workspace),
-            "directory": list(admission.workspace_directory), "paths": list(admission.approved_paths),
-            "placement_sha256": admission.placement_sha256,
-        }), "fence": asdict(fence), "baseline_sha256": baseline}
-
     def restore_admission(owner, issue, record):
         marker = record["scoped_author_original"]
         require(callable(read_retained_decision) and type(marker) is dict
@@ -154,7 +164,7 @@ def bind_writable_author_runtime(*, composition, native_uid, read_admission, obs
                 "writable_author_retained_admission")
         fence = _fence(saved["fence"])
         grant = admission.assignment
-        require(saved == admission_record(admission, fence, pinned_sha(saved["baseline_sha256"]))
+        require(saved == author_admission_record(admission, fence, pinned_sha(saved["baseline_sha256"]))
                 and fence.scope == grant.scope and fence.source == grant.source
                 and fence.coordinator_epoch == grant.expected_coordinator_epoch
                 and (fence.authority_id, fence.deployment_sha256, fence.policy_sha256, fence.owner_session) ==
@@ -187,7 +197,7 @@ def bind_writable_author_runtime(*, composition, native_uid, read_admission, obs
         require(claim.lease.fence == acquired.lease.fence, "writable_author_claim_changed")
         _placement(admission, admission.workspace.parent, native_uid, observe_workspace(admission))
         baseline = workspace_recovery_digest(admission.workspace, exclude_native_settlement=True)
-        retain(admission, ".author-only-admission", admission_record(admission, claim.lease.fence, baseline))
+        retain(admission, ".author-only-admission", author_admission_record(admission, claim.lease.fence, baseline))
         with retained_lock:
             require(issue.id not in retained, "writable_author_existing_native_original")
             retained[issue.id] = (claim, admission)
@@ -281,11 +291,7 @@ def bind_writable_author_runtime(*, composition, native_uid, read_admission, obs
                     candidate = await asyncio.to_thread(
                         workspace_recovery_digest, admission.workspace, exclude_native_settlement=True)
                     require(candidate == baseline, "writable_author_no_start_workspace_changed")
-                    original = {
-                        "schema": "uif.native-author-only-no-start/1", "attempt_id": grant.attempts[0],
-                        "fence": asdict(fence), "workspace": str(admission.workspace),
-                        "candidate_sha256": candidate, "no_start": no_start, "successor": None,
-                    }
+                    original = author_no_start_record(admission, fence, candidate, no_start)
                 else:
                     require(attempt.status in {"succeeded", "settling"}, "writable_author_terminal_owner")
                     provider = record["provider_receipt"]
