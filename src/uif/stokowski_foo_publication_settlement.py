@@ -26,8 +26,27 @@ class FooPublicationOnlyPorts:
     reserve_release: Callable | None = None
 
 
+async def _finish_fenced_effect(awaitable):
+    """Keep the caller's lock while an already-started async/thread effect finishes."""
+    pending = asyncio.ensure_future(awaitable)
+    try:
+        return await asyncio.shield(pending)
+    except asyncio.CancelledError:
+        while not pending.done():
+            try:
+                await asyncio.shield(pending)
+            except asyncio.CancelledError:
+                continue
+            except Exception:
+                break
+        if not pending.cancelled():
+            pending.exception()
+        raise
+
+
 def install_foo_publication_only_mode(orchestrator, publication, ports):
-    require(type(ports) is FooPublicationOnlyPorts and type(ports.journal) is FooPublicationCompletionJournal,
+    require(type(ports) is FooPublicationOnlyPorts and type(ports.journal) is FooPublicationCompletionJournal
+            and callable(ports.release_transition) and callable(ports.reserve_release),
             "foo_publication_only_ports")
     original_eligible = orchestrator._is_eligible
 
@@ -143,13 +162,17 @@ def install_foo_publication_settlement(orchestrator, publication, *, composition
             with release_transition() if release_transition else nullcontext() as current:
                 assert_attempt()
                 if reserve_release is not None:
-                    await reserve_release(pin, transition_request_sha256(original))
+                    await _finish_fenced_effect(reserve_release(pin, transition_request_sha256(original)))
                     current()
                     assert_attempt()
                 receipt = await asyncio.to_thread(remote.observe_release_in_realm, original, proof.installation_sha256)
                 if receipt is None:
                     assert_attempt()
-                    await asyncio.to_thread(remote.release, completion)
+                    effect = asyncio.to_thread(remote.release, completion)
+                    if current is None:
+                        await effect
+                    else:
+                        await _finish_fenced_effect(effect)
                     receipt = await asyncio.to_thread(remote.observe_release_in_realm, original, proof.installation_sha256)
                 assert_attempt()
                 require(type(receipt) is ReleaseReceipt and receipt.completion == completion
@@ -158,7 +181,11 @@ def install_foo_publication_settlement(orchestrator, publication, *, composition
                         "foo_publication_settlement_release")
                 if current is not None:
                     current()
-                await notify_release(proof, receipt, pin)
+                notification = notify_release(proof, receipt, pin)
+                if current is None:
+                    await notification
+                else:
+                    await _finish_fenced_effect(notification)
                 assert_attempt()
             record.update(phase="complete", publication_completion_sha256=pin)
             owner._save_settlement(issue, record)

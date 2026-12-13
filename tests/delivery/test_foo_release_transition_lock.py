@@ -1,11 +1,14 @@
 """A real same-host lock is shared by release and maintenance."""
+import asyncio
 import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from unittest import TestCase, skipUnless
+from threading import Event
+from unittest import IsolatedAsyncioTestCase, TestCase, skipUnless
 
 from uif.handoff_store import Hold
 from uif.stokowski_foo_release_events import release_transition_lock
+from uif.stokowski_foo_publication_settlement import _finish_fenced_effect
 
 
 @skipUnless(os.geteuid() > 0, "exercise the unprivileged Native owner")
@@ -24,3 +27,36 @@ class ReleaseTransitionLockTests(TestCase):
                     self.fail("maintenance entered during release")
         self.assertTrue(os.path.samestat(before, root.stat()))
         self.assertEqual(list(root.iterdir()), [])
+
+
+
+@skipUnless(os.geteuid() > 0, "exercise the unprivileged Native owner")
+class FencedCancellationTests(IsolatedAsyncioTestCase):
+    async def test_cancelled_release_keeps_lock_until_started_thread_finishes(self):
+        root = Path(self.enterContext(TemporaryDirectory()))
+        entered, finish = Event(), Event()
+
+        def bounded_release():
+            entered.set()
+            if not finish.wait(3):
+                raise TimeoutError("fixture failed to finish")
+
+        async def native():
+            with release_transition_lock(root, os.geteuid(), exclusive=False):
+                await _finish_fenced_effect(asyncio.to_thread(bounded_release))
+
+        task = asyncio.create_task(native())
+        try:
+            self.assertTrue(await asyncio.to_thread(entered.wait, 2))
+            task.cancel()
+            await asyncio.sleep(0)
+            self.assertFalse(task.done())
+            with self.assertRaisesRegex(Hold, "foo_release_transition_busy"):
+                with release_transition_lock(root, os.geteuid(), exclusive=True):
+                    self.fail("maintenance entered while a cancelled release was still outstanding")
+        finally:
+            finish.set()
+            with self.assertRaises(asyncio.CancelledError):
+                await task
+        with release_transition_lock(root, os.geteuid(), exclusive=True):
+            pass
