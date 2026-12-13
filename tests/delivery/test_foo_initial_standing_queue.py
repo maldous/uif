@@ -38,6 +38,22 @@ class InitialStandingQueueTests(IsolatedAsyncioTestCase):
         kwargs['verify_initial']()
         self.site.bootstrap.assert_not_called()
 
+    async def test_maintenance_pointer_reconciles_only_its_verified_bundle(self):
+        from uif.stokowski_cloudflare.ordinary_standing_source import MAINTENANCE_SCHEMA
+        self.record.update(schema=MAINTENANCE_SCHEMA, operation='a' * 64,
+                           approval_sha256='b' * 64, bundle_sha256='c' * 64)
+        current = self.select.return_value
+        self.select.return_value = replace(current, bundle_sha256='d' * 64)
+        with self.assertRaisesRegex(Hold, 'foo_initial_queue_current'):
+            await self.tick()
+        self.site.reconcile.assert_not_awaited()
+        self.select.return_value = current
+        self.assertEqual(await self.tick(), 1)
+        self.events.append('c' * 64 + '.notice')
+        self.assertEqual(await self.tick(), 0)
+        self.site.reconcile.assert_awaited_once()
+        self.site.bootstrap.assert_not_called()
+
     async def test_any_retained_notice_publication_or_intent_excludes_initial_path(self):
         for bucket, value in ((self.events, 'a' * 64 + '.notice'),
                               (self.events, 'b' * 64 + '.delivered'),

@@ -6,6 +6,7 @@ Core eligibility, slot admission, dispatch and task creation remain real.
 """
 import asyncio
 import json
+from contextlib import nullcontext
 from dataclasses import asdict
 from hashlib import sha256
 import os
@@ -93,7 +94,8 @@ class PublicationRefill(unittest.IsolatedAsyncioTestCase):
                                           getattr(orchestrator.Orchestrator, name)))
         settlement.install_foo_publication_only_mode(orchestrator.Orchestrator, publication,
             settlement.FooPublicationOnlyPorts(captured['composition'], journal,
-                captured['observe_completion'], captured['attest_completion'], captured['notify_release']))
+                captured['observe_completion'], captured['attest_completion'], captured['notify_release'],
+                release_transition=lambda: nullcontext(lambda: None), reserve_release=AsyncMock()))
         self.assertFalse(owner._is_eligible(first))
         self.assertNotIn(first.id, owner.claimed)
         self.assertNotIn(first.id, owner.running)

@@ -178,20 +178,41 @@ class PublicationCompletion(unittest.IsolatedAsyncioTestCase):
             observe_release_in_realm=lambda *_: retained.get('value'), release=Mock(side_effect=release))
         attest = AsyncMock(return_value={'completion':{'fence':asdict(proof.claim.lease.fence),
             'accepted':True, 'receipt_sha256':digest(capture)}})
-        notify = AsyncMock()
+        from contextlib import contextmanager
+        from uif.handoff_store import Hold
+
+        notify = AsyncMock(side_effect=(OSError("notice interrupted"), None))
+        reserve = AsyncMock()
+        failed_to_lock = [True]
+
+        @contextmanager
+        def fence():
+            if failed_to_lock[0]:
+                raise Hold("foo_release_transition_busy")
+            yield lambda: None
+
         install_foo_publication_settlement(orchestrator,
             SimpleNamespace(scope=lambda _: capture['scope_sha256']),
             composition=SimpleNamespace(remote=remote), journal=journal,
             observe_completion=AsyncMock(return_value=capture), attest_completion=attest,
-            notify_release=notify)
+            notify_release=notify, release_transition=fence, reserve_release=reserve)
         with patch('uif.stokowski_foo_publication_settlement.current_verified_delivery',
                    side_effect=[(proof, proof.claim)]) as live:
             self.assertFalse(await orchestrator._resume_settlement(owner, issue, attempt))
+            self.assertIn(issue.id, owner.claimed)
+            remote.release.assert_not_called()
+            reserve.assert_not_awaited()
+            failed_to_lock[0] = False
+            self.assertFalse(await orchestrator._resume_settlement(owner, issue, attempt))
+            self.assertFalse(await orchestrator._resume_settlement(owner, issue, attempt))
             self.assertTrue(await orchestrator._resume_settlement(owner, issue, attempt))
         self.assertEqual(live.call_count, 1)
+        self.assertEqual(reserve.await_count, 3)
+        self.assertTrue(all(args == reserve.await_args_list[0] for args in reserve.await_args_list))
         remote.release.assert_called_once()
         attest.assert_awaited_once()
-        notify.assert_awaited_once()
+        self.assertEqual(notify.await_count, 2)
+        self.assertEqual(notify.await_args_list[0], notify.await_args_list[1])
         previous.assert_not_called()
         self.assertEqual(row['phase'], 'complete')
         self.assertNotIn('terminal_retired', row)

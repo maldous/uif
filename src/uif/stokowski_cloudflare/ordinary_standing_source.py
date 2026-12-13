@@ -18,8 +18,9 @@ from .ordinary_admission_evidence import CurrentOrdinarySource
 from .remote_authority import protected_record
 
 
-_SCHEMA = 'uif.ordinary-standing-source/1'
+INITIAL_SCHEMA = 'uif.ordinary-standing-source/1'
 PUBLICATION_SCHEMA = 'uif.ordinary-standing-source/2'
+MAINTENANCE_SCHEMA = 'uif.ordinary-standing-source-maintenance/1'
 
 
 @dataclass(frozen=True)
@@ -61,7 +62,7 @@ def _record(root, project, authority):
     # ``project`` is a token, therefore this cannot escape the fixed source
     # root or name a caller-controlled record path.
     record = protected_record(root / (project + '.json'))
-    return parse_standing_source(record, project, authority)
+    return parse_standing_source(record, project, authority), record.get('bundle_sha256')
 
 
 def parse_standing_source(record, project, authority):
@@ -72,8 +73,13 @@ def parse_standing_source(record, project, authority):
         require(set(record) == fields | {'operation', 'release_sha256'}, 'ordinary_standing_source_record')
         pinned_sha(record['operation'])
         pinned_sha(record['release_sha256'])
+    elif record.get('schema') == MAINTENANCE_SCHEMA:
+        pins = {'operation', 'approval_sha256', 'bundle_sha256'}
+        require(set(record) == fields | pins, 'ordinary_standing_source_record')
+        for key in pins:
+            pinned_sha(record[key])
     else:
-        require(record.get('schema') == _SCHEMA and set(record) == fields, 'ordinary_standing_source_record')
+        require(record.get('schema') == INITIAL_SCHEMA and set(record) == fields, 'ordinary_standing_source_record')
     try:
         source = SourcePin(**record['source'])
     except (TypeError, ValueError):
@@ -99,10 +105,11 @@ def bind_standing_source_selector(*, source_root, authorities, observe_source):
 
     def select(project):
         require(type(project) is str and project in allowed, 'ordinary_standing_source_project')
-        source = _record(root, project, allowed[project])
+        source, bundle = _record(root, project, allowed[project])
         observed = observe_source(source)
         require(type(observed) is CurrentOrdinarySource and observed.source == source
-                and observed.current_develop == source.base,
+                and observed.current_develop == source.base
+                and (bundle is None or observed.bundle_sha256 == bundle),
                 'ordinary_standing_source_native_mismatch')
         return observed
 
