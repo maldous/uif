@@ -42,8 +42,7 @@ class NormalReceiverSelectionTest(TestCase):
         packet = wire({'fixture': 'owner-pinned'})
         server = SimpleNamespace(caller_uid=983, role_session='control', normal_delivery_bound=True)
         self.assertFalse(eligible(server, route, packet))
-        server.stopped_author_mount = lambda session, action: (
-            packet if (session, action) == ('control', route) else None)
+        server.stopped_author_mount = lambda session, action, raw: (session, action, raw) == ('control', route, packet)
         self.assertTrue(eligible(server, route, packet))
         self.assertFalse(eligible(server, '/v1/ordinary/delivery/stopped-author/read', packet))
         self.assertFalse(eligible(server, route, wire({'fixture': 'caller-asserted'})))
@@ -92,8 +91,7 @@ class NormalReceiverSelectionTest(TestCase):
 
         packet = wire({'fixture': 'owner-pinned'})
         self.assertEqual(post(packet), (503, {'error': 'candidate_paused'}))
-        server.stopped_author_mount = lambda session, action: (
-            packet if (session, action) == ('control-session', route) else None)
+        server.stopped_author_mount = lambda session, action, raw: (session, action, raw) == ('control-session', route, packet)
         self.assertEqual(post(wire({'fixture': 'changed'})), (403, {'error': 'stopped_author_unbound'}))
         service_pid.assert_not_called()
 

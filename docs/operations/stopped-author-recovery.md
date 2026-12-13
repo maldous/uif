@@ -51,6 +51,19 @@ independent outage and quiescence evidence. It cannot transfer this
 single-owner ordinary grant or establish that the provider was never invoked.
 An independent review of both the installed owner binding and the
 Authority callback is required under the existing rollout process.
+The local Authority accepts an optional maintenance-owner pin
+`UIF_FOO_STOPPED_AUTHOR_ENROLLMENT_SHA256` for the fixed
+`stopped-author-enrollment.json` in its existing private state directory.
+With no pin, there is no stopped-Author listener capability. Its canonical
+record binds one exact recovery fence and the two expected request digests.
+Separately pinned Control, Native and workspace observations are read from
+fixed files under the same private state directory. The receiving role and
+engine independently enforce the enrollment; neither writes a witness or
+accepts one from the request. Only provision evidence already obtained from
+the enrolled observer in each role. A reconstructed forensic report is not
+a substitute. The normal Authority release digest covers the loader and
+must be recomputed and reviewed with the complete Authority closure.
+
 The tests exercise the Authority transaction with SQLite fixtures and
 the Control transport with synthetic owner evidence. They do not supply
 the protected receiver/engine wiring, a Native receiver binding for this

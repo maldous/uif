@@ -417,6 +417,42 @@ STOPPED_AUTHOR_ROUTES = frozenset({
     '/v1/ordinary/delivery/stopped-author/attest',
 })
 
+def stopped_author_enrollment(state_dir, expected):
+    """Load the fixed packet pins, not a caller-supplied enrollment or evidence."""
+    if expected is None:
+        return None
+    if re.fullmatch('[a-f0-9]{64}', expected) is None:
+        raise ValueError('stopped Author enrollment pin')
+    def read():
+        path = state_dir / 'stopped-author-enrollment.json'
+        fd = os.open(path, os.O_RDONLY | os.O_CLOEXEC | os.O_NONBLOCK | os.O_NOFOLLOW)
+        with os.fdopen(fd, 'rb') as stream:
+            before = os.fstat(stream.fileno())
+            if (not stat.S_ISREG(before.st_mode) or before.st_uid != 0 or before.st_nlink != 1
+                    or stat.S_IMODE(before.st_mode) != 0o400 or not 0 < before.st_size <= 262144):
+                raise ValueError('stopped Author enrollment custody')
+            raw = stream.read(262145)
+            after = os.fstat(stream.fileno())
+            if (retirement_identity(before) != retirement_identity(after) or len(raw) != before.st_size
+                    or hashlib.sha256(raw).hexdigest() != expected):
+                raise ValueError('stopped Author enrollment digest')
+        row = settlement_json(raw)
+        if (type(row) is not dict or set(row) != {'schema', 'binding', 'evidence', 'read_sha256', 'attest_sha256'}
+                or row['schema'] != 'uif.foo-stopped-author-enrollment/1' or settlement_wire(row) != raw
+                or any(type(row[k]) is not str or re.fullmatch('[a-f0-9]{64}', row[k]) is None
+                       for k in ('read_sha256', 'attest_sha256'))):
+            raise ValueError('stopped Author enrollment schema')
+        return row
+    original = read()
+    session = original['binding']['control_session']
+    def match(role_session, path, data):
+        if path not in STOPPED_AUTHOR_ROUTES or role_session != session or read() != original:
+            return False
+        pin = 'read_sha256' if path.endswith('/read') else 'attest_sha256'
+        return hashlib.sha256(data).hexdigest() == original[pin]
+    return match
+
+
 def stopped_author_packet(server, path, data):
     mount = getattr(server, 'stopped_author_mount', None)
     if (path not in STOPPED_AUTHOR_ROUTES or not callable(mount)
@@ -424,8 +460,7 @@ def stopped_author_packet(server, path, data):
             or not getattr(server, 'normal_delivery_bound', False)):
         return False
     try:
-        expected = mount(server.role_session, path)
-        return (type(expected) is bytes and data == expected
+        return (mount(server.role_session, path, data) is True
                 and settlement_wire(settlement_json(data)) == data)
     except (OSError, ValueError, TypeError, KeyError):
         return False
@@ -632,6 +667,8 @@ if __name__=='__main__':
         raise ValueError('receiver envelope custody')
     envelope=json.loads(cfg.read_bytes()); roles=envelope['socket_roles']
     retirement_fence = RetirementFence.from_environment(os.environ)
+    stopped_mount = stopped_author_enrollment(
+        state_dir, os.environ.get('UIF_FOO_STOPPED_AUTHOR_ENROLLMENT_SHA256'))
     if set(roles)!={'native','control'} or roles['native']['uid']==roles['control']['uid']:
         raise ValueError('receiver requires distinct native and control UIDs')
     for role,r in roles.items():
@@ -687,6 +724,8 @@ if __name__=='__main__':
             server.linear_bound=local_linear_bound(envelope)
             server.normal_delivery_bound=normal_delivery_standing(envelope)
             server.retirement_fence = retirement_fence
+            if role == 'control' and stopped_mount is not None:
+                server.stopped_author_mount = stopped_mount
             server.role_session=envelope['configuration']['peers'][r['peer']]['session_id']
             servers.append((server,member,st.st_ino))
             threading.Thread(target=server.serve_forever,daemon=True).start()
