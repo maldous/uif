@@ -214,3 +214,46 @@ for name, path in sorted(sources.items()):
                        dict(forward_profile_payload=self.options['forward_profile_payload'] + b' ')):
             with self.subTest(change=tuple(change)), self.assertRaises(ValueError):
                 M.assemble(**(self.options | change))
+
+    def test_both_directions_pin_real_entry_wrappers_and_refuse_role_drift(self):
+        from uif.stokowski_foo_isolation_site import ROLES, role_enrollment
+        sites = {}
+        profiles = {}
+        groups = ['A','B','C','D','E','UIF']
+        operation = self.options['original_operation']
+        root = Path('/protected')/operation
+        raw, pin = pinned(b'def build_author_ports(**kwargs): pass\n')
+        for key, d in (('forward','forward'),('inverse','rollback')):
+            old, _ = self.options[key]
+            self.options[key] = pinned(old + (
+                "    _author_site_pin = " + repr(pin) + "\n"
+                "    _module_bytes('ordinary_author_runtime_site.normal-v1.py', _author_site_pin)\n").encode())
+            payload = key+'_profile_payload'
+            profile = json.loads(self.options[payload])
+            profile['paused_projects'] = groups
+            self.options[payload] = wire(profile)
+            self.options[key+'_profile']['sha256'] = digest(profile)
+            profiles[key] = dict(path=str(root/key/'launcher.json'),sha256=digest(key))
+            sites[key] = {role:role_enrollment(role=role, role_unit=role+'.service',
+                role_uid=1000 if role=='native' else 0, installer_unit='installer.service',
+                observer_socket='/run/installer/'+role+'.sock', operation_sha256=self.options['operation_sha256'],
+                installation_sha256='9'*64, direction=d, projects=groups,
+                custody_issue_id=profile['failed'][0]['issue_id'], handoff_path=str(root/key/'handoff.json'))
+                for role in ROLES}
+        self.options['custody']['projects'] = groups
+        self.options['custody_sha256'] = digest(self.options['custody'])
+        self.options['reservation_custody_sha256'] = digest(dict(projects=groups,
+            reservations=self.options['reservations']))
+        files, manifest = M.assemble(**self.options)
+        kwargs = dict(original_author_site=(raw,pin),site_enrollments=sites,native_profiles=profiles,
+                      install_root=root)
+        linked, record = M.attach_isolated_sites(files, manifest, **kwargs)
+        for key in sites:
+            self.assertIn(record[key]['author_site_sha256'].encode(),linked[key+'/launch.py'])
+            self.assertNotIn(pin.encode(),linked[key+'/launch.py'])
+            for role in ROLES:
+                self.assertIn(digest(sites[key][role]).encode(),linked[key+'/roles/'+role+'.py'])
+        self.assertNotEqual(record['forward']['author_site_sha256'],record['inverse']['author_site_sha256'])
+        sites['inverse']['control']['role_uid'] = 998
+        with self.assertRaisesRegex(ValueError,'Inverse role'):
+            M.attach_isolated_sites(files,manifest,**kwargs)

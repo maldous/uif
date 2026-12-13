@@ -22,6 +22,11 @@ COMPOSITION = 'uif/stokowski_cloudflare/native_composition.py'
 WRITABLE = 'uif/stokowski_writable_author_runtime.py'
 BOOTSTRAP = (COMPOSITION, WRITABLE)
 OWNER_MEMBERS = (
+    'src/uif/stokowski_foo_isolation_site.py',
+    'src/uif/stokowski_foo_isolation_observer.py',
+    'src/uif/stokowski_foo_isolation_transaction.py',
+    'src/uif/stokowski_foo_isolation_artifacts.py',
+    'src/uif/stokowski_foo_coupled_isolation.py',
     'src/uif/stokowski_foo_retirement_stores.py',
     'src/uif/stokowski_cloudflare/ordinary_standing_source.py',
     'src/uif/stokowski_foo_release_events.py',
@@ -264,3 +269,85 @@ def assemble(*, forward, inverse, previous, forward_bootstrap, inverse_bootstrap
     if any(manifest['files'][name] != _pin(raw) for name, raw in files.items()):
         raise ValueError('Package closure changed')
     return files, manifest
+
+
+def attach_isolated_sites(files, manifest, *, original_author_site, site_enrollments,
+                          native_profiles, install_root):
+    """Link reviewed role sites to both launchers without selecting either.
+
+    The return value is a staging inventory. The coupled owner still verifies
+    the effective service units, protected profiles and full inverse.
+    """
+    from uif.stokowski_foo_isolation_site import ROLES, role_enrollment
+    spec = importlib.util.spec_from_file_location('isolated_entrypoints',
+        ROOT / 'tools/delivery/render_foo_isolated_role_sites.py')
+    renderer = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(renderer)
+    if (manifest['schema'] != 'uif.foo-isolated-launch-package/2'
+            or {k:_pin(v) for k,v in files.items()} != manifest['files']
+            or digest(manifest['files']) != manifest['payload_sha256']
+            or not isinstance(install_root, Path) or not install_root.is_absolute()
+            or '..' in install_root.parts or install_root.name != manifest['original_operation']
+            or set(site_enrollments) != {'forward','inverse'} or set(native_profiles) != set(site_enrollments)
+            or _pin(original_author_site[0]) != original_author_site[1]):
+        raise ValueError('Unverified role-site inputs')
+    sources = dict(probe='tools/delivery/run_foo_probe_owner.py',
+        source='tools/delivery/run_foo_normal_source_owner.py',
+        publisher='tools/delivery/run_foo_normal_socket_owner.py',
+        custody='tools/delivery/run_foo_normal_socket_owner.py',
+        control='src/uif/stokowski_cloudflare/ordinary_foo_control_site.py')
+    result = dict(files)
+    updated = dict(manifest, schema='uif.foo-isolated-role-package/1')
+    for key, direction in (('forward','forward'),('inverse','rollback')):
+        entries = site_enrollments[key]
+        profile = decode(files[key+'/profile.json'], limit=1024*1024)
+        checkpoint = decode(files[key+'/checkpoint.json'], limit=1024*1024)
+        if (set(entries) != set(ROLES)
+                or len({entry['role_unit'] for entry in entries.values()}) != len(ROLES)
+                or len({entry['observer_socket'] for entry in entries.values()}) != len(ROLES)
+                or len({entry['installation_sha256'] for entry in entries.values()}) != 1):
+            raise ValueError('Incomplete role enrollment')
+        for role in ROLES:
+            entry = entries[role]
+            folder = install_root/key
+            if (role_enrollment(**{k:v for k,v in entry.items() if k != 'schema'}) != entry
+                    or entry['role'] != role or entry['direction'] != direction
+                    or entry['operation_sha256'] != manifest['operation_sha256']
+                    or entry['projects'] != profile['paused_projects']
+                    or entry['custody_issue_id'] != profile['failed'][0]['issue_id']
+                    or entry['installer_unit'] != checkpoint['installer_unit']
+                    or entry['observer_socket'] == checkpoint['socket']
+                    or entry['handoff_path'] != str(folder/'handoff.json')
+                    or (role == 'native' and (entry['role_uid'],entry['role_unit'])
+                        != (checkpoint['native_uid'],checkpoint['native_unit']))):
+                raise ValueError('Role enrollment differs from startup')
+            target = key+'/roles/'+role
+            result[target+'.json'] = wire(entry)
+            kw = dict(role=role, enrollment_path=str(install_root/(target+'.json')),
+                      enrollment_sha256=digest(entry))
+            if role == 'native':
+                source,pin = original_author_site
+                path,profile_pin = _RENDER._reference(native_profiles[key])
+                kw.update(profile_path=path, profile_sha256=profile_pin)
+            else:
+                name = 'owners/'+sources[role]
+                source,pin = files[name],manifest['files'][name]
+            result[target+'.py'] = renderer.render_service(source,pin,**kw)
+        launch = files[key+'/launch.py']
+        old = ("    _author_site_pin = " + repr(original_author_site[1]) + "\n").encode()
+        site_pin = _pin(result[key+'/roles/native.py'])
+        new = ("    _author_site_pin = " + repr(site_pin) + "\n").encode()
+        if (launch.count(old) != 1 or launch.count(
+                b"_module_bytes('ordinary_author_runtime_site.normal-v1.py', _author_site_pin)") != 1):
+            raise ValueError('Native author site predecessor differs')
+        result[key+'/launch.py'] = launch.replace(old,new)
+        compile(result[key+'/launch.py'],key+'/launch.py','exec',dont_inherit=True)
+        updated[key] = dict(manifest[key], launcher_sha256=_pin(result[key+'/launch.py']),
+                            author_site_sha256=site_pin, native_profile=native_profiles[key])
+    for role in ROLES:
+        first, second = (site_enrollments[k][role] for k in ('forward','inverse'))
+        if any(first[k] != second[k] for k in first if k not in ('direction','handoff_path','observer_socket')):
+            raise ValueError('Inverse role differs')
+    updated['files'] = {k:_pin(v) for k,v in sorted(result.items())}
+    updated['payload_sha256'] = digest(updated['files'])
+    return result, updated

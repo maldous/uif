@@ -1,6 +1,6 @@
 """Offline original issuance and loss/replay boundaries; no service effects."""
 from contextlib import nullcontext, contextmanager
-from dataclasses import replace
+from dataclasses import asdict, replace
 from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -42,7 +42,8 @@ class IsolationIssuerTests(TestCase):
         def owner(direction, release, pin):
             binding = object.__new__(HeldReadBinding)
             binding.row = dict(isolated_direction=direction, operation_sha256=self.intent.operation_sha256,
-                installation_sha256=self.intent.installation_sha256, release_sha256=release)
+                installation_sha256=self.intent.installation_sha256, release_sha256=release,
+                selection_sha256=pin*64)
             binding.pin, binding.barrier = pin*64, self.barrier
             binding.verify, binding.observe = lambda: True, lambda: ()
             return IsolatedStartupOwners(Path('/unused'), pin*64, binding,
@@ -290,4 +291,18 @@ class IsolationIssuerTests(TestCase):
         with self.assertRaisesRegex(Hold, 'exclusion'):
             self.bind(read_pre_stop=sample).apply()
         self.assertFalse((self.directory/'held-apply.json').exists())
+        self.assertEqual(self.calls, [])
+
+    def test_capability_binding_is_immutable_and_tracks_original_owner_pair(self):
+        from dataclasses import FrozenInstanceError
+        installer = self.bind()
+        self.assertEqual(installer.binding.operation_directory, str(self.directory))
+        self.assertEqual(installer.binding.intent_sha256, digest(asdict(self.intent)))
+        self.assertEqual(installer.binding.original_sha256,
+                         digest(json.loads((self.directory/'intent.json').read_bytes())))
+        with self.assertRaises(FrozenInstanceError):
+            installer.binding.original_sha256 = '0'*64
+        self.bindings['forward_owners'].binding.row['selection_sha256'] = '0'*64
+        with self.assertRaisesRegex(Hold, 'exclusion'):
+            installer.apply()
         self.assertEqual(self.calls, [])

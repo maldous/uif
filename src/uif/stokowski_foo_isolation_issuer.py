@@ -197,7 +197,32 @@ def issue_foo_isolation_operation(*, stop, verify_installer_exclusion, verify_re
 
 
 @dataclass(frozen=True)
+class IsolationInstallerBinding:
+    """Immutable identity of the capability bundle, independent of its callbacks."""
+    operation_directory: str
+    directory_identity: tuple[int, int, int, int]
+    intent_sha256: str
+    original_sha256: str
+    barrier_sha256: str
+    owner_pair: tuple[tuple[str, str, str], ...]
+    project_inventory_sha256: str
+
+
+def _installer_binding(bindings, original):
+    info = bindings['operation_directory'].lstat()
+    return IsolationInstallerBinding(str(bindings['operation_directory']),
+        (info.st_dev, info.st_ino, info.st_uid, info.st_mode),
+        digest(asdict(bindings['intent'])), digest(original),
+        bindings['forward_owners'].binding.barrier.pin,
+        tuple((owner.binding.pin, owner.checkpoint_sha256,
+               pinned_sha(owner.binding.row['selection_sha256'])) for owner in
+              (bindings['forward_owners'], bindings['rollback_owners'])),
+        original['project_inventory_sha256'])
+
+
+@dataclass(frozen=True)
 class IsolationInstaller:
+    binding: IsolationInstallerBinding
     preflight: Callable
     apply: Callable
     reconcile_apply: Callable
@@ -233,11 +258,15 @@ def bind_foo_isolation_installer(*, verify_installer_exclusion, verify_reviewed_
     original['project_inventory_sha256'] = _inventory(
         read_project_inventory, intent, bindings['projects'], clock)
     identity = directory.lstat()
+    binding = _installer_binding(bindings, original)
     def checked():
         current = directory.lstat()
         require(os.getresuid() == (0, 0, 0) and verify_installer_exclusion() is True
                 and (current.st_dev, current.st_ino, current.st_uid, current.st_mode) ==
                     (identity.st_dev, identity.st_ino, identity.st_uid, identity.st_mode)
+                and _installer_binding(bindings, original) == binding
+                and _original(**bindings) == {k: v for k, v in original.items()
+                                              if k != 'project_inventory_sha256'}
                 and protected_record(directory / 'intent.json') == original
                 and verify_reviewed_packages(intent, original) is True
                 and _inventory(read_project_inventory, intent, bindings['projects'], clock)
@@ -337,5 +366,5 @@ def bind_foo_isolation_installer(*, verify_installer_exclusion, verify_reviewed_
             require(entry(fd, 'apply') is None and entry(fd, 'rollback') is None,
                     'foo_isolation_replay')
             return sample('forward')
-    return IsolationInstaller(preflight, lambda: run('forward'), lambda: reconcile('forward'),
+    return IsolationInstaller(binding, preflight, lambda: run('forward'), lambda: reconcile('forward'),
                               lambda: run('rollback'), lambda: reconcile('rollback'))

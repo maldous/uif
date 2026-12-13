@@ -89,4 +89,4 @@ class IsolatedRoleLaunch:
     def writer(self, entry, **kwargs):
         """Control get_inputs, Source main, or the custody/admission socket main."""
         pending = self._deferred()
-        return entry(successor=(self.binding, pending) if pending is not None else None, **kwargs)
+        return entry(successor=(self.binding, pending), **kwargs)

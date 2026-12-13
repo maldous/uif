@@ -106,9 +106,17 @@ def enroll_configured_writer(config, successor=None):
     from .stokowski_foo_writer_barrier import DeferredSuccessor
     require(type(successor) is tuple and len(successor) == 2
             and type(successor[0]) is HeldReadBinding
-            and type(successor[1]) is DeferredSuccessor, 'foo_configured_writer_ports')
+            and (successor[1] is None or type(successor[1]) is DeferredSuccessor),
+            'foo_configured_writer_ports')
     binding, deferred = successor
-    deferred.check_scope(binding, config)
+    if deferred is None:
+        require(binding.row.get('isolated_direction') == 'rollback'
+                and binding.barrier == config.writer_barrier
+                and binding.row['installation_sha256'] == config.installation_sha256
+                and binding.row['release_sha256'] == config.release_sha256,
+                'foo_configured_inverse_writer')
+    else:
+        deferred.check_scope(binding, config)
     enroll_writer(config.writer_barrier, deferred=deferred)
 
 

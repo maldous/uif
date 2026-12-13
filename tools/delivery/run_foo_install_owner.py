@@ -11,6 +11,47 @@ from uif.stokowski_foo_install_site import bind_foo_install_site
 from uif.stokowski_foo_normal_owner_configuration import read_foo_normal_owner_configuration
 
 
+def bind_coupled_owner(*, manifest_path, review_path, review_sha256, installer_enrollment_sha256,
+                       verify_enrolled_review, observe_effective, authority, **bindings):
+    """Called only by the protected release launcher, outside the delivery inbox."""
+    from uif.stokowski_foo_coupled_isolation import bind_coupled_isolation, bind_installer_reservations
+    from uif.stokowski_foo_isolation_artifacts import bind_foo_isolation_artifacts
+    artifacts = bind_foo_isolation_artifacts(manifest_path=manifest_path,
+        manifest_sha256=bindings['manifest_sha256'], review_path=review_path, review_sha256=review_sha256,
+        installer_enrollment_sha256=installer_enrollment_sha256,
+        verify_enrolled_review=verify_enrolled_review, observe_effective=observe_effective)
+    reservations = bind_installer_reservations(
+        installation_sha256=bindings['intent'].installation_sha256,
+        verify_installer_exclusion=bindings['verify_installer_exclusion'], **authority)
+    return bind_coupled_isolation(artifacts=artifacts, read_reservations=reservations, **bindings)
+
+
+def serve_coupled_owner(*, site_paths, handoff, owners, intent, manifest_sha256, peer_gid,
+                        read_successor, verify_writer_scope, startup_server=None):
+    """Keep observations in the installer MainPID, including after the switch.
+
+    Cold-start service exists only for the entered switch. The transaction's
+    startup callback itself refuses calls after that action exits.
+    """
+    from uif.handoff_store import require
+    from uif.stokowski_cloudflare.ordinary_owner_transport import OwnerEndpoint
+    from uif.stokowski_foo_held_startup import _binding
+    from uif.stokowski_foo_isolation_site import bind_installer_observers, serve_installer_observations
+
+    record, _ = _binding(owners.checkpoint_path, owners.checkpoint_sha256)
+    require(record['operation_sha256'] == intent.operation_sha256
+            and record['installer_unit'] == owners.binding.units[2]
+            and record['native_unit'] == owners.binding.units[0]
+            and record['native_uid'] == owners.binding.uids[0], 'foo_install_isolation_checkpoint')
+    handlers = bind_installer_observers(site_paths=site_paths, handoff=handoff,
+        binding=owners.binding, intent=intent, manifest_sha256=manifest_sha256,
+        read_successor=read_successor, read_custody=owners.read_custody,
+        verify_writer_scope=verify_writer_scope)
+    startup = None if startup_server is None else (
+        OwnerEndpoint(Path(record['socket']), 0), startup_server)
+    return serve_installer_observations(handlers=handlers, peer_gid=peer_gid, startup=startup)
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ('configuration', 'profile'):
