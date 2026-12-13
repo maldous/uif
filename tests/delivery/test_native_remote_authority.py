@@ -1209,6 +1209,27 @@ class NativeRemoteTest(unittest.TestCase):
                 with self.assertRaises(Hold):
                     remote.request(path, {}, allow_absent=True)
 
+    def test_stopped_author_routes_are_exact_and_unix_only(self):
+        from uif.stokowski_cloudflare.remote_authority import UnixAuthorityTransport
+
+        local = UnixAuthorityTransport('/fixture/authority.sock', peer_uid=0, directory_uid=0)
+        remote = AccessTransport('https://authority.example', '/unused')
+        paths = ('/v1/ordinary/delivery/stopped-author/read',
+                 '/v1/ordinary/delivery/stopped-author/attest')
+        with patch.object(local, '_connection') as connect, patch.object(remote, '_connection') as cloud:
+            reply = connect.return_value.getresponse.return_value
+            reply.status = 200
+            reply.getheader.return_value = 'application/json'
+            reply.read.return_value = b'{"fixture":true}'
+            for path in paths:
+                self.assertEqual(local.request(path, {'fixture': True}), {'fixture': True})
+                self.assertEqual(connect.return_value.request.call_args.args, ('POST', path))
+                with self.assertRaisesRegex(Hold, 'authority_route'):
+                    remote.request(path, {'fixture': True})
+                with self.assertRaisesRegex(Hold, 'authority_route'):
+                    local.request(path + '-other', {'fixture': True})
+            cloud.assert_not_called()
+
     def test_proxy_404_or_redirect_never_proves_absence(self):
         for value in ('http://example.com','https://example.com:443','https://u@example.com','https://example.com/v1'):
             with self.assertRaises(Hold):

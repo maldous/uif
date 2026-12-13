@@ -1,4 +1,23 @@
-import { need, fields, sha, token, canonical, equal, digest, scopeSource } from './protocol.mjs';
+import { need, fields, sha, token, uint, canonical, equal, digest, identity, scopeSource } from './protocol.mjs';
+
+const stoppedRead = '/v1/ordinary/delivery/stopped-author/read';
+const stoppedAttest = '/v1/ordinary/delivery/stopped-author/attest';
+const stoppedSchema = 'uif.claimed-author-stopped-completion/1';
+export const isStoppedAuthorRoute = path => path === stoppedRead || path === stoppedAttest;
+
+function stoppedMount(a, peer) {
+  const m = a.stoppedAuthor, b = m?.binding;
+  need(normalDeliverySelected(a) && b && b.installation_sha256 === a.realm &&
+    b.control_session === a.normalDelivery.control_session &&
+    b.fence?.owner_session === a.normalDelivery.native_session &&
+    b.fence.generation === 1 && sha(b.scope_sha256) && sha(b.admission_original_sha256) &&
+    [m.readControl, m.readNative, m.readWorkspace].every(fn => typeof fn === 'function') &&
+    new Set([m.readControl, m.readNative, m.readWorkspace]).size === 3,
+    'stopped_author_unbound', 503);
+  need(peer.role === 'control' && peer.session_id === b.control_session &&
+    peer.session_id !== b.fence.owner_session, 'peer_role_not_granted', 403);
+  return m;
+}
 
 // This separate Control action preserves ordinary /v1/grant revocation.
 export async function continueNormalDelivery(a, path, body, peer) {
@@ -68,6 +87,10 @@ export async function normalDeliveryScope(a,path,body,peer) {
   need(normalDeliverySelected(a),'normal_delivery_edition_unselected',503);
   need((peer.role==='native' && peer.session_id===a.normalDelivery.native_session) ||
     (peer.role==='control' && peer.session_id===a.normalDelivery.control_session),'normal_delivery_selected_owner',403);
+  if (isStoppedAuthorRoute(path)) {
+    stoppedMount(a, peer);
+    return null; // The disposition reserves its original inside the completion transaction.
+  }
   if (path === '/v1/ordinary/delivery/continue' || path === '/v1/ordinary/delivery/read' || path === '/v1/ordinary/delivery/current' || path === '/v1/ordinary/delivery/original' || path === '/v1/ordinary/delivery/initial-original') return null;
   if (path === '/v1/transition/original') {
     const continued=a.row('SELECT issue FROM normal_deliveries WHERE control_session=? AND request_id=?',
@@ -78,6 +101,18 @@ export async function normalDeliveryScope(a,path,body,peer) {
       need(!recorded || recorded.fingerprint===reserved.fingerprint,'normal_delivery_request_collision');
     }
     const row=continued || reserved;
+    // Control probes before retaining its intent. Only confirm absence for the
+    // mounted fence. Never forward an unreserved lookup to the generic reader.
+    if (!row && a.stoppedAuthor && peer.role === 'control' && body.session_id === peer.session_id &&
+        body.installation_sha256 === a.realm) {
+      const {fence} = stoppedMount(a, peer).binding;
+      fields(body, 'installation_sha256', 'session_id', 'request_id');
+      if (body.request_id === await digest({schema: stoppedSchema, fence}) && a.commissioned()) {
+        need(!a.row('SELECT 1 FROM receipts WHERE peer=? AND id=?', a.peerKey(peer), body.request_id),
+          'normal_delivery_request_collision');
+        need(false, 'original_transition_absent', 404);
+      }
+    }
     need(row && body.installation_sha256===a.realm,'normal_delivery_original_unbound');
     return row.issue;
   }
@@ -222,4 +257,160 @@ export async function readNormalInitialOriginal(a,body,peer) {
   need(!a.row('SELECT 1 FROM grants WHERE issue=?',id) && !a.row('SELECT 1 FROM claims WHERE issue=?',id),
     'normal_delivery_initial_original_unknown');
   return null;
+}
+
+// The owner supplies synchronous, independently authenticated readers scoped
+// to one retained original. No reader takes a request or a caller-selected path.
+function stoppedSnapshot(a, peer) {
+  const m = stoppedMount(a, peer);
+  const control = m.readControl(), native = m.readNative(), quiet = m.readWorkspace();
+  need(control?.source_verified === true && native?.provider_sent === false &&
+    native.launch_count === 0 && quiet?.writer?.isolated === true && quiet.writer.quiescent === true,
+    'stopped_author_evidence_unverified');
+  return canonical({binding: m.binding, control, native, quiet});
+}
+
+// Reconstruct the Python admission, no-start and workspace digests from the
+// enrolled originals. The Control intent is compared only after reconstruction.
+async function stoppedEvidence(a, {binding, control, native, quiet}) {
+  const {fence, scope_sha256, admission_original_sha256, workspace_observer} = binding;
+  const {scope, source, owner_session, coordinator_epoch} = fence;
+  const {original, admission} = control, g = original?.grant;
+  const {project} = scopeSource(a.c, scope, source);
+  need(token(project) && source.branch === 'develop' && equal(control.source, source) && equal(g?.source, source) &&
+    equal(g.scope, scope) && token(original.request_id) && original.previous_sha256 === null &&
+    equal(g.sessions, [owner_session]) && g.attempt_ids?.length === 1 && token(g.attempt_ids[0]) &&
+    g.allow_provider === true && g.allow_comments === false && g.allow_uploads === false &&
+    equal(g.review_of, {}) && !Object.hasOwn(g, 'fresh_assessment') &&
+    g.result_retention?.max_retained_results === 1 && equal(g.result_retention.readers, [owner_session]),
+    'stopped_author_grant_changed');
+  const attempt_id = g.attempt_ids[0], grant_sha256 = await digest(g);
+  const authority = identity(a.c, {role: 'native', session_id: owner_session});
+  const claim_request_id = await digest({claim: scope, recovery: g.reconstruction_sha256,
+    authority, epoch: coordinator_epoch});
+  const request = {scope, source, request_id: claim_request_id, expected_coordinator_epoch: coordinator_epoch,
+    reconstruction_sha256: g.reconstruction_sha256};
+  const claim = {...request, attempt_id, expected_grant_sha256: grant_sha256};
+  const {writer, observer, workspace_sha256} = quiet;
+  const {isolated, quiescent, ...record} = writer;
+  need(admission?.project === project && equal(admission.assignment, {
+    scope, source, scope_sha256, expected_coordinator_epoch: coordinator_epoch,
+    reconstruction_sha256: g.reconstruction_sha256, attempts: [attempt_id], previous: null,
+    previous_completion_sha256: null, first_intent_sha256: null, expected_grant_sha256: grant_sha256,
+  }) && native.claim_request_id === claim_request_id, 'stopped_author_assignment_changed');
+  fields(observer, 'observer_id', 'session_id', 'deployment_sha256', 'policy_sha256');
+  fields(record, 'author_original_sha256', 'workspace', 'workspace_directory', 'writer_invocation',
+    'writer_namespace', 'publisher_namespace');
+  need(equal(observer, workspace_observer) && token(observer.observer_id) && token(observer.session_id) &&
+    sha(observer.deployment_sha256) && sha(observer.policy_sha256) &&
+    ![owner_session, binding.control_session].includes(observer.session_id) &&
+    sha(workspace_sha256) && record.author_original_sha256 === admission_original_sha256 &&
+    record.workspace === admission.workspace && record.workspace?.startsWith('/') &&
+    equal(record.workspace_directory, admission.workspace_directory) &&
+    Array.isArray(record.workspace_directory) && record.workspace_directory.length === 2 &&
+    [...record.workspace_directory, record.writer_namespace, record.publisher_namespace].every(v => uint(v) && v > 0) &&
+    record.writer_namespace !== record.publisher_namespace &&
+    typeof record.writer_invocation === 'string' && record.writer_invocation.length > 0,
+    'stopped_author_workspace_unverified');
+  const admission_sha256 = await digest({project: admission.project, identifier: admission.issue_identifier,
+    assignment: admission.assignment, workspace: admission.workspace, directory: admission.workspace_directory,
+    paths: admission.approved_paths, placement_sha256: admission.placement_sha256});
+  const saved = {schema: 'uif.author-only-admission/1', admission_sha256, fence, baseline_sha256: workspace_sha256};
+  need(native.admission_original === canonical(saved) && await digest(saved) === admission_original_sha256,
+    'stopped_author_admission_changed');
+  const proof = {schema: 'uif.native-author-only-no-start/1', attempt_id, fence, workspace: admission.workspace,
+    candidate_sha256: workspace_sha256, no_start: 'confirmed-not-invoked', successor: null};
+  if (native.no_start_original !== canonical(proof)) proof.no_start = 'no-route';
+  need(native.no_start_original === canonical(proof), 'stopped_author_no_start_unverified');
+  const stopped = {schema: stoppedSchema, disposition: 'stopped-before-author', fence, attempt_id,
+    claim_request_id, grant_sha256, admission_original_sha256,
+    before_author_evidence_sha256: await digest(proof),
+    workspace_quiescence_sha256: await digest({observer, writer: record, workspace_sha256, quiescent})};
+  return {stopped, claim, original, project, requestSHA: await digest({kind: 'uif.shared-lease.claim/3',
+    request: {...request, authority}})};
+}
+
+export async function stoppedAuthorAction(a, path, body, peer, { readOnly = false } = {}) {
+  need(!readOnly || path === stoppedRead, 'stopped_author_read_only', 403);
+  const snapshot = stoppedSnapshot(a, peer), evidence = JSON.parse(snapshot);
+  const {stopped, claim, original, project, requestSHA} = await stoppedEvidence(a, evidence);
+  const {fence, attempt_id, claim_request_id, grant_sha256} = stopped;
+  const {scope, owner_session} = fence, key = canonical(fence);
+  const issue = scope.key.workspace_id + ':' + scope.key.issue_id;
+  const {lease} = a.ownerFence(owner_session, fence, false);
+  const request_id = await digest({schema: stoppedSchema, fence});
+  const intent = {installation_sha256: a.realm, session_id: peer.session_id, request_id,
+    lease, stopped_predecessor: stopped};
+  const hint = {project, issue_id: scope.key.issue_id, scope_sha256: evidence.binding.scope_sha256};
+  need(isStoppedAuthorRoute(path) && equal(body, path === stoppedRead ? hint : intent),
+    'stopped_author_original_changed');
+  const completion = {fence, accepted: false, receipt_sha256: await digest(stopped)};
+  const fact = {kind: 'completion', completion}, factId = await digest(fact);
+  const fingerprint = await digest({path: stoppedAttest, body: intent});
+  const grantFP = await digest({path: '/v1/grant', body: original});
+  const claimFP = await digest({path: '/v1/claim', body: claim});
+  const reportId = await digest({attempt: attempt_id, issue: scope.key.issue_id,
+    slot: '_publish_run_report', kind: 'comment'});
+  const reservation = (session, id) => a.row(
+    'SELECT issue,fingerprint FROM normal_delivery_receipts WHERE peer=? AND id=?', session, id);
+  function requireOriginal(session, id, fp, result) {
+    const reserved = reservation(session, id);
+    need(reserved?.issue === issue && reserved.fingerprint === fp &&
+      equal(a.originalReceipt({session_id: session}, id, fp), result), 'stopped_author_original_unverified');
+  }
+  // Hashing is async. Repeat all mutable reads under the synchronous receipt
+  // transaction, including on replay. No live-grant or renewal path is used.
+  function verify(previous) {
+    need(stoppedSnapshot(a, peer) === snapshot, 'stopped_author_evidence_changed');
+    a.live(peer);
+    const current = a.ownerFence(owner_session, fence, false);
+    const first = a.retainedHistoricalCompletionClaim(fence, attempt_id, claim_request_id);
+    need(a.commissioned() && a.authorized('grant', issue) &&
+      equal(first.grant, original.grant) &&
+      a.row('SELECT body FROM grants WHERE issue=?', issue)?.body === canonical(first.grant) &&
+      current.row.attempt === attempt_id && equal(current.lease, lease) &&
+      uint(first.lease.expires_at) && first.lease.expires_at > 0 && uint(lease.expires_at) &&
+      first.lease.expires_at <= lease.expires_at && lease.expires_at <= first.grant.valid_until &&
+      lease.expires_at <= a.clock(), 'stopped_author_current_original');
+    requireOriginal(peer.session_id, original.request_id, grantFP, {grant_sha256});
+    requireOriginal(owner_session, claim_request_id, claimFP, {request_kind: 'uif.shared-lease.claim/3',
+      request_id: claim_request_id, request_sha256: requestSHA, lease: first.lease});
+    a.historicalReportAbsent(fence, reportId);
+    need(!a.row(`SELECT 1 FROM effects WHERE issue=? OR attempt=?
+      UNION ALL SELECT 1 FROM provider_results WHERE issue=?
+      UNION ALL SELECT 1 FROM source_attempts WHERE attempt=? OR fence=?
+      UNION ALL SELECT 1 FROM next_attempts WHERE fence=?
+      UNION ALL SELECT 1 FROM review_bindings WHERE attempt=?
+      UNION ALL SELECT 1 FROM recovery_entries WHERE fence=?
+      UNION ALL SELECT 1 FROM assessment_dispatch WHERE issue=?
+      UNION ALL SELECT 1 FROM claim_generations WHERE issue=? AND generation<>1
+      UNION ALL SELECT 1 FROM historical_completions WHERE fence=?
+      UNION ALL SELECT 1 FROM normal_deliveries WHERE issue=? OR (control_session=? AND request_id=?)
+      LIMIT 1`, issue, attempt_id, issue, attempt_id, key, key, attempt_id, key, issue, issue, key,
+    issue, peer.session_id, request_id), 'stopped_author_conflicting_work');
+    const saved = a.row('SELECT completion FROM completions WHERE fence=?', key);
+    const reserved = reservation(peer.session_id, request_id);
+    if (previous !== undefined) {
+      need(equal(previous, {completion}) && saved?.completion === canonical(completion) &&
+        reserved?.issue === issue && reserved.fingerprint === fingerprint, 'stopped_author_receipt_changed');
+      a.fact(factId, fact);
+    } else {
+      need(!saved && !reserved && !a.row('SELECT 1 FROM facts WHERE id=?', factId),
+        'stopped_author_conflicting_original');
+    }
+  }
+  if (path === stoppedRead) {
+    return a.store.transactionSync(() => {
+      verify(a.originalReceipt(peer, request_id, fingerprint));
+      return {claim: {project, attempt_id, lease}, state: 'active', claim_request_id, grant_sha256};
+    });
+  }
+  return a.receipt(peer, request_id, path, intent, () => {
+    verify();
+    a.put('INSERT INTO completions VALUES (?,?)', key, canonical(completion));
+    a.put('INSERT INTO facts VALUES (?,?)', factId, canonical(fact));
+    a.stamp('fact', factId);
+    a.put('INSERT INTO normal_delivery_receipts VALUES (?,?,?,?)', peer.session_id, request_id, issue, fingerprint);
+    return {completion};
+  }, false, verify);
 }

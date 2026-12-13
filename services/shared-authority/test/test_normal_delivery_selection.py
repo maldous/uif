@@ -1,14 +1,25 @@
+import base64
+from http.client import HTTPResponse
+from io import StringIO
+import json
+import os
 from pathlib import Path
 import runpy
+import socket
 import sys
+import threading
+from types import SimpleNamespace
 from unittest import TestCase
+from unittest.mock import Mock, patch
 
 ROOT=Path(__file__).resolve().parents[1]
 class NormalReceiverSelectionTest(TestCase):
     def setUp(self):
         sys.path.insert(0,str(ROOT))
         self.addCleanup(sys.path.remove,str(ROOT))
-        self.receiver=runpy.run_path(str(ROOT/'receiver.py'))
+        with patch('os.umask'):
+            self.receiver = runpy.run_path(str(ROOT / 'receiver.py'))
+
     def test_absent_profile_preserves_exact_engineering_routes(self):
         required=self.receiver['normal_delivery_packet_required']
         for route in ('/v1/grant','/v1/claim','/v1/claim/observe','/v1/transition/original'):
@@ -23,3 +34,79 @@ class NormalReceiverSelectionTest(TestCase):
         self.assertTrue(bound({'normal_delivery':profile}))
         for change in ({'release_sha256':None},{'native_session':'control'}, {'schema':'other'}):
             self.assertFalse(bound({'normal_delivery':profile|change}))
+
+    def test_stopped_author_requires_a_separate_current_control_packet(self):
+        eligible = self.receiver['stopped_author_packet']
+        route = '/v1/ordinary/delivery/stopped-author/attest'
+        wire = self.receiver['settlement_wire']
+        packet = wire({'fixture': 'owner-pinned'})
+        server = SimpleNamespace(caller_uid=983, role_session='control', normal_delivery_bound=True)
+        self.assertFalse(eligible(server, route, packet))
+        server.stopped_author_mount = lambda session, action: (
+            packet if (session, action) == ('control', route) else None)
+        self.assertTrue(eligible(server, route, packet))
+        self.assertFalse(eligible(server, '/v1/ordinary/delivery/stopped-author/read', packet))
+        self.assertFalse(eligible(server, route, wire({'fixture': 'caller-asserted'})))
+        server.caller_uid = 1000
+        self.assertFalse(eligible(server, route, packet))
+        server.caller_uid = 983
+        server.normal_delivery_bound = False
+        self.assertFalse(eligible(server, route, packet))
+
+    def test_stopped_author_read_over_unix_socket(self):
+        self._check_stopped_author_route('/v1/ordinary/delivery/stopped-author/read')
+
+    def test_stopped_author_attest_over_unix_socket(self):
+        self._check_stopped_author_route('/v1/ordinary/delivery/stopped-author/attest')
+
+    def _check_stopped_author_route(self, route):
+        handler = self.receiver['Handler']
+        wire = self.receiver['settlement_wire']
+        # Supply the Control role without switching UIDs. Handler reads the real socket PID.
+        server = SimpleNamespace(caller_uid=983, role_peer='control-peer',
+                                 role_session='control-session', normal_delivery_bound=True)
+
+        def post(packet):
+            headers = (f'POST {route} HTTP/1.0\r\nContent-Type: application/json\r\n'
+                       f'Content-Length: {len(packet)}\r\n\r\n').encode()
+            client, accepted = socket.socketpair(socket.AF_UNIX, socket.SOCK_STREAM)
+            with client, accepted:
+                client.settimeout(2)
+                client.sendall(headers + packet)
+                handler(accepted, None, server)
+                with HTTPResponse(client) as response:
+                    response.begin()
+                    return response.status, json.loads(response.read())
+
+        # Feed one framed reply through the receiver's real engine_reply reader.
+        reader, writer = os.pipe()
+        engine = Mock(stdin=StringIO(), stdout=self.enterContext(os.fdopen(reader, 'rb')))
+        result = {'fixture': 'engine-reply'}
+        with os.fdopen(writer, 'wb') as output:
+            output.write(wire({'status': 200, 'headers': {'Content-Type': 'application/json'},
+                               'body': base64.b64encode(wire(result)).decode('ascii')}) + b'\n')
+        service_pid = Mock(return_value=os.getpid())
+        # run_path returns a copy of the globals used by Handler.
+        self.enterContext(patch.dict(handler._serve.__globals__, lock=threading.Lock(), child=engine,
+                                     service_pid=service_pid, pinned_normal_delivery_original=lambda *_: False))
+
+        packet = wire({'fixture': 'owner-pinned'})
+        self.assertEqual(post(packet), (503, {'error': 'candidate_paused'}))
+        server.stopped_author_mount = lambda session, action: (
+            packet if (session, action) == ('control-session', route) else None)
+        self.assertEqual(post(wire({'fixture': 'changed'})), (403, {'error': 'stopped_author_unbound'}))
+        service_pid.assert_not_called()
+
+        service_pid.return_value = os.getpid() + 1
+        self.assertEqual(post(packet), (403, {'error': 'normal_delivery_owner_not_current'}))
+        service_pid.assert_called_once_with('uif1348-control.service')
+        self.assertEqual(engine.stdin.getvalue(), '')
+
+        service_pid.reset_mock()
+        service_pid.return_value = os.getpid()
+        self.assertEqual(post(packet), (200, result))
+        service_pid.assert_called_once_with('uif1348-control.service')
+        self.assertEqual(json.loads(engine.stdin.getvalue()), {
+            'peer': 'control-peer', 'path': route, 'body': base64.b64encode(packet).decode('ascii'),
+            'permit': None, 'normal_only': True, 'read_only': False,
+        })

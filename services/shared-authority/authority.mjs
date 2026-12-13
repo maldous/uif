@@ -1,4 +1,5 @@
-import { continueNormalDelivery, readNormalDelivery, readNormalCurrent, readNormalOriginal, readNormalInitialOriginal, normalDeliverySelected } from './normal-delivery.mjs';
+import { continueNormalDelivery, readNormalDelivery, readNormalCurrent, readNormalOriginal, readNormalInitialOriginal,
+  normalDeliverySelected, isStoppedAuthorRoute, stoppedAuthorAction } from './normal-delivery.mjs';
 import { deriveFreshAssessmentCommentFromVerifiedOriginal, deriveInvestigationCommentFromVerifiedOriginal } from './fresh-assessment-report.mjs';
 import {
   need,
@@ -173,8 +174,10 @@ export class Authority {
       trust = null,
       normalDelivery = null,
       normalDeliveryReleaseSHA = null,
+      stoppedAuthor = null,
     } = {},
   ) {
+    this.stoppedAuthor = stoppedAuthor;
     this.normalDelivery = normalDelivery;
     this.normalDeliveryReleaseSHA = normalDeliveryReleaseSHA;
     this.store = storage;
@@ -932,6 +935,8 @@ export class Authority {
   async handle(path, body, peer, dispatchPermit, { readOnly = false } = {}) {
     await this.realmReady;
     this.live(peer);
+    // Recovery may only observe an existing installation. Never initialize one.
+    if (isStoppedAuthorRoute(path)) return stoppedAuthorAction(this, path, body, peer, { readOnly });
     if (path === '/v1/dispatch/enter' || path === '/v1/dispatch/observe')
       return this.assessmentDispatch(path, body, peer);
     if (path === '/v1/publication/fence/read') {

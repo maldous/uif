@@ -309,7 +309,9 @@ class AccessTransport:
                          '/v1/completion/assess-only/register')
                 or (type(self) is UnixAuthorityTransport and path in (
                     '/v1/completion/author-only/register', '/v1/completion/author-only/attest',
-                    '/v1/ordinary/delivery/initial-original'))
+                    '/v1/ordinary/delivery/initial-original',
+                    '/v1/ordinary/delivery/stopped-author/read',
+                    '/v1/ordinary/delivery/stopped-author/attest'))
                 or re.fullmatch(r'/v1/[a-z/]+', path),
                 'authority_route')
         headers = self._auth_headers()
