@@ -6,9 +6,9 @@ and the complete module payload closure.
 """
 from hashlib import sha256
 from pathlib import Path
+import ast
 import importlib.util
 import re
-
 
 from uif.handoff_store import decode, digest, wire
 from uif.stokowski_foo_held_cutover import HeldReservation
@@ -18,7 +18,12 @@ from uif.stokowski_foo_held_transport import _capture, _failed_row
 ROOT = Path(__file__).resolve().parents[2]
 # These artifacts supplement both Native launcher overlays. Sites still need
 # their independent protected enrollment and control over effect execution.
+COMPOSITION = 'uif/stokowski_cloudflare/native_composition.py'
+WRITABLE = 'uif/stokowski_writable_author_runtime.py'
+BOOTSTRAP = (COMPOSITION, WRITABLE)
 OWNER_MEMBERS = (
+    'src/uif/stokowski_foo_held_native_original.py',
+    'src/uif/stokowski_foo_held_journal_readback.py',
     'src/uif/stokowski_foo_isolation_roles.py',
     'src/uif/stokowski_foo_isolation_issuer.py',
     'src/uif/stokowski_foo_normal_owner_configuration.py',
@@ -136,7 +141,42 @@ def _pair(direction, profile_raw, profile_ref, checkpoint_raw, checkpoint_ref, c
     return profile, checkpoint
 
 
-def assemble(*, forward, inverse, previous, forward_profile, forward_checkpoint,
+def _bootstrap(launcher, preimage, selected):
+    """Bind the two cooperating writable entry modules before any site imports."""
+    for name in BOOTSTRAP:
+        pair = selected[name]
+        if (type(pair) is not tuple or len(pair) != 2 or _pin(pair[0]) != pair[1]
+                or not 0 < len(pair[0]) <= 4 * 1024 * 1024):
+            raise ValueError('Unverified bootstrap module')
+        compile(pair[0], name, 'exec', dont_inherit=True)
+    loops = [n for n in ast.walk(ast.parse(launcher)) if isinstance(n, ast.For)
+             and ast.unparse(n.target) == '(_Name, _Pin)' and isinstance(n.iter, ast.Tuple)]
+    entries = [item for loop in loops for item in loop.iter.elts
+               if isinstance(item, ast.Tuple) and len(item.elts) == 2
+               and isinstance(item.elts[0], ast.Constant) and item.elts[0].value == 'native_composition']
+    if (len(entries) != 1 or not isinstance(entries[0].elts[1], ast.Constant)
+            or entries[0].elts[1].value != preimage[COMPOSITION][1]):
+        raise ValueError('Native composition predecessor differs')
+    pin = entries[0].elts[1]
+    if pin.lineno != pin.end_lineno:
+        raise ValueError('Invalid native composition pin')
+    lines = launcher.splitlines(keepends=True)
+    line = lines[pin.lineno - 1]
+    lines[pin.lineno - 1] = line[:pin.col_offset] + repr(selected[COMPOSITION][1]).encode() + line[pin.end_col_offset:]
+    anchor = b'    _StartupSys.path.insert(0, str(_Site))\n'
+    if lines.count(anchor) != 1:
+        raise ValueError('Ambiguous bootstrap boundary')
+    pins = tuple((name, selected[name][1]) for name in BOOTSTRAP)
+    lines.insert(lines.index(anchor), (
+        f'    for _EntryName, _EntryPin in {pins!r}:\n'
+        '        if _StartupHash.sha256(_CRaw(_Site / _EntryName, 4*1024*1024)).hexdigest() != _EntryPin:\n'
+        '            raise SystemExit(78)\n').encode())
+    result = b''.join(lines)
+    compile(result, '<offline isolated bootstrap>', 'exec', dont_inherit=True)
+    return result
+
+
+def assemble(*, forward, inverse, previous, forward_bootstrap, inverse_bootstrap, forward_profile, forward_checkpoint,
              inverse_profile, inverse_checkpoint, module_pins, module_payloads,
              source_commit, original_operation, custody, custody_sha256, owner_payloads, owner_pins,
              forward_profile_payload, forward_checkpoint_payload,
@@ -181,7 +221,17 @@ def assemble(*, forward, inverse, previous, forward_profile, forward_checkpoint,
         if _pin(raw) != owner_pins[name] or not 0 < len(raw) <= 4 * 1024 * 1024:
             raise ValueError('Changed owner artifact')
         compile(raw, name, 'exec', dont_inherit=True)
+    direction_files = {}
+    if any(type(pair) is not dict or set(pair) != set(BOOTSTRAP)
+           for pair in (forward_bootstrap, inverse_bootstrap)):
+        raise ValueError('Bootstrap pair incomplete')
+    for direction, pair in (('inverse', inverse_bootstrap), ('forward', forward_bootstrap)):
+        key = direction + '/launch.py'
+        launchers[key] = _bootstrap(launchers[key], inverse_bootstrap, pair)
+        for name in BOOTSTRAP:
+            direction_files[direction + '/venv/lib/python3.12/site-packages/' + name] = pair[name][0]
     files = {
+        **direction_files,
         **{'owners/' + name: raw for name, raw in owner_payloads.items()},
         'forward/launch.py': launchers['forward/launch.py'],
         'inverse/launch.py': launchers['inverse/launch.py'],
@@ -193,7 +243,7 @@ def assemble(*, forward, inverse, previous, forward_profile, forward_checkpoint,
            for name in _RENDER.ISOLATED_MEMBERS},
     }
     manifest = {
-        'schema': 'uif.foo-isolated-launch-package/1',
+        'schema': 'uif.foo-isolated-launch-package/2',
         'base_commit': source_commit,
         'payload_sha256': digest({name: _pin(raw) for name, raw in files.items()}),
         'original_operation': original_operation,

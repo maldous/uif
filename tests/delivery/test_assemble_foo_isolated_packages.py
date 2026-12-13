@@ -21,12 +21,16 @@ def pinned(raw):
 
 class AssembleIsolatedPackagesTests(TestCase):
     def setUp(self):
+        prior = {name: pinned(b'# predecessor ' + name.encode()) for name in M.BOOTSTRAP}
+        candidate = {name: pinned((ROOT / 'src' / name).read_bytes()) for name in M.BOOTSTRAP}
         launcher = (
             b'def start(owner):\n'
             b'    from uif.stokowski_cloudflare.retained_retry_holds import bind_retained_startup\n'
             b'    _restore_retained_startup = bind_retained_startup("/opt/prior", "' + b'a' * 64 + b'")\n'
             b'    _restore_retained_startup(owner)\n'
             b'if __name__ == "__main__":\n'
+            b'    for _Name, _Pin in (("native_composition", "' + prior[M.COMPOSITION][1].encode() + b'"),):\n'
+            b'        pass\n'
             b'    _StartupSys.path.insert(0, str(_Site))\n'
         )
         payloads = {name: (ROOT / 'src' / name).read_bytes()
@@ -34,6 +38,7 @@ class AssembleIsolatedPackagesTests(TestCase):
         payloads[M._RENDER.ISOLATED_STARTUP] = b'pass\n'
         owners = {name: (ROOT / name).read_bytes() for name in M.OWNER_MEMBERS}
         self.options = dict(
+            forward_bootstrap=candidate, inverse_bootstrap=prior,
             owner_payloads=owners, owner_pins={name: sha256(raw).hexdigest() for name,raw in owners.items()},
             forward=pinned(launcher + b'# forward\n'), inverse=pinned(launcher),
             previous={'path': '/opt/prior', 'sha256': 'a' * 64},
@@ -118,6 +123,22 @@ class AssembleIsolatedPackagesTests(TestCase):
         self.assertEqual(files['inverse/checkpoint.json'], self.options['inverse_checkpoint_payload'])
         self.assertIn('venv/lib/python3.12/site-packages/uif/stokowski_foo_isolated_startup.py', files)
 
+    def test_bootstrap_direction_and_original_pin_are_mandatory(self):
+        files, _ = M.assemble(**self.options)
+        for direction, other in (('forward', 'inverse'), ('inverse', 'forward')):
+            launch = files[direction + '/launch.py']
+            for name in M.BOOTSTRAP:
+                raw, pin = self.options[direction + '_bootstrap'][name]
+                self.assertIn(pin.encode(), launch)
+                self.assertNotIn(self.options[other + '_bootstrap'][name][1].encode(), launch)
+                self.assertEqual(files[direction + '/venv/lib/python3.12/site-packages/' + name], raw)
+        for name, value in (('inverse_bootstrap', self.options['forward_bootstrap']),
+                            ('forward_bootstrap', {}),
+                            ('forward_bootstrap', self.options['forward_bootstrap'] |
+                             {M.WRITABLE: (b'pass', '0'*64)})):
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                M.assemble(**(self.options | {name: value}))
+
     def test_rejects_unpinned_closure_and_invalid_operation_identity(self):
         with self.assertRaises(ValueError):
             M.assemble(**(self.options | {'module_pins': {}}))
@@ -141,6 +162,7 @@ class AssembleIsolatedPackagesTests(TestCase):
                     for name in M._RENDER.ISOLATED_MEMBERS}
         options = self.options | dict(
             forward=pinned(raw), inverse=pinned(raw),
+            inverse_bootstrap={name: pinned((Path(core) / name).read_bytes()) for name in M.BOOTSTRAP},
             previous={'path': str(stage / 'retained-startup.json'),
                       'sha256': 'b755fdf96bb11e2c182f843c721a2a108c743fb8f95f043ba8e1a923bbec277b'},
             module_payloads=payloads,
