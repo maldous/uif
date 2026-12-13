@@ -1,0 +1,33 @@
+{
+  "PROV_order": {
+    "compatible": 4,
+    "preorders": 29,
+    "relations": 512,
+    "use_tied_to_invalidation": 2
+  },
+  "SACM": {
+    "distinct_unsigned_pair_views": 16,
+    "source_models": 169,
+    "valid_relational_models": 169
+  },
+  "combining": {
+    "filtered_differences": 0,
+    "presence_classes": 16,
+    "unfiltered_differences": [
+      [
+        "notApplicable",
+        "permit"
+      ]
+    ]
+  },
+  "delegation": {
+    "ambiguous_views": 9,
+    "models": 90,
+    "projected_views": 9
+  },
+  "warrants": {
+    "countermodel": 1695,
+    "vacuous": 1296,
+    "valid_nonvacuous": 1105
+  }
+}

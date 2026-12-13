@@ -1,0 +1,312 @@
+[
+  {
+    "id": "UML",
+    "edition": "2.5.1",
+    "status": "OMG formal version listed at https://www.omg.org/spec/UML/",
+    "url": "https://www.omg.org/spec/UML/2.5.1/PDF",
+    "clause": "§9.5.3 (official PDF excerpt), §11.5 cross-reference",
+    "semantics": "A property can be an attribute, an association end or both.",
+    "relevance": "C04, C05, C32 model typed relationships and inherited fields.",
+    "limitation": "Association links need a mapping for binding identity and counts over time. Full PDF unavailable here."
+  },
+  {
+    "id": "SysML",
+    "edition": "2.0",
+    "status": "OMG formal version listed at https://www.omg.org/spec/SysML/",
+    "url": "https://www.omg.org/spec/SysML/2.0/Language/PDF",
+    "clause": "Language §§8.3.21.8, 8.4.17.1",
+    "semantics": "Requirement definitions specialise constraint definitions, subject to the base requirement check.",
+    "relevance": "C12, C22 separate a requirement, its subject and the satisfaction check.",
+    "limitation": "A check on a model does not establish the competence of its assessor. OMG lists v1.7 separately."
+  },
+  {
+    "id": "KerML",
+    "edition": "1.0",
+    "status": "OMG formal version listed at https://www.omg.org/spec/KerML/",
+    "url": "https://www.omg.org/spec/KerML/1.0/PDF",
+    "clause": "§§8.4.3.1.2, 8.4.3.2–4",
+    "semantics": "The mathematical core interprets types and features with specialisation constraints.",
+    "relevance": "C21, C32, C41 candidate typed feature and refinement substrate.",
+    "limitation": "Explicitly compare type membership, implicit subsetting, immutable feature roots and revision scope."
+  },
+  {
+    "id": "MOF",
+    "edition": "2.5.1",
+    "status": "OMG formal version listed at https://www.omg.org/spec/MOF/",
+    "url": "https://www.omg.org/spec/MOF/2.5.1/PDF",
+    "clause": "§§10.2.4, 10.3.4",
+    "semantics": "Extent and URIExtent provide scoping and identification of modelling objects.",
+    "relevance": "C01, C34 distinguish model identity from display names.",
+    "limitation": "Prove stability and injectivity across namespaces, kinds, revisions and partitions separately."
+  },
+  {
+    "id": "OCL",
+    "edition": "2.4",
+    "status": "OMG formal version listed at https://www.omg.org/spec/OCL/",
+    "url": "https://www.omg.org/spec/OCL/2.4/PDF",
+    "clause": "§§7.4.13, 11.2.3–4",
+    "semantics": "OclVoid and OclInvalid distinguish null and invalid results in typed expressions.",
+    "relevance": "C03, C29, C31 constrain declared values and bind operation results.",
+    "limitation": "A collapsed undefined result loses status distinctions. Use a tagged carrier and prove each operation."
+  },
+  {
+    "id": "QVT",
+    "edition": "1.3",
+    "status": "OMG formal version listed at https://www.omg.org/spec/QVT/",
+    "url": "https://www.omg.org/spec/QVT/1.3/PDF",
+    "clause": "§§7.10.1–2",
+    "semantics": "Relations distinguish checking a mapping from enforcing it on a target.",
+    "relevance": "C14, C27 specify bidirectional consistency predicates.",
+    "limitation": "A consistent target can be non-unique. Establish both round trips on admissible models."
+  },
+  {
+    "id": "DOL",
+    "edition": "1.0",
+    "status": "OMG formal version listed at https://www.omg.org/spec/DOL/",
+    "url": "https://www.omg.org/spec/DOL/1.0/PDF",
+    "clause": "§4.3, pp. 16–17, §§10.3.4.2–3",
+    "semantics": "Distinguishes preservation of old consequences, expansion of every old model and unique expansion.",
+    "relevance": "C16, C27 test new vocabulary through reducts and conservative extensions.",
+    "limitation": "Logic translations and the required satisfaction condition still need proofs for every connected fragment."
+  },
+  {
+    "id": "Model-driven engineering",
+    "edition": "MDA Guide rev. 2.0",
+    "status": "OMG guidance, discipline broader than MDA",
+    "url": "https://www.omg.org/mda/",
+    "clause": "Overview only",
+    "semantics": "Separates modelling decisions from platform realisation.",
+    "relevance": "C12, C14 compare specification and implementation models.",
+    "limitation": "No normative mapping theorem inferred from the overview."
+  },
+  {
+    "id": "RDF",
+    "edition": "1.1 Concepts",
+    "status": "W3C Recommendation",
+    "url": "https://www.w3.org/TR/rdf11-concepts/",
+    "clause": "§§3.1, 3.6, 4.1",
+    "semantics": "Graphs are sets of triples. Isomorphism fixes IRIs and literals, allowing consistent blank-node renaming.",
+    "relevance": "C06, C26, C27 encode keyed relation and occurrence nodes.",
+    "limitation": "Set semantics collapse duplicate triples. Term equality, graph isomorphism and enterprise identity differ."
+  },
+  {
+    "id": "RDFS",
+    "edition": "RDF 1.1 Semantics",
+    "status": "W3C Recommendation",
+    "url": "https://www.w3.org/TR/rdf11-mt/",
+    "clause": "§9",
+    "semantics": "Given domain(p,C) and p(a,b), a is in C in every RDFS interpretation.",
+    "relevance": "C21 infer class membership from relationships.",
+    "limitation": "This inference can supply missing type facts without detecting missing independent evidence."
+  },
+  {
+    "id": "OWL",
+    "edition": "OWL 2 Direct Semantics, second edition (2012)",
+    "status": "W3C Recommendation",
+    "url": "https://www.w3.org/TR/owl2-direct-semantics/",
+    "clause": "§§2.2.3, 2.3.6",
+    "semantics": "Class cardinality counts distinct denotations. DifferentIndividuals constrains equality explicitly.",
+    "relevance": "C05, C21, C34 model type restrictions and constrain equality.",
+    "limitation": "Distinct individual names can co-denote. Existence can be satisfied without a named witness."
+  },
+  {
+    "id": "SHACL",
+    "edition": "2017",
+    "status": "W3C Recommendation",
+    "url": "https://www.w3.org/TR/shacl/",
+    "clause": "§§3.5, 4.2.1–2",
+    "semantics": "At each target, minCount and maxCount bound the number of value nodes reached by a path.",
+    "relevance": "C04, C05 check required links on explicitly targeted anchors.",
+    "limitation": "Target coverage, inference regime and independent completeness must be fixed. Empty target sets pass vacuously."
+  },
+  {
+    "id": "ISO/IEC 24707 Common Logic",
+    "edition": "2018",
+    "status": "Published, replaces withdrawn 2007 edition per ISO catalogue https://www.iso.org/standard/39175.html",
+    "url": "https://www.iso.org/standard/66249.html",
+    "clause": "Unknown, ISO metadata only",
+    "semantics": "Common Logic is a candidate interchange framework for logical theories.",
+    "relevance": "C27, C29 investigate a first-order interchange subset.",
+    "limitation": "No clause-level attribution or proof of a particular dialect translation."
+  },
+  {
+    "id": "RDF 1.2 Concepts",
+    "edition": "2026-11-16",
+    "status": "W3C Candidate Recommendation Draft",
+    "url": "https://www.w3.org/TR/2026/CRD-rdf12-concepts-20261116/",
+    "clause": "Status of This Document",
+    "semantics": "Newer draft of RDF abstract data model.",
+    "relevance": "Track alternate exchange syntax for relation occurrences.",
+    "limitation": "Kept outside the 1.1 baseline pending separate qualification."
+  },
+  {
+    "id": "SHACL 1.2 Core",
+    "edition": "2026-12-04",
+    "status": "W3C Working Draft",
+    "url": "https://www.w3.org/TR/2026/WD-shacl12-core-20261204/",
+    "clause": "Status of This Document",
+    "semantics": "Draft validation vocabulary.",
+    "relevance": "Track evolving graph validation options.",
+    "limitation": "Excluded from stable constraints."
+  },
+  {
+    "id": "SPARQL",
+    "edition": "1.1 Query Language (2013)",
+    "status": "W3C Recommendation",
+    "url": "https://www.w3.org/TR/sparql11-query/",
+    "clause": "§8",
+    "semantics": "NOT EXISTS tests for absence of a matching pattern under the current solution and active graph.",
+    "relevance": "C40, C48 implement absence tests on a sealed lower stratum.",
+    "limitation": "No match does not establish a negative fact or coverage of unobserved data."
+  },
+  {
+    "id": "RDFC-1.0",
+    "edition": "2024",
+    "status": "W3C Recommendation",
+    "url": "https://www.w3.org/TR/rdf-canon/",
+    "clause": "§4.4",
+    "semantics": "Canonicalises RDF datasets, including blank-node labels.",
+    "relevance": "C02, C26 distinguish dataset equality from serialization differences.",
+    "limitation": "Canonicalisation loses original syntax and cannot establish byte identity."
+  },
+  {
+    "id": "N-ary relations on the Semantic Web",
+    "edition": "2006-04-12",
+    "status": "W3C Working Group Note, nonnormative",
+    "url": "https://www.w3.org/TR/swbp-n-aryRelations/",
+    "clause": "Pattern 1",
+    "semantics": "A relation instance can have its own node with links to its arguments.",
+    "relevance": "C06 profile occurrence and binding nodes to carry identity, roles and positions.",
+    "limitation": "The pattern supplies no uniqueness or admission guarantees."
+  },
+  {
+    "id": "Type theory",
+    "edition": "Lean 4",
+    "status": "Research or technical reference, nonnormative",
+    "url": "https://lean-lang.org/theorem_proving_in_lean4/find/?domain=Verso.Genre.Manual.section&name=propositions-as-types",
+    "clause": "Propositions as Types",
+    "semantics": "A proof inhabits the type of its proposition.",
+    "relevance": "C25, C29 check translation lemmas and expose assumptions.",
+    "limitation": "Pedagogical reference. Reproduction depends on the exact repository toolchain and axioms."
+  },
+  {
+    "id": "Category theory",
+    "edition": "Stacks Project tag 0026",
+    "status": "Research or technical reference, nonnormative",
+    "url": "https://stacks.math.columbia.edu/tag/0026",
+    "clause": "Definition 4.9.1",
+    "semantics": "A pushout universally factors compatible maps from two objects sharing an interface.",
+    "relevance": "C27 glue signatures along a chosen common part.",
+    "limitation": "A pushout of signatures alone does not establish existence of compatible models."
+  },
+  {
+    "id": "Institution theory",
+    "edition": "Goguen and Burstall (1992)",
+    "status": "Research or technical reference, nonnormative",
+    "url": "https://cseweb.ucsd.edu/~goguen/pps/ins.pdf",
+    "clause": "Definition 1",
+    "semantics": "Satisfaction commutes with translating sentences and reducing models along signature morphisms.",
+    "relevance": "C27 establish preservation and reflection on the mapped fragment.",
+    "limitation": "Cross-logic translations require explicit additional maps. A signature map alone is insufficient."
+  },
+  {
+    "id": "Model theory",
+    "edition": "Stanford Encyclopedia of Philosophy, Fall 2024",
+    "status": "Research or technical reference, nonnormative",
+    "url": "https://plato.stanford.edu/archives/fall2024/entries/modeltheory-fo/",
+    "clause": "First-order Model Theory, overview",
+    "semantics": "Structures interpret a signature. Satisfaction relates sentences to structures.",
+    "relevance": "C16, C27 test definability by comparing expansions of a common reduct.",
+    "limitation": "A separating pair is relative to the chosen observables. It cannot rule out richer encodings."
+  },
+  {
+    "id": "Description logic",
+    "edition": "Baader, Horrocks, Lutz and Sattler (2017)",
+    "status": "Research or technical reference, nonnormative",
+    "url": "https://www.cambridge.org/core/books/an-introduction-to-description-logic/6D329698AFC2E6C6C5C15801ED9B6D07",
+    "clause": "Ch. 2, A Basic Description Logic",
+    "semantics": "Class expressions and roles support reasoning about inclusion and membership.",
+    "relevance": "C21 model type hierarchies and check satisfiability of concrete types.",
+    "limitation": "Apply decidability results only to the qualified fragment. Extra rules can change them."
+  },
+  {
+    "id": "Relational algebra",
+    "edition": "Codd (1970)",
+    "status": "Research or technical reference, nonnormative",
+    "url": "https://cs.uwaterloo.ca/~david/tud/codd-relational.pdf",
+    "clause": "§2.1.2",
+    "semantics": "Projection retains specified attributes and removes duplicate tuples.",
+    "relevance": "C06, C14 retain occurrence and binding keys through projections.",
+    "limitation": "Dropping an occurrence key can destroy multiplicity."
+  },
+  {
+    "id": "Constraint systems",
+    "edition": "Poole and Mackworth, third edition",
+    "status": "Research or technical reference, nonnormative",
+    "url": "https://artint.info/3e/slides/ch04/lect_04_1.pdf",
+    "clause": "Lecture 4.1, Posing a Constraint Satisfaction Problem",
+    "semantics": "A total assignment satisfying each hard constraint witnesses feasibility.",
+    "relevance": "C11 allocations, C22 population and C05 multiplicity feasibility.",
+    "limitation": "The domains and all required constraints must be independently established."
+  },
+  {
+    "id": "Formal verification",
+    "edition": "Alloy tutorial",
+    "status": "Research or technical reference, nonnormative",
+    "url": "https://alloytools.org/tutorials/online/maintext-FS-1.html",
+    "clause": "Scope discussion",
+    "semantics": "Search for counterexamples within finite scopes.",
+    "relevance": "C16, C27 generate small separating models.",
+    "limitation": "Absence of bounded counterexamples establishes no general theorem without a completeness bound."
+  },
+  {
+    "id": "SMT-LIB",
+    "edition": "2.7",
+    "status": "SMT-LIB community standard",
+    "url": "https://smt-lib.org/language.shtml",
+    "clause": "§4.2.5, check-sat and check-sat-assuming (2.7, 2025-07-07)",
+    "semantics": "Fixes a language for checking assertions relative to an explicit theory.",
+    "relevance": "C29 encode countermodel searches and feasibility.",
+    "limitation": "Community standard. Record logic, solver, limits and unknown outcomes. SAT alone does not give entailment."
+  },
+  {
+    "id": "Dunn–Belnap FOUR",
+    "edition": "Stanford Encyclopedia of Philosophy, Summer 2026",
+    "status": "Research or technical reference, nonnormative",
+    "url": "https://plato.stanford.edu/archives/sum2026/entries/truth-values/",
+    "clause": "§2.2 Belnap matrix B4 and §3.2",
+    "semantics": "Independent support for truth and falsity yields four values with truth and information orderings.",
+    "relevance": "C18 identify the support algebra and derive the separate admission predicate.",
+    "limitation": "Ordinary B4 designates both true-only and conflicting values. C18 qualifies only true-only."
+  },
+  {
+    "id": "Stratified Datalog",
+    "edition": "Duke CPS216, Fall 2018",
+    "status": "Research or technical reference, nonnormative",
+    "url": "https://courses.cs.duke.edu/fall18/cps216/Lectures/Lecture-21-Datalog-notes.pdf",
+    "clause": "Evaluating stratified negation",
+    "semantics": "Iterate each stratum to a fixed point before evaluating negative dependencies above it.",
+    "relevance": "C40, C48 split signed predicates into separate positive relations.",
+    "limitation": "Authoritative evidence of completeness and the exact nonmonotone operators require additional discipline."
+  },
+  {
+    "id": "Bidirectional lenses",
+    "edition": "Foster et al., Combinators for Bi-Directional Tree Transformations",
+    "status": "Research or technical reference, nonnormative",
+    "url": "https://www.cis.upenn.edu/~bcpierce/papers/lenses-full.pdf",
+    "clause": "Definitions 3.1–3.2",
+    "semantics": "A view function pairs with a putback that also receives the old source.",
+    "relevance": "C14, C27 specify edited projections where source context is retained.",
+    "limitation": "Round trips with the old source as input do not prove that the view alone determines it."
+  },
+  {
+    "id": "Hets",
+    "edition": "TACAS 2007, LNCS 4424, pp. 519–522",
+    "status": "Research or technical reference, nonnormative",
+    "url": "https://www.dfki.de/en/web/research/projects-and-publications/publication/3902",
+    "clause": "The Heterogeneous Tool Set, publication abstract",
+    "semantics": "Provides an existing approach to proof management across logical systems.",
+    "relevance": "C27 compare against an existing heterogeneous translation framework.",
+    "limitation": "No execution or compatibility with this exact set of logic fragments has been established."
+  }
+]

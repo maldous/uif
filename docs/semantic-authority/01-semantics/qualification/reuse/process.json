@@ -1,0 +1,332 @@
+[
+  {
+    "id": "ISO 18629-1",
+    "edition": "2004 ed.1",
+    "status": "Published ISO standard, under review stage 90.60",
+    "url": "https://www.iso.org/standard/35431.html",
+    "clause": "Scope only. Normative clause unverified.",
+    "semantics": "Process Specification Language overview and foundations for discrete manufacturing.",
+    "relevance": "C06 C07 Activity and Event. Establish vocabulary boundary.",
+    "limitation": "Catalogue metadata and abstract only. No axiom or conformance mapping inferred."
+  },
+  {
+    "id": "ISO 18629-11 PSL",
+    "edition": "2005 ed.1",
+    "status": "Published ISO standard, confirmed 2025",
+    "url": "https://www.iso.org/standard/33529.html",
+    "clause": "Scope only. Normative clause unverified.",
+    "semantics": "PSL Core supplies process axioms.",
+    "relevance": "C06 C15 candidate for distinguishing an activity from its occurrences.",
+    "limitation": "Catalogue metadata and abstract only. No axiom or conformance mapping inferred."
+  },
+  {
+    "id": "ISO 18629-12",
+    "edition": "2005 ed.1",
+    "status": "Published ISO standard, confirmed 2025",
+    "url": "https://www.iso.org/standard/35184.html",
+    "clause": "Scope only. Normative clause unverified.",
+    "semantics": "Outer core covers activity aggregation, complex occurrences, constraints and primitive concurrency.",
+    "relevance": "C06 C07 C10 candidate for correlated concurrent work.",
+    "limitation": "Catalogue metadata and abstract only. No axiom or conformance mapping inferred."
+  },
+  {
+    "id": "ISO 18629-13",
+    "edition": "2006 ed.1",
+    "status": "Published ISO standard, confirmed 2026",
+    "url": "https://www.iso.org/standard/35185.html",
+    "clause": "Scope only. Normative clause unverified.",
+    "semantics": "Duration and ordering core theories.",
+    "relevance": "C15 C35 C43 test distinction between elapsed duration and absolute instant.",
+    "limitation": "Catalogue metadata and abstract only. No axiom or conformance mapping inferred."
+  },
+  {
+    "id": "ISO 18629-41",
+    "edition": "2006 ed.1",
+    "status": "Published ISO standard, confirmed 2023",
+    "url": "https://www.iso.org/standard/35191.html",
+    "clause": "Scope only. Normative clause unverified.",
+    "semantics": "Definitional activity extensions.",
+    "relevance": "C06 candidate for work decomposition without new operators.",
+    "limitation": "Catalogue metadata and abstract only. No axiom or conformance mapping inferred."
+  },
+  {
+    "id": "ISO 18629-42",
+    "edition": "2006 ed.1",
+    "status": "Published ISO standard, confirmed 2026",
+    "url": "https://www.iso.org/standard/35192.html",
+    "clause": "Scope only. Normative clause unverified.",
+    "semantics": "Temporal and state extensions.",
+    "relevance": "C07 C15 C19 examine validity and state determination.",
+    "limitation": "Catalogue metadata and abstract only. No axiom or conformance mapping inferred."
+  },
+  {
+    "id": "ISO 18629-43",
+    "edition": "2006 ed.1",
+    "status": "Published ISO standard, confirmed 2023",
+    "url": "https://www.iso.org/standard/35193.html",
+    "clause": "Scope only. Normative clause unverified.",
+    "semantics": "Definitions for activity ordering and duration.",
+    "relevance": "C15 C23 compare succession and handover boundaries.",
+    "limitation": "Catalogue metadata and abstract only. No axiom or conformance mapping inferred."
+  },
+  {
+    "id": "ISO/IEC 15909-1 Petri nets",
+    "edition": "2019 ed.2",
+    "status": "Published ISO standard, confirmed 2025",
+    "url": "https://www.iso.org/standard/67235.html",
+    "clause": "Scope only. Normative clause unverified.",
+    "semantics": "High-level Petri net syntax and semantics for concurrent discrete events.",
+    "relevance": "C10 C11 candidate for token allocation and transition enabling.",
+    "limitation": "Catalogue metadata and abstract only. No axiom or conformance mapping inferred."
+  },
+  {
+    "id": "ISO/IEC 15909-2",
+    "edition": "2011 ed.1",
+    "status": "Published ISO standard, confirmed 2024, now marked for revision 90.92",
+    "url": "https://www.iso.org/standard/43538.html",
+    "clause": "Scope only. Normative clause unverified.",
+    "semantics": "Petri net transfer syntax.",
+    "relevance": "C14 candidate interchange layer. Revision project https://www.iso.org/standard/92745.html remains a committee draft.",
+    "limitation": "Catalogue metadata and abstract only. No axiom or conformance mapping inferred."
+  },
+  {
+    "id": "Process algebra",
+    "edition": "CSP, FDR2 manual",
+    "status": "Research or technical reference, no normative standing asserted",
+    "url": "https://www.cs.ox.ac.uk/projects/concurrency-tools/download/fdr2manual.pdf",
+    "clause": "Stable failures model",
+    "semantics": "Associate finite communication traces with possible refusals.",
+    "relevance": "C10 C13 compare recovery protocols beyond successful traces.",
+    "limitation": "Trace equality alone can hide deadlock. Tool version currency unverified."
+  },
+  {
+    "id": "Situation calculus",
+    "edition": "R. Reiter, Knowledge in Action (2001)",
+    "status": "Research or technical reference, no normative standing asserted",
+    "url": "https://mitpress.mit.edu/9780262527002/knowledge-in-action/",
+    "clause": "Book scope. For axioms see https://www.cs.toronto.edu/~toryn/docs/Klassen2021thesis.pdf p.24",
+    "semantics": "Action preconditions and successor-state axioms determine fluents across histories.",
+    "relevance": "C07 C33 model commitment and unchanged fields by action.",
+    "limitation": "Time, partial knowledge and concurrency require an explicit basic action theory."
+  },
+  {
+    "id": "Event calculus",
+    "edition": "Kowalski 2014 commentary on the calculus of Kowalski and Sergot",
+    "status": "Research or technical reference, no normative standing asserted",
+    "url": "https://www.doc.ic.ac.uk/~rak/papers/LFPScommentary.pdf",
+    "clause": "p.16, Holds clause",
+    "semantics": "Initiating events establish a fluent at later times unless terminated in the intervening period.",
+    "relevance": "C38 C50 model validity and supersession.",
+    "limitation": "This clause uses strict initiation. Do not import it unchanged at inclusive boundaries."
+  },
+  {
+    "id": "Deontic logic",
+    "edition": "Stanford Encyclopedia of Philosophy revision 2026-11-23",
+    "status": "Research or technical reference, no normative standing asserted",
+    "url": "https://plato.stanford.edu/entries/logic-deontic/",
+    "clause": "§2 Standard Deontic Logic",
+    "semantics": "Ideal-world obligation, with permission dual to obligation under the standard reading.",
+    "relevance": "C08 C09 distinguish actual satisfaction, duty and permission.",
+    "limitation": "Secondary mathematical survey. Weak permission does not establish explicit authority."
+  },
+  {
+    "id": "Normative systems",
+    "edition": "Makinson and van der Torre, Input/Output Logics, DEON 2000 manuscript",
+    "status": "Research or technical reference, no normative standing asserted",
+    "url": "https://icr.uni.lu/leonvandertorre/papers/deon00a.pdf",
+    "clause": "§3.2",
+    "semantics": "Norm pairs support strengthening inputs and combining or weakening outputs in the simple-minded calculus.",
+    "relevance": "C08 C40 model conclusions without automatically asserting input facts as duties.",
+    "limitation": "Choose explicit rules for reuse, exceptions and conflict before composing."
+  },
+  {
+    "id": "RBAC",
+    "edition": "INCITS 359-2012 (R2022)",
+    "status": "Reaffirmed. ANSI lists as most recent.",
+    "url": "https://webstore.ansi.org/standards/incits/INCITS3592012R2022",
+    "clause": "ANSI abstract only. Normative clauses unverified.",
+    "semantics": "Relations link users, roles, permissions and sessions.",
+    "relevance": "C08 C21 candidate for Membership and role-mediated permissions.",
+    "limitation": "No inference to time-bound delegation or provenance. Do not identify a role with a principal."
+  },
+  {
+    "id": "ABAC",
+    "edition": "NIST SP 800-162, January 2014, updated 2019-08-02",
+    "status": "Final guidance superseding 2019-02-25 update",
+    "url": "https://csrc.nist.gov/pubs/sp/800/162/upd2/final",
+    "clause": "NIST abstract, no normative claim",
+    "semantics": "Policy evaluates subject, resource, operation and environment attributes.",
+    "relevance": "C08 C47 C51 map contextual attributes before policy evaluation.",
+    "limitation": "This definition supplies no chosen conflict combiner or completeness proof."
+  },
+  {
+    "id": "XACML",
+    "edition": "3.0 Plus Errata 01 (2017-07-12)",
+    "status": "OASIS Standard with approved errata. Version 4 under review.",
+    "url": "https://docs.oasis-open.org/xacml/3.0/xacml-3.0-core-spec-en.html",
+    "clause": "§§7.10–7.11, Table 4, Annex C.2",
+    "semantics": "Rules return their effect, non-applicability or indeterminacy with possible effect tags. Deny-overrides combines tagged outcomes before returning a public outcome.",
+    "relevance": "C08 C38 C47. Preserve tags until a qualified boundary.",
+    "limitation": "Permit plus indeterminate-permit is a separating case. Comparing result codes excludes obligations, advice and status."
+  },
+  {
+    "id": "XACML 4.0",
+    "edition": "4.0 CSD02 (2026-12-03 approval)",
+    "status": "OASIS draft, public review 2026-12-05 to 2027-01-04",
+    "url": "https://docs.oasis-open.org/acal/xacml/core/v4.0/csd02/acal-core-xml-v4.0-csd02-public-review-metadata.html",
+    "clause": "Review metadata only",
+    "semantics": "XML representation in the ACAL family.",
+    "relevance": "C47 follow future translation targets.",
+    "limitation": "Draft does not establish supersession of the 3.0 standard."
+  },
+  {
+    "id": "XACML Administration and Delegation",
+    "edition": "3.0 profile 1.0 CS01 (2010-08-10)",
+    "status": "OASIS Committee Specification 01. A later 2014 public review draft exists.",
+    "url": "https://docs.oasis-open.org/xacml/3.0/xacml-3.0-administration-v1-spec-cs-01-en.html",
+    "clause": "§§4.7, 4.11",
+    "semantics": "A reduction graph supports constrained delegation searches including a maximum node count.",
+    "relevance": "C13 C38 test chain eligibility and depth separately.",
+    "limitation": "CS01 predates the 2013 core standard. Check compatibility. Later draft https://docs.oasis-open.org/xacml/3.0/xacml-3.0-administration-v1-spec-en.pdf is not the approved text."
+  },
+  {
+    "id": "ODRL",
+    "edition": "Information Model 2.2 (2018-02-15)",
+    "status": "W3C Recommendation",
+    "url": "https://www.w3.org/TR/odrl-model/",
+    "clause": "§§2.6.3, 2.10",
+    "semantics": "Duties describe required actions. Conflict handling defaults to invalidating the policy.",
+    "relevance": "C08 C09 C51 express duties on permitted use and release.",
+    "limitation": "Invalidating a policy can affect unrelated rules. Local denial is not equivalent."
+  },
+  {
+    "id": "LegalRuleML",
+    "edition": "Core 1.0 (2021-08-30)",
+    "status": "OASIS Standard",
+    "url": "https://docs.oasis-open.org/legalruleml/legalruleml-core-spec/v1.0/legalruleml-core-spec-v1.0.html",
+    "clause": "§4.2.1, discussion of defeasibility",
+    "semantics": "More specific rules can encode exceptions to general rules.",
+    "relevance": "C09 C40 assess exceptions without treating an exception as compliance.",
+    "limitation": "Representation of defeasibility does not select one consequence relation."
+  },
+  {
+    "id": "Formal delegation models",
+    "edition": "Flow-Limited Authorization (2015)",
+    "status": "Research or technical reference, no normative standing asserted",
+    "url": "https://www.cs.cornell.edu/andru/papers/flam/",
+    "clause": "Authors’ abstract",
+    "semantics": "Interdependence of information flow, delegated authority and revocation.",
+    "relevance": "C38 C51 compare permitted changes to authority and visible output.",
+    "limitation": "Independent release policy and historical grants require a model-specific translation."
+  },
+  {
+    "id": "Temporal logic",
+    "edition": "A. Pnueli, The temporal logic of programs, FOCS 1977",
+    "status": "Research or technical reference, no normative standing asserted",
+    "url": "https://ieeexplore.ieee.org/abstract/document/4567924",
+    "clause": "Conference abstract",
+    "semantics": "Temporal propositions over computation behaviours.",
+    "relevance": "C10 C13 recovery liveness and transition safety.",
+    "limitation": "An eventual response formula alone supplies no elapsed deadline."
+  },
+  {
+    "id": "TLA+",
+    "edition": "L. Lamport, Specifying Systems (2002)",
+    "status": "Research or technical reference, no normative standing asserted",
+    "url": "https://lamport.azurewebsites.net/tla/book.html",
+    "clause": "Chapter 8, fairness. https://lamport.azurewebsites.net/tla/book-02-02-28.pdf",
+    "semantics": "Initial states and next-state relations admit stuttering and explicit fairness hypotheses.",
+    "relevance": "C10 C13 C33 prove action invariants and distinguish liveness assumptions.",
+    "limitation": "Finite model checking cannot prove unbounded refinement. Service guarantees require justified fairness."
+  },
+  {
+    "id": "SCXML state machines",
+    "edition": "1.0 (2015-09-01)",
+    "status": "W3C Recommendation",
+    "url": "https://www.w3.org/TR/scxml/",
+    "clause": "§§3.12.1, 3.13",
+    "semantics": "Matching events and guards determine enabled transitions. Conflict resolution selects steps.",
+    "relevance": "C07 C19 C23 C39 state machine execution candidate.",
+    "limitation": "Do not apply operational transition priorities to uncertain observations."
+  },
+  {
+    "id": "Labelled transition systems",
+    "edition": "I. Castellani, Bisimulations for Concurrency (1988), LFCS-88-51",
+    "status": "Research or technical reference, no normative standing asserted",
+    "url": "https://www-sop.inria.fr/mimosa/personnel/Ilaria.Castellani/abstract-thesis.html",
+    "clause": "Author abstract",
+    "semantics": "Step matching over labelled transitions, with weak bisimulation abstracting internal action.",
+    "relevance": "C10 C14 C33 compare projections and transitions.",
+    "limitation": "Silence and divergent transitions require explicit treatment."
+  },
+  {
+    "id": "Concurrency theories",
+    "edition": "L. Lamport, Time, Clocks, and the Ordering of Events in a Distributed System (1978)",
+    "status": "Research or technical reference, no normative standing asserted",
+    "url": "https://lamport.azurewebsites.net/pubs/time-clocks.pdf",
+    "clause": "The partial ordering of events",
+    "semantics": "Process order and communications generate a causal partial order.",
+    "relevance": "C44 distinguish journal sequence from cross-journal causality.",
+    "limitation": "Total tie-breaking can impose spurious order."
+  },
+  {
+    "id": "Timed automata",
+    "edition": "Alur and Dill, TCS 126 (1994)",
+    "status": "Research or technical reference, no normative standing asserted",
+    "url": "https://www.cis.upenn.edu/~alur/TCS94.pdf",
+    "clause": "§5",
+    "semantics": "Timed words are constrained by finite control and clocks. Universality for general timed automata in this setting is undecidable.",
+    "relevance": "C10 C11 deadlines, expiry and time-bounded obligations.",
+    "limitation": "This result cannot be transferred to an unanalysed discrete-time profile."
+  },
+  {
+    "id": "OWL-Time",
+    "edition": "2017-10-19",
+    "status": "W3C Recommendation. Separate 2022-11-15 candidate recommendation draft.",
+    "url": "https://www.w3.org/TR/2017/REC-owl-time-20171019/",
+    "clause": "§4.2.22",
+    "semantics": "The interval-before relation compares the first end with the subsequent beginning.",
+    "relevance": "C15 C38 distinguish strict precedence from meeting.",
+    "limitation": "Adjacent half-open intervals have no overlap despite neither strictly preceding the other by this relation."
+  },
+  {
+    "id": "Belnap FOUR",
+    "edition": "M. Fitting, Bilattices and the Semantics of Logic Programming (1989 manuscript)",
+    "status": "Research or technical reference, no normative standing asserted",
+    "url": "https://melvinfitting.org/bookspapers/pdf/papers/BilSemLP.pdf",
+    "clause": "§2, Fig. 1",
+    "semantics": "Four truth values distinguish inconsistent and missing information. Truth and knowledge order differ.",
+    "relevance": "C18 C40 C48 reuse support representation and product knowledge order.",
+    "limitation": "Exactly-true qualification and incomplete computation must remain separately specified."
+  },
+  {
+    "id": "Stratified Datalog",
+    "edition": "Finite model theory, RWTH Aachen, chapter 3",
+    "status": "Research or technical reference, no normative standing asserted",
+    "url": "https://logic.rwth-aachen.de/pub/graedel/FMTbook-Chapter3.pdf",
+    "clause": "§3.3.10, Def. 3.3.68",
+    "semantics": "Strata supply fixed predicate inputs to higher levels while permitting recursive rules within levels.",
+    "relevance": "C40 C48 candidate representation as two relations per support predicate.",
+    "limitation": "Restriction to finite grounding, closed absence and monotonicity requires separate proofs. Edition unverified."
+  },
+  {
+    "id": "Certain answers",
+    "edition": "L. Libkin, SQL’s Three-Valued Logic and Certain Answers (2015)",
+    "status": "Research or technical reference, no normative standing asserted",
+    "url": "https://www.research.ed.ac.uk/files/21912158/Libkin_2015_SQL_Three_Valued_Logic.pdf",
+    "clause": "Abstract",
+    "semantics": "Certain answers are tested across completions of incomplete information.",
+    "relevance": "C39 classify only on a shared outcome of completions.",
+    "limitation": "Admissible completions require explicit constraints. SQL null semantics cannot simply be substituted."
+  },
+  {
+    "id": "Hyperproperties",
+    "edition": "M. Clarkson, Cornell dissertation",
+    "status": "Research or technical reference, no normative standing asserted",
+    "url": "https://www.cs.cornell.edu/andru/papers/clarkson_dissertation.pdf",
+    "clause": "Discussion of parallel self-composition, PDF p.139",
+    "semantics": "A product of two executions permits tests of relational properties.",
+    "relevance": "C51 compare equality of qualified observations under a fixed frame.",
+    "limitation": "For this reduction require a specified deterministic observation function. No unrestricted claim over nondeterminism."
+  }
+]

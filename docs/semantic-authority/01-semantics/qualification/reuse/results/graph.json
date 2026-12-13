@@ -1,0 +1,28 @@
+{
+  "rdflib": "7.2.1",
+  "pyshacl": "0.30.1",
+  "fieldShapes": 656,
+  "tests": [
+    {
+      "occurrences": 0,
+      "fields": 656,
+      "violations": 496,
+      "matches": true
+    },
+    {
+      "occurrences": 1,
+      "fields": 656,
+      "violations": 0,
+      "matches": true
+    },
+    {
+      "occurrences": 2,
+      "fields": 656,
+      "violations": 551,
+      "matches": true
+    }
+  ],
+  "scope": "Forward bounds over supplied keyed occurrence IRIs at one selected cut only. No proof of population completeness, ownership, payload validation, order, distinct-count unit, inverse anchors or normative semantics.",
+  "collapsedDirectArcs": 1,
+  "shapeSHA256": "0236d9d0ec29ca0aa8d10839ce7efbcaa8cf8490360629b014feeb7e3f233240"
+}

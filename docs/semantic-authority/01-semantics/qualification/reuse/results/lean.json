@@ -1,0 +1,3919 @@
+{
+  "fresh": "AllProofs",
+  "modules": [
+    {
+      "audits": [
+        [
+          "UIF.Bounds.boundsIff",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.Bounds.distinctBounds",
+          "propext"
+        ],
+        [
+          "UIF.Bounds.occurrenceCount",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.Bounds.collapsed",
+          ""
+        ]
+      ],
+      "declared": [
+        "boundsIff",
+        "distinctBounds",
+        "occurrenceCount",
+        "collapsed"
+      ],
+      "group": "new",
+      "module": "Bounds",
+      "sha256": "789c00c8d05dc14866a00a1e8dfe61c1835a0edb500d593a2f33d36dcfe2d4a7"
+    },
+    {
+      "audits": [
+        [
+          "UIF.Business.universalTest",
+          "propext, Quot.sound"
+        ],
+        [
+          "UIF.Business.allApplicableAgrees",
+          "propext, Quot.sound"
+        ],
+        [
+          "UIF.Business.allPermitRefines",
+          "propext, Quot.sound"
+        ],
+        [
+          "UIF.Business.compulsorySeparates",
+          ""
+        ]
+      ],
+      "declared": [
+        "universalTest",
+        "allApplicableAgrees",
+        "allPermitRefines",
+        "compulsorySeparates"
+      ],
+      "group": "new",
+      "module": "Business",
+      "sha256": "beac1200a7fd95a9a05bda0e656db3b9681fdfbea97c8952caf04d1b7e2db3b5"
+    },
+    {
+      "audits": [
+        [
+          "UIF.Correlation.keyedRoundTrip",
+          "propext, Quot.sound"
+        ],
+        [
+          "UIF.Correlation.columnRoundTrip",
+          "propext, Quot.sound"
+        ],
+        [
+          "UIF.Correlation.sameMargins",
+          "propext, Quot.sound"
+        ],
+        [
+          "UIF.Correlation.noUnkeyedInverse",
+          "propext, Quot.sound"
+        ],
+        [
+          "UIF.Correlation.keyReuseSpurious",
+          ""
+        ]
+      ],
+      "declared": [
+        "keyedRoundTrip",
+        "columnRoundTrip",
+        "sameMargins",
+        "noUnkeyedInverse",
+        "keyReuseSpurious"
+      ],
+      "group": "new",
+      "module": "Correlation",
+      "sha256": "49833f9f31624e9428ce2ead71c19c265d5b61ba1410613239a1ab2a2eb50977"
+    },
+    {
+      "audits": [
+        [
+          "UIF.DeterminationFieldPopulation.sourceRelevant",
+          ""
+        ],
+        [
+          "UIF.DeterminationFieldPopulation.declarationIncluded",
+          ""
+        ],
+        [
+          "UIF.DeterminationFieldPopulation.omissionBlocks",
+          ""
+        ],
+        [
+          "UIF.DeterminationFieldPopulation.extraBlocks",
+          ""
+        ],
+        [
+          "UIF.DeterminationFieldPopulation.missingBoundaryBlocks",
+          "propext"
+        ],
+        [
+          "UIF.DeterminationFieldPopulation.invalidEdgeBlocks",
+          ""
+        ],
+        [
+          "UIF.DeterminationFieldPopulation.suppressionPersistsAfterExpiry",
+          ""
+        ]
+      ],
+      "declared": [
+        "sourceRelevant",
+        "declarationIncluded",
+        "omissionBlocks",
+        "extraBlocks",
+        "missingBoundaryBlocks",
+        "invalidEdgeBlocks",
+        "suppressionPersistsAfterExpiry"
+      ],
+      "group": "prior",
+      "module": "DeterminationFieldPopulation",
+      "sha256": "ad1b8fddb1c9c67a7d29d3261b22f36b882dbc021ed4594325f9aa919b1d5be5"
+    },
+    {
+      "audits": [
+        [
+          "UIF.DeterminationSelection.overlayRejectsOmission",
+          ""
+        ],
+        [
+          "UIF.DeterminationSelection.overlayRejectsExtra",
+          ""
+        ],
+        [
+          "UIF.DeterminationSelection.sameTimeWatermarkExcludes",
+          ""
+        ],
+        [
+          "UIF.DeterminationSelection.wrongJournalExcludes",
+          ""
+        ],
+        [
+          "UIF.DeterminationSelection.linkSameKey",
+          ""
+        ],
+        [
+          "UIF.DeterminationSelection.linkStrictlyLater",
+          ""
+        ],
+        [
+          "UIF.DeterminationSelection.selfReplacementRejected",
+          ""
+        ],
+        [
+          "UIF.DeterminationSelection.omittedTrustedLinkBlocks",
+          ""
+        ],
+        [
+          "UIF.DeterminationSelection.invalidLinkBlocks",
+          ""
+        ],
+        [
+          "UIF.DeterminationSelection.replacementNoResurrection",
+          ""
+        ],
+        [
+          "UIF.DeterminationSelection.incompleteNeverPasses",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.DeterminationSelection.conflictingEffectiveBlocks",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.DeterminationSelection.passRequiresExactCompletePopulation",
+          "propext,\n Classical.choice,\n Quot.sound"
+        ],
+        [
+          "UIF.DeterminationSelection.noEffectiveNeverPasses",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.DeterminationSelection.completeWitness",
+          "propext, Quot.sound"
+        ],
+        [
+          "UIF.DeterminationSelection.positiveEffectiveWitness",
+          "propext, Quot.sound"
+        ],
+        [
+          "UIF.DeterminationSelection.positiveDeterminationWitness",
+          "propext, Classical.choice, Quot.sound"
+        ]
+      ],
+      "declared": [
+        "overlayRejectsOmission",
+        "overlayRejectsExtra",
+        "sameTimeWatermarkExcludes",
+        "wrongJournalExcludes",
+        "linkSameKey",
+        "linkStrictlyLater",
+        "selfReplacementRejected",
+        "omittedTrustedLinkBlocks",
+        "invalidLinkBlocks",
+        "replacementNoResurrection",
+        "incompleteNeverPasses",
+        "conflictingEffectiveBlocks",
+        "passRequiresExactCompletePopulation",
+        "noEffectiveNeverPasses",
+        "completeWitness",
+        "positiveEffectiveWitness",
+        "positiveDeterminationWitness"
+      ],
+      "group": "prior",
+      "module": "DeterminationSelection",
+      "sha256": "11f2f1edff42ea98e2b7d208866fa3095ea770c63a4fd1080f38a4638659467e"
+    },
+    {
+      "audits": [
+        [
+          "UIF.DisclosureDenotation.noIncompleteAbsence",
+          ""
+        ],
+        [
+          "UIF.DisclosureDenotation.absenceRequiresCompleteness",
+          "propext"
+        ],
+        [
+          "UIF.DisclosureDenotation.inputPreserved",
+          "propext"
+        ],
+        [
+          "UIF.DisclosureDenotation.expressionPreserved",
+          "propext, Quot.sound"
+        ],
+        [
+          "UIF.DisclosureDenotation.directDeniedConstant",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.DisclosureDenotation.directRawSecretWithheld",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.DisclosureDenotation.incompletePolicyWithholds",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.DisclosureDenotation.directNoninterference",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.DisclosureDenotation.derivedNoninterference",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.DisclosureDenotation.unauthorisedDerivedWithheld",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.DisclosureDenotation.fixedPublicShape",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.DisclosureDenotation.interfaceNoninterference",
+          "propext, Classical.choice, Quot.sound"
+        ]
+      ],
+      "declared": [
+        "noIncompleteAbsence",
+        "absenceRequiresCompleteness",
+        "inputPreserved",
+        "expressionPreserved",
+        "directDeniedConstant",
+        "directRawSecretWithheld",
+        "incompletePolicyWithholds",
+        "directNoninterference",
+        "derivedNoninterference",
+        "unauthorisedDerivedWithheld",
+        "fixedPublicShape",
+        "interfaceNoninterference"
+      ],
+      "group": "prior",
+      "module": "DisclosureDenotation",
+      "sha256": "7711d0f50b143d7ab845860439b23289cb849e493d35908f2083eeada68f92a0"
+    },
+    {
+      "audits": [
+        [
+          "UIF.DisclosureInformation.jointInformationBound",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.DisclosureInformation.hiddenDistinctionNotDetermined",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.DisclosureInformation.publicPostprocessingNoninterference",
+          "propext,\n Classical.choice,\n Quot.sound"
+        ],
+        [
+          "UIF.DisclosureInformation.denyAllNoGate",
+          "propext"
+        ],
+        [
+          "UIF.DisclosureInformation.denyAllLow",
+          "propext"
+        ],
+        [
+          "UIF.DisclosureInformation.deniedExistenceNotDetermined",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.DisclosureInformation.fixedSlotCannotRevealPresence",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.DisclosureInformation.variableSlotInventoryLeaks",
+          "propext, Classical.choice, Quot.sound"
+        ]
+      ],
+      "declared": [
+        "jointInformationBound",
+        "hiddenDistinctionNotDetermined",
+        "publicPostprocessingNoninterference",
+        "denyAllNoGate",
+        "denyAllLow",
+        "deniedExistenceNotDetermined",
+        "fixedSlotCannotRevealPresence",
+        "variableSlotInventoryLeaks"
+      ],
+      "group": "prior",
+      "module": "DisclosureInformation",
+      "sha256": "babf1d3c57b87262857b07ed926c6fdfd47ae1226a7057ad1cbd7533777da191"
+    },
+    {
+      "audits": [
+        [
+          "UIF.E67AffineArithmetic.differenceIgnoresOffset",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.E67AffineArithmetic.absoluteUsesOffset",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.E67AffineArithmetic.conversionReflexive",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.E67AffineArithmetic.conversionSymmetric",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.E67AffineArithmetic.conversionTransitive",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.E67AffineArithmetic.wrongBasisRejected",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.E67AffineArithmetic.wrongDimensionRejected",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.E67AffineArithmetic.differentKindRejected",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.E67AffineArithmetic.absoluteSumRejected",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.E67AffineArithmetic.absoluteSubtractionDifference",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.E67AffineArithmetic.absolutePlusDifferenceAbsolute",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.E67AffineArithmetic.differenceMinusAbsoluteRejected",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.E67AffineArithmetic.resultMagnitudeExact",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.E67AffineArithmetic.absoluteConversionWitness",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.E67AffineArithmetic.differenceConversionWitness",
+          "propext, Classical.choice, Quot.sound"
+        ]
+      ],
+      "declared": [
+        "differenceIgnoresOffset",
+        "absoluteUsesOffset",
+        "conversionReflexive",
+        "conversionSymmetric",
+        "conversionTransitive",
+        "wrongBasisRejected",
+        "wrongDimensionRejected",
+        "differentKindRejected",
+        "absoluteSumRejected",
+        "absoluteSubtractionDifference",
+        "absolutePlusDifferenceAbsolute",
+        "differenceMinusAbsoluteRejected",
+        "resultMagnitudeExact",
+        "absoluteConversionWitness",
+        "differenceConversionWitness"
+      ],
+      "group": "prior",
+      "module": "E67AffineArithmetic",
+      "sha256": "129c1484ff58419ef876ae2be008b1af9aec387b43e2b38d2bf9df8e2069c4e7"
+    },
+    {
+      "audits": [
+        [
+          "UIF.E67BindingProjection.memberProjects",
+          "propext"
+        ],
+        [
+          "UIF.E67BindingProjection.projectionOrigin",
+          "propext"
+        ],
+        [
+          "UIF.E67BindingProjection.projectionUnique",
+          "propext, Quot.sound"
+        ],
+        [
+          "UIF.E67BindingProjection.projectedLookup",
+          "propext, Quot.sound"
+        ],
+        [
+          "UIF.E67BindingProjection.declaredBoolResolves",
+          "propext, Quot.sound"
+        ],
+        [
+          "UIF.E67BindingProjection.declaredIntResolves",
+          "propext, Quot.sound"
+        ]
+      ],
+      "declared": [
+        "memberProjects",
+        "projectionOrigin",
+        "projectionUnique",
+        "projectedLookup",
+        "declaredBoolResolves",
+        "declaredIntResolves"
+      ],
+      "group": "prior",
+      "module": "E67BindingProjection",
+      "sha256": "a534763e44ff95720ef518b441cc130c0c536a3dd84fd5b608b517428e5e55ad"
+    },
+    {
+      "audits": [
+        [
+          "UIF.E67BooleanLowering.allCorrect",
+          "propext"
+        ],
+        [
+          "UIF.E67BooleanLowering.anyCorrect",
+          "propext"
+        ],
+        [
+          "UIF.E67BooleanLowering.allMembership",
+          "propext, Quot.sound"
+        ],
+        [
+          "UIF.E67BooleanLowering.anyMembership",
+          "propext, Quot.sound"
+        ],
+        [
+          "UIF.E67BooleanLowering.impCorrect",
+          "propext"
+        ],
+        [
+          "UIF.E67BooleanLowering.iffCorrect",
+          "propext"
+        ]
+      ],
+      "declared": [
+        "allCorrect",
+        "anyCorrect",
+        "allMembership",
+        "anyMembership",
+        "impCorrect",
+        "iffCorrect"
+      ],
+      "group": "prior",
+      "module": "E67BooleanLowering",
+      "sha256": "a0adebd80bd71d9f832a1df48407a2e78228b687f835ef05b854fddcceb8779d"
+    },
+    {
+      "audits": [
+        [
+          "UIF.E67CapabilityDenotation.populationExact",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.E67CapabilityDenotation.incompleteUnresolved",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.E67CapabilityDenotation.positiveRequiresWitness",
+          "propext, Quot.sound"
+        ],
+        [
+          "UIF.E67CapabilityDenotation.negativeRequiresKnownFalse",
+          "propext, Quot.sound"
+        ],
+        [
+          "UIF.E67CapabilityDenotation.knownRequiresClosure",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.E67CapabilityDenotation.positiveExactWitness",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.E67CapabilityDenotation.absenceRequiresComplete",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.E67CapabilityDenotation.emptyPopulationFalse",
+          ""
+        ]
+      ],
+      "declared": [
+        "populationExact",
+        "incompleteUnresolved",
+        "positiveRequiresWitness",
+        "negativeRequiresKnownFalse",
+        "knownRequiresClosure",
+        "positiveExactWitness",
+        "absenceRequiresComplete",
+        "emptyPopulationFalse"
+      ],
+      "group": "prior",
+      "module": "E67CapabilityDenotation",
+      "sha256": "d3d29444dc6a371cf0bbbf75bb7eb857a0adf538806e11b2677903f028a8ec4a"
+    },
+    {
+      "audits": [
+        [
+          "UIF.E67Correspondence.derivedIff",
+          ""
+        ],
+        [
+          "UIF.E67Correspondence.validIff",
+          ""
+        ],
+        [
+          "UIF.E67Correspondence.suppressedIff",
+          ""
+        ],
+        [
+          "UIF.E67Correspondence.effectiveIff",
+          ""
+        ],
+        [
+          "UIF.E67Correspondence.completeIff",
+          ""
+        ]
+      ],
+      "declared": [
+        "derivedIff",
+        "validIff",
+        "suppressedIff",
+        "effectiveIff",
+        "completeIff"
+      ],
+      "group": "prior",
+      "module": "E67Correspondence",
+      "sha256": "228ace3cc64d243118db64571970dbaf86b4d7ad2a4c6a4a59874fbd868c626f"
+    },
+    {
+      "audits": [
+        [
+          "UIF.E67DeterminationWitness.journalClosed",
+          "propext"
+        ],
+        [
+          "UIF.E67DeterminationWitness.fieldsClosed",
+          "propext, Quot.sound"
+        ],
+        [
+          "UIF.E67DeterminationWitness.exactEdgePopulation",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.E67DeterminationWitness.validEdgeWitness",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.E67DeterminationWitness.completeWitness",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.E67DeterminationWitness.oldSuppressed",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.E67DeterminationWitness.newEffective",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.E67DeterminationWitness.noOldEffective",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.E67DeterminationWitness.passedWitness",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.E67DeterminationWitness.indexedPassedWitness",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.E67DeterminationWitness.omittedEdgeIncomplete",
+          "propext, Classical.choice, Quot.sound"
+        ]
+      ],
+      "declared": [
+        "journalClosed",
+        "fieldsClosed",
+        "exactEdgePopulation",
+        "validEdgeWitness",
+        "completeWitness",
+        "oldSuppressed",
+        "newEffective",
+        "noOldEffective",
+        "passedWitness",
+        "indexedPassedWitness",
+        "omittedEdgeIncomplete"
+      ],
+      "group": "prior",
+      "module": "E67DeterminationWitness",
+      "sha256": "762020b017c3420402a4ee5e5fb2f0c1d0abbbec394501a9179021d5277ae4d5"
+    },
+    {
+      "audits": [
+        [
+          "UIF.E67DomainExpression.integerDomainIff",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.E67DomainExpression.booleanDomainIff",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.E67DomainExpression.integerPredicateUnknownBlocks",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.E67DomainExpression.integerPredicateRequiresClosure",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.E67DomainExpression.positiveWitness",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.E67DomainExpression.excludedWitness",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.E67DomainExpression.missingParameterBlocks",
+          "propext, Classical.choice, Quot.sound"
+        ]
+      ],
+      "declared": [
+        "integerDomainIff",
+        "booleanDomainIff",
+        "integerPredicateUnknownBlocks",
+        "integerPredicateRequiresClosure",
+        "positiveWitness",
+        "excludedWitness",
+        "missingParameterBlocks"
+      ],
+      "group": "prior",
+      "module": "E67DomainExpression",
+      "sha256": "89b62bdaffea3a77e32d89d613f4837485f8a7fb6889e3f1c47e0eb9dc4f1de5"
+    },
+    {
+      "audits": [
+        [
+          "UIF.E67DomainTags.expectedRoot",
+          ""
+        ],
+        [
+          "UIF.E67DomainTags.rootIdentityRequired",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.E67DomainTags.wrongRootRejected",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.E67DomainTags.exactListChildren",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.E67DomainTags.exactSetChildren",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.E67DomainTags.exactBagChildren",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.E67DomainTags.exactMapChildren",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.E67DomainTags.listChildQualified",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.E67DomainTags.wrongListLengthRejected",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.E67DomainTags.nonknownListNoChildren",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.E67DomainTags.nestedTagWitness",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.E67DomainTags.wrongNestedTagRejected",
+          "propext, Classical.choice, Quot.sound"
+        ]
+      ],
+      "declared": [
+        "expectedRoot",
+        "rootIdentityRequired",
+        "wrongRootRejected",
+        "exactListChildren",
+        "exactSetChildren",
+        "exactBagChildren",
+        "exactMapChildren",
+        "listChildQualified",
+        "wrongListLengthRejected",
+        "nonknownListNoChildren",
+        "nestedTagWitness",
+        "wrongNestedTagRejected"
+      ],
+      "group": "prior",
+      "module": "E67DomainTags",
+      "sha256": "39afe90bb5c06e438d440fb5e6b4469fa136f10291a1ae3ef262b5963d5d853c"
+    },
+    {
+      "audits": [
+        [
+          "UIF.E67Enumeration.exactEnumeration",
+          "propext"
+        ],
+        [
+          "UIF.E67Enumeration.declaredEdgesIff",
+          "propext, Quot.sound"
+        ],
+        [
+          "UIF.E67Enumeration.constructedCompleteIff",
+          "propext, Quot.sound"
+        ],
+        [
+          "UIF.E67Enumeration.constructedEffectiveIff",
+          "propext, Quot.sound"
+        ]
+      ],
+      "declared": [
+        "exactEnumeration",
+        "declaredEdgesIff",
+        "constructedCompleteIff",
+        "constructedEffectiveIff"
+      ],
+      "group": "prior",
+      "module": "E67Enumeration",
+      "sha256": "dfc24a222b6b99c9febaac2d6f140a7c2faa3ba99eb28b626c3ad0384ebdd7ba"
+    },
+    {
+      "audits": [
+        [
+          "UIF.E67ExactArithmetic.knownMul",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.E67ExactArithmetic.knownNonzeroDiv",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.E67ExactArithmetic.zeroDivInvalid",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.E67ExactArithmetic.divKnownIff",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.E67ExactArithmetic.invalidDominatesLeft",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.E67ExactArithmetic.invalidDominatesRight",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.E67ExactArithmetic.withheldUnknown",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.E67ExactArithmetic.productFinite",
+          "propext"
+        ],
+        [
+          "UIF.E67ExactArithmetic.quotientFinite",
+          "propext"
+        ],
+        [
+          "UIF.E67ExactArithmetic.sameDimQuotient",
+          "propext, Quot.sound"
+        ],
+        [
+          "UIF.E67ExactArithmetic.absoluteLeftRejected",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.E67ExactArithmetic.absoluteRightRejected",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.E67ExactArithmetic.unqualifiedBasisRejected",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.E67ExactArithmetic.knownRequiresResult",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.E67ExactArithmetic.canonicalProduct",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.E67ExactArithmetic.canonicalQuotient",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.E67ExactArithmetic.canonicalZeroDiv",
+          "propext, Classical.choice, Quot.sound"
+        ]
+      ],
+      "declared": [
+        "knownMul",
+        "knownNonzeroDiv",
+        "zeroDivInvalid",
+        "divKnownIff",
+        "invalidDominatesLeft",
+        "invalidDominatesRight",
+        "withheldUnknown",
+        "productFinite",
+        "quotientFinite",
+        "sameDimQuotient",
+        "absoluteLeftRejected",
+        "absoluteRightRejected",
+        "unqualifiedBasisRejected",
+        "knownRequiresResult",
+        "canonicalProduct",
+        "canonicalQuotient",
+        "canonicalZeroDiv"
+      ],
+      "group": "prior",
+      "module": "E67ExactArithmetic",
+      "sha256": "ef783981698341a05d3230a689df5a7e95c475cfd4977de63b41714d21988cf2"
+    },
+    {
+      "audits": [
+        [
+          "UIF.E67FieldDetermination.presentIff",
+          "propext, Quot.sound"
+        ],
+        [
+          "UIF.E67FieldDetermination.resultCorrespondence",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.E67FieldDetermination.incompleteBlocks",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.E67FieldDetermination.passedIff",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.E67FieldDetermination.failedIff",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.E67FieldDetermination.conflictIff",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.E67FieldDetermination.noEffectiveNeverPasses",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.E67FieldDetermination.missingReplacementBlocks",
+          "propext, Classical.choice, Quot.sound"
+        ]
+      ],
+      "declared": [
+        "presentIff",
+        "resultCorrespondence",
+        "incompleteBlocks",
+        "passedIff",
+        "failedIff",
+        "conflictIff",
+        "noEffectiveNeverPasses",
+        "missingReplacementBlocks"
+      ],
+      "group": "prior",
+      "module": "E67FieldDetermination",
+      "sha256": "b39c0239572f8f1756f4812140edd9c3f2a5f15d221c4f8acda10f98dfb66a77"
+    },
+    {
+      "audits": [
+        [
+          "UIF.E67FiniteQuantifiers.foldKnownIff",
+          "propext, Quot.sound"
+        ],
+        [
+          "UIF.E67FiniteQuantifiers.foldKnownPayloads",
+          "propext"
+        ],
+        [
+          "UIF.E67FiniteQuantifiers.foldInvalidDominates",
+          "propext"
+        ],
+        [
+          "UIF.E67FiniteQuantifiers.quantifiedKnownRequiresComplete",
+          "propext, Quot.sound"
+        ],
+        [
+          "UIF.E67FiniteQuantifiers.emptyForall",
+          "propext"
+        ],
+        [
+          "UIF.E67FiniteQuantifiers.emptyExists",
+          "propext"
+        ],
+        [
+          "UIF.E67FiniteQuantifiers.emptySupportForall",
+          "propext"
+        ],
+        [
+          "UIF.E67FiniteQuantifiers.emptySupportExists",
+          "propext"
+        ],
+        [
+          "UIF.E67FiniteQuantifiers.incompleteNeverKnown",
+          "propext"
+        ],
+        [
+          "UIF.E67FiniteQuantifiers.unknownCannotBeShortCircuited",
+          "propext"
+        ],
+        [
+          "UIF.E67FiniteQuantifiers.supportZeroDistinctFromUnknown",
+          "propext"
+        ],
+        [
+          "UIF.E67FiniteQuantifiers.malformedBodyRejectedOnEmpty",
+          "propext"
+        ],
+        [
+          "UIF.E67FiniteQuantifiers.integerBinderWitness",
+          "propext"
+        ],
+        [
+          "UIF.E67FiniteQuantifiers.integerBinderCounterexample",
+          "propext"
+        ]
+      ],
+      "declared": [
+        "foldKnownIff",
+        "foldKnownPayloads",
+        "foldInvalidDominates",
+        "quantifiedKnownRequiresComplete",
+        "emptyForall",
+        "emptyExists",
+        "emptySupportForall",
+        "emptySupportExists",
+        "incompleteNeverKnown",
+        "unknownCannotBeShortCircuited",
+        "supportZeroDistinctFromUnknown",
+        "malformedBodyRejectedOnEmpty",
+        "integerBinderWitness",
+        "integerBinderCounterexample"
+      ],
+      "group": "prior",
+      "module": "E67FiniteQuantifiers",
+      "sha256": "f025cf333847f5910c2e471a368bc77802a1c20a288d1b5e85eac0940457b52e"
+    },
+    {
+      "audits": [
+        [
+          "UIF.E67NamedLowering.lookupCorrespondence",
+          "propext"
+        ],
+        [
+          "UIF.E67NamedLowering.positionBound",
+          "propext, Quot.sound"
+        ],
+        [
+          "UIF.E67NamedLowering.positionWithinOrEnd",
+          "propext"
+        ],
+        [
+          "UIF.E67NamedLowering.absentInvalid",
+          "propext, Quot.sound"
+        ],
+        [
+          "UIF.E67NamedLowering.uniqueLookup",
+          "propext, Quot.sound"
+        ],
+        [
+          "UIF.E67NamedLowering.evaluationPreserved",
+          "propext, Quot.sound"
+        ],
+        [
+          "UIF.E67NamedLowering.scopePreserved",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.E67NamedLowering.exactFrame",
+          "propext"
+        ],
+        [
+          "UIF.E67NamedLowering.checkedPreserved",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.E67NamedLowering.absentInUnselectedBranch",
+          "propext, Classical.choice, Quot.sound"
+        ]
+      ],
+      "declared": [
+        "lookupCorrespondence",
+        "positionBound",
+        "positionWithinOrEnd",
+        "absentInvalid",
+        "uniqueLookup",
+        "evaluationPreserved",
+        "scopePreserved",
+        "exactFrame",
+        "checkedPreserved",
+        "absentInUnselectedBranch"
+      ],
+      "group": "prior",
+      "module": "E67NamedLowering",
+      "sha256": "b9a14a28a13c7db31207ecac79dd8c6b8b0ff65360a7145650aebd1a959640da"
+    },
+    {
+      "audits": [
+        [
+          "UIF.E67NamedParameters.exactDomain",
+          ""
+        ],
+        [
+          "UIF.E67NamedParameters.noSortCoercion",
+          ""
+        ],
+        [
+          "UIF.E67NamedParameters.missingBlocks",
+          ""
+        ],
+        [
+          "UIF.E67NamedParameters.extraBlocks",
+          ""
+        ],
+        [
+          "UIF.E67NamedParameters.duplicateDeclarationsBlock",
+          ""
+        ],
+        [
+          "UIF.E67NamedParameters.duplicateBindingsBlock",
+          ""
+        ],
+        [
+          "UIF.E67NamedParameters.wrongRevisionBlocksMatch",
+          ""
+        ],
+        [
+          "UIF.E67NamedParameters.orderIndependent",
+          "propext, Quot.sound"
+        ],
+        [
+          "UIF.E67NamedParameters.nonknownBindingWitness",
+          "propext"
+        ]
+      ],
+      "declared": [
+        "exactDomain",
+        "noSortCoercion",
+        "missingBlocks",
+        "extraBlocks",
+        "duplicateDeclarationsBlock",
+        "duplicateBindingsBlock",
+        "wrongRevisionBlocksMatch",
+        "orderIndependent",
+        "nonknownBindingWitness"
+      ],
+      "group": "prior",
+      "module": "E67NamedParameters",
+      "sha256": "15f33a53f5b0f0fe84ea9c59f1b167d29e3109db8253fb7494f992a4cbf7188e"
+    },
+    {
+      "audits": [
+        [
+          "UIF.E67Policy.emptyNeverPermits",
+          ""
+        ],
+        [
+          "UIF.E67Policy.denyDominates",
+          "propext"
+        ],
+        [
+          "UIF.E67Policy.unresolvedBlocks",
+          "propext"
+        ],
+        [
+          "UIF.E67Policy.permitCharacterisation",
+          "propext"
+        ],
+        [
+          "UIF.E67Policy.corePermitCharacterisation",
+          "propext"
+        ],
+        [
+          "UIF.E67Policy.allPermitAgrees",
+          ""
+        ],
+        [
+          "UIF.E67Policy.threatBlocks",
+          "propext"
+        ],
+        [
+          "UIF.E67Policy.priorityPermitCharacterisation",
+          "propext, Quot.sound"
+        ],
+        [
+          "UIF.E67Policy.unknownOnly",
+          ""
+        ],
+        [
+          "UIF.E67Policy.lowerUnknownIgnored",
+          ""
+        ],
+        [
+          "UIF.E67Policy.tiedUnknownBlocks",
+          ""
+        ],
+        [
+          "UIF.E67Policy.tiedDenyDominates",
+          ""
+        ],
+        [
+          "UIF.E67Policy.higherPermitWins",
+          ""
+        ],
+        [
+          "UIF.E67Policy.crossPolicyDeny",
+          ""
+        ]
+      ],
+      "declared": [
+        "emptyNeverPermits",
+        "denyDominates",
+        "unresolvedBlocks",
+        "permitCharacterisation",
+        "corePermitCharacterisation",
+        "allPermitAgrees",
+        "threatBlocks",
+        "priorityPermitCharacterisation",
+        "unknownOnly",
+        "lowerUnknownIgnored",
+        "tiedUnknownBlocks",
+        "tiedDenyDominates",
+        "higherPermitWins",
+        "crossPolicyDeny"
+      ],
+      "group": "prior",
+      "module": "E67Policy",
+      "sha256": "0455f45161e0a2287777957e0b37c376531d0f59e2293b94246258864aa3e260"
+    },
+    {
+      "audits": [
+        [
+          "UIF.E67PolicyBinding.priorPolicyMembership",
+          "propext"
+        ],
+        [
+          "UIF.E67PolicyBinding.priorRuleMembership",
+          "propext"
+        ],
+        [
+          "UIF.E67PolicyBinding.sameStampPolicyExcluded",
+          "propext"
+        ],
+        [
+          "UIF.E67PolicyBinding.coreEqualsChecked",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.E67PolicyBinding.eligibleRequiresComplete",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.E67PolicyBinding.incompleteBlocks",
+          "propext, Classical.choice, Quot.sound"
+        ]
+      ],
+      "declared": [
+        "priorPolicyMembership",
+        "priorRuleMembership",
+        "sameStampPolicyExcluded",
+        "coreEqualsChecked",
+        "eligibleRequiresComplete",
+        "incompleteBlocks"
+      ],
+      "group": "prior",
+      "module": "E67PolicyBinding",
+      "sha256": "ef899b396220224755f4f8328066514cea2ec555f22bfcca622efa871ccbf5a4"
+    },
+    {
+      "audits": [
+        [
+          "UIF.E67PolicyPopulation.policyMembership",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.E67PolicyPopulation.ruleMembership",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.E67PolicyPopulation.permitRequiresComplete",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.E67PolicyPopulation.omittedPolicyBlocks",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.E67PolicyPopulation.omittedRuleBlocks",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.E67PolicyPopulation.unknownPolicyIncluded",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.E67PolicyPopulation.exactDecision",
+          "propext, Classical.choice, Quot.sound"
+        ]
+      ],
+      "declared": [
+        "policyMembership",
+        "ruleMembership",
+        "permitRequiresComplete",
+        "omittedPolicyBlocks",
+        "omittedRuleBlocks",
+        "unknownPolicyIncluded",
+        "exactDecision"
+      ],
+      "group": "prior",
+      "module": "E67PolicyPopulation",
+      "sha256": "0bad67215285d7a9ae21504f74a44f321fe961afc1b9e952451a51fcdabd0e42"
+    },
+    {
+      "audits": [
+        [
+          "UIF.E67PropositionDenotation.arityExact",
+          "propext"
+        ],
+        [
+          "UIF.E67PropositionDenotation.knownArg",
+          "propext"
+        ],
+        [
+          "UIF.E67PropositionDenotation.constructionExact",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.E67PropositionDenotation.nonknownArgumentBlocks",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.E67PropositionDenotation.missingQualifierBlocks",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.E67PropositionDenotation.extraQualifierBlocks",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.E67PropositionDenotation.duplicateQualifierBlocks",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.E67PropositionDenotation.qualifierPermutation",
+          "propext, Quot.sound"
+        ],
+        [
+          "UIF.E67PropositionDenotation.equivalentFeaturePerm",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.E67PropositionDenotation.nullaryWitness",
+          "propext, Quot.sound"
+        ]
+      ],
+      "declared": [
+        "arityExact",
+        "knownArg",
+        "constructionExact",
+        "nonknownArgumentBlocks",
+        "missingQualifierBlocks",
+        "extraQualifierBlocks",
+        "duplicateQualifierBlocks",
+        "qualifierPermutation",
+        "equivalentFeaturePerm",
+        "nullaryWitness"
+      ],
+      "group": "prior",
+      "module": "E67PropositionDenotation",
+      "sha256": "aef35050c7a6f6fb5063f1cec4b958ece38d03d6f65318d0e91fb446ac458f1b"
+    },
+    {
+      "audits": [
+        [
+          "UIF.E67QuantifierPopulation.strictTwoComm",
+          "propext"
+        ],
+        [
+          "UIF.E67QuantifierPopulation.strictTwoAssoc",
+          "propext"
+        ],
+        [
+          "UIF.E67QuantifierPopulation.strictFoldPerm",
+          "propext"
+        ],
+        [
+          "UIF.E67QuantifierPopulation.quantifierPerm",
+          "propext, Quot.sound"
+        ],
+        [
+          "UIF.E67QuantifierPopulation.mismatchedRangeBlocks",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.E67QuantifierPopulation.exactRangeAgrees",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.E67QuantifierPopulation.omittedMemberBlocks",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.E67QuantifierPopulation.extraMemberBlocks",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.E67QuantifierPopulation.wrongMultiplicityBlocks",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.E67QuantifierPopulation.boolForallOrder",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.E67QuantifierPopulation.boolExistsOrder",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.E67QuantifierPopulation.supportAndComm",
+          "propext"
+        ],
+        [
+          "UIF.E67QuantifierPopulation.supportAndAssoc",
+          "propext"
+        ],
+        [
+          "UIF.E67QuantifierPopulation.supportOrComm",
+          "propext"
+        ],
+        [
+          "UIF.E67QuantifierPopulation.supportOrAssoc",
+          "propext"
+        ],
+        [
+          "UIF.E67QuantifierPopulation.supportForallOrder",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.E67QuantifierPopulation.supportExistsOrder",
+          "propext, Classical.choice, Quot.sound"
+        ]
+      ],
+      "declared": [
+        "strictTwoComm",
+        "strictTwoAssoc",
+        "strictFoldPerm",
+        "quantifierPerm",
+        "mismatchedRangeBlocks",
+        "exactRangeAgrees",
+        "omittedMemberBlocks",
+        "extraMemberBlocks",
+        "wrongMultiplicityBlocks",
+        "boolForallOrder",
+        "boolExistsOrder",
+        "supportAndComm",
+        "supportAndAssoc",
+        "supportOrComm",
+        "supportOrAssoc",
+        "supportForallOrder",
+        "supportExistsOrder"
+      ],
+      "group": "prior",
+      "module": "E67QuantifierPopulation",
+      "sha256": "edbd0bee78aa4204e0e157d54463c671355a802f8ff6449dac0185fe9ab8f55c"
+    },
+    {
+      "audits": [
+        [
+          "UIF.E67RangeRepresentation.countsOnUnionIffPerm",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.E67RangeRepresentation.sameQualifiedRangePerm",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.E67RangeRepresentation.malformedRangeInvalid",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.E67RangeRepresentation.differentRangeUnknown",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.E67RangeRepresentation.checkedRangeAgrees",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.E67RangeRepresentation.bagHistogramAgrees",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.E67RangeRepresentation.setDuplicatesInvalid",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.E67RangeRepresentation.orderedReversalUnknown",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.E67RangeRepresentation.sameDistinctMembersNotBag",
+          "propext, Classical.choice, Quot.sound"
+        ]
+      ],
+      "declared": [
+        "countsOnUnionIffPerm",
+        "sameQualifiedRangePerm",
+        "malformedRangeInvalid",
+        "differentRangeUnknown",
+        "checkedRangeAgrees",
+        "bagHistogramAgrees",
+        "setDuplicatesInvalid",
+        "orderedReversalUnknown",
+        "sameDistinctMembersNotBag"
+      ],
+      "group": "prior",
+      "module": "E67RangeRepresentation",
+      "sha256": "f7785d5c1644309b0f742989ac843be0ab8aa922039d57789874073a62cff6aa"
+    },
+    {
+      "audits": [
+        [
+          "UIF.E67RangeSelection.isTrueIff",
+          "propext"
+        ],
+        [
+          "UIF.E67RangeSelection.selectedStatus",
+          "propext"
+        ],
+        [
+          "UIF.E67RangeSelection.knownSelectionIff",
+          "propext, Quot.sound"
+        ],
+        [
+          "UIF.E67RangeSelection.knownSelectionExact",
+          "propext"
+        ],
+        [
+          "UIF.E67RangeSelection.selectedMembership",
+          "propext"
+        ],
+        [
+          "UIF.E67RangeSelection.unknownPredicateBlocks",
+          "propext, Quot.sound"
+        ],
+        [
+          "UIF.E67RangeSelection.checkedSelectionKnownRequiresClosure",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.E67RangeSelection.checkedSelectionExactMembership",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.E67RangeSelection.incompleteSourceBlocks",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.E67RangeSelection.trueFalseSelectionWitness",
+          "propext"
+        ],
+        [
+          "UIF.E67RangeSelection.noPartialSelectionWitness",
+          "propext"
+        ]
+      ],
+      "declared": [
+        "isTrueIff",
+        "selectedStatus",
+        "knownSelectionIff",
+        "knownSelectionExact",
+        "selectedMembership",
+        "unknownPredicateBlocks",
+        "checkedSelectionKnownRequiresClosure",
+        "checkedSelectionExactMembership",
+        "incompleteSourceBlocks",
+        "trueFalseSelectionWitness",
+        "noPartialSelectionWitness"
+      ],
+      "group": "prior",
+      "module": "E67RangeSelection",
+      "sha256": "10590e8fa1e7f2e05e04d74be921d94fc55722c10cf8d042387e70d69a2c450c"
+    },
+    {
+      "audits": [
+        [
+          "UIF.E67RecursiveDomain.rootRequired",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.E67RecursiveDomain.knownPredicateRequired",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.E67RecursiveDomain.nonknownCannotEstablish",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.E67RecursiveDomain.listChild",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.E67RecursiveDomain.setChild",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.E67RecursiveDomain.bagChild",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.E67RecursiveDomain.mapChildren",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.E67RecursiveDomain.badListChildRejects",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.E67RecursiveDomain.duplicateSetRejects",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.E67RecursiveDomain.duplicateMapRejects",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.E67RecursiveDomain.boundedKnownIff",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.E67RecursiveDomain.boundedInconsistentNoKnown",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.E67RecursiveDomain.nestedWitness",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.E67RecursiveDomain.nestedBadValueRejects",
+          "propext, Classical.choice, Quot.sound"
+        ]
+      ],
+      "declared": [
+        "rootRequired",
+        "knownPredicateRequired",
+        "nonknownCannotEstablish",
+        "listChild",
+        "setChild",
+        "bagChild",
+        "mapChildren",
+        "badListChildRejects",
+        "duplicateSetRejects",
+        "duplicateMapRejects",
+        "boundedKnownIff",
+        "boundedInconsistentNoKnown",
+        "nestedWitness",
+        "nestedBadValueRejects"
+      ],
+      "group": "prior",
+      "module": "E67RecursiveDomain",
+      "sha256": "8f421c895f31f13a42d993a839ef81f879f8d9c60e233b644fb02a86d29f2a5a"
+    },
+    {
+      "audits": [
+        [
+          "UIF.E67ReferenceDenotation.soleIff",
+          "propext"
+        ],
+        [
+          "UIF.E67ReferenceDenotation.selectedIff",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.E67ReferenceDenotation.logicalKnown",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.E67ReferenceDenotation.logicalMismatch",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.E67ReferenceDenotation.logicalAmbiguity",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.E67ReferenceDenotation.noCrossPartition",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.E67ReferenceDenotation.logicalVisible",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.E67ReferenceDenotation.exactNeverAliases",
+          "propext"
+        ],
+        [
+          "UIF.E67ReferenceDenotation.exactHistoricalWitness",
+          "propext"
+        ]
+      ],
+      "declared": [
+        "soleIff",
+        "selectedIff",
+        "logicalKnown",
+        "logicalMismatch",
+        "logicalAmbiguity",
+        "noCrossPartition",
+        "logicalVisible",
+        "exactNeverAliases",
+        "exactHistoricalWitness"
+      ],
+      "group": "prior",
+      "module": "E67ReferenceDenotation",
+      "sha256": "b7532d44617f303f94f95c5b0430157e1f1684b24d5a6d9a289b9c3d1b5a9a99"
+    },
+    {
+      "audits": [
+        [
+          "UIF.E67RelationPopulation.roleRowsExact",
+          "propext"
+        ],
+        [
+          "UIF.E67RelationPopulation.omittedBindingBlocks",
+          "propext"
+        ],
+        [
+          "UIF.E67RelationPopulation.omittedRoleBlocks",
+          "propext"
+        ],
+        [
+          "UIF.E67RelationPopulation.qualifiedBinding",
+          ""
+        ],
+        [
+          "UIF.E67RelationPopulation.wrongOwnerBlocks",
+          ""
+        ],
+        [
+          "UIF.E67RelationPopulation.wrongRoleBlocks",
+          ""
+        ],
+        [
+          "UIF.E67RelationPopulation.noConformingParticipantBlocks",
+          ""
+        ],
+        [
+          "UIF.E67RelationPopulation.singletonRoleExact",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.E67RelationPopulation.unorderedNoPosition",
+          "propext"
+        ],
+        [
+          "UIF.E67RelationPopulation.orderedUniquePositions",
+          "propext"
+        ],
+        [
+          "UIF.E67RelationPopulation.distinctSubjectIdentity",
+          ""
+        ],
+        [
+          "UIF.E67RelationPopulation.roleRowsPermutation",
+          "propext, Quot.sound"
+        ],
+        [
+          "UIF.E67RelationPopulation.roleQualificationPermutation",
+          "propext, Quot.sound"
+        ]
+      ],
+      "declared": [
+        "roleRowsExact",
+        "omittedBindingBlocks",
+        "omittedRoleBlocks",
+        "qualifiedBinding",
+        "wrongOwnerBlocks",
+        "wrongRoleBlocks",
+        "noConformingParticipantBlocks",
+        "singletonRoleExact",
+        "unorderedNoPosition",
+        "orderedUniquePositions",
+        "distinctSubjectIdentity",
+        "roleRowsPermutation",
+        "roleQualificationPermutation"
+      ],
+      "group": "prior",
+      "module": "E67RelationPopulation",
+      "sha256": "58663d16cc164496c76498089c8c16064a3325af3269e0bc6e659a447a67f985"
+    },
+    {
+      "audits": [
+        [
+          "UIF.E67RevocationFold.checkedRequiresClosure",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.E67RevocationFold.omissionOrReorderBlocks",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.E67RevocationFold.unorderedBlocks",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.E67RevocationFold.preUsableOwnAppendIff",
+          "propext"
+        ],
+        [
+          "UIF.E67RevocationFold.eligibleOwnAppendIff",
+          "propext, Quot.sound"
+        ],
+        [
+          "UIF.E67RevocationFold.stepAccept",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.E67RevocationFold.stepReject",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.E67RevocationFold.stepMembership",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.E67RevocationFold.stepPreserves",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.E67RevocationFold.stepNoFabrication",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.E67RevocationFold.replayAppend",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.E67RevocationFold.replayNoFabrication",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.E67RevocationFold.replayPreserves",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.E67RevocationFold.noPriorSelfEffect",
+          ""
+        ],
+        [
+          "UIF.E67RevocationFold.priorEffectOwnAppendIff",
+          "propext"
+        ],
+        [
+          "UIF.E67RevocationFold.noPolicyBlocks",
+          ""
+        ],
+        [
+          "UIF.E67RevocationFold.wrongActorBlocks",
+          ""
+        ],
+        [
+          "UIF.E67RevocationFold.beforeBoundaryNotEffective",
+          "propext, Classical.choice, Quot.sound"
+        ]
+      ],
+      "declared": [
+        "stepAccept",
+        "stepReject",
+        "stepMembership",
+        "stepPreserves",
+        "stepNoFabrication",
+        "replayAppend",
+        "replayNoFabrication",
+        "replayPreserves",
+        "noPriorSelfEffect",
+        "priorEffectOwnAppendIff",
+        "noPolicyBlocks",
+        "wrongActorBlocks",
+        "beforeBoundaryNotEffective",
+        "checkedRequiresClosure",
+        "omissionOrReorderBlocks",
+        "unorderedBlocks",
+        "preUsableOwnAppendIff",
+        "eligibleOwnAppendIff"
+      ],
+      "group": "prior",
+      "module": "E67RevocationFold",
+      "sha256": "cbf397901880aefe11c8f74dd65ddf334653b8be4de3d83b35de2cf76ee20bec"
+    },
+    {
+      "audits": [
+        [
+          "UIF.E67RootBinding.rootMembership",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.E67RootBinding.selectedRootSound",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.E67RootBinding.selectedRootComplete",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.E67RootBinding.rootCorrespondence",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.E67RootBinding.lineageHasJustifiedRoot",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.E67RootBinding.emptyEvidenceNoLineage",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.E67RootBinding.evolutionLineagePrior",
+          "propext, Classical.choice, Quot.sound"
+        ]
+      ],
+      "declared": [
+        "rootMembership",
+        "selectedRootSound",
+        "selectedRootComplete",
+        "rootCorrespondence",
+        "lineageHasJustifiedRoot",
+        "emptyEvidenceNoLineage",
+        "evolutionLineagePrior"
+      ],
+      "group": "prior",
+      "module": "E67RootBinding",
+      "sha256": "1d8e8abf63055970f8e405690d4fdbb576053a160ebf097cd0817ea7094e2376"
+    },
+    {
+      "audits": [
+        [
+          "UIF.E67RootEvidence.seedNoEvolution",
+          ""
+        ],
+        [
+          "UIF.E67RootEvidence.seedNondelegable",
+          ""
+        ],
+        [
+          "UIF.E67RootEvidence.seedCannotParent",
+          ""
+        ],
+        [
+          "UIF.E67RootEvidence.priorCandidateDistinct",
+          ""
+        ],
+        [
+          "UIF.E67RootEvidence.noSelfAdmission",
+          ""
+        ],
+        [
+          "UIF.E67RootEvidence.priorAdmissionEarlier",
+          ""
+        ],
+        [
+          "UIF.E67RootEvidence.evolutionRequiresPrior",
+          ""
+        ],
+        [
+          "UIF.E67RootEvidence.bootstrapRequiresSeed",
+          ""
+        ],
+        [
+          "UIF.E67RootEvidence.noFabricatedRoot",
+          "propext, Quot.sound"
+        ]
+      ],
+      "declared": [
+        "seedNoEvolution",
+        "seedNondelegable",
+        "seedCannotParent",
+        "priorCandidateDistinct",
+        "noSelfAdmission",
+        "priorAdmissionEarlier",
+        "evolutionRequiresPrior",
+        "bootstrapRequiresSeed",
+        "noFabricatedRoot"
+      ],
+      "group": "prior",
+      "module": "E67RootEvidence",
+      "sha256": "73cc2b4a47551318957df51d8eb18f4859cc295e715a9f86f9fb9fd09443052a"
+    },
+    {
+      "audits": [
+        [
+          "UIF.E67ScalarClosure.frameMismatch",
+          "propext"
+        ],
+        [
+          "UIF.E67ScalarClosure.scopeMismatch",
+          "propext"
+        ],
+        [
+          "UIF.E67ScalarClosure.checkedAgrees",
+          "propext"
+        ],
+        [
+          "UIF.E67ScalarClosure.knownRequiresScope",
+          "propext"
+        ],
+        [
+          "UIF.E67ScalarClosure.conditionalScope",
+          "propext"
+        ],
+        [
+          "UIF.E67ScalarClosure.unselectedBadBindingRejected",
+          "propext"
+        ],
+        [
+          "UIF.E67ScalarClosure.unselectedInvalidValueIgnored",
+          "propext"
+        ],
+        [
+          "UIF.E67ScalarClosure.extraBindingRejected",
+          "propext"
+        ],
+        [
+          "UIF.E67ScalarClosure.missingBindingRejected",
+          "propext"
+        ],
+        [
+          "UIF.E67ScalarClosure.boundParameterWitness",
+          "propext"
+        ]
+      ],
+      "declared": [
+        "frameMismatch",
+        "scopeMismatch",
+        "checkedAgrees",
+        "knownRequiresScope",
+        "conditionalScope",
+        "unselectedBadBindingRejected",
+        "unselectedInvalidValueIgnored",
+        "extraBindingRejected",
+        "missingBindingRejected",
+        "boundParameterWitness"
+      ],
+      "group": "prior",
+      "module": "E67ScalarClosure",
+      "sha256": "79d116a81bb74e255db0d737c43dd5bfc5849baf087430da2acc878f68f3938e"
+    },
+    {
+      "audits": [
+        [
+          "UIF.E67ScalarStatusCorrespondence.strictOneStatus",
+          "propext"
+        ],
+        [
+          "UIF.E67ScalarStatusCorrespondence.strictTwoStatus",
+          "propext"
+        ],
+        [
+          "UIF.E67ScalarStatusCorrespondence.conditionalStatus",
+          "propext"
+        ],
+        [
+          "UIF.E67ScalarStatusCorrespondence.binaryKnownRequiresBoth",
+          "propext"
+        ]
+      ],
+      "declared": [
+        "strictOneStatus",
+        "strictTwoStatus",
+        "conditionalStatus",
+        "binaryKnownRequiresBoth"
+      ],
+      "group": "prior",
+      "module": "E67ScalarStatusCorrespondence",
+      "sha256": "f362f527a21f8cb7baa37e85ec05ddf41d40673c6381aebde1dfd8540b737040"
+    },
+    {
+      "audits": [
+        [
+          "UIF.E67TemporalLineage.delegationVisibleOfChild",
+          "propext"
+        ],
+        [
+          "UIF.E67TemporalLineage.noPermitBlocks",
+          ""
+        ],
+        [
+          "UIF.E67TemporalLineage.priorPopulationAppendStable",
+          "propext"
+        ],
+        [
+          "UIF.E67TemporalLineage.halfOpenEnd",
+          "propext"
+        ],
+        [
+          "UIF.E67TemporalLineage.watermarkExcludes",
+          ""
+        ],
+        [
+          "UIF.E67TemporalLineage.futureKnowledgeExcludes",
+          "propext"
+        ],
+        [
+          "UIF.E67TemporalLineage.priorIrreflexive",
+          ""
+        ],
+        [
+          "UIF.E67TemporalLineage.priorPopulationEarlier",
+          "propext"
+        ],
+        [
+          "UIF.E67TemporalLineage.ownEffectNotInPriorPopulation",
+          "propext"
+        ],
+        [
+          "UIF.E67TemporalLineage.futureEffectNotInPriorPopulation",
+          "propext"
+        ],
+        [
+          "UIF.E67TemporalLineage.ancestorActions",
+          "propext"
+        ],
+        [
+          "UIF.E67TemporalLineage.ancestorScopes",
+          "propext"
+        ],
+        [
+          "UIF.E67TemporalLineage.ancestorSequence",
+          "propext"
+        ],
+        [
+          "UIF.E67TemporalLineage.priorAncestorStrict",
+          "propext"
+        ],
+        [
+          "UIF.E67TemporalLineage.revokedAncestorBlocks",
+          ""
+        ],
+        [
+          "UIF.E67TemporalLineage.futureRevocationNotEffective",
+          "propext"
+        ]
+      ],
+      "declared": [
+        "halfOpenEnd",
+        "watermarkExcludes",
+        "futureKnowledgeExcludes",
+        "priorIrreflexive",
+        "priorPopulationEarlier",
+        "ownEffectNotInPriorPopulation",
+        "futureEffectNotInPriorPopulation",
+        "ancestorActions",
+        "ancestorScopes",
+        "ancestorSequence",
+        "priorAncestorStrict",
+        "revokedAncestorBlocks",
+        "futureRevocationNotEffective",
+        "delegationVisibleOfChild",
+        "noPermitBlocks",
+        "priorPopulationAppendStable"
+      ],
+      "group": "prior",
+      "module": "E67TemporalLineage",
+      "sha256": "141eb405484904c2b44865e4419ae70d9bd28c1177bf6b50c26b90dbf935fe61"
+    },
+    {
+      "audits": [
+        [
+          "UIF.E67TypedScalar.strictInvalidLeft",
+          "propext"
+        ],
+        [
+          "UIF.E67TypedScalar.strictInvalidRight",
+          "propext"
+        ],
+        [
+          "UIF.E67TypedScalar.strictWithheldLeft",
+          "propext"
+        ],
+        [
+          "UIF.E67TypedScalar.strictKnownIff",
+          "propext, Quot.sound"
+        ],
+        [
+          "UIF.E67TypedScalar.missingBinding",
+          "propext"
+        ],
+        [
+          "UIF.E67TypedScalar.selectedTrue",
+          "propext"
+        ],
+        [
+          "UIF.E67TypedScalar.selectedFalse",
+          "propext"
+        ],
+        [
+          "UIF.E67TypedScalar.unknownEqualBranches",
+          "propext"
+        ],
+        [
+          "UIF.E67TypedScalar.unknownNegation",
+          "propext"
+        ],
+        [
+          "UIF.E67TypedScalar.unknownConjunction",
+          "propext"
+        ],
+        [
+          "UIF.E67TypedScalar.notKnownCannotEstablish",
+          "propext"
+        ],
+        [
+          "UIF.E67TypedScalar.knownWitness",
+          "propext"
+        ]
+      ],
+      "declared": [
+        "strictInvalidLeft",
+        "strictInvalidRight",
+        "strictWithheldLeft",
+        "strictKnownIff",
+        "missingBinding",
+        "selectedTrue",
+        "selectedFalse",
+        "unknownEqualBranches",
+        "unknownNegation",
+        "unknownConjunction",
+        "notKnownCannotEstablish",
+        "knownWitness"
+      ],
+      "group": "prior",
+      "module": "E67TypedScalar",
+      "sha256": "8fa1ec4fb3ee60f8261bd818c48847dfdceb6bed494d0c7783c38505b17c2c9a"
+    },
+    {
+      "audits": [
+        [
+          "UIF.FeatureContracts.scalarZeroAbsent",
+          ""
+        ],
+        [
+          "UIF.FeatureContracts.scalarOnePreserved",
+          ""
+        ],
+        [
+          "UIF.FeatureContracts.scalarMultipleInvalid",
+          ""
+        ],
+        [
+          "UIF.FeatureContracts.narrowedListRemainsList",
+          ""
+        ],
+        [
+          "UIF.FeatureContracts.knownEmptyCollection",
+          "propext"
+        ],
+        [
+          "UIF.FeatureContracts.unresolvedNeverKnown",
+          ""
+        ],
+        [
+          "UIF.FeatureContracts.zeroVersusOneEmptyNested",
+          ""
+        ],
+        [
+          "UIF.FeatureContracts.everyInheritedContract",
+          ""
+        ],
+        [
+          "UIF.FeatureContracts.unresolvedApplicabilityBlocks",
+          ""
+        ],
+        [
+          "UIF.FeatureContracts.incompletePopulationBlocks",
+          ""
+        ],
+        [
+          "UIF.FeatureContracts.conflictingBoundsInfeasible",
+          "propext, Quot.sound"
+        ],
+        [
+          "UIF.FeatureContracts.addingRefinementCannotWeaken",
+          ""
+        ],
+        [
+          "UIF.FeatureContracts.representationCannotChange",
+          ""
+        ],
+        [
+          "UIF.FeatureContracts.unknownDistinctnessRejected",
+          ""
+        ],
+        [
+          "UIF.FeatureContracts.scalarBoundEnforced",
+          ""
+        ],
+        [
+          "UIF.FeatureContracts.inheritedListWitness",
+          "propext, Quot.sound"
+        ]
+      ],
+      "declared": [
+        "scalarZeroAbsent",
+        "scalarOnePreserved",
+        "scalarMultipleInvalid",
+        "narrowedListRemainsList",
+        "knownEmptyCollection",
+        "unresolvedNeverKnown",
+        "zeroVersusOneEmptyNested",
+        "everyInheritedContract",
+        "unresolvedApplicabilityBlocks",
+        "incompletePopulationBlocks",
+        "conflictingBoundsInfeasible",
+        "addingRefinementCannotWeaken",
+        "representationCannotChange",
+        "unknownDistinctnessRejected",
+        "scalarBoundEnforced",
+        "inheritedListWitness"
+      ],
+      "group": "prior",
+      "module": "FeatureContracts",
+      "sha256": "16bf8551aa5e0baa7ad26b9bf558e4b703a724069435fccfe2b86a8ed21fb116"
+    },
+    {
+      "audits": [
+        [
+          "UIF.Foundation.decodeEncode",
+          "propext"
+        ],
+        [
+          "UIF.Foundation.encodeDecode",
+          "propext"
+        ],
+        [
+          "UIF.Foundation.encodeInjective",
+          "propext"
+        ],
+        [
+          "UIF.Foundation.relationPreservation",
+          "propext"
+        ],
+        [
+          "UIF.Foundation.predicatePreservation",
+          "propext"
+        ],
+        [
+          "UIF.Foundation.structuralInhabitant",
+          ""
+        ],
+        [
+          "UIF.Foundation.conformanceRoundTrip",
+          "propext"
+        ],
+        [
+          "UIF.Foundation.closureSubset",
+          "propext"
+        ],
+        [
+          "UIF.Foundation.closureIdempotent",
+          "propext"
+        ],
+        [
+          "UIF.Foundation.denialWithholds",
+          "propext"
+        ],
+        [
+          "UIF.Foundation.incompleteWithholds",
+          "propext"
+        ],
+        [
+          "UIF.Foundation.observerNoninterference",
+          "propext"
+        ],
+        [
+          "UIF.Foundation.derivedSumPreserved",
+          ""
+        ]
+      ],
+      "declared": [
+        "decodeEncode",
+        "encodeDecode",
+        "encodeInjective",
+        "relationPreservation",
+        "predicatePreservation",
+        "structuralInhabitant",
+        "conformanceRoundTrip",
+        "closureSubset",
+        "closureIdempotent",
+        "denialWithholds",
+        "incompleteWithholds",
+        "observerNoninterference",
+        "derivedSumPreserved"
+      ],
+      "group": "prior",
+      "module": "Foundation",
+      "sha256": "fe6d5e2f0b16e51d4bd298f436458cf02ee749a4b458dc7c46a71ec14c854721"
+    },
+    {
+      "audits": [
+        [
+          "UIF.Foundation.Review.setOrderNotCanonical",
+          "propext"
+        ],
+        [
+          "UIF.Foundation.Review.setWitnessesConform",
+          ""
+        ],
+        [
+          "UIF.Foundation.Review.scalarSetPermutation",
+          "propext"
+        ],
+        [
+          "UIF.Foundation.Review.expressionPreservation",
+          "propext"
+        ],
+        [
+          "UIF.Foundation.Review.derivedExpressionNoninterference",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.Foundation.Review.unapprovedInputWithheld",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.Foundation.Review.derivedResultPermissionRequired",
+          "propext, Classical.choice, Quot.sound"
+        ]
+      ],
+      "declared": [
+        "setOrderNotCanonical",
+        "setWitnessesConform",
+        "scalarSetPermutation",
+        "expressionPreservation",
+        "derivedExpressionNoninterference",
+        "unapprovedInputWithheld",
+        "derivedResultPermissionRequired"
+      ],
+      "group": "prior",
+      "module": "FoundationReview",
+      "sha256": "b87a81fa37a4c808a1bad9d85e4089f78de1cca4e98cd49b5bc4f9785ce69813"
+    },
+    {
+      "audits": [
+        [
+          "UIF.Four.allValues",
+          "propext"
+        ],
+        [
+          "UIF.Four.anyValue",
+          "propext"
+        ],
+        [
+          "UIF.Four.distinguish",
+          "propext"
+        ],
+        [
+          "UIF.Four.losslessRequiresInjection",
+          "propext"
+        ],
+        [
+          "UIF.Four.leftInv",
+          ""
+        ],
+        [
+          "UIF.Four.rightInv",
+          ""
+        ],
+        [
+          "UIF.Four.complement",
+          "propext"
+        ],
+        [
+          "UIF.Four.conjunction",
+          "propext"
+        ],
+        [
+          "UIF.Four.disjunction",
+          "propext"
+        ],
+        [
+          "UIF.Four.admission",
+          "propext"
+        ],
+        [
+          "UIF.Four.conflictWitness",
+          "propext"
+        ],
+        [
+          "UIF.Four.unsafeRecursion",
+          ""
+        ],
+        [
+          "UIF.Four.order",
+          "propext"
+        ],
+        [
+          "UIF.Four.accumulation",
+          "propext"
+        ],
+        [
+          "UIF.Four.preservation",
+          "propext"
+        ],
+        [
+          "UIF.Four.reflection",
+          "propext, Quot.sound"
+        ]
+      ],
+      "declared": [
+        "leftInv",
+        "rightInv",
+        "complement",
+        "conjunction",
+        "disjunction",
+        "admission",
+        "conflictWitness",
+        "unsafeRecursion",
+        "accumulation",
+        "order",
+        "preservation",
+        "reflection",
+        "allValues",
+        "anyValue",
+        "distinguish",
+        "losslessRequiresInjection"
+      ],
+      "group": "new",
+      "module": "Four",
+      "sha256": "d294daeda11525fd0277a15dc736beb9b935d8c6ae3ee9457646cbd3a885a98e"
+    },
+    {
+      "audits": [
+        [
+          "UIF.Phase0.pathDecreases",
+          ""
+        ],
+        [
+          "UIF.Phase0.noCircularJustification",
+          ""
+        ],
+        [
+          "UIF.Phase0.noSelfReviewer",
+          ""
+        ],
+        [
+          "UIF.Phase0.completeCoverage",
+          ""
+        ],
+        [
+          "UIF.Phase0.exactEvidenceBinding",
+          ""
+        ],
+        [
+          "UIF.Phase0.unresolvedBlocks",
+          ""
+        ],
+        [
+          "UIF.Phase0.missingRequirementBlocks",
+          ""
+        ],
+        [
+          "UIF.Phase0.composedRoundTrip",
+          ""
+        ],
+        [
+          "UIF.Phase0.composedPredicatePreservation",
+          ""
+        ],
+        [
+          "UIF.Phase0.nonvacuousWitness",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.Phase0.changedPinRequiresRequalification",
+          ""
+        ]
+      ],
+      "declared": [
+        "pathDecreases",
+        "noCircularJustification",
+        "noSelfReviewer",
+        "completeCoverage",
+        "exactEvidenceBinding",
+        "unresolvedBlocks",
+        "missingRequirementBlocks",
+        "composedRoundTrip",
+        "composedPredicatePreservation",
+        "nonvacuousWitness",
+        "changedPinRequiresRequalification"
+      ],
+      "group": "prior",
+      "module": "Governance",
+      "sha256": "c7db9a5cc6a7c723cb6224b60322b8d2dd9ae822bcd98e58fa11c4fb531c7790"
+    },
+    {
+      "audits": [
+        [
+          "UIF.GovernanceMappings.forwardValid",
+          "propext, Quot.sound"
+        ],
+        [
+          "UIF.GovernanceMappings.reverseValid",
+          "propext"
+        ],
+        [
+          "UIF.GovernanceMappings.graphInverse",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.GovernanceMappings.tablesInverse",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.GovernanceMappings.polarityLoss",
+          "propext, Quot.sound"
+        ],
+        [
+          "UIF.GovernanceMappings.warrantTest",
+          "propext, Classical.choice, Quot.sound"
+        ]
+      ],
+      "declared": [
+        "forwardValid",
+        "reverseValid",
+        "graphInverse",
+        "tablesInverse",
+        "polarityLoss",
+        "warrantTest"
+      ],
+      "group": "new",
+      "module": "GovernanceMappings",
+      "sha256": "d9ee6af29ca4f9871762d55fa48fcd697c0f1e4836c00d01eeac0ab1f81372c8"
+    },
+    {
+      "audits": [
+        [
+          "UIF.Phase0.Review.governedRequiresIndependentPrior",
+          ""
+        ],
+        [
+          "UIF.Phase0.Review.governedClaimIsGraphNode",
+          ""
+        ],
+        [
+          "UIF.Phase0.Review.profilePinDoesNotDeterminePopulation",
+          ""
+        ],
+        [
+          "UIF.Phase0.Review.substitutedProfileRejected",
+          ""
+        ],
+        [
+          "UIF.Phase0.Review.exactStatementRequired",
+          ""
+        ],
+        [
+          "UIF.Phase0.Review.wrongStatementRejected",
+          ""
+        ],
+        [
+          "UIF.Phase0.Review.missingDependencyRejected",
+          ""
+        ],
+        [
+          "UIF.Phase0.Review.extraneousDependencyRejected",
+          ""
+        ],
+        [
+          "UIF.Phase0.Review.qualifiedGraphAcyclic",
+          ""
+        ],
+        [
+          "UIF.Phase0.Review.ungroundedLeafRejected",
+          ""
+        ],
+        [
+          "UIF.Phase0.Review.evolutionRequiresPrior",
+          ""
+        ],
+        [
+          "UIF.Phase0.Review.bootstrapCannotDelegate",
+          ""
+        ],
+        [
+          "UIF.Phase0.Review.trustGateNonvacuous",
+          ""
+        ]
+      ],
+      "declared": [
+        "profilePinDoesNotDeterminePopulation",
+        "substitutedProfileRejected",
+        "exactStatementRequired",
+        "wrongStatementRejected",
+        "missingDependencyRejected",
+        "extraneousDependencyRejected",
+        "qualifiedGraphAcyclic",
+        "ungroundedLeafRejected",
+        "evolutionRequiresPrior",
+        "bootstrapCannotDelegate",
+        "trustGateNonvacuous",
+        "governedRequiresIndependentPrior",
+        "governedClaimIsGraphNode"
+      ],
+      "group": "prior",
+      "module": "GovernanceReview",
+      "sha256": "cbb89f73980c71de0b9d120506913a6343d50452dd1c335b4bbda36f0a8392cb"
+    },
+    {
+      "audits": [
+        [
+          "UIF.GroundRuleDenotation.readSupportMonotone",
+          "propext"
+        ],
+        [
+          "UIF.GroundRuleDenotation.readBitMonotone",
+          "propext"
+        ],
+        [
+          "UIF.GroundRuleDenotation.bodyMonotone",
+          "propext"
+        ],
+        [
+          "UIF.GroundRuleDenotation.firesMonotone",
+          "propext"
+        ],
+        [
+          "UIF.GroundRuleDenotation.addBitInflationary",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.GroundRuleDenotation.addBitMonotone",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.GroundRuleDenotation.addAtInflationary",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.GroundRuleDenotation.addAtMonotone",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.GroundRuleDenotation.applyLength",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.GroundRuleDenotation.applyInflationary",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.GroundRuleDenotation.applyMonotone",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.GroundRuleDenotation.stepInflationary",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.GroundRuleDenotation.stepMonotone",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.GroundRuleDenotation.groundLeastFixed",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.GroundRuleDenotation.closedHeadBound",
+          ""
+        ],
+        [
+          "UIF.GroundRuleDenotation.qualifiesNotMonotone",
+          "propext"
+        ],
+        [
+          "UIF.GroundRuleDenotation.sameStratumAbsenceRejected",
+          ""
+        ],
+        [
+          "UIF.GroundRuleDenotation.incompleteAbsenceRejected",
+          "propext"
+        ]
+      ],
+      "declared": [
+        "readSupportMonotone",
+        "readBitMonotone",
+        "bodyMonotone",
+        "firesMonotone",
+        "addBitInflationary",
+        "addBitMonotone",
+        "addAtInflationary",
+        "addAtMonotone",
+        "applyLength",
+        "applyInflationary",
+        "applyMonotone",
+        "stepInflationary",
+        "stepMonotone",
+        "groundLeastFixed",
+        "closedHeadBound",
+        "qualifiesNotMonotone",
+        "sameStratumAbsenceRejected",
+        "incompleteAbsenceRejected"
+      ],
+      "group": "prior",
+      "module": "GroundRuleDenotation",
+      "sha256": "6a97b0fe6f1382345433aa5c2e465069d01cfab343356fd4d02d51fdd74ff8eb"
+    },
+    {
+      "audits": [
+        [
+          "UIF.Integration.signedJoin",
+          "propext, Quot.sound"
+        ],
+        [
+          "UIF.Integration.reverseJoin",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.Integration.strictTest",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.Integration.eligible",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.Integration.reflects",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.Integration.inhabitedApproval",
+          "propext"
+        ],
+        [
+          "UIF.Integration.conflictingBlocks",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.Integration.marginalTrap",
+          ""
+        ],
+        [
+          "UIF.Integration.modelExpansion",
+          ""
+        ],
+        [
+          "UIF.Integration.allArtifacts",
+          "propext, Quot.sound"
+        ],
+        [
+          "UIF.Integration.strictEligible",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.Integration.evidenceSeparation",
+          "propext"
+        ]
+      ],
+      "declared": [
+        "signedJoin",
+        "reverseJoin",
+        "strictTest",
+        "eligible",
+        "reflects",
+        "inhabitedApproval",
+        "conflictingBlocks",
+        "marginalTrap",
+        "modelExpansion",
+        "allArtifacts",
+        "strictEligible",
+        "evidenceSeparation"
+      ],
+      "group": "new",
+      "module": "Integration",
+      "sha256": "7803816672eab989edc85984047b41d6cc2ec140288c3017c393f3834de842ca"
+    },
+    {
+      "audits": [
+        [
+          "UIF.LogicalWarrant.positiveExactly",
+          "propext"
+        ],
+        [
+          "UIF.LogicalWarrant.negativeExactly",
+          "propext"
+        ],
+        [
+          "UIF.LogicalWarrant.nonknownNotClassical",
+          ""
+        ],
+        [
+          "UIF.LogicalWarrant.nonknownNotSupport",
+          ""
+        ],
+        [
+          "UIF.LogicalWarrant.dispositionsDistinct",
+          ""
+        ],
+        [
+          "UIF.LogicalWarrant.completeNoEvidenceZero",
+          ""
+        ],
+        [
+          "UIF.LogicalWarrant.incompleteNeverKnown",
+          ""
+        ],
+        [
+          "UIF.LogicalWarrant.nonknownNeverQualifies",
+          "propext"
+        ],
+        [
+          "UIF.LogicalWarrant.qualifyExactly",
+          "propext"
+        ],
+        [
+          "UIF.LogicalWarrant.conflictNeverQualifies",
+          "propext"
+        ],
+        [
+          "UIF.LogicalWarrant.noEvidenceNeverFalse",
+          ""
+        ],
+        [
+          "UIF.LogicalWarrant.incompleteNeverQualifies",
+          "propext"
+        ],
+        [
+          "UIF.LogicalWarrant.establishedPositiveQualifies",
+          "propext"
+        ],
+        [
+          "UIF.LogicalWarrant.liftFalseIsNegativeSupport",
+          ""
+        ],
+        [
+          "UIF.LogicalWarrant.liftTrueIsPositiveSupport",
+          ""
+        ],
+        [
+          "UIF.LogicalWarrant.SEM005_parentMathematicalClaim",
+          "propext"
+        ]
+      ],
+      "declared": [
+        "positiveExactly",
+        "negativeExactly",
+        "nonknownNotClassical",
+        "nonknownNotSupport",
+        "dispositionsDistinct",
+        "completeNoEvidenceZero",
+        "incompleteNeverKnown",
+        "nonknownNeverQualifies",
+        "qualifyExactly",
+        "conflictNeverQualifies",
+        "noEvidenceNeverFalse",
+        "incompleteNeverQualifies",
+        "establishedPositiveQualifies",
+        "liftFalseIsNegativeSupport",
+        "liftTrueIsPositiveSupport",
+        "SEM005_parentMathematicalClaim"
+      ],
+      "group": "prior",
+      "module": "LogicalWarrant",
+      "sha256": "afdc5b93728da5f53c676a4ffd5eb4d200689d098087da80f5505c66a8fe331c"
+    },
+    {
+      "audits": [
+        [
+          "UIF.Nary.roleRoundTrip",
+          "propext, Quot.sound"
+        ],
+        [
+          "UIF.Nary.rebuiltKeyed",
+          "Quot.sound"
+        ],
+        [
+          "UIF.Nary.projectionFunctional",
+          ""
+        ],
+        [
+          "UIF.Nary.roleColumns",
+          "propext, Classical.choice, Quot.sound"
+        ]
+      ],
+      "declared": [
+        "roleRoundTrip",
+        "rebuiltKeyed",
+        "projectionFunctional",
+        "roleColumns"
+      ],
+      "group": "new",
+      "module": "Nary",
+      "sha256": "8239e8a206dc1a6d48c88c6de589d1beed03e13698ae895ba36533c6f2a52f03"
+    },
+    {
+      "audits": [
+        [
+          "UIF.OrganisationalBridgeWitness.rolesMatch",
+          ""
+        ],
+        [
+          "UIF.OrganisationalBridgeWitness.bindingsMatch",
+          "propext"
+        ],
+        [
+          "UIF.OrganisationalBridgeWitness.witnessQualified",
+          "propext, Quot.sound"
+        ],
+        [
+          "UIF.OrganisationalBridgeWitness.witnessRoundTrip",
+          "propext, Quot.sound"
+        ],
+        [
+          "UIF.OrganisationalBridgeWitness.witnessOmissionRejected",
+          "propext"
+        ]
+      ],
+      "declared": [
+        "rolesMatch",
+        "bindingsMatch",
+        "witnessQualified",
+        "witnessRoundTrip",
+        "witnessOmissionRejected"
+      ],
+      "group": "prior",
+      "module": "OrganisationalBridgeWitness",
+      "sha256": "bb16e2e2ffd6401f9129003ea02dbfe76b85faa25ce8b8eae93e27c698f1d75e"
+    },
+    {
+      "audits": [
+        [
+          "UIF.OrganisationalCoverage.closedHasNoDuplicates",
+          "propext, Quot.sound"
+        ],
+        [
+          "UIF.OrganisationalCoverage.missingOutcomeBlocks",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.OrganisationalCoverage.extraOutcomeBlocks",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.OrganisationalCoverage.emptyNotFull",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.OrganisationalCoverage.fullRequiresAll",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.OrganisationalCoverage.fullRequiresEveryOutcome",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.OrganisationalCoverage.conflictNeverFull",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.OrganisationalCoverage.unknownNeverFull",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.OrganisationalCoverage.residualExact",
+          "propext, Quot.sound"
+        ],
+        [
+          "UIF.OrganisationalCoverage.residualNotPositive",
+          "propext"
+        ],
+        [
+          "UIF.OrganisationalCoverage.fullNoResidual",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.OrganisationalCoverage.allSelectedNotCoverageProof",
+          "propext, Classical.choice, Quot.sound"
+        ]
+      ],
+      "declared": [
+        "closedHasNoDuplicates",
+        "missingOutcomeBlocks",
+        "extraOutcomeBlocks",
+        "emptyNotFull",
+        "fullRequiresAll",
+        "fullRequiresEveryOutcome",
+        "conflictNeverFull",
+        "unknownNeverFull",
+        "residualExact",
+        "residualNotPositive",
+        "fullNoResidual",
+        "allSelectedNotCoverageProof"
+      ],
+      "group": "prior",
+      "module": "OrganisationalCoverage",
+      "sha256": "e38522221cc4511726c62712d617cd7a259bf7204f1a1592135158afe919e699"
+    },
+    {
+      "audits": [
+        [
+          "UIF.OrganisationalRelationBridge.exactIdentity",
+          ""
+        ],
+        [
+          "UIF.OrganisationalRelationBridge.bindingOwner",
+          "propext, Quot.sound"
+        ],
+        [
+          "UIF.OrganisationalRelationBridge.noGlobalPosition",
+          "propext, Quot.sound"
+        ],
+        [
+          "UIF.OrganisationalRelationBridge.declaredRoleOwner",
+          "propext, Quot.sound"
+        ],
+        [
+          "UIF.OrganisationalRelationBridge.declaredSingleton",
+          "propext, Quot.sound"
+        ],
+        [
+          "UIF.OrganisationalRelationBridge.rowShape",
+          ""
+        ],
+        [
+          "UIF.OrganisationalRelationBridge.reconstructRows",
+          "propext"
+        ],
+        [
+          "UIF.OrganisationalRelationBridge.reconstructOccurrence",
+          "propext"
+        ],
+        [
+          "UIF.OrganisationalRelationBridge.solePermutation",
+          "propext"
+        ],
+        [
+          "UIF.OrganisationalRelationBridge.recoverRolePermutation",
+          "propext, Quot.sound"
+        ],
+        [
+          "UIF.OrganisationalRelationBridge.mapRecoverPermutation",
+          "propext, Quot.sound"
+        ],
+        [
+          "UIF.OrganisationalRelationBridge.recoverPermutation",
+          "propext, Quot.sound"
+        ],
+        [
+          "UIF.OrganisationalRelationBridge.qualifiedRoundTrip",
+          "propext, Quot.sound"
+        ]
+      ],
+      "declared": [
+        "exactIdentity",
+        "bindingOwner",
+        "noGlobalPosition",
+        "declaredRoleOwner",
+        "declaredSingleton",
+        "rowShape",
+        "reconstructRows",
+        "reconstructOccurrence",
+        "solePermutation",
+        "recoverRolePermutation",
+        "mapRecoverPermutation",
+        "recoverPermutation",
+        "qualifiedRoundTrip"
+      ],
+      "group": "prior",
+      "module": "OrganisationalRelationBridge",
+      "sha256": "fd0b82c6d87566e8139429349e95313655bcbbbbcd639c3490058a6e632661d8"
+    },
+    {
+      "audits": [
+        [
+          "UIF.OrganisationalRelations.roundTrip",
+          "propext"
+        ],
+        [
+          "UIF.OrganisationalRelations.injectiveEncoding",
+          "propext"
+        ],
+        [
+          "UIF.OrganisationalRelations.exactMetadata",
+          ""
+        ],
+        [
+          "UIF.OrganisationalRelations.graphRoundTrip",
+          "propext"
+        ],
+        [
+          "UIF.OrganisationalRelations.wrongParticipantKind",
+          "propext"
+        ],
+        [
+          "UIF.OrganisationalRelations.wrongRoleOrder",
+          "propext"
+        ],
+        [
+          "UIF.OrganisationalRelations.missingParticipant",
+          "propext"
+        ],
+        [
+          "UIF.OrganisationalRelations.viewSound",
+          "propext"
+        ],
+        [
+          "UIF.OrganisationalRelations.viewExactForRetained",
+          "propext"
+        ],
+        [
+          "UIF.OrganisationalRelations.viewRoundTrip",
+          "propext"
+        ],
+        [
+          "UIF.OrganisationalRelations.dualRoleWitness",
+          "propext"
+        ],
+        [
+          "UIF.OrganisationalRelations.optionalLayerWitness",
+          "propext"
+        ],
+        [
+          "UIF.OrganisationalRelations.historicalChainWitness",
+          "propext"
+        ]
+      ],
+      "declared": [
+        "roundTrip",
+        "injectiveEncoding",
+        "exactMetadata",
+        "graphRoundTrip",
+        "wrongParticipantKind",
+        "wrongRoleOrder",
+        "missingParticipant",
+        "viewSound",
+        "viewExactForRetained",
+        "viewRoundTrip",
+        "dualRoleWitness",
+        "optionalLayerWitness",
+        "historicalChainWitness"
+      ],
+      "group": "prior",
+      "module": "OrganisationalRelations",
+      "sha256": "80d47f9bbaa57d04e6ea2dd33b85c9c906979736f95a7b2fe01837acb69f0c97"
+    },
+    {
+      "audits": [
+        [
+          "UIF.Participants.twoEdges",
+          ""
+        ],
+        [
+          "UIF.Participants.nonemptyPair",
+          ""
+        ],
+        [
+          "UIF.Participants.nonemptyBridge",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.Participants.isolatedTypes",
+          ""
+        ],
+        [
+          "UIF.Participants.splitAssignmentCounterexample",
+          ""
+        ],
+        [
+          "UIF.Participants.pathTrans",
+          ""
+        ],
+        [
+          "UIF.Participants.inheritedUp",
+          ""
+        ],
+        [
+          "UIF.Participants.memberUp",
+          ""
+        ],
+        [
+          "UIF.Participants.meetsAllParents",
+          ""
+        ],
+        [
+          "UIF.Participants.directInstance",
+          ""
+        ],
+        [
+          "UIF.Participants.assertedPrincipal",
+          ""
+        ],
+        [
+          "UIF.Participants.principalNeedsLink",
+          ""
+        ],
+        [
+          "UIF.Participants.labelIrrelevant",
+          ""
+        ],
+        [
+          "UIF.Participants.wrongRevisionBlocks",
+          ""
+        ],
+        [
+          "UIF.Participants.unmetAncestorBlocks",
+          ""
+        ],
+        [
+          "UIF.Participants.projectionExact",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.Participants.bridgeIff",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.Participants.dualSound",
+          ""
+        ],
+        [
+          "UIF.Participants.dualCompleteUnderUnique",
+          ""
+        ],
+        [
+          "UIF.Participants.qualifiedImpliesMembership",
+          "propext, Classical.choice, Quot.sound"
+        ]
+      ],
+      "declared": [
+        "pathTrans",
+        "inheritedUp",
+        "memberUp",
+        "meetsAllParents",
+        "directInstance",
+        "assertedPrincipal",
+        "principalNeedsLink",
+        "labelIrrelevant",
+        "wrongRevisionBlocks",
+        "unmetAncestorBlocks",
+        "projectionExact",
+        "bridgeIff",
+        "dualSound",
+        "dualCompleteUnderUnique",
+        "qualifiedImpliesMembership",
+        "twoEdges",
+        "nonemptyPair",
+        "nonemptyBridge",
+        "isolatedTypes",
+        "splitAssignmentCounterexample"
+      ],
+      "group": "new",
+      "module": "Participants",
+      "sha256": "fafce2031904df011ede59f88b3883aa99fd9836de3defb2b501b1e079058aa4"
+    },
+    {
+      "audits": [
+        [
+          "UIF.QualifiedValueProjection.validEqSymmetric",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.QualifiedValueProjection.validEqTransitive",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.QualifiedValueProjection.wellformedSetRejectsDuplicates",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.QualifiedValueProjection.wellformedMapRejectsDuplicates",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.QualifiedValueProjection.malformedMayShareMeaning",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.QualifiedValueProjection.singleWellformed",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.QualifiedValueProjection.duplicateMalformed",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.QualifiedValueProjection.malformedCannotQualify",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.QualifiedValueProjection.forwardInverse",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.QualifiedValueProjection.inverseForwardSemantic",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.QualifiedValueProjection.projectionExactSemantic",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.QualifiedValueProjection.projectionPredicatePreserved",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.QualifiedValueProjection.grammarInhabited",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.QualifiedValueProjection.projectionDomainNonvacuous",
+          "propext, Classical.choice, Quot.sound"
+        ]
+      ],
+      "declared": [
+        "validEqSymmetric",
+        "validEqTransitive",
+        "wellformedSetRejectsDuplicates",
+        "wellformedMapRejectsDuplicates",
+        "malformedMayShareMeaning",
+        "singleWellformed",
+        "duplicateMalformed",
+        "malformedCannotQualify",
+        "forwardInverse",
+        "inverseForwardSemantic",
+        "projectionExactSemantic",
+        "projectionPredicatePreserved",
+        "grammarInhabited",
+        "projectionDomainNonvacuous"
+      ],
+      "group": "prior",
+      "module": "QualifiedValueProjection",
+      "sha256": "65939e014c88953fd5c19daf1f4cc4fb459492ff5912d1efcfd8d9a792664466"
+    },
+    {
+      "audits": [
+        [
+          "UIF.RecursiveValueMeaning.semanticRefl",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.RecursiveValueMeaning.semanticSymm",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.RecursiveValueMeaning.semanticTrans",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.RecursiveValueMeaning.setMeaningExt",
+          "propext, Quot.sound"
+        ],
+        [
+          "UIF.RecursiveValueMeaning.bagMeaningExt",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.RecursiveValueMeaning.mapMeaningExt",
+          "propext, Quot.sound"
+        ],
+        [
+          "UIF.RecursiveValueMeaning.listMeaningExact",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.RecursiveValueMeaning.setMeaningExact",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.RecursiveValueMeaning.bagMeaningExact",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.RecursiveValueMeaning.mapMeaningExact",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.RecursiveValueMeaning.setOrderIrrelevant",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.RecursiveValueMeaning.bagOrderIrrelevant",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.RecursiveValueMeaning.mapOrderIrrelevant",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.RecursiveValueMeaning.duplicateSemanticSetRejected",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.RecursiveValueMeaning.duplicateSemanticMapKeyRejected",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.RecursiveValueMeaning.unknownNotEstablished",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.RecursiveValueMeaning.nestedKeysEqual",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.RecursiveValueMeaning.nestedDuplicateRejected",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.RecursiveValueMeaning.meaningPreservesPredicates",
+          "propext, Classical.choice, Quot.sound"
+        ]
+      ],
+      "declared": [
+        "semanticRefl",
+        "semanticSymm",
+        "semanticTrans",
+        "setMeaningExt",
+        "bagMeaningExt",
+        "mapMeaningExt",
+        "listMeaningExact",
+        "setMeaningExact",
+        "bagMeaningExact",
+        "mapMeaningExact",
+        "setOrderIrrelevant",
+        "bagOrderIrrelevant",
+        "mapOrderIrrelevant",
+        "duplicateSemanticSetRejected",
+        "duplicateSemanticMapKeyRejected",
+        "unknownNotEstablished",
+        "nestedKeysEqual",
+        "nestedDuplicateRejected",
+        "meaningPreservesPredicates"
+      ],
+      "group": "prior",
+      "module": "RecursiveValueMeaning",
+      "sha256": "e7808058b9e8ecabb752a3cad2c7dbe2b5d532c95afbe70530dd13ce516fac5a"
+    },
+    {
+      "audits": [
+        [
+          "UIF.Reduction.reduct",
+          ""
+        ],
+        [
+          "UIF.Reduction.expansion",
+          ""
+        ],
+        [
+          "UIF.Reduction.uniqueExpansion",
+          ""
+        ],
+        [
+          "UIF.Reduction.jointSat",
+          ""
+        ],
+        [
+          "UIF.Reduction.consequence",
+          ""
+        ],
+        [
+          "UIF.Reduction.conservative",
+          ""
+        ],
+        [
+          "UIF.Reduction.writeRecovery",
+          ""
+        ],
+        [
+          "UIF.Reduction.dependencyRecovery",
+          ""
+        ],
+        [
+          "UIF.Reduction.polarityInsufficient",
+          ""
+        ],
+        [
+          "UIF.Reduction.rawCollision",
+          ""
+        ],
+        [
+          "UIF.Reduction.atomic",
+          ""
+        ],
+        [
+          "UIF.Reduction.twoCycle",
+          ""
+        ]
+      ],
+      "declared": [
+        "reduct",
+        "expansion",
+        "uniqueExpansion",
+        "jointSat",
+        "consequence",
+        "conservative",
+        "writeRecovery",
+        "dependencyRecovery",
+        "polarityInsufficient",
+        "rawCollision",
+        "atomic",
+        "twoCycle"
+      ],
+      "group": "new",
+      "module": "Reduction",
+      "sha256": "b66c1d257b5c84ac0477559c60c03042fe00281b657cc6e0878bc91db4093dce"
+    },
+    {
+      "audits": [
+        [
+          "UIF.RequirementWarrants.maskMember",
+          "propext, Quot.sound"
+        ],
+        [
+          "UIF.RequirementWarrants.exactPopulationCoverage",
+          "propext, Quot.sound"
+        ],
+        [
+          "UIF.RequirementWarrants.omittedRequiredCannotCover",
+          "propext, Quot.sound"
+        ],
+        [
+          "UIF.RequirementWarrants.populationWitness",
+          ""
+        ],
+        [
+          "UIF.RequirementWarrants.transitiveClosurePreserved",
+          ""
+        ],
+        [
+          "UIF.RequirementWarrants.missingTransitiveDependencyRejected",
+          ""
+        ],
+        [
+          "UIF.RequirementWarrants.crossFieldOwnersEqual",
+          ""
+        ],
+        [
+          "UIF.RequirementWarrants.ownershipPathRank",
+          ""
+        ],
+        [
+          "UIF.RequirementWarrants.ownershipUnionAcyclic",
+          ""
+        ]
+      ],
+      "declared": [
+        "maskMember",
+        "exactPopulationCoverage",
+        "omittedRequiredCannotCover",
+        "populationWitness",
+        "transitiveClosurePreserved",
+        "missingTransitiveDependencyRejected",
+        "crossFieldOwnersEqual",
+        "ownershipPathRank",
+        "ownershipUnionAcyclic"
+      ],
+      "group": "prior",
+      "module": "RequirementWarrants",
+      "sha256": "d5819e127f15d0b0c0de61e0b260eca09a95270ec9c0fdeca53d2369cbcfff08"
+    },
+    {
+      "audits": [
+        [
+          "UIF.Correspondence.batchUntouched",
+          "propext, Quot.sound"
+        ],
+        [
+          "UIF.Correspondence.batchWritesExact",
+          "propext, Quot.sound"
+        ],
+        [
+          "UIF.Correspondence.rejectedBatchUnchanged",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.Correspondence.staleReadRejects",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.Correspondence.unauthorizedRejects",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.Correspondence.admittedBatchExact",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.Correspondence.admittedBatchUntouched",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.Correspondence.retirementPreservesArchive",
+          ""
+        ],
+        [
+          "UIF.Correspondence.watermarkExcludes",
+          ""
+        ],
+        [
+          "UIF.Correspondence.knowledgeCutoffExcludes",
+          "propext"
+        ],
+        [
+          "UIF.Correspondence.noResurrection",
+          ""
+        ],
+        [
+          "UIF.Correspondence.suppressionMonotoneInCutoffs",
+          "propext"
+        ],
+        [
+          "UIF.Correspondence.publishNoninterference",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.Correspondence.releaseDeniedConstant",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.Correspondence.allSlotsNoninterference",
+          "propext, Classical.choice, Quot.sound"
+        ]
+      ],
+      "declared": [
+        "batchUntouched",
+        "batchWritesExact",
+        "rejectedBatchUnchanged",
+        "staleReadRejects",
+        "unauthorizedRejects",
+        "admittedBatchExact",
+        "admittedBatchUntouched",
+        "retirementPreservesArchive",
+        "watermarkExcludes",
+        "knowledgeCutoffExcludes",
+        "noResurrection",
+        "suppressionMonotoneInCutoffs",
+        "publishNoninterference",
+        "releaseDeniedConstant",
+        "allSlotsNoninterference"
+      ],
+      "group": "prior",
+      "module": "SemanticCorrespondence",
+      "sha256": "6ef3868a7892d065d9a44d98f1dfc790240001e1fd1cda104d9a23b6fddc0b53"
+    },
+    {
+      "audits": [
+        [
+          "toolchainSmoke",
+          ""
+        ]
+      ],
+      "declared": [
+        "toolchainSmoke"
+      ],
+      "group": "prior",
+      "module": "Smoke",
+      "sha256": "274cd23a833470015fea2933f2566cd26158e7408528aee7183aa1c141977b5a"
+    },
+    {
+      "audits": [
+        [
+          "UIF.SupportFixedPoint.weightBound",
+          ""
+        ],
+        [
+          "UIF.SupportFixedPoint.weightMonotone",
+          "propext, Quot.sound"
+        ],
+        [
+          "UIF.SupportFixedPoint.equalWeightReflects",
+          "propext"
+        ],
+        [
+          "UIF.SupportFixedPoint.listRankBound",
+          "propext, Quot.sound"
+        ],
+        [
+          "UIF.SupportFixedPoint.listRankMonotone",
+          "propext, Quot.sound"
+        ],
+        [
+          "UIF.SupportFixedPoint.listRankReflects",
+          "propext, Quot.sound"
+        ],
+        [
+          "UIF.SupportFixedPoint.stateRankBound",
+          "propext, Quot.sound"
+        ],
+        [
+          "UIF.SupportFixedPoint.stateRankStrict",
+          "propext, Quot.sound"
+        ],
+        [
+          "UIF.SupportFixedPoint.bottomList",
+          "propext"
+        ],
+        [
+          "UIF.SupportFixedPoint.bottomLeast",
+          "propext"
+        ],
+        [
+          "UIF.SupportFixedPoint.supportFixedPointBound",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.SupportFixedPoint.fixedPointNonvacuous",
+          "propext, Quot.sound"
+        ]
+      ],
+      "declared": [
+        "weightBound",
+        "weightMonotone",
+        "equalWeightReflects",
+        "listRankBound",
+        "listRankMonotone",
+        "listRankReflects",
+        "stateRankBound",
+        "stateRankStrict",
+        "bottomList",
+        "bottomLeast",
+        "supportFixedPointBound",
+        "fixedPointNonvacuous"
+      ],
+      "group": "prior",
+      "module": "SupportFixedPoint",
+      "sha256": "8cc02566f438862411e4f84b7ed6e9f9eb2e4c8a176cfbdde4bceffc889632cb"
+    },
+    {
+      "audits": [
+        [
+          "UIF.ValueInference.rankBound",
+          "propext, Quot.sound"
+        ],
+        [
+          "UIF.ValueInference.memberRankBound",
+          "propext"
+        ],
+        [
+          "UIF.ValueInference.invalidDominates",
+          "propext, Quot.sound"
+        ],
+        [
+          "UIF.ValueInference.allKnownRank",
+          "propext, Quot.sound"
+        ],
+        [
+          "UIF.ValueInference.knownOnlyWhenAllKnown",
+          "propext, Quot.sound"
+        ],
+        [
+          "UIF.ValueInference.zeroDoesNotQualify",
+          ""
+        ],
+        [
+          "UIF.ValueInference.conflictDoesNotQualify",
+          ""
+        ],
+        [
+          "UIF.ValueInference.supportNotInvolution",
+          ""
+        ],
+        [
+          "UIF.ValueInference.joinInflationary",
+          "propext"
+        ],
+        [
+          "UIF.ValueInference.setPermutation",
+          "propext"
+        ],
+        [
+          "UIF.ValueInference.bagPermutation",
+          "propext"
+        ],
+        [
+          "UIF.ValueInference.mapPermutation",
+          "propext"
+        ],
+        [
+          "UIF.ValueInference.mapUniquePreserved",
+          ""
+        ],
+        [
+          "UIF.ValueInference.bagMultiplicityDistinct",
+          "propext"
+        ],
+        [
+          "UIF.ValueInference.fixedPersists",
+          "propext"
+        ],
+        [
+          "UIF.ValueInference.rankAtNonfixed",
+          "propext, Quot.sound"
+        ],
+        [
+          "UIF.ValueInference.finiteHeightFixed",
+          "propext, Classical.choice, Quot.sound"
+        ],
+        [
+          "UIF.ValueInference.iterateBelowFixed",
+          ""
+        ],
+        [
+          "UIF.ValueInference.finiteHeightLeastFixed",
+          "propext, Classical.choice, Quot.sound"
+        ]
+      ],
+      "declared": [
+        "rankBound",
+        "memberRankBound",
+        "invalidDominates",
+        "allKnownRank",
+        "knownOnlyWhenAllKnown",
+        "zeroDoesNotQualify",
+        "conflictDoesNotQualify",
+        "supportNotInvolution",
+        "joinInflationary",
+        "setPermutation",
+        "bagPermutation",
+        "mapPermutation",
+        "mapUniquePreserved",
+        "bagMultiplicityDistinct",
+        "fixedPersists",
+        "rankAtNonfixed",
+        "finiteHeightFixed",
+        "iterateBelowFixed",
+        "finiteHeightLeastFixed"
+      ],
+      "group": "prior",
+      "module": "ValueInference",
+      "sha256": "3c63bdd9570998d058964a8e3e2d5bfe0742421f7d4946e4fb9e0495a05079a6"
+    }
+  ],
+  "version": "Lean (version 4.36.0, x86_64-unknown-linux-gnu, commit 611c117bfaf7b7ae1cfcf246ce6fba31e8f509e9, Release)"
+}

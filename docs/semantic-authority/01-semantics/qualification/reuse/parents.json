@@ -1,0 +1,682 @@
+[
+  {
+    "id": "SEM-001",
+    "process": "Maintain the service catalogue",
+    "objective": "Follow the same service through revisions",
+    "sources": [
+      "MOF",
+      "Relational algebra"
+    ],
+    "forward": "Key each declaration by namespace, subject and edition.",
+    "reverse": "Group editions by scoped subject.",
+    "residual": "Enforce one meaning per logical key independently of location.",
+    "challenge": "Two editions share a URL."
+  },
+  {
+    "id": "SEM-002",
+    "process": "Validate purchase requests",
+    "objective": "Require correctly typed quantities and supplier references",
+    "sources": [
+      "UML",
+      "OCL"
+    ],
+    "forward": "Attach domains, applicability and lower and upper bounds to properties.",
+    "reverse": "Recover declarations and count values against each applicable property.",
+    "residual": "Preserve omitted versus empty mandatory values and exact target editions.",
+    "challenge": "A textual quantity bypasses a numeric minimum."
+  },
+  {
+    "id": "SEM-003",
+    "process": "Allocate staff to funded tasks",
+    "objective": "Retain worker, task and funding correlation",
+    "sources": [
+      "W3C N-ary Relations",
+      "Relational algebra"
+    ],
+    "forward": "Give every assignment a key and each typed role binding an ordinal.",
+    "reverse": "Join bindings on assignment and order within roles.",
+    "residual": "Verify participant types in the selected context.",
+    "challenge": "Even and odd parity triples over binary attributes have identical pairwise views."
+  },
+  {
+    "id": "SEM-004",
+    "process": "Record service quality",
+    "objective": "Separate the metric, a promise and a reading",
+    "sources": [
+      "SBVR",
+      "PROV-DM"
+    ],
+    "forward": "Type definitions, assertions and measurement events separately with context keys.",
+    "reverse": "Recover measurements only from observed event records.",
+    "residual": "Authenticate provenance and interpretation pins.",
+    "challenge": "A promised uptime is reported as measured uptime."
+  },
+  {
+    "id": "SEM-005",
+    "process": "Determine eligibility",
+    "objective": "Prevent unsupported approvals",
+    "sources": [
+      "Dunn–Belnap FOUR",
+      "Type theory"
+    ],
+    "forward": "Store positive and negative support with explicit presence, validity and applicability tags.",
+    "reverse": "Decode tags before testing for positive-only support.",
+    "residual": "Four support states alone lose invalid and inapplicable distinctions.",
+    "challenge": "A missing invoice becomes a negative finding."
+  },
+  {
+    "id": "SEM-006",
+    "process": "Upgrade a shared vocabulary",
+    "objective": "Protect downstream interpretation",
+    "sources": [
+      "MOF",
+      "DOL"
+    ],
+    "forward": "Represent imports as pinned dependencies with explicit interpretation maps.",
+    "reverse": "Trace each imported name to its declaring edition.",
+    "residual": "Prove conservativity or provide a qualified migration.",
+    "challenge": "An updated policy redefines employee to include contractors."
+  },
+  {
+    "id": "SEM-007",
+    "process": "Compile an approved policy",
+    "objective": "Obtain repeatable decision inputs",
+    "sources": [
+      "RDFC-1.0",
+      "Model-driven engineering"
+    ],
+    "forward": "Encode a typed graph with edition and interpretation pins then canonicalise.",
+    "reverse": "Recover the graph modulo anonymous-node renaming.",
+    "residual": "Establish injective encoding and ordering semantics before canonicalisation.",
+    "challenge": "An unordered import list changes the compiled digest."
+  },
+  {
+    "id": "SEM-008",
+    "process": "Derive eligible work",
+    "objective": "Keep inferred decisions distinct from changes",
+    "sources": [
+      "Stratified Datalog",
+      "SHACL"
+    ],
+    "forward": "Use typed finite strata with scoped completeness guards and evaluation bounds.",
+    "reverse": "Recover supported conclusions and rule traces from the fixed point.",
+    "residual": "Specify budget exhaustion and prohibit unsupported negative cycles.",
+    "challenge": "Missing supplier records are taken as proof of no suppliers."
+  },
+  {
+    "id": "SEM-009",
+    "process": "Close an assessment period",
+    "objective": "Ensure every eligible result is considered",
+    "sources": [
+      "Relational algebra",
+      "PROV-DM"
+    ],
+    "forward": "Compare attested and independently selected keys at a pinned cutoff by two differences.",
+    "reverse": "Reconstruct gaps and extras from the retained relations.",
+    "residual": "Establish trusted population and evidence for coverage.",
+    "challenge": "An omitted failing review reverses a decision."
+  },
+  {
+    "id": "SEM-010",
+    "process": "Reconstruct a historical approval",
+    "objective": "Preserve what was known when a decision was made",
+    "sources": [
+      "PROV-DM",
+      "OWL-Time"
+    ],
+    "forward": "Record exact member revisions and context under a frozen decision identifier.",
+    "reverse": "Resolve the original set by identifier and knowledge time.",
+    "residual": "Prove retention and historical visibility after correction.",
+    "challenge": "A retired requirement resolves to its successor."
+  },
+  {
+    "id": "MUT-001",
+    "process": "Define a change request",
+    "objective": "Specify the permitted effect before execution",
+    "sources": [
+      "QVT",
+      "OCL"
+    ],
+    "forward": "Declare typed source and target relations, action and postcondition.",
+    "reverse": "Read the declared effect separately from execution traces.",
+    "residual": "Check that every requested write belongs to a declared transformation.",
+    "challenge": "A completed attempt is treated as authority to repeat it."
+  },
+  {
+    "id": "MUT-002",
+    "process": "Transition a service order",
+    "objective": "Enforce lifecycle invariants",
+    "sources": [
+      "SCXML state machines",
+      "OCL"
+    ],
+    "forward": "Type states by dimension and constrain each transition by guards and invariants.",
+    "reverse": "Recover legal pre-state and post-state pairs by dimension.",
+    "residual": "Establish invariance over simultaneous transitions.",
+    "challenge": "A payment state is used as a delivery state."
+  },
+  {
+    "id": "MUT-003",
+    "process": "Admit a release",
+    "objective": "Keep trust independent of the candidate",
+    "sources": [
+      "ABAC",
+      "SACM"
+    ],
+    "forward": "Join admissions to prior grant, assessor, trusted profile and root with a bounded seed case.",
+    "reverse": "Recover the approval chain back to its external basis.",
+    "residual": "Prove independence and absence of circular grants.",
+    "challenge": "An applicant issues the grant used for its own admission."
+  },
+  {
+    "id": "MUT-004",
+    "process": "Approve simultaneous budget changes",
+    "objective": "Reject conflicting stale writes",
+    "sources": [
+      "TLA+",
+      "Concurrency theories"
+    ],
+    "forward": "Guard each step by baseline, protected predicates, fence and authority.",
+    "reverse": "Extract the ordered accepted write sets and their read assumptions.",
+    "residual": "Verify serialisability under predicate changes.",
+    "challenge": "Two purchases each spend the same remaining balance."
+  },
+  {
+    "id": "MUT-005",
+    "process": "Issue change receipts",
+    "objective": "Distinguish committed revisions from failed attempts",
+    "sources": [
+      "PROV-DM",
+      "Labelled transition systems"
+    ],
+    "forward": "Record a terminal event with attempt, baseline pair, admitted set and verification reference.",
+    "reverse": "Read commitment only from a verified matching terminal event.",
+    "residual": "Prove receipt correspondence to the actual state transition.",
+    "challenge": "An unsettled attempt is issued a success receipt."
+  },
+  {
+    "id": "MUT-006",
+    "process": "Record external fulfilment",
+    "objective": "Avoid crediting an unconfirmed supplier action",
+    "sources": [
+      "BPMN",
+      "Event calculus"
+    ],
+    "forward": "Represent internal commitment and supplier outcome as separate linked events.",
+    "reverse": "Reconstruct each status independently from its event history.",
+    "residual": "Define treatment of late and missing acknowledgements.",
+    "challenge": "A recorded order is mistaken for confirmed delivery."
+  },
+  {
+    "id": "MUT-007",
+    "process": "Recover an interrupted order",
+    "objective": "Prevent duplicate effects and retain compensation history",
+    "sources": [
+      "BPMN",
+      "TLA+"
+    ],
+    "forward": "Link bounded attempts and compensation events to the original operation and accepted baseline.",
+    "reverse": "Replay effects and remaining retry entitlement separately.",
+    "residual": "Require effect reconciliation before any repeat.",
+    "challenge": "A timeout triggers a second shipment."
+  },
+  {
+    "id": "MUT-008",
+    "process": "Establish initial governance",
+    "objective": "Prevent self-selection of approval criteria",
+    "sources": [
+      "RBAC",
+      "ABAC"
+    ],
+    "forward": "Fix the seed, assessor eligibility and profile outside candidate data.",
+    "reverse": "Follow the approving role assignment to its independent source.",
+    "residual": "Prove bootstrap constraints survive delegation.",
+    "challenge": "A candidate supplies a weaker acceptance profile."
+  },
+  {
+    "id": "WR-001",
+    "process": "Prepare a clean recovery exercise",
+    "objective": "Identify all required inputs for reconstruction",
+    "sources": [
+      "ISO/IEC 27031",
+      "PROV-DM"
+    ],
+    "forward": "Link a frozen baseline to its environment, entrypoint and expected inputs.",
+    "reverse": "Compare observed dependencies to the declared set.",
+    "residual": "Independent evidence must establish actual completeness.",
+    "challenge": "A locally installed tool is missing from the manifest."
+  },
+  {
+    "id": "WR-002",
+    "process": "Rebuild without a previous deployment",
+    "objective": "Remove implicit operational dependencies",
+    "sources": [
+      "Stratified Datalog",
+      "PROV-DM"
+    ],
+    "forward": "Compute transitive mandatory dependency closure from the selected roots.",
+    "reverse": "Extract paths to each unresolved prerequisite.",
+    "residual": "Detect resources consulted outside the declared graph.",
+    "challenge": "A rebuild assumes an existing configuration store."
+  },
+  {
+    "id": "WR-003",
+    "process": "Retrieve recovery materials",
+    "objective": "Confirm the selected artifact content",
+    "sources": [
+      "PROV-O",
+      "Relational algebra"
+    ],
+    "forward": "Pair immutable revision keys with digest, algorithm and exact dependency keys.",
+    "reverse": "Resolve each version and compare observed content under its algorithm.",
+    "residual": "Digest matching requires a trust and collision model.",
+    "challenge": "The same path yields replacement content."
+  },
+  {
+    "id": "WR-004",
+    "process": "Separate exercise and live scopes",
+    "objective": "Require explicit approval for any crossing",
+    "sources": [
+      "ABAC",
+      "XACML"
+    ],
+    "forward": "Evaluate actor, action and source and target scope against explicit crossing rules.",
+    "reverse": "Recover a decision with matching rule and grant witnesses.",
+    "residual": "Prove isolation and policy coverage independently.",
+    "challenge": "A shared parent unit is treated as access permission."
+  },
+  {
+    "id": "WR-005",
+    "process": "Approve test datasets",
+    "objective": "Restrict use to authorised classes and purposes",
+    "sources": [
+      "ODRL",
+      "ABAC"
+    ],
+    "forward": "Represent permitted categories and uses by identifiers with no raw protected values.",
+    "reverse": "Read the approved combination of category, actor and purpose.",
+    "residual": "Validate actual data classification independently.",
+    "challenge": "A disallowed sample carries a synthetic label."
+  },
+  {
+    "id": "WR-006",
+    "process": "Introduce a second provider",
+    "objective": "Reuse a stable service contract",
+    "sources": [
+      "UML",
+      "QVT"
+    ],
+    "forward": "Declare capability interfaces and separate candidate implementation maps.",
+    "reverse": "Recover each provider's offered operations under the shared signature.",
+    "residual": "Prove equivalent required observations across providers.",
+    "challenge": "An adapter requires changing a core result type."
+  },
+  {
+    "id": "WR-007",
+    "process": "Qualify a rehearsal",
+    "objective": "Identify properties preserved by the test setup",
+    "sources": [
+      "SACM",
+      "Model theory"
+    ],
+    "forward": "Associate each profile property with its interpretation, deviations and evidence.",
+    "reverse": "Recover a property-level preservation assessment.",
+    "residual": "Show deviations cannot invalidate the intended conclusion.",
+    "challenge": "A verified image runs against a different dependency model."
+  },
+  {
+    "id": "WR-008",
+    "process": "Lease temporary capacity",
+    "objective": "Ensure bounded allocation and release",
+    "sources": [
+      "Timed automata",
+      "Constraint systems"
+    ],
+    "forward": "Use finite leases and constrain summed demand at every interval boundary.",
+    "reverse": "Derive peak use and release deadlines.",
+    "residual": "Show teardown actually occurs under scheduler assumptions.",
+    "challenge": "Two individually valid bookings exceed the pool together."
+  },
+  {
+    "id": "WR-009",
+    "process": "Retain evidence after teardown",
+    "objective": "Maintain a verifiable record when an exercise ends",
+    "sources": [
+      "ISO 15489-1",
+      "PROV-DM"
+    ],
+    "forward": "Separate environment retirement and retained artifact custody in the event graph.",
+    "reverse": "Resolve the original evidence version through retained custody.",
+    "residual": "Require retrieval and integrity checks after retirement.",
+    "challenge": "Deleting a temporary volume leaves an orphaned evidence link."
+  },
+  {
+    "id": "WR-010",
+    "process": "Recover the governance platform itself",
+    "objective": "Reconstruct the platform from independent inputs",
+    "sources": [
+      "ISO/IEC 27031",
+      "TLA+"
+    ],
+    "forward": "Treat the platform as a reconstruction subject with an external seed and accepted manifest.",
+    "reverse": "Replay readiness and admission steps from that seed.",
+    "residual": "Prove the platform requires no prior running instance.",
+    "challenge": "Startup relies on an approval issued by the new instance."
+  },
+  {
+    "id": "DEL-001",
+    "process": "Create work from requirements",
+    "objective": "Keep work traceable to a distinct obligation",
+    "sources": [
+      "ReqIF",
+      "Relational algebra"
+    ],
+    "forward": "Derive a scoped key from typed origin, target and baseline.",
+    "reverse": "Follow each work key back to the originating obligation.",
+    "residual": "Establish uniqueness under fan-out and consolidation.",
+    "challenge": "One task improperly satisfies two unrelated obligations."
+  },
+  {
+    "id": "DEL-002",
+    "process": "Set measurable completion criteria",
+    "objective": "Apply every mandatory test to the intended deliverable",
+    "sources": [
+      "OCL",
+      "ISO/IEC/IEEE 29148"
+    ],
+    "forward": "Instantiate typed predicates from pinned specifications with owner, procedure and applicability.",
+    "reverse": "Compare instantiation keys to expected mandatory specifications.",
+    "residual": "Demonstrate the predicates capture the requirement.",
+    "challenge": "A criterion from the previous product version is used."
+  },
+  {
+    "id": "DEL-003",
+    "process": "Synchronise external work orders",
+    "objective": "Preserve identity before and after external assignment",
+    "sources": [
+      "ReqIF",
+      "Bidirectional lenses"
+    ],
+    "forward": "Create a key per system and source revision with optional remote identifier.",
+    "reverse": "Resolve the remote link through its scoped local key.",
+    "residual": "Require uniqueness in both directions where assigned.",
+    "challenge": "Two systems reuse the same ticket number."
+  },
+  {
+    "id": "DEL-004",
+    "process": "Reconcile repeated delivery requests",
+    "objective": "Prevent duplicate creation or false replay",
+    "sources": [
+      "Relational algebra",
+      "TLA+"
+    ],
+    "forward": "Associate one operation key with exact input and projected identity.",
+    "reverse": "Compare incoming input to the originally retained request.",
+    "residual": "Prove atomic uniqueness under concurrent submissions.",
+    "challenge": "A changed amount reuses the previous operation key."
+  },
+  {
+    "id": "DEL-005",
+    "process": "Reuse qualification results",
+    "objective": "Credit only currently applicable evidence",
+    "sources": [
+      "SACM",
+      "PROV-CONSTRAINTS"
+    ],
+    "forward": "Join assessments to evidence, criterion, baseline, context, interval and verification.",
+    "reverse": "Recompute eligibility from current determinations and original references.",
+    "residual": "Resolve supersession, conflicts and completeness.",
+    "challenge": "A closed task supplies expired test results."
+  },
+  {
+    "id": "DEL-006",
+    "process": "Freeze release inputs",
+    "objective": "Keep review attached to the exact build",
+    "sources": [
+      "PROV-DM",
+      "Relational algebra"
+    ],
+    "forward": "Bind each baseline to immutable source and artifact revisions.",
+    "reverse": "Recover the reviewed membership without consulting mutable names.",
+    "residual": "Establish artifact lineage to the selected source.",
+    "challenge": "A branch advances between review and release."
+  },
+  {
+    "id": "DEL-007",
+    "process": "Promote an accepted change",
+    "objective": "Require a new independent admission for each release",
+    "sources": [
+      "ABAC",
+      "SACM"
+    ],
+    "forward": "Tie promotion to candidate-specific admission under prior authority or the initial seed.",
+    "reverse": "Recover approving grant, profile and candidate edition.",
+    "residual": "Show admission remains valid at promotion.",
+    "challenge": "Successful completion is treated as release approval."
+  },
+  {
+    "id": "DEL-008",
+    "process": "Assign an execution provider",
+    "objective": "Separate ability to perform from permission to act",
+    "sources": [
+      "UML",
+      "ABAC",
+      "PROV-DM"
+    ],
+    "forward": "Bind operation and transformation to capability, observation contract and independent policy decision.",
+    "reverse": "Read capability, permission and observed outcome separately.",
+    "residual": "Prove the provider respects the declared effect boundary.",
+    "challenge": "A capable worker publishes without approval."
+  },
+  {
+    "id": "GOV-001",
+    "process": "Define assurance scope",
+    "objective": "Account for controls even without evidence",
+    "sources": [
+      "SACM",
+      "COBIT"
+    ],
+    "forward": "Register typed control, requirement, specification and claim populations before evaluating evidence.",
+    "reverse": "Left join results to the independently fixed register.",
+    "residual": "Establish register authority and completeness.",
+    "challenge": "An unevaluated control disappears in an inner join."
+  },
+  {
+    "id": "GOV-002",
+    "process": "Trace control obligations",
+    "objective": "Ensure every control is tested by the right criterion",
+    "sources": [
+      "ReqIF",
+      "SACM"
+    ],
+    "forward": "Link each control to its obligations and exact qualification specifications.",
+    "reverse": "Traverse the typed links from criterion back to control.",
+    "residual": "Prove that the linked test establishes the control objective.",
+    "challenge": "A performance test is credited to an integrity control."
+  },
+  {
+    "id": "GOV-003",
+    "process": "Validate audit evidence",
+    "objective": "Establish origin and independent fitness for use",
+    "sources": [
+      "PROV-DM",
+      "SACM"
+    ],
+    "forward": "Link evidence references to producing activities, actors, baseline, digest, validity and verification.",
+    "reverse": "Recover the exact observed source and verification history.",
+    "residual": "Check verifier independence and claim-specific applicability.",
+    "challenge": "A valid signature covers a different baseline."
+  },
+  {
+    "id": "GOV-004",
+    "process": "Decide admission",
+    "objective": "Require complete, nonvacuous support for each selected claim",
+    "sources": [
+      "SACM",
+      "Model theory"
+    ],
+    "forward": "Compare effective assessment coverage to fixed nonempty applicable sets and test the warrant against countermodels.",
+    "reverse": "Recover each decision with premises, evidence and unresolved gaps.",
+    "residual": "Prove premise establishment, independence and acyclic support.",
+    "challenge": "A contradictory premise set entails every claim."
+  },
+  {
+    "id": "GOV-005",
+    "process": "Requalify after change",
+    "objective": "Preserve history while reassessing affected criteria",
+    "sources": [
+      "PROV-O",
+      "Stratified Datalog"
+    ],
+    "forward": "Compute affected dependants of changed inputs and require new applicability decisions.",
+    "reverse": "Recover previous and revised qualification views independently.",
+    "residual": "Prove dependency closure captures all material changes.",
+    "challenge": "An updated supplier invalidates a previously tested assumption."
+  },
+  {
+    "id": "GOV-006",
+    "process": "Authorise an assurance replica",
+    "objective": "Verify isolation, authority and relevant fidelity jointly",
+    "sources": [
+      "ABAC",
+      "SACM"
+    ],
+    "forward": "Combine an isolation predicate, scoped grant and property preservation witnesses.",
+    "reverse": "Read each condition and deviation against the requested test.",
+    "residual": "Demonstrate isolation and fidelity empirically where required.",
+    "challenge": "An isolated environment omits the dependency being assessed."
+  },
+  {
+    "id": "GOV-007",
+    "process": "Handle residual risk",
+    "objective": "Keep waivers distinct from justified exclusions",
+    "sources": [
+      "ISO 31000",
+      "DMN",
+      "SACM"
+    ],
+    "forward": "Separate applicability, exception authority and observed compliance in a decision table.",
+    "reverse": "Recover the original failure alongside any exception.",
+    "residual": "Prove non-applicability independently of the failure.",
+    "challenge": "A waived breach is removed from the eligible population."
+  },
+  {
+    "id": "GOV-008",
+    "process": "Change governance policy",
+    "objective": "Apply ordinary admission controls to policy revisions",
+    "sources": [
+      "ISO 37000",
+      "ABAC"
+    ],
+    "forward": "Version policy as an ordinary deliverable evaluated under prior accepted policy.",
+    "reverse": "Follow policy admission to its predecessor and fixed seed.",
+    "residual": "Prove the approval graph is well founded.",
+    "challenge": "A relaxed policy authorises its own introduction."
+  },
+  {
+    "id": "OPS-001",
+    "process": "Monitor service outcomes",
+    "objective": "Separate observed performance from targets",
+    "sources": [
+      "PROV-DM",
+      "ISO/IEC 20000-1"
+    ],
+    "forward": "Represent a reading as a measurement event with actor, property, subject, time, context and baseline.",
+    "reverse": "Recover observations filtered by the required independence condition.",
+    "residual": "Verify instrument fitness and observer independence.",
+    "challenge": "A configured target is reported as actual throughput."
+  },
+  {
+    "id": "OPS-002",
+    "process": "Diagnose a service gap",
+    "objective": "Distinguish incomplete knowledge, drift and missing capability",
+    "sources": [
+      "BACM",
+      "DMN"
+    ],
+    "forward": "Classify expected and observed predicates using explicit information and capability states.",
+    "reverse": "Recover evidence for the selected discrepancy class.",
+    "residual": "Establish capability absence separately from a single failure.",
+    "challenge": "An unavailable reading is labelled proven drift."
+  },
+  {
+    "id": "OPS-003",
+    "process": "Approve corrective work",
+    "objective": "Limit intervention to the authorised obligation",
+    "sources": [
+      "QVT",
+      "ABAC"
+    ],
+    "forward": "Constrain each corrective transformation by target scope, grant and preconditions.",
+    "reverse": "Trace each resulting change to its permitted obligation.",
+    "residual": "Prove all side effects stay within bounds.",
+    "challenge": "A successful repair changes an unrelated service."
+  },
+  {
+    "id": "OPS-004",
+    "process": "Manage temporary exceptions",
+    "objective": "Keep expiry and unresolved noncompliance visible",
+    "sources": [
+      "OWL-Time",
+      "ODRL"
+    ],
+    "forward": "Bind exception to subject, reason, approving grant and effective interval alongside the finding.",
+    "reverse": "Reconstruct exception validity and underlying compliance separately.",
+    "residual": "Resolve overlap and prove exception authority.",
+    "challenge": "An expired waiver remains credited after case closure."
+  },
+  {
+    "id": "OPS-005",
+    "process": "Restore trusted operations",
+    "objective": "Base recovery on independently accepted material",
+    "sources": [
+      "ISO 22301",
+      "ISO/IEC 27031",
+      "SACM"
+    ],
+    "forward": "Bind recovery claims to an external trust anchor, approved baseline, manifest and criteria.",
+    "reverse": "Trace acceptance to independent evidence and verified inputs.",
+    "residual": "Establish trustworthiness of recovery inputs outside the restored system.",
+    "challenge": "A damaged manifest is treated as its own authority."
+  },
+  {
+    "id": "OPS-006",
+    "process": "Switch service providers",
+    "objective": "Preserve required behavior during substitution",
+    "sources": [
+      "UML",
+      "Labelled transition systems"
+    ],
+    "forward": "Map provider inputs, outcomes and preconditions into a common observable transition system.",
+    "reverse": "Recover supported operations and deviations through each adapter map.",
+    "residual": "Prove behavioral refinement under required environmental conditions.",
+    "challenge": "A replacement accepts the same request but drops an essential outcome."
+  },
+  {
+    "id": "OPS-007",
+    "process": "Delegate operational authority",
+    "objective": "Bound downstream grants by the active parent chain",
+    "sources": [
+      "Formal delegation models",
+      "PROV-DM"
+    ],
+    "forward": "Trace parent and child grants with actor, permission subset, interval, delegation right and withdrawals.",
+    "reverse": "Reconstruct effective authority at the selected valid and knowledge times.",
+    "residual": "Prove ancestor revocation propagation and complete grant visibility.",
+    "challenge": "An active child survives withdrawal of its parent."
+  },
+  {
+    "id": "OPS-008",
+    "process": "Manage capacity and cost",
+    "objective": "Enforce both live allocation limits and financial ceilings",
+    "sources": [
+      "Constraint systems",
+      "REA",
+      "OWL-Time"
+    ],
+    "forward": "Aggregate overlapping leases in common units and value usage under a pinned tariff and currency.",
+    "reverse": "Recover capacity, expiry and cost findings from the retained schedule and rates.",
+    "residual": "Qualify conversion, tariff boundaries and actual consumption.",
+    "challenge": "A booking fits capacity but exceeds the approved cost."
+  }
+]

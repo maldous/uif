@@ -1,0 +1,192 @@
+[
+  {
+    "action": "Select shared type versus shared assertion semantics. Prove link authenticity, disjoint kinds, identity, scope and inherited constraints.",
+    "admission": false,
+    "businessRequirement": "One worker must satisfy staffing and reference rules.",
+    "contracts": [
+      "C06",
+      "C20",
+      "C21"
+    ],
+    "evidence": "Participants.splitAssignmentCounterexample",
+    "existingAlternative": "Join an effective assertion or typed association to Instance.type then take subtype closure.",
+    "id": "P0-R01",
+    "necessity": "Unresolved",
+    "phase": 0,
+    "separation": "Two distinct links meet one requirement each without a shared concrete type. A Principal label supplies neither link."
+  },
+  {
+    "action": "Keep mode identity until the source of the required population and missing-officer outcome are fixed.",
+    "admission": false,
+    "businessRequirement": "An approval may require several competent officers.",
+    "contracts": [
+      "C38",
+      "C47"
+    ],
+    "evidence": "Business.compulsorySeparates",
+    "existingAlternative": "Separate required quorum from applicability with a complete keyed population and relational division.",
+    "id": "P0-R02",
+    "necessity": "Unresolved",
+    "phase": 0,
+    "separation": "Permit plus an inapplicable officer permits under the applicable-only reading and fails unanimity under compulsory participation."
+  },
+  {
+    "action": "Reject direct XACML substitution. Qualify advice, obligations, error semantics and every guard before compiler use.",
+    "admission": false,
+    "businessRequirement": "Preserve an uncertain approval.",
+    "contracts": [
+      "C38",
+      "C47"
+    ],
+    "evidence": "policy.json",
+    "existingAlternative": "Retain the extended decision tags until combination. Alternative flat companion rules require pure frozen guards.",
+    "id": "P0-R03",
+    "necessity": "Unresolved",
+    "phase": 0,
+    "separation": "Permit plus possible-permit indeterminacy differs under early collapse in 2/64 outcome sets."
+  },
+  {
+    "action": "Provisional conservative reading returns uncertainty. Confirm completion domain and reachable inputs before admission.",
+    "admission": false,
+    "businessRequirement": "Never certify health or completion prematurely.",
+    "contracts": [
+      "C19",
+      "C39"
+    ],
+    "evidence": "lifecycle.json",
+    "existingAlternative": "Apply a decision table to all completions with explicit incompatibility.",
+    "id": "P0-R04",
+    "necessity": "Unresolved",
+    "phase": 0,
+    "separation": "Pass true and pending unknown with other inputs false. Filtering incompatible completions can return passed instead of unknown."
+  },
+  {
+    "action": "Decide sufficiency per sign, treatment of partial objections and independent completeness. Both alternatives preserve their own queries.",
+    "admission": false,
+    "businessRequirement": "Retain material objections when weighing a claim.",
+    "contracts": [
+      "C09",
+      "C17",
+      "C18",
+      "C25"
+    ],
+    "evidence": "Integration.evidenceSeparation",
+    "existingAlternative": "Signed evidence relationships, relational join, FOUR and an explicit qualification predicate.",
+    "id": "P0-R05",
+    "necessity": "Unresolved",
+    "phase": 0,
+    "separation": "A two-source counter-link with one qualifying reference disappears under a universal test. 40 additional permits occurred in the finite domain."
+  },
+  {
+    "action": "Prohibit unkeyed inversion. Determine admissible count units, independent inverse anchors and missing positions.",
+    "admission": false,
+    "businessRequirement": "Preserve repeated participation, order and role correlation.",
+    "contracts": [
+      "C05",
+      "C06",
+      "C26"
+    ],
+    "evidence": "Correlation.lean and graph.json",
+    "existingAlternative": "Use scoped tuple and occurrence keys with position where ordered.",
+    "id": "P0-R06",
+    "necessity": "Unresolved",
+    "phase": 0,
+    "separation": "Two identical RDF arcs collapse. Marginal employee and department lists admit swapped assignments."
+  },
+  {
+    "action": "Prove admissible batch validation, concurrent conflict handling, no self-authority, and change and deletion semantics.",
+    "admission": false,
+    "businessRequirement": "Admit mutually referring declarations atomically without circular support.",
+    "contracts": [
+      "C20",
+      "C33",
+      "C36"
+    ],
+    "evidence": "Reduction.atomic and Reduction.twoCycle",
+    "existingAlternative": "Use set union and reference closure over the batch. Keep authority, import and warrant graphs separate.",
+    "id": "P0-R07",
+    "necessity": "Unresolved",
+    "phase": 0,
+    "separation": "Neither singleton closes a reciprocal pair. Taking both closes references only."
+  },
+  {
+    "action": "No silent cross-journal order. Require a qualified cut and eligibility universe.",
+    "admission": false,
+    "businessRequirement": "Reproduce approvals after a later correction.",
+    "contracts": [
+      "C34",
+      "C38",
+      "C44"
+    ],
+    "evidence": "policy.json and composition.json",
+    "existingAlternative": "Preserve exact revision, valid instant, recorded instant and journal watermark.",
+    "id": "P0-R08",
+    "necessity": "Unresolved",
+    "phase": 0,
+    "separation": "A later sequence at the same timestamp changes the revocation decision."
+  },
+  {
+    "action": "Require stratification and evidence completion before using the decision filter.",
+    "admission": false,
+    "businessRequirement": "Preserve conflict during inference.",
+    "contracts": [
+      "C18",
+      "C40",
+      "C48"
+    ],
+    "evidence": "Four.unsafeRecursion",
+    "existingAlternative": "Use FOUR with separate completion status. Evaluate qualification outside positive recursion.",
+    "id": "P0-R09",
+    "necessity": "Unresolved",
+    "phase": 0,
+    "separation": "Positive only increases to both, while qualification is lost."
+  },
+  {
+    "action": "Retain R508 open. Prove equality for diagnostics, counts, derived labels and existence across related states.",
+    "admission": false,
+    "businessRequirement": "Release only agreed observations.",
+    "contracts": [
+      "C14",
+      "C27",
+      "C51"
+    ],
+    "evidence": "composition.json and process.md",
+    "existingAlternative": "Factor the public observer through permitted equivalence classes.",
+    "id": "P0-R10",
+    "necessity": "Unresolved",
+    "phase": 0,
+    "separation": "A count or error can disclose a hidden member when the visible payload is constant."
+  },
+  {
+    "action": "Provide nonempty models and expansion on each claimed signature, with independent warrants.",
+    "admission": false,
+    "businessRequirement": "Integrate claims without empty common worlds.",
+    "contracts": [
+      "C01",
+      "C09",
+      "C17",
+      "C25"
+    ],
+    "evidence": "Integration.modelExpansion and composition.json",
+    "existingAlternative": "Use the fibre product of models agreeing on exact shared keys.",
+    "id": "P0-R11",
+    "necessity": "Unresolved",
+    "phase": 0,
+    "separation": "Local satisfaction with opposite required Boolean keys admits no joint witness."
+  },
+  {
+    "action": "C31 and the detailed signature explicitly prohibit the shortcut. Follow C31 and correct the stale group description in a future candidate. No erratum silently applied.",
+    "admission": false,
+    "businessRequirement": "Preserve the status and evaluation of an unresolved conditional.",
+    "contracts": [
+      "C03",
+      "C31"
+    ],
+    "evidence": "operator/if and E67TypedScalar.lean",
+    "existingAlternative": "Use explicit tagged domains and a total case analysis.",
+    "id": "P0-R12",
+    "necessity": "Unresolved",
+    "phase": 0,
+    "separation": "The grouped if description refers to equal branches. E67TypedScalar.select yields unknown for an unknown guard even for equal known branches."
+  }
+]

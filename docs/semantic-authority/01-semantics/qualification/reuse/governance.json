@@ -1,0 +1,362 @@
+[
+  {
+    "id": "ISO 22301",
+    "edition": "2019 (edition 2) + Amd 1:2024",
+    "status": "Published international standard, predecessor withdrawn ISO 22301:2012, pending successor ISO/CD 22301",
+    "url": "https://www.iso.org/standard/75106.html",
+    "clause": null,
+    "semantics": "Requirements for a business continuity management system",
+    "relevance": "Identify disrupted services, target capacity, evidence of exercising and actual recovery separately.",
+    "limitation": "Official catalogue metadata and scope only. Normative text and any amendment effects require separate clause verification."
+  },
+  {
+    "id": "ISO 22313",
+    "edition": "2020 (edition 2)",
+    "status": "Published international standard, predecessor withdrawn ISO 22313:2012, pending successor ISO/AWI 22313",
+    "url": "https://www.iso.org/standard/75107.html",
+    "clause": null,
+    "semantics": "Guidance for applying ISO 22301",
+    "relevance": "Trace an interpretation to its requirement and distinguish recommendations from mandatory rules.",
+    "limitation": "Official catalogue metadata and scope only. Normative text and any amendment effects require separate clause verification."
+  },
+  {
+    "id": "ISO 22316",
+    "edition": "2017 (edition 1)",
+    "status": "Published international standard, pending successor edition 2 under publication (ISO project 86493, dated 2027-01)",
+    "url": "https://www.iso.org/standard/50053.html",
+    "clause": null,
+    "semantics": "Organizational resilience principles and attributes",
+    "relevance": "Represent adaptation and dependencies beyond restoring a single service.",
+    "limitation": "Official catalogue metadata and scope only. Normative text and any amendment effects require separate clause verification."
+  },
+  {
+    "id": "ISO 31000",
+    "edition": "2018 (edition 2)",
+    "status": "Published international standard, predecessor withdrawn ISO 31000:2009, pending successor ISO/DIS 31000",
+    "url": "https://www.iso.org/standard/31000",
+    "clause": null,
+    "semantics": "Risk management guidelines",
+    "relevance": "Attach risk treatments to objectives and preserve residual risk after disposition.",
+    "limitation": "Official catalogue metadata and scope only. Normative text and any amendment effects require separate clause verification."
+  },
+  {
+    "id": "ISO/IEC/IEEE 15288",
+    "edition": "2023 (edition 2)",
+    "status": "Published international standard, predecessor withdrawn ISO/IEC/IEEE 15288:2015",
+    "url": "https://www.iso.org/standard/81702.html",
+    "clause": null,
+    "semantics": "System life cycle processes",
+    "relevance": "Model acquisition, change, retirement and concurrent engineering activities without fixing a single workflow.",
+    "limitation": "Official catalogue metadata and scope only. Normative text and any amendment effects require separate clause verification."
+  },
+  {
+    "id": "ISO/IEC/IEEE 12207",
+    "edition": "2026 (edition 2)",
+    "status": "Published international standard, predecessor withdrawn ISO/IEC/IEEE 12207:2017",
+    "url": "https://www.iso.org/standard/90219.html",
+    "clause": null,
+    "semantics": "Software life cycle processes",
+    "relevance": "Separate software release evidence from system acceptance and operating authority.",
+    "limitation": "Official catalogue metadata and scope only. Normative text and any amendment effects require separate clause verification."
+  },
+  {
+    "id": "ISO/IEC/IEEE 29148",
+    "edition": "2018 (edition 2)",
+    "status": "Published international standard, predecessor withdrawn ISO/IEC/IEEE 29148:2011, pending successor ISO/IEC/IEEE DIS 29148",
+    "url": "https://www.iso.org/standard/72089.html",
+    "clause": null,
+    "semantics": "Requirements engineering processes and information items",
+    "relevance": "Bind each criterion to a requirement edition and independently fixed population.",
+    "limitation": "Official catalogue metadata and scope only. Normative text and any amendment effects require separate clause verification."
+  },
+  {
+    "id": "ISO/IEC/IEEE 42010",
+    "edition": "2022 (edition 2)",
+    "status": "Published international standard, predecessor withdrawn ISO/IEC/IEEE 42010:2011",
+    "url": "https://www.iso.org/standard/74393.html",
+    "clause": null,
+    "semantics": "Architecture description structure and expression",
+    "relevance": "Map stakeholder concerns to views and test whether redaction loses a required concern.",
+    "limitation": "Official catalogue metadata and scope only. Normative text and any amendment effects require separate clause verification."
+  },
+  {
+    "id": "ISO 19011",
+    "edition": "2026 (edition 4)",
+    "status": "Published international standard, predecessor withdrawn ISO 19011:2018",
+    "url": "https://www.iso.org/standard/19011",
+    "clause": null,
+    "semantics": "Management system audit guidelines",
+    "relevance": "Record audit criteria, auditor assignment and reported findings separately from proof checking.",
+    "limitation": "Official catalogue metadata and scope only. Normative text and any amendment effects require separate clause verification."
+  },
+  {
+    "id": "ISO/IEC/IEEE 15026-1",
+    "edition": "2025 (edition 2)",
+    "status": "Published international standard, predecessor withdrawn ISO/IEC/IEEE 15026-1:2019",
+    "url": "https://www.iso.org/standard/89808.html",
+    "clause": null,
+    "semantics": "Assurance vocabulary and organizing concepts",
+    "relevance": "Align claim, evidence and assurance terms before comparing arguments.",
+    "limitation": "Official catalogue metadata and scope only. Normative text and any amendment effects require separate clause verification."
+  },
+  {
+    "id": "ISO/IEC/IEEE 15026-2",
+    "edition": "2022 (edition 2)",
+    "status": "Published international standard, predecessor withdrawn ISO/IEC 15026-2:2011",
+    "url": "https://www.iso.org/standard/80625.html",
+    "clause": null,
+    "semantics": "Assurance case structure and terminology requirements",
+    "relevance": "Compare argument decomposition with explicit assumptions and warrant proof obligations.",
+    "limitation": "Official catalogue metadata and scope only. Normative text and any amendment effects require separate clause verification."
+  },
+  {
+    "id": "ISO/IEC/IEEE 15026-3",
+    "edition": "2023 (edition 3)",
+    "status": "Published international standard, predecessor withdrawn ISO/IEC 15026-3:2015",
+    "url": "https://www.iso.org/standard/84444.html",
+    "clause": null,
+    "semantics": "Integrity levels and corresponding requirements",
+    "relevance": "Represent required assurance intensity without treating level assignment as verification.",
+    "limitation": "Official catalogue metadata and scope only. Normative text and any amendment effects require separate clause verification."
+  },
+  {
+    "id": "ISO/IEC/IEEE 15026-4",
+    "edition": "2021 (edition 1)",
+    "status": "Published international standard, predecessor withdrawn ISO/IEC 15026-4:2012, pending successor ISO/IEC/IEEE FDIS 15026-4",
+    "url": "https://www.iso.org/standard/74396.html",
+    "clause": null,
+    "semantics": "Life cycle assurance guidance",
+    "relevance": "Associate evidence production and reassessment with engineering changes.",
+    "limitation": "Official catalogue metadata and scope only. Normative text and any amendment effects require separate clause verification."
+  },
+  {
+    "id": "ISO/TS 22317",
+    "edition": "2021 (edition 2)",
+    "status": "Published ISO technical specification, predecessor withdrawn ISO/TS 22317:2015",
+    "url": "https://www.iso.org/standard/79000.html",
+    "clause": null,
+    "semantics": "Business impact analysis guidance",
+    "relevance": "Model time-dependent consequences and resource dependencies during an outage.",
+    "limitation": "Official catalogue metadata and scope only. Normative text and any amendment effects require separate clause verification."
+  },
+  {
+    "id": "ISO/IEC 27031",
+    "edition": "2025 (edition 2)",
+    "status": "Published international standard, predecessor withdrawn ISO/IEC 27031:2011",
+    "url": "https://www.iso.org/standard/27031",
+    "clause": null,
+    "semantics": "ICT readiness for continuity",
+    "relevance": "Distinguish technical recovery capability from end-to-end business service availability.",
+    "limitation": "Official catalogue metadata and scope only. Normative text and any amendment effects require separate clause verification."
+  },
+  {
+    "id": "ISO 15489-1",
+    "edition": "2016 (edition 2)",
+    "status": "Published international standard, predecessor withdrawn ISO 15489-1:2001, pending successor ISO/AWI 15489-1",
+    "url": "https://www.iso.org/standard/62542.html",
+    "clause": null,
+    "semantics": "Records creation, capture and management principles",
+    "relevance": "Record custody, retention and authorized disposal independently of disclosure.",
+    "limitation": "Official catalogue metadata and scope only. Normative text and any amendment effects require separate clause verification."
+  },
+  {
+    "id": "ISO 22320",
+    "edition": "2018 (edition 2)",
+    "status": "Published international standard, predecessor withdrawn ISO 22320:2011",
+    "url": "https://www.iso.org/standard/67851.html",
+    "clause": null,
+    "semantics": "Incident management roles, tasks and coordination",
+    "relevance": "Represent handover of response responsibility separately from the incident event.",
+    "limitation": "Official catalogue metadata and scope only. Normative text and any amendment effects require separate clause verification."
+  },
+  {
+    "id": "ISO 22361",
+    "edition": "2022 (edition 1)",
+    "status": "Published international standard",
+    "url": "https://www.iso.org/standard/50267.html",
+    "clause": null,
+    "semantics": "Strategic crisis management guidance",
+    "relevance": "Distinguish exceptional authority from routine incident assignment.",
+    "limitation": "Official catalogue metadata and scope only. Normative text and any amendment effects require separate clause verification."
+  },
+  {
+    "id": "ISO/IEC 20000-2",
+    "edition": "2019 (edition 3) + Amd 1:2020",
+    "status": "Published international standard, predecessor withdrawn ISO/IEC 20000-2:2012",
+    "url": "https://www.iso.org/standard/72120.html",
+    "clause": null,
+    "semantics": "Service management system application guidance",
+    "relevance": "Map implementation advice to a separately selected service requirement.",
+    "limitation": "Official catalogue metadata and scope only. Normative text and any amendment effects require separate clause verification."
+  },
+  {
+    "id": "ISO/IEC 20000-10",
+    "edition": "2018 (edition 1)",
+    "status": "Published international standard, predecessor withdrawn ISO/IEC TR 20000-10:2015",
+    "url": "https://www.iso.org/standard/74316.html",
+    "clause": null,
+    "semantics": "Service management concepts and vocabulary",
+    "relevance": "Preserve provider, customer and managed service scope boundaries.",
+    "limitation": "Official catalogue metadata and scope only. Normative text and any amendment effects require separate clause verification."
+  },
+  {
+    "id": "ISO 37000",
+    "edition": "2021 (edition 1)",
+    "status": "Published international standard",
+    "url": "https://www.iso.org/standard/65036.html",
+    "clause": null,
+    "semantics": "Organizational governance guidance",
+    "relevance": "Identify governing body, purpose and accountability independently of operational delegation.",
+    "limitation": "Official catalogue metadata and scope only. Normative text and any amendment effects require separate clause verification."
+  },
+  {
+    "id": "ISO/IEC 38500",
+    "edition": "2024 (edition 3)",
+    "status": "Published international standard, predecessor withdrawn ISO/IEC 38500:2015",
+    "url": "https://www.iso.org/standard/81684.html",
+    "clause": null,
+    "semantics": "Principles for organizational governance of IT",
+    "relevance": "Connect technology investment oversight to delegated decisions without assuming transaction permission.",
+    "limitation": "Official catalogue metadata and scope only. Normative text and any amendment effects require separate clause verification."
+  },
+  {
+    "id": "ISO/IEC 20000-1",
+    "edition": "2018 (edition 3) + Amd 1:2024",
+    "status": "Published international standard, predecessor withdrawn ISO/IEC 20000-1:2011",
+    "url": "https://www.iso.org/standard/70636.html",
+    "clause": null,
+    "semantics": "Service management system requirements",
+    "relevance": "Scope delivery, transition and improvement by service and responsible organization.",
+    "limitation": "Official catalogue metadata and scope only. Normative text and any amendment effects require separate clause verification."
+  },
+  {
+    "id": "ISO 37301",
+    "edition": "2021 (edition 1) + Amd 1:2024",
+    "status": "Published international standard, predecessor withdrawn ISO 19600:2014",
+    "url": "https://www.iso.org/standard/75080.html",
+    "clause": null,
+    "semantics": "Compliance management system requirements with guidance",
+    "relevance": "Track applicability decisions separately from satisfaction of external obligations.",
+    "limitation": "Official catalogue metadata and scope only. Normative text and any amendment effects require separate clause verification."
+  },
+  {
+    "id": "COBIT",
+    "edition": "2019",
+    "status": "ISACA framework",
+    "url": "https://www.isaca.org/store2/product/WCB19FIM",
+    "clause": null,
+    "semantics": "Framework for governance and management objectives",
+    "relevance": "Map control objectives to accountability, expected outcomes and evidence separately.",
+    "limitation": "Publisher description only. Supersession and objective-level text unverified."
+  },
+  {
+    "id": "ITIL",
+    "edition": "Version 5",
+    "status": "PeopleCert guidance",
+    "url": "https://www.peoplecert.org/itil-version-5-explained",
+    "clause": null,
+    "semantics": "Digital product and service management",
+    "relevance": "Distinguish service outcomes, incidents and improvement from formal conformance.",
+    "limitation": "Publisher overview only. No claim of blanket withdrawal of prior guidance."
+  },
+  {
+    "id": "GSN",
+    "edition": "3",
+    "status": "SCSC community standard, listed as latest",
+    "url": "https://www.scsc.uk/gsn-standard",
+    "clause": null,
+    "semantics": "Notation for structured arguments",
+    "relevance": "Compare representations of argument structure with SACM.",
+    "limitation": "Publisher description only. No notation-level translation certified."
+  },
+  {
+    "id": "SACM",
+    "edition": "2.3 (2023-10)",
+    "status": "OMG formal specification",
+    "url": "https://www.omg.org/spec/SACM/2.3/PDF",
+    "clause": "11.12–11.15",
+    "semantics": "An asserted relationship links nonempty sources to one target, with a counter flag and optional reasoning. Evidence sources are artifact references.",
+    "relevance": "Represent Evidence links and AssuranceWarrant argument structure with explicit polarity and premises.",
+    "limitation": "An asserted inference does not establish entailment. Only the specified fragment was examined."
+  },
+  {
+    "id": "PROV-DM",
+    "edition": "2013-04-30",
+    "status": "W3C Recommendation",
+    "url": "https://www.w3.org/TR/2013/REC-prov-dm-20130430/",
+    "clause": "5.3.4",
+    "semantics": "Delegation records delegate, responsible agent and optionally activity, identity and attributes.",
+    "relevance": "Trace responsibility for performed activities.",
+    "limitation": "The unqualified pair loses activity and grant conditions. The qualified record alone does not adjudicate permission."
+  },
+  {
+    "id": "PROV-O",
+    "edition": "2013-04-30",
+    "status": "W3C Recommendation",
+    "url": "https://www.w3.org/TR/2013/REC-prov-o-20130430/",
+    "clause": "prov:actedOnBehalfOf, prov:qualifiedDelegation, prov:Delegation",
+    "semantics": "Binary relation with a qualified representation for further description.",
+    "relevance": "Retain contextual delegation information in RDF.",
+    "limitation": "No general RDF-to-record inverse or closed authority population established."
+  },
+  {
+    "id": "PROV-CONSTRAINTS",
+    "edition": "2013-04-30",
+    "status": "W3C Recommendation",
+    "url": "https://www.w3.org/TR/2013/REC-prov-constraints-20130430/",
+    "clause": "Constraints 37 and 38, event ordering",
+    "semantics": "Generation precedes use and use precedes invalidation for the same entity. Precedence allows simultaneity.",
+    "relevance": "Check event order for evidence provenance.",
+    "limitation": "No strict time bound or authority revocation follows from these constraints."
+  },
+  {
+    "id": "ISO 22398",
+    "edition": "2013 (edition 1)",
+    "status": "Published international standard, confirmed 2022",
+    "url": "https://www.iso.org/standard/50294.html",
+    "clause": null,
+    "semantics": "Guidance on exercises",
+    "relevance": "Distinguish exercise objectives and simulated events from observed incident outcomes.",
+    "limitation": "Official scope only. No clause verification."
+  },
+  {
+    "id": "ISO/IEC/IEEE 15289",
+    "edition": "2019 (edition 4)",
+    "status": "Published international standard, predecessor 2017 withdrawn, DIS successor pending",
+    "url": "https://www.iso.org/standard/74909.html",
+    "clause": null,
+    "semantics": "Life cycle documentation contents",
+    "relevance": "Compare Artifact and Evidence against information item requirements.",
+    "limitation": "Official scope refers to 12207:2017 and 15288:2015. Cross-edition alignment unresolved."
+  },
+  {
+    "id": "ReqIF",
+    "edition": "1.2 (2016-07)",
+    "status": "OMG formal specification",
+    "url": "https://www.omg.org/spec/ReqIF/1.2/",
+    "clause": null,
+    "semantics": "Requirements interchange format",
+    "relevance": "Test paired requirement and relation interchange before adding identifiers.",
+    "limitation": "Specification metadata only. Requirements exchange does not establish entailment."
+  },
+  {
+    "id": "RAAML",
+    "edition": "1.1 (2025-12)",
+    "status": "OMG formal version, 1.2 beta separately listed",
+    "url": "https://www.omg.org/spec/RAAML/",
+    "clause": null,
+    "semantics": "Risk analysis and assessment modeling",
+    "relevance": "Evaluate interchange of risk and assurance models.",
+    "limitation": "Version history only. No assumption the beta profile applies to 1.1."
+  },
+  {
+    "id": "Assurance 2.0: A Manifesto",
+    "edition": "arXiv 2004.10474v3 (2021-01-14)",
+    "status": "Research preprint by Bloomfield and Rushby",
+    "url": "https://www.csl.sri.com/~rushby/papers/assurance2-arxiv.pdf",
+    "clause": "pp. 1–2, non-normative",
+    "semantics": "Reasoning about defeaters and counterevidence",
+    "relevance": "Test whether candidate assessments can omit known objections.",
+    "limitation": "A search for defeaters does not establish exhaustiveness. This research creates no external requirement."
+  }
+]

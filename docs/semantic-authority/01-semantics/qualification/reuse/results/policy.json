@@ -1,0 +1,102 @@
+{
+  "allPermit_equals_denyOverrides_if_only_applicable": true,
+  "catalogue_blob": "5536de6da12f7cb0d86d8ce1dbf2e33ea11dd3e0",
+  "contracts": [
+    "C08",
+    "C38",
+    "C44",
+    "C47",
+    "C51"
+  ],
+  "denominators": {
+    "flat_pair_subsets": 32,
+    "paired_uif_subsets": 256,
+    "release_summaries": 128,
+    "rule_cases": 18,
+    "section_cases": 48,
+    "sections": 3,
+    "uif_subsets": 16,
+    "xacml_subsets": 64
+  },
+  "early_collapse_mismatches": [
+    {
+      "source": [
+        "P",
+        "p"
+      ],
+      "uif": "I",
+      "xacml": "P"
+    },
+    {
+      "source": [
+        "N",
+        "P",
+        "p"
+      ],
+      "uif": "I",
+      "xacml": "P"
+    }
+  ],
+  "kind": "Finite exhaustive decision subsets and sections. Conditional summary model and one journal witness.",
+  "limitations": [
+    "Complete finite inputs summarised by outcome presence. Empty has neutral outcome N. No syntax validity inferred.",
+    "Table 4 companion requires a stable pure guard already translated. No verification of guard translation, XML or execution engine.",
+    "Comparisons omit advice, obligations, policy-level targets, diagnostics, priority, issuer paths and arbitrary expressions.",
+    "Required and applicable populations must be distinguished before eliminating allPermit.",
+    "Boolean release factors are an explicit independent abstraction. Integrated reachability and adequacy remain open.",
+    "One journal example assumes valid revocation and one authority path. No proof of general delegation or noninterference."
+  ],
+  "missing_prerequisite_witnesses": {
+    "ancestor_unrevoked": {
+      "outcome": "P",
+      "release": false
+    },
+    "population_complete": {
+      "outcome": "P",
+      "release": false
+    },
+    "release_constraints": {
+      "outcome": "P",
+      "release": false
+    },
+    "root_competent": {
+      "outcome": "P",
+      "release": false
+    },
+    "scope_access": {
+      "outcome": "P",
+      "release": false
+    }
+  },
+  "positive_release_summaries": 1,
+  "reference": "https://docs.oasis-open.org/xacml/3.0/errata01/os/xacml-3.0-core-spec-errata01-os-complete.html",
+  "required_quorum_counterexample": [
+    "P",
+    "N"
+  ],
+  "same_record_time_5_valid_time_3": {
+    "watermark7": true,
+    "watermark8": false
+  },
+  "sections": [
+    "7.10",
+    "7.11",
+    "A.3",
+    "A.3.5",
+    "C.2"
+  ],
+  "sections_correct_after_final_collapse": [
+    "d",
+    "b"
+  ],
+  "source_revision": "21fd6de9467c75175910588e26101cc3ee13f55c",
+  "strict_homomorphic_sections": [
+    "b"
+  ],
+  "tag_key": {
+    "b": "Indeterminate{DP}",
+    "d": "Indeterminate{D}",
+    "p": "Indeterminate{P}"
+  },
+  "worker_policy_sha256": "7b54579a72c16c504bf4a82d875a0ca770d851787ba62035e446ec673e6db54f"
+}

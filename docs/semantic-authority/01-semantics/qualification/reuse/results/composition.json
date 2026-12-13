@@ -1,0 +1,512 @@
+{
+  "solver": "5.5.0",
+  "candidate": "5536de6da12f7cb0d86d8ce1dbf2e33ea11dd3e0",
+  "checks": [
+    {
+      "id": "C34.reconstruct",
+      "expected": "unsat",
+      "actual": "unsat",
+      "formula_sha256": "27a09719b06c08c4683eba30570213723b04ef5423f857858c0aa39b7c9360b7"
+    },
+    {
+      "id": "C34.equality",
+      "expected": "unsat",
+      "actual": "unsat",
+      "formula_sha256": "86e036f93096c4886d9c997c1c88f4f33bcf938e90ae99745d7b3fd372affa08"
+    },
+    {
+      "id": "C34.drop.namespace",
+      "expected": "sat",
+      "actual": "sat",
+      "formula_sha256": "6225ac76c63dc344c66486c99a6ffccdfc373f109933e24be2a3e06edfaf109e",
+      "witness": {
+        "x": "exact(2, 3, 4, 5)",
+        "y": "exact(6, 3, 4, 5)"
+      }
+    },
+    {
+      "id": "C34.drop.kind",
+      "expected": "sat",
+      "actual": "sat",
+      "formula_sha256": "1926ec26107d893ac2f1c27415da9ed5bf6573679b546f68a2cca46de6b3b11a",
+      "witness": {
+        "x": "exact(3, 2, 4, 5)",
+        "y": "exact(3, 6, 4, 5)"
+      }
+    },
+    {
+      "id": "C34.drop.logicalId",
+      "expected": "sat",
+      "actual": "sat",
+      "formula_sha256": "3ff55b5dd8b6cc15b46c90296732d791aea2fcfc0ce3c1727013372d43739115",
+      "witness": {
+        "x": "exact(3, 4, 2, 5)",
+        "y": "exact(3, 4, 6, 5)"
+      }
+    },
+    {
+      "id": "C34.drop.revisionId",
+      "expected": "sat",
+      "actual": "sat",
+      "formula_sha256": "7f703b5e196503777b46d8db1c154abe28425cc3dde986d7ae488caaaad24caa",
+      "witness": {
+        "x": "exact(3, 4, 5, 2)",
+        "y": "exact(3, 4, 5, 6)"
+      }
+    },
+    {
+      "id": "C06.projection.complete",
+      "expected": "unsat",
+      "actual": "unsat",
+      "formula_sha256": "5a4f529b508fbb8cd33f58d0c742bbf9e8bb8e73e70232f6588dc6a436e25458"
+    },
+    {
+      "id": "C06.join.sound",
+      "expected": "unsat",
+      "actual": "unsat",
+      "formula_sha256": "47ae691a37801d8a12e7b3b14f89a8d4f704654937f58402b692ade8ac5f8bde"
+    },
+    {
+      "id": "C06.reproject.context",
+      "expected": "unsat",
+      "actual": "unsat",
+      "formula_sha256": "c78fb47a9fd39cdee8d1b55a3daa2a902d45212492621b321e599d1a15c08056"
+    },
+    {
+      "id": "C06.reproject.participant",
+      "expected": "unsat",
+      "actual": "unsat",
+      "formula_sha256": "bc89067f03f365b81ec91010ea0635e76dbc80d19be454d892e34dee685a91d0"
+    },
+    {
+      "id": "C06.join.fd",
+      "expected": "unsat",
+      "actual": "unsat",
+      "formula_sha256": "91c3ea5a2029765cb0dd090838a37464bb95e4e8d68b303476f15ba6fa5c204a"
+    },
+    {
+      "id": "C06.nonempty",
+      "expected": "sat",
+      "actual": "sat",
+      "formula_sha256": "da578088c5d48de7c0cebcab74f65856860914f2fa8a085d0cf89c5a45ba97ad",
+      "witness": {
+        "k": "exact(2, 4, 5, 7)",
+        "x": "exact(17, 18, 19, 20)",
+        "c": "9",
+        "d": "21",
+        "p": "exact(10, 13, 14, 16)",
+        "q": "exact(22, 23, 24, 25)"
+      }
+    },
+    {
+      "id": "C06.without.fd",
+      "expected": "sat",
+      "actual": "sat",
+      "formula_sha256": "e34e2364e9e3b8f92f1c2d482e26afa5a785b5344bf47c3e785595a57e1e3d17",
+      "witness": {
+        "k": "exact(2, 2, 2, 2)",
+        "c": "3",
+        "d": "5",
+        "p": "exact(6, 2, 2, 2)",
+        "q": "exact(4, 2, 2, 2)"
+      }
+    },
+    {
+      "id": "C06.orphan",
+      "expected": "sat",
+      "actual": "sat",
+      "formula_sha256": "b076a31f30f51dd78ad8f52008e9d5945ae6963e38da701b2fe5675472ae2222",
+      "witness": {
+        "k": "exact(6, 7, 8, 9)",
+        "c": "10"
+      }
+    },
+    {
+      "id": "C21.inherited.unbounded",
+      "expected": "unsat",
+      "actual": "unsat",
+      "formula_sha256": "5249fe7248367997de358539e185ec123766711fb1d71e6276eba6baf1e98958"
+    },
+    {
+      "id": "C21.inherited.nonempty",
+      "expected": "sat",
+      "actual": "sat",
+      "formula_sha256": "a33ab4d32ac9782cd218498f48e68edde3cba05157fa6e18d45e2a162de4f58c",
+      "witness": {
+        "actual": "0",
+        "roleType": "1",
+        "targetType": "2",
+        "ancestor": "-1",
+        "x": "exact(0, 0, 0, 0)"
+      }
+    },
+    {
+      "id": "C21.no.transitivity",
+      "expected": "sat",
+      "actual": "sat",
+      "formula_sha256": "4fed0bf9c6761df233f530bc53ed5d16b1219dea13a0e1caa1b85b3ad69b34e9",
+      "witness": {
+        "actual": "0",
+        "roleType": "1",
+        "targetType": "0",
+        "ancestor": "2"
+      }
+    },
+    {
+      "id": "C06.C21.path",
+      "expected": "unsat",
+      "actual": "unsat",
+      "formula_sha256": "ca682ccf287fbfc7da4ea2134e04f20dbd8114a454f0ee9d3a7efa6a99701d99"
+    },
+    {
+      "id": "C21.inherited",
+      "expected": "sat",
+      "actual": "sat",
+      "formula_sha256": "76660ab312695220fe90b391ebdfcf9c8c65426ba6c70b01bead82735996bfe4",
+      "witness": {
+        "parent01": "True",
+        "parent12": "True",
+        "parent02": "False",
+        "x": "exact(0, 0, 0, 0)",
+        "y": "exact(0, 0, 0, 0)"
+      }
+    },
+    {
+      "id": "C21.invariant.loss",
+      "expected": "sat",
+      "actual": "sat",
+      "formula_sha256": "9770c49718806a02497da6b73ef58ec141e8a80046f3819667596130054b4596",
+      "witness": {
+        "parent01": "True",
+        "parent12": "False",
+        "parent02": "True",
+        "valid1": "False"
+      }
+    },
+    {
+      "id": "C20.target.loss",
+      "expected": "sat",
+      "actual": "sat",
+      "formula_sha256": "30f9cadc4b1fd7cdfd49090d5e7dbaece2d815821accf12392bcecc1d9afe632",
+      "witness": {
+        "parent01": "False",
+        "parent12": "False",
+        "parent02": "True"
+      }
+    },
+    {
+      "id": "C21.label.True",
+      "expected": "sat",
+      "actual": "sat",
+      "formula_sha256": "8a65fe83249963aa9b0f4a4b53d2ea70d93aa099efbc7d6d97eacc87bb17f338",
+      "witness": {
+        "principalKind": "1",
+        "firstMembership": "True"
+      }
+    },
+    {
+      "id": "C21.label.False",
+      "expected": "sat",
+      "actual": "sat",
+      "formula_sha256": "090a4ea30bd74beaadd4bfc52fa14905dc6d4a30fc8087fcfce78e270d98ccaa",
+      "witness": {
+        "principalKind": "1",
+        "secondMembership": "False"
+      }
+    },
+    {
+      "id": "C38.C44.intersection",
+      "expected": "unsat",
+      "actual": "unsat",
+      "formula_sha256": "ce583731dbd1943f70f28904db362133b8bb2aff5231baae784dcd51bdf0f0a0"
+    },
+    {
+      "id": "C38.revocation.monotone",
+      "expected": "unsat",
+      "actual": "unsat",
+      "formula_sha256": "d0930fdd596f830e6efec8806e65259c073235cf270bf03c9828623dd3f61752"
+    },
+    {
+      "id": "C38.revocation.nonempty",
+      "expected": "sat",
+      "actual": "sat",
+      "formula_sha256": "a8f534f35c8757300cfa2f718b57a1272a4244ebbd739a367a0c1c4499cc4289",
+      "witness": {
+        "knownAt": "0",
+        "laterKnownAt": "1",
+        "watermark": "0",
+        "laterWatermark": "1",
+        "validAt": "0",
+        "laterValidAt": "1"
+      }
+    },
+    {
+      "id": "C38.endExcluded",
+      "expected": "unsat",
+      "actual": "unsat",
+      "formula_sha256": "11e4a046660dcf945300d5fb75115678505780cb25742b2d0b473f0bda7e901f"
+    },
+    {
+      "id": "C44.sameInstant.late",
+      "expected": "sat",
+      "actual": "sat",
+      "formula_sha256": "7aaf4101e01ed46d101d409682ca7d19b9094355b0546009db5a8f085a249964",
+      "witness": {
+        "validAt": "0",
+        "recorded": "0",
+        "effective": "0",
+        "knownAt": "0",
+        "seq": "1",
+        "watermark": "0"
+      }
+    },
+    {
+      "id": "C38.ancestor.loss",
+      "expected": "sat",
+      "actual": "sat",
+      "formula_sha256": "d0ee657268623b5774f1b9589f45965fac7ab460040ce73df24040d698b4c97d",
+      "witness": {
+        "validAt": "0",
+        "recorded": "0",
+        "effective": "0",
+        "knownAt": "0",
+        "seq": "0",
+        "watermark": "0"
+      }
+    },
+    {
+      "id": "evidence.without.authority",
+      "expected": "sat",
+      "actual": "sat",
+      "formula_sha256": "c439646e4198bf2265b575d624b59195528468540733c42af3f532756ec8a251",
+      "witness": {
+        "evidence": "True",
+        "rootQualified": "False"
+      }
+    },
+    {
+      "id": "authority.without.evidence",
+      "expected": "sat",
+      "actual": "sat",
+      "formula_sha256": "b3c262d23f81d8356324f6dce60802ce1e9f0a85011b24255fc78d2f054b286d",
+      "witness": {
+        "evidence": "False",
+        "rootQualified": "True"
+      }
+    },
+    {
+      "id": "joint.selected",
+      "expected": "sat",
+      "actual": "sat",
+      "formula_sha256": "846627b4041cd17a3ce1a2bb9f09d3a7f0b09843ae9a6acf17aa573a53e8e45f",
+      "witness": {
+        "k": "exact(4, 16, 17, 18)",
+        "c": "25",
+        "x": "exact(26, 27, 28, 30)",
+        "y": "exact(26, 27, 28, 30)",
+        "parent01": "True",
+        "parent12": "True",
+        "parent02": "False",
+        "lo": "9645",
+        "hi": "31893",
+        "start": "31891",
+        "end": "31892",
+        "validAt": "31891",
+        "recorded": "1",
+        "effective": "31892",
+        "knownAt": "0",
+        "seq": "1",
+        "watermark": "0"
+      }
+    },
+    {
+      "id": "joint.singleton",
+      "expected": "sat",
+      "actual": "sat",
+      "formula_sha256": "f0310cea484e287c81e162990a7f13093f0c16914a55b0e6141086eabd09db89",
+      "witness": {
+        "k": "exact(15, 3, 3, 3)",
+        "c": "2",
+        "x": "exact(4, 5, 6, 7)"
+      }
+    },
+    {
+      "id": "joint.noLocal",
+      "expected": "sat",
+      "actual": "sat",
+      "formula_sha256": "8aeb42eba3ae897a78b67033576752143fa91536ceb7b27ffbcd15a4bcd1ee39",
+      "witness": {
+        "x": "exact(54, 55, 56, 57)"
+      }
+    },
+    {
+      "id": "C06.context.collision",
+      "expected": "sat",
+      "actual": "sat",
+      "formula_sha256": "b204912a8add2a6b530a1e3c6c90e6c9ccf477909c383db96b7cf21fe7f3a981",
+      "witness": {
+        "k": "exact(7, 8, 9, 10)",
+        "c": "11",
+        "d": "16",
+        "p": "exact(12, 13, 14, 15)"
+      }
+    },
+    {
+      "id": "C06.reproject.collision",
+      "expected": "sat",
+      "actual": "sat",
+      "formula_sha256": "1a0618724d964ec56d808fa5a1c590fec9367adea1ca5e5d0138b97e0c5aa539",
+      "witness": {
+        "k": "exact(6, 7, 8, 9)",
+        "c": "10",
+        "d": "11",
+        "p": "exact(12, 13, 14, 15)"
+      }
+    },
+    {
+      "id": "C06.join.fullKey",
+      "expected": "unsat",
+      "actual": "unsat",
+      "formula_sha256": "16f719d4758f1af5d2e98fd3ea79aa9f1a2e742f14a875dbba3e5adde88aec63"
+    },
+    {
+      "id": "C06.context.key",
+      "expected": "unsat",
+      "actual": "unsat",
+      "formula_sha256": "c12df08931b0bcc7735041ecfea5055c521ebdb397701bf503362c26e682451c"
+    },
+    {
+      "id": "joint.twoBindings",
+      "expected": "sat",
+      "actual": "sat",
+      "formula_sha256": "ea103cbddc6d34431b1eee33cc0f9bd6c34433283c4209ec57c1d5137146dfd9",
+      "witness": {
+        "k": "exact(6, 12, 13, 14)",
+        "secondKey": "exact(30, 31, 32, 33)",
+        "c": "21",
+        "d": "34",
+        "x": "exact(24, 25, 28, 29)",
+        "secondActor": "exact(35, 36, 38, 39)",
+        "actual": "0",
+        "roleType": "2",
+        "targetType": "1",
+        "lo": "5853",
+        "hi": "5854",
+        "start": "-10068",
+        "end": "5855",
+        "validAt": "5853",
+        "recorded": "1",
+        "effective": "5854",
+        "knownAt": "0",
+        "seq": "1",
+        "watermark": "0"
+      }
+    },
+    {
+      "id": "open.closed.collision",
+      "expected": "sat",
+      "actual": "sat",
+      "formula_sha256": "1be51b8a185a70a847577b68b850645826bd15509a70d13c635f13a4803702fa",
+      "witness": {
+        "yes": "False",
+        "no": "True",
+        "otherNegative": "False"
+      }
+    },
+    {
+      "id": "C51.slot",
+      "expected": "unsat",
+      "actual": "unsat",
+      "formula_sha256": "44e5309d4dd62db74ad6c8480766ffdf5e44eac175e0a9c81b9e223f56331f93"
+    },
+    {
+      "id": "C51.metadata.loss",
+      "expected": "sat",
+      "actual": "sat",
+      "formula_sha256": "99204105fe101dae07bd08dc7e8e18a2be029a198dcdb442c37d226766ea8f5f",
+      "witness": {
+        "visible": "False",
+        "value1": "1",
+        "value2": "0",
+        "count1": "0",
+        "count2": "1"
+      }
+    },
+    {
+      "id": "obligation.unsatisfied",
+      "expected": "sat",
+      "actual": "sat",
+      "formula_sha256": "13fdc7b8d457294a11a350df086aad935ccce856b4daab782d1c00ebebebd752",
+      "witness": {
+        "duty": "True",
+        "fulfilled": "False",
+        "evidence": "True"
+      }
+    },
+    {
+      "id": "obligation.satisfied",
+      "expected": "sat",
+      "actual": "sat",
+      "formula_sha256": "b404778a8f6f3be6f7be906146784b95560dcaef007ee83ef1a9ed542f43be4c",
+      "witness": {
+        "duty": "True",
+        "fulfilled": "True",
+        "evidence": "True"
+      }
+    },
+    {
+      "id": "factor.constantOnFibres",
+      "expected": "unsat",
+      "actual": "unsat",
+      "formula_sha256": "7428111990b1ece3ee44cf05b00c73d345b377e946e9b8c2ac7c272dc8bb894c"
+    },
+    {
+      "id": "factor.oneBit",
+      "expected": "unsat",
+      "actual": "unsat",
+      "formula_sha256": "92ea8ca78813c72f5204d623d336710a34af2aadfa4333a8c01767f6d21d0e48"
+    },
+    {
+      "id": "C20.atomic.noPartial",
+      "expected": "unsat",
+      "actual": "unsat",
+      "formula_sha256": "998dc7e7cec48de88cc9a6ffecb4e79dc550a5d5a4db345d13a9659377f74534"
+    },
+    {
+      "id": "C20.atomic.pair",
+      "expected": "sat",
+      "actual": "sat",
+      "formula_sha256": "a8455371298c3b545a0ca9c1a120797c15c9aa427c514bf54a95cd156a6c4217",
+      "witness": {
+        "firstInBatch": "True",
+        "secondInBatch": "True"
+      }
+    },
+    {
+      "id": "alignment.local.left",
+      "expected": "sat",
+      "actual": "sat",
+      "formula_sha256": "5a9a423892b8c061e08428f2d76efbb9e99cf9ee082f16f6fce08ab24ea1d526",
+      "witness": {
+        "x": "exact(0, 0, 0, 0)",
+        "y": "exact(0, 0, 0, 0)"
+      }
+    },
+    {
+      "id": "alignment.local.right",
+      "expected": "sat",
+      "actual": "sat",
+      "formula_sha256": "1f7c5add5b512b4873b984e7f37e0b9c53b253537296ffe80b572be7a949424f",
+      "witness": {
+        "x": "exact(1, 0, 0, 0)",
+        "y": "exact(0, 0, 0, 0)"
+      }
+    },
+    {
+      "id": "alignment.inconsistent",
+      "expected": "unsat",
+      "actual": "unsat",
+      "formula_sha256": "6e41221b41ce945fe1072be37d3f151ed950b734ff9c91652772204223aef9d5"
+    }
+  ]
+}

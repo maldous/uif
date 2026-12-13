@@ -1,0 +1,4 @@
+pyshacl==0.30.1
+rdflib==7.2.1
+owlrl==7.1.4
+z3-solver==5.5.0.0

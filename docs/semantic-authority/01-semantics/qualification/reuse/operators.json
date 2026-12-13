@@ -1,0 +1,413 @@
+[
+  {
+    "code": "literal",
+    "sources": [
+      "Type theory",
+      "OCL"
+    ],
+    "forward": "Encode at exact domain D in a disjoint sum Known(D) + Unknown + Absent + Withheld + NotApplicable + Invalid. Preserve the domain witness on all tags.",
+    "reverse": "Project the matching branch into Value with the original domain. Reject mismatched payloads and tags.",
+    "residual": "C03 and C31 need a bijection on canonical payloads, including recursive collections. OCL null and invalid alone distinguish too few outcomes.",
+    "challenge": "A withheld amount and an unrecorded amount both translated to null cannot be recovered by status."
+  },
+  {
+    "code": "variable",
+    "sources": [
+      "Type theory",
+      "OCL"
+    ],
+    "forward": "Translate a declared lexical reference into a typed environment projection at the exact binder index. Check binding structure before evaluation.",
+    "reverse": "Recover the declaration from the pinned binder context. Named reconstruction is unique up to capture-free renaming unless the original names are retained.",
+    "residual": "C30 requires the exact parameter frame and finite range. Prove weakening and substitution preserve domain, status and lexical scope.",
+    "challenge": "Bind two variables in nested scopes with equal display text. A flat name map can select the wrong declaration or hide an illegal shadow."
+  },
+  {
+    "code": "feature",
+    "sources": [
+      "KerML",
+      "UML",
+      "OCL"
+    ],
+    "forward": "Resolve the internal reference in the fixed frame. Use the original declaration key to project the root representation after intersecting applicable inherited constraints.",
+    "reverse": "Read the declared occurrence domain and representation back from the root, retaining refinement and collection tags. Distinguish absent scalar and complete empty collection.",
+    "residual": "C41 requires stable feature identity across narrowing. KerML specialisation alone leaves revision resolution, conflicts and incomplete populations open.",
+    "challenge": "A parent list narrowed to at most one entry still yields a list. A scalar decoder changes the meaning of the empty result."
+  },
+  {
+    "code": "eq",
+    "sources": [
+      "Model theory",
+      "Type theory",
+      "SMT-LIB"
+    ],
+    "forward": "On known comparable operands at the same exact domain D interpret the declared equivalence E_D, using solver equality only where it coincides. Lift through C31.",
+    "reverse": "Read the Boolean in the fixed domain or return the strict status. Reflect equality through an injective encoding of equivalence classes.",
+    "residual": "C27 needs congruence for every observable operation. Raw syntax or term equality may be finer than E_D.",
+    "challenge": "Two revisions of one logical record agree as subjects and differ as exact revisions."
+  },
+  {
+    "code": "neq",
+    "sources": [
+      "Type theory",
+      "SMT-LIB"
+    ],
+    "forward": "Derive neq(x,y) as Boolean complement of eq(x,y) on the known branch only. Retain the same domain guards.",
+    "reverse": "Negate the known result to recover the equality judgement. Pass the reduced nonknown status through unchanged.",
+    "residual": "Equivalence to Boolean negation depends on C31 strict lifting and the same E_D. Absence of an equality proof is insufficient.",
+    "challenge": "Unknown compared with a known key gives unknown even when the two serializations differ."
+  },
+  {
+    "code": "lt",
+    "sources": [
+      "Model theory",
+      "QUDT",
+      "SMT-LIB"
+    ],
+    "forward": "Use the exact domain strict order. For quantities compare exact canonical magnitudes after checking kind, basis and dimension under C43.",
+    "reverse": "Interpret the comparison in the source order. Use the retained unit and positive scale to invert canonicalisation before any rounding.",
+    "residual": "Prove order preservation and reflection for each ordered domain. An order on raw unit codes or rounded magnitudes is inadequate.",
+    "challenge": "90 minutes is less than 2 hours even though 90 exceeds 2."
+  },
+  {
+    "code": "le",
+    "sources": [
+      "Model theory",
+      "Type theory",
+      "QUDT"
+    ],
+    "forward": "Define x ≤ y by LT_D(x,y) or E_D(x,y) under the same comparability and C31 guards.",
+    "reverse": "Recover the weak comparison judgement by interpreting the two relations in the declared domain. The result alone cannot recover which disjunct held.",
+    "residual": "Prove order compatibility with equality before replacing this formula with a built-in weak order. An assumed total order requires justification.",
+    "challenge": "On incomparable elements of a partial order, negating the reverse strict order can incorrectly yield true."
+  },
+  {
+    "code": "gt",
+    "sources": [
+      "Model theory",
+      "Type theory",
+      "QUDT"
+    ],
+    "forward": "Rewrite gt(x,y) to lt(y,x), preserving exact domain, status, and unit checks for both operands.",
+    "reverse": "Swap arguments back in the retained comparison term. Reinterpret its tagged result unchanged.",
+    "residual": "The rewrite requires a common order and symmetric compatibility checks. Do not introduce asymmetric rounding.",
+    "challenge": "2 hours exceeds 90 minutes. A comparison of bare magnitudes reverses the answer."
+  },
+  {
+    "code": "ge",
+    "sources": [
+      "Model theory",
+      "Type theory",
+      "QUDT"
+    ],
+    "forward": "Rewrite ge(x,y) to le(y,x) with strict C31 propagation and the same domain equivalence.",
+    "reverse": "Swap the preserved operand positions and recover the source judgement through the weak order interpretation.",
+    "residual": "Retain comparability checks even if underlying numeric values coincide. No totality assumption is needed.",
+    "challenge": "One hour and 60 minutes satisfy both weak comparisons. Replacing ge by reverse lt rejects the boundary."
+  },
+  {
+    "code": "member",
+    "sources": [
+      "Relational algebra",
+      "Type theory",
+      "OCL"
+    ],
+    "forward": "Project complete finite entries to elements, or to keys for maps. Evaluate existence of a matching E_D class, retaining the collection kind.",
+    "reverse": "Read the membership predicate relative to that projection. Retain all keyed entries for a collection-level inverse.",
+    "residual": "No total reconstruction of duplicates or map values from the Boolean. C31 requires independently complete inputs.",
+    "challenge": "For the map A ↦ B, B is a value only. A search over both columns incorrectly reports B present."
+  },
+  {
+    "code": "count",
+    "sources": [
+      "Relational algebra",
+      "Type theory",
+      "SHACL"
+    ],
+    "forward": "On a complete finite population, count tagged occurrences or project onto the selected participant, relation, binding or typed-value identity and count distinct classes. Retain CountUnit.",
+    "reverse": "Interpret the integer as a cardinality of that exact projection. Retain source rows for a population inverse. Never flatten nested entries.",
+    "residual": "Cover all seven CountUnit tags and applicable zero-edge anchors, bound errors and incomplete ranges. SHACL counts value nodes for a path, which can collapse occurrences.",
+    "challenge": "Two bindings to different revisions of the same participant yield two bindings, two participant revisions and one logical participant."
+  },
+  {
+    "code": "add",
+    "sources": [
+      "QUDT",
+      "SI Brochure",
+      "SMT-LIB"
+    ],
+    "forward": "Embed numeric values in exact rationals. For affine dimensions represent a point by sx+o and a difference by sx. Add only admitted pairs, applying output precision and bounds once.",
+    "reverse": "For canonical result z use (z−o)/s for points and z/s for differences in the declared output unit, with the prescribed rounding profile.",
+    "residual": "C43 rejects point plus point for affine dimensions. Quantity vocabulary alone supplies no exact domain or rounding proof.",
+    "challenge": "20 °C plus an interval of 5 K gives 25 °C. Adding two absolute Celsius points must fail."
+  },
+  {
+    "code": "sub",
+    "sources": [
+      "QUDT",
+      "SI Brochure",
+      "SMT-LIB"
+    ],
+    "forward": "Convert operands to a shared exact basis. Point minus point gives a difference, point minus difference gives a point, and difference minus difference gives a difference.",
+    "reverse": "Convert the tagged result through its own inverse unit map, preserving the new kind. Keep the original term for reconstruction.",
+    "residual": "Resolve difference minus point and any profile-specific kind restrictions before extending the admitted domain. Apply bounds after arithmetic.",
+    "challenge": "Subtracting 10 °C from 20 °C gives a 10 K difference. Reapplying an absolute origin corrupts it."
+  },
+  {
+    "code": "mul",
+    "sources": [
+      "QUDT",
+      "Type theory",
+      "SMT-LIB"
+    ],
+    "forward": "Multiply exact magnitudes for permitted linear or difference operands. Add dimension exponents, remove zeros, and require the declared output basis and unit.",
+    "reverse": "Decode to the tagged declared result domain after conversion, rounding and bounds. Preserve the term because the product alone loses factors.",
+    "residual": "C43 requires a closed result signature and disallows affine points. Verify exponent normalization and dimensional compatibility.",
+    "challenge": "Two hours times three hours has dimension time squared. A declared output of hours is invalid."
+  },
+  {
+    "code": "div",
+    "sources": [
+      "QUDT",
+      "Type theory",
+      "SMT-LIB"
+    ],
+    "forward": "Guard nonzero denominator and permitted quantity kinds. Divide exact rational magnitudes, subtract dimension exponents and require the declared result unit and precision.",
+    "reverse": "Invert the result unit conversion and return a typed value or invalid under the source domain policy. Preserve the denominator guard in the term.",
+    "residual": "A solver's total division cannot replace the C31 zero check. Rounding can destroy injectivity and needs explicit bounds.",
+    "challenge": "A zero divisor must yield invalid. A solver term with an unconstrained result at zero can spuriously satisfy a comparison."
+  },
+  {
+    "code": "if",
+    "sources": [
+      "Type theory",
+      "OCL",
+      "SMT-LIB"
+    ],
+    "forward": "Type-check both branches in the same domain. Use a tagged condition eliminator that evaluates only the selected branch for known Booleans and reduces the condition status otherwise.",
+    "reverse": "Read the tagged branch result in its declared domain or the reduced condition status. Retain the original guarded syntax.",
+    "residual": "Separate structural validity of both branches from evaluation. Core C31 excludes equal-branch reduction and eager evaluation.",
+    "challenge": "Unknown condition with two literal 7 branches is unknown. A known true condition must ignore a well-typed division by zero in the unselected branch."
+  },
+  {
+    "code": "exists",
+    "sources": [
+      "Type theory",
+      "OCL",
+      "Relational algebra"
+    ],
+    "forward": "For a certified finite range, evaluate the well-typed predicate at all bindings, reduce strict statuses and take Boolean disjunction on known results, with false at empty.",
+    "reverse": "Interpret the Boolean as existence over that exact range. Recover witnesses only from retained rows passing the predicate.",
+    "residual": "E67FiniteQuantifiers and E67QuantifierPopulation supply conditional fold and range lemmas. Prove the actual frame supplies the full population.",
+    "challenge": "A true predicate on one member with an unresolved second evaluation cannot yield true under the strict core."
+  },
+  {
+    "code": "forall",
+    "sources": [
+      "Type theory",
+      "OCL",
+      "Model theory"
+    ],
+    "forward": "For the complete finite range evaluate all typed predicates. Apply strict status reduction and conjoin known results, with true at empty.",
+    "reverse": "Interpret the judgement over the retained binder domain. Translate failure into a counterexample only with a known complete evaluation and retained witnesses.",
+    "residual": "Vacuity at empty does not establish the required business population or admission. Check C17 independently.",
+    "challenge": "An empty list of submitted approvals satisfies a universal test while an independently required assessor is missing."
+  },
+  {
+    "code": "lookup",
+    "sources": [
+      "Relational algebra",
+      "MOF",
+      "OWL-Time"
+    ],
+    "forward": "Resolve exact references under the fixed historical policy or join logical references on partition, subject, selected baseline and bitemporal view. Require a unique admissible exact target.",
+    "reverse": "Decode a TypedReference with its namespace, kind, logical ID and revision. Retain the original reference mode and parameters to reverse the query.",
+    "residual": "C34, C38 and C44 require the independent visible set, journal watermark and valid-time cut. A missing or unresolved target cannot produce an arbitrary object.",
+    "challenge": "Two records share a logical ID in different partitions. Only one is in scope. Falling back across partitions changes the result."
+  },
+  {
+    "code": "supports",
+    "sources": [
+      "Dunn–Belnap FOUR",
+      "Belnap FOUR",
+      "Stratified Datalog",
+      "Relational algebra"
+    ],
+    "forward": "Resolve the exact proposition and frame. Map each signed ground claim to separate positive and negative relations. After complete stratified closure read both membership bits.",
+    "reverse": "Decode the two bits as one of four completed support values. A separate C31 tag retains unresolved evaluation. Retain signed provenance for any evidence inverse.",
+    "residual": "C40 and C48 require finite grounding, completeness, monotonicity within strata and guarded absence. Four.lean covers the completed algebra only.",
+    "challenge": "A completed search with no support yields known 00. An interrupted search over the same currently visible claims cannot yield known 00."
+  },
+  {
+    "code": "status",
+    "sources": [
+      "Type theory",
+      "OCL"
+    ],
+    "forward": "Project the six-way Value tag into the known ValueStatus enumeration. Preserve the input tag even when it would otherwise reduce to unknown.",
+    "reverse": "Recover the source disposition by the inverse enumeration. Recovering a known payload also requires retaining that payload.",
+    "residual": "C31 makes this an explicit introspection operation. C51 independently governs observable status release.",
+    "challenge": "Introspection of absent returns known absent. Ordinary arithmetic on absent instead reduces the operand to unknown."
+  },
+  {
+    "code": "hasCapability",
+    "sources": [
+      "BACM",
+      "Relational algebra",
+      "Certain answers"
+    ],
+    "forward": "Test the established relation on the typed subject and exact capability under applicable conditions. Return a negative result for absence only under certified closure.",
+    "reverse": "Read the tagged judgement against the same capability revision. Retain supporting links and completeness evidence for independent reconstruction.",
+    "residual": "Capability identity, supporting implementation and authority differ. Pin condition validity and the relation population separately.",
+    "challenge": "An engineer can perform a change without having authority to approve it. A missing record in an incomplete roster proves neither inability nor denial."
+  },
+  {
+    "code": "isApplicable",
+    "sources": [
+      "SBVR",
+      "OCL",
+      "Type theory"
+    ],
+    "forward": "Evaluate the declared typed applicability predicate for the subject, exact contract and context in the pinned frame. Lift according to C31.",
+    "reverse": "Interpret established true or false as the source applicability judgement and preserve unresolved statuses. Retain the contract reference.",
+    "residual": "Prove the predicate is well-founded and the selected contract admissible. Unknown applicability must not support exclusion.",
+    "challenge": "A missing jurisdiction attribute leaves coverage unresolved. Treating unknown as false removes a potentially mandatory control."
+  },
+  {
+    "code": "policyDecision",
+    "sources": [
+      "XACML",
+      "ABAC",
+      "Formal delegation models",
+      "Type theory"
+    ],
+    "forward": "Encode the fixed request and complete C47 policy set. Retain effect and applicability separately. Implement C38 clause modes and then combine policy decisions by deny, indeterminate, permit, otherwise notApplicable.",
+    "reverse": "Decode a known PolicyDecision with exact rule trace and priority. Preserve any richer target status separately. Validate authority and revocation independently of the decision.",
+    "residual": "A custom combiner profile needs proof. XACML effect-tagged indeterminacy differs. E67Policy covers abstract combinations, with selection and issuer validity still separate.",
+    "challenge": "Permit plus indeterminate-permit can yield Permit under XACML deny-overrides while the C38 conservative mode yields indeterminate. An empty policy set never permits."
+  },
+  {
+    "code": "boolNot",
+    "sources": [
+      "Type theory",
+      "SMT-LIB"
+    ],
+    "forward": "Apply two-valued complement to a known Boolean. Use strict C31 status reduction for all other tags.",
+    "reverse": "Complement a known result again to recover the operand. Retain the original unreduced tag for a full inverse.",
+    "residual": "Double negation is involutive on known Booleans. Status normalization can merge absent, notApplicable and unknown.",
+    "challenge": "Negating absent cannot establish true. Replacing a missing operand with false fabricates a decision."
+  },
+  {
+    "code": "boolAnd",
+    "sources": [
+      "Type theory",
+      "SMT-LIB",
+      "OCL"
+    ],
+    "forward": "After complete strict evaluation of operands, fold Boolean conjunction with true as identity. Reduce invalid before withheld before unknown.",
+    "reverse": "Read the known result as conjunction over the retained sequence or restore the reduced status. An inverse on operand lists needs the list.",
+    "residual": "C29 short-circuit semantics require a separately qualified profile. An OCL or solver truth table alone does not encode the strict gate.",
+    "challenge": "False and unknown is unknown in core. Stopping at the known false erases incomplete evaluation."
+  },
+  {
+    "code": "boolOr",
+    "sources": [
+      "Type theory",
+      "SMT-LIB",
+      "OCL"
+    ],
+    "forward": "After complete strict evaluation of operands, fold Boolean disjunction with false as identity. Apply the same C31 status priority.",
+    "reverse": "Read the known result as disjunction over the retained sequence or restore the reduced status. Preserve operands for a term inverse.",
+    "residual": "Do not use a short-circuit profile without proving its declared result law. C51 also constrains external reporting.",
+    "challenge": "True or invalid must propagate invalid in the strict core even though a Boolean-only implementation may stop at true."
+  },
+  {
+    "code": "supportNot",
+    "sources": [
+      "Dunn–Belnap FOUR",
+      "Belnap FOUR"
+    ],
+    "forward": "Map completed Support to the FOUR value T, F, N or B and use truth negation, interchanging T and F while fixing N and B.",
+    "reverse": "Encode the result as its two polarity bits. Four.complement, leftInv and rightInv establish the correspondence.",
+    "residual": "The proof is for known LogicalSupport. Nonknown statuses require independent C31 lifting.",
+    "challenge": "Negating a conflict yields conflict. A classical Boolean complement after projecting the positive bit loses the negative bit."
+  },
+  {
+    "code": "supportAnd",
+    "sources": [
+      "Dunn–Belnap FOUR",
+      "Belnap FOUR"
+    ],
+    "forward": "Decode each known support to FOUR and fold truth meet with T as the identity.",
+    "reverse": "Encode the result as all positive and any negative. Four.conjunction and allValues establish the finite fold including empty.",
+    "residual": "Use truth order for evaluation and information order for evidence accumulation. Strict status gating remains external.",
+    "challenge": "N meet B yields F. Joining those same inputs in information order produces B."
+  },
+  {
+    "code": "supportOr",
+    "sources": [
+      "Dunn–Belnap FOUR",
+      "Belnap FOUR"
+    ],
+    "forward": "Decode each known support to FOUR and fold truth join with F as the identity.",
+    "reverse": "Encode the result as any positive and all negative. Four.disjunction and anyValue cover all finite lists.",
+    "residual": "Truth join and knowledge join differ. Operand status, domain, provenance and expression validation remain separate.",
+    "challenge": "N truth-joined with B yields T. Knowledge accumulation of those inputs yields B."
+  },
+  {
+    "code": "supportExists",
+    "sources": [
+      "Dunn–Belnap FOUR",
+      "Type theory"
+    ],
+    "forward": "Bind the support predicate over every member of the certified finite range. Reduce strict statuses. On all-known results take truth join with F at empty.",
+    "reverse": "Encode the result as any positive and every negative over the retained range. Recover existential support, preserving its negative component.",
+    "residual": "Four.anyValue and E67FiniteQuantifiers.emptySupportExists handle the fold and empty case. Bind actual contexts, multiplicity and range completeness separately.",
+    "challenge": "An empty certified range yields known F. An unverified empty submission cannot establish F."
+  },
+  {
+    "code": "supportForall",
+    "sources": [
+      "Dunn–Belnap FOUR",
+      "Type theory"
+    ],
+    "forward": "Bind the support predicate over every member of the certified finite range. Reduce strict statuses. On all-known results take truth meet with T at empty.",
+    "reverse": "Encode the result as every positive and any negative over the retained range. Preserve the declaration of the quantified variable.",
+    "residual": "Four.allValues and E67FiniteQuantifiers.emptySupportForall do not establish business non-vacuity or accuracy of range extraction.",
+    "challenge": "A complete empty range yields T. An omitted required member can turn a genuine F into that vacuous T if range checks are skipped."
+  },
+  {
+    "code": "qualifies",
+    "sources": [
+      "Dunn–Belnap FOUR",
+      "Belnap FOUR",
+      "Type theory"
+    ],
+    "forward": "For completed value x use D(x) and not D(neg x), where D designates T and B and the outer operations are classical.",
+    "reverse": "Recover the Boolean test positive and not negative by Four.admission. To recover the support value retain the argument.",
+    "residual": "The derived predicate is nonmonotone in knowledge order. C48 requires stratification. Evidence sufficiency and authorisation remain independent gates.",
+    "challenge": "Four.conflictWitness distinguishes B from T although both are designated. Four.unsafeRecursion shows adding contrary evidence revokes qualification."
+  },
+  {
+    "code": "liftKnown",
+    "sources": [
+      "Dunn–Belnap FOUR",
+      "Type theory"
+    ],
+    "forward": "Embed established true as T and established false as F, reserving N and B for other evidence states. Guard the known tag explicitly.",
+    "reverse": "Decode T to true and F to false only on this two-element image. Reject N and B as outside the inverse domain.",
+    "residual": "Show the guarded embedding commutes with Boolean connectives at all known types. It is not surjective onto FOUR.",
+    "challenge": "Unresolved evaluation cannot be mapped to N. Neither N nor B determines a single established Boolean."
+  },
+  {
+    "code": "makeProposition",
+    "sources": [
+      "Type theory",
+      "Relational algebra",
+      "N-ary relations on the Semantic Web"
+    ],
+    "forward": "Construct a typed tuple of exact predicate, ordered known arguments and canonical qualifier bindings. Use a node and indexed argument rows for interchange without asserting the predicate.",
+    "reverse": "Read the exact signature, reconstruct argument order by position, and decode qualifier keys and values under the pinned equality profile. Validate arity and domains.",
+    "residual": "C30 requires independent well-typed construction. Verify canonicalisation, qualifier uniqueness and nonassertion under the chosen target semantics.",
+    "challenge": "Reversing payer and payee must change a payment proposition. Directly emitting a payment fact while constructing the key would assert an unestablished transaction."
+  }
+]

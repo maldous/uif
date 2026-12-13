@@ -1,0 +1,614 @@
+[
+  {
+    "id": "C01",
+    "sources": [
+      "MOF",
+      "UML",
+      "Relational algebra"
+    ],
+    "forward": "Represent declarations by scoped keys, imports by revision-labelled edges and aliases by a partial function.",
+    "reverse": "Resolve a unique alias at its scope then recover its pinned declaration.",
+    "residual": "Prove import acyclicity independently of recursive type feasibility.",
+    "challenge": "Two imported packages expose the same alias to one client."
+  },
+  {
+    "id": "C02",
+    "sources": [
+      "RDFC-1.0",
+      "PROV-DM",
+      "Type theory"
+    ],
+    "forward": "Bind external seed and primitive interpretation as parameters. Canonicalise the selected payload graph excluding detached decisions.",
+    "reverse": "Read exact pins from the retained manifest and replay the selection under the same seed.",
+    "residual": "A digest has no general inverse. Prove graph-to-payload injectivity and dependency acyclicity.",
+    "challenge": "Make the root a member of its own selection."
+  },
+  {
+    "id": "C03",
+    "sources": [
+      "Type theory",
+      "SHACL",
+      "MOF"
+    ],
+    "forward": "Encode Value D as Known(D) plus disjoint nonknown statuses, with a finite feature-key map.",
+    "reverse": "Pattern-match on tag and exact domain. Recover payload only on Known.",
+    "residual": "Check duplicate keys before map construction and distinguish omission from unknown.",
+    "challenge": "A default value silently replaces an explicit unknown."
+  },
+  {
+    "id": "C04",
+    "sources": [
+      "UML",
+      "OCL",
+      "Relational algebra"
+    ],
+    "forward": "Store each reference as a typed edge carrying its resolution, scope, interval and ownership mode.",
+    "reverse": "Transpose active edges for inverse navigation, retaining forward edge keys.",
+    "residual": "Prove single ownership across the full union and exact temporal resolution.",
+    "challenge": "A child has two owners reached through different field alternatives."
+  },
+  {
+    "id": "C05",
+    "sources": [
+      "Relational algebra",
+      "Constraint systems",
+      "OWL-Time"
+    ],
+    "forward": "Left join every eligible anchor to active edges. Count distinct declared units per group on each endpoint segment.",
+    "reverse": "Recover bound violations and witnesses from anchor, group, segment and retained edge relation.",
+    "residual": "Counts alone discard targets. Prove endpoint partition completeness and inheritance preservation.",
+    "challenge": "A required participant has no edges and vanishes from an inner join."
+  },
+  {
+    "id": "C06",
+    "sources": [
+      "W3C N-ary Relations",
+      "ISO/IEC 24707 Common Logic",
+      "SHACL"
+    ],
+    "forward": "Retain exact tuple t and bindings (id,t,role,optional role-local position,participant). Keep predicate applications separate.",
+    "reverse": "Group by exact tuple and role, retain occurrence identity and multiplicity, sort only ordered positions. Reconstruct typed arguments separately.",
+    "residual": "Requires explicit occurrence identity, closure, nullability and role typing. Unary propositions need separate interpretation.",
+    "challenge": "Swapping two employees between departments preserves both participant sets."
+  },
+  {
+    "id": "C07",
+    "sources": [
+      "SCXML state machines",
+      "Labelled transition systems",
+      "OWL-Time"
+    ],
+    "forward": "EffectiveState(subject,machine,dimension,context,view,baseline,segment) is single valued. Require an observed instant on an observed snapshot.",
+    "reverse": "Recover each snapshot by projecting the function graph plus observation time.",
+    "residual": "Prove key coverage and unique state. Product dimensions must remain independent.",
+    "challenge": "Deployment completed while health is degraded."
+  },
+  {
+    "id": "C08",
+    "sources": [
+      "Stratified Datalog",
+      "XACML",
+      "Formal delegation models"
+    ],
+    "forward": "Ground typed rules over finite ranges. Intersect qualified policy permission with valid grant paths.",
+    "reverse": "Read derivation traces, selected rules and grant witnesses at the pinned frame.",
+    "residual": "Check applicability uncertainty, deny combination, revocation and complete negative premises.",
+    "challenge": "A missing deny rule is treated as known inapplicable."
+  },
+  {
+    "id": "C09",
+    "sources": [
+      "SACM",
+      "PROV-O",
+      "ISO 19011"
+    ],
+    "forward": "Associate claim, exact criterion, applicable evidence, assessment and independent assessor as a typed graph.",
+    "reverse": "Reconstruct pass only for a matching competent and conflict-free assessment with verified current evidence.",
+    "residual": "Show the full evidence and assessor populations are known. Keep exception and closure separate.",
+    "challenge": "A closed task cites expired evidence assessed by its author."
+  },
+  {
+    "id": "C10",
+    "sources": [
+      "TLA+",
+      "Concurrency theories",
+      "PROV-DM"
+    ],
+    "forward": "Use an atomic transition over selected revisions, predicate reads, attempts, receipts and separate external effects.",
+    "reverse": "Project each labelled step to request key, attempt ordinal, prestate, poststate and linked outcome.",
+    "residual": "Prove serialisability, finite retries, reconciliation and receipt uniqueness under interference.",
+    "challenge": "An inserted matching row changes a read count before commit."
+  },
+  {
+    "id": "C11",
+    "sources": [
+      "Constraint systems",
+      "OWL-Time",
+      "TLA+"
+    ],
+    "forward": "For each active segment impose count ≤ 1 for exclusive grants or sum of compatible positive quantities ≤ capacity, with monotone fences.",
+    "reverse": "Recover per-holder grants from annotated interval rows, never from the sum alone.",
+    "residual": "Check every affected boundary, release state and authority at exercise time.",
+    "challenge": "Two staffing allocations each consume 60% over one shared hour."
+  },
+  {
+    "id": "C12",
+    "sources": [
+      "PROV-DM",
+      "ISO/IEC/IEEE 15288",
+      "Constraint systems"
+    ],
+    "forward": "Compute the least dependency closure of a pinned entrypoint, relating each artifact and capability to its criterion.",
+    "reverse": "Replay the dependency graph and read independent preservation evidence per criterion.",
+    "residual": "Prove completeness of tooling and configuration inputs, isolation and retention.",
+    "challenge": "Two builds have identical source pins but different unlisted tool versions."
+  },
+  {
+    "id": "C13",
+    "sources": [
+      "TLA+",
+      "Formal delegation models",
+      "SACM"
+    ],
+    "forward": "Split initial, evolution and recovery transitions. Index trust premises only by the seed or an earlier admitted state.",
+    "reverse": "Follow predecessor and grant edges to the initial bounded trust anchor.",
+    "residual": "Prove well-founded authorisation and independent review on every evolution path.",
+    "challenge": "A candidate changes the profile used to admit itself."
+  },
+  {
+    "id": "C14",
+    "sources": [
+      "Bidirectional lenses",
+      "QVT",
+      "Model theory"
+    ],
+    "forward": "Define a profile-specific map f and partial inverse g, with stable scoped identities and explicit loss predicates.",
+    "reverse": "Require g(f(x)) ≈ x on the admitted source and f(g(y)) ≈ y on the represented image.",
+    "residual": "Qualify observable equivalence, migration scope and re-assessment of losses.",
+    "challenge": "Two source revisions collapse to the same external workflow state."
+  },
+  {
+    "id": "C15",
+    "sources": [
+      "OWL-Time",
+      "Event calculus",
+      "Dunn–Belnap FOUR"
+    ],
+    "forward": "Keep separate event clocks and validity [a,b), indexed by observation and recording view. Attach polarity pairs.",
+    "reverse": "Select by a ≤ t < b and reconstruct observed, valid and recorded history from retained clocks.",
+    "residual": "Prove precision, conflict preservation and retroactive segment coverage.",
+    "challenge": "A correction recorded tomorrow changes yesterday’s current interpretation."
+  },
+  {
+    "id": "C16",
+    "sources": [
+      "MOF",
+      "DOL",
+      "Institution theory"
+    ],
+    "forward": "Factor signatures by owner and express domain additions through explicit inclusions into extensions.",
+    "reverse": "Take the reduct to each package signature.",
+    "residual": "Prove conservative expansion and minimality separately. Package separation is insufficient.",
+    "challenge": "A provider-specific axiom rules out an otherwise valid core model."
+  },
+  {
+    "id": "C17",
+    "sources": [
+      "SACM",
+      "Model theory",
+      "Relational algebra"
+    ],
+    "forward": "Join trusted obligations to mandatory decompositions. Require nonempty passing population, SAT(H∧D) and H∧D ⊨ claim.",
+    "reverse": "Recover omitted rows by anti-join and reconstruct each warrant from exact assumptions and decomposition.",
+    "residual": "Check independent selection, exclusions, authority and acyclic dependencies.",
+    "challenge": "Contradictory premises entail a false claim vacuously."
+  },
+  {
+    "id": "C18",
+    "sources": [
+      "Dunn–Belnap FOUR",
+      "Type theory",
+      "Event calculus"
+    ],
+    "forward": "Encode x=(p,n), y=(q,m). Negate by swap. Conjoin as (p∧q,n∨m). Keep completion status separate.",
+    "reverse": "Project each bit and status independently. Qualify only completed (1,0) against effective assessments.",
+    "residual": "Four.admission covers completed values. Prove status, key, valid segment and replacement independently.",
+    "challenge": "Completed (0,0) and incomplete evaluation both look empty if status disappears."
+  },
+  {
+    "id": "C19",
+    "sources": [
+      "SCXML state machines",
+      "DMN",
+      "Constraint systems"
+    ],
+    "forward": "Model each template by an enum, initial member, subject domain and ordered classification clauses.",
+    "reverse": "Invert the member-code bijection and retain predicate evidence for the selected branch.",
+    "residual": "Check totality, disjoint conflict handling and unknown inputs separately from reachability.",
+    "challenge": "An absent failure flag is interpreted as success."
+  },
+  {
+    "id": "C20",
+    "sources": [
+      "Relational algebra",
+      "OCL",
+      "TLA+"
+    ],
+    "forward": "Resolve all applicable fixed and dynamic references in the candidate state and require no dangling active target.",
+    "reverse": "Recover effective edges by field and historical edges by exact revision. Union before counting.",
+    "residual": "Preserve historical resolvability through authorised atomic retirement.",
+    "challenge": "Removing one target strands an active nested reference."
+  },
+  {
+    "id": "C21",
+    "sources": [
+      "OntoClean",
+      "OntoUML",
+      "Model theory"
+    ],
+    "forward": "Declared ancestry implies extension inclusion at every admissible world. Retain the declared edges and identity, unity, dependence and rigidity conditions independently.",
+    "reverse": "Recover declared ancestry from retained declarations, distinguishing equal extensions from identical names.",
+    "residual": "Prove nonempty concrete witnesses, acyclic inheritance and consistent inherited identity.",
+    "challenge": "A rigid nonempty kind specialises a contingent role."
+  },
+  {
+    "id": "C22",
+    "sources": [
+      "Relational algebra",
+      "SACM",
+      "SHACL"
+    ],
+    "forward": "Compute expected requirement and control keys from trusted selectors before left joining claims, criteria and coverage.",
+    "reverse": "Recover missing, excluded and duplicate obligations by key and multiplicity.",
+    "residual": "Prove independent control population and specification pins rather than only parent identity.",
+    "challenge": "Drop a failing control from both the submitted population and evidence."
+  },
+  {
+    "id": "C23",
+    "sources": [
+      "Type theory",
+      "Relational algebra",
+      "SCXML state machines"
+    ],
+    "forward": "Use a tagged dependent product of template, compatible anchor, requisite qualifiers, context, baseline, view and interval.",
+    "reverse": "Invert the tag and recover the entire qualified subject key.",
+    "residual": "Check key injectivity for allocation domains and evaluated subjects.",
+    "challenge": "Two controls share a definition but concern distinct evaluated systems."
+  },
+  {
+    "id": "C24",
+    "sources": [
+      "Event calculus",
+      "Temporal logic",
+      "PROV-CONSTRAINTS"
+    ],
+    "forward": "Define suppression as existence of an authorised visible same-key successor whose effective boundary has passed.",
+    "reverse": "Reconstruct older views from immutable edges with earlier visibility cutoffs.",
+    "residual": "No dependence on successor remaining current. Establish strict time order and reject uncertain replacements.",
+    "challenge": "A failed replacement expires and an old pass reappears."
+  },
+  {
+    "id": "C25",
+    "sources": [
+      "Model theory",
+      "SMT-LIB",
+      "SACM"
+    ],
+    "forward": "Bind theory T, premises P and conclusion Q to one context. Check SAT(T∧P) and UNSAT(T∧P∧¬Q).",
+    "reverse": "Recover a feasible premise witness and independently check the counterexample exclusion certificate.",
+    "residual": "Prove translation fidelity and distinguish bounded, empirical and unrestricted warrants.",
+    "challenge": "The premise witness and entailment test use different domain bounds."
+  },
+  {
+    "id": "C26",
+    "sources": [
+      "PROV-DM",
+      "Relational algebra",
+      "Type theory"
+    ],
+    "forward": "Separate exact byte vectors, contextual evidence events and structural propositions. Canonically sort only symmetric endpoint pairs.",
+    "reverse": "Recover bytes from retained content and event identities from qualified occurrence keys.",
+    "residual": "A hash is non-invertible. Preserve orientation for access and multiplicity for observations.",
+    "challenge": "Two observations share a file but occurred in different audit contexts."
+  },
+  {
+    "id": "C27",
+    "sources": [
+      "Type theory",
+      "Bidirectional lenses",
+      "Model theory"
+    ],
+    "forward": "Define equality by sort, using exact scalars, finite sequences, finite sets, key functions and bag multiplicities.",
+    "reverse": "Require both round trips modulo declared typed, temporal and authority-sensitive observations.",
+    "residual": "Prove arithmetic precision, textual equality and collection identity for each mapping.",
+    "challenge": "A two-copy bag and a singleton become the same set."
+  },
+  {
+    "id": "C28",
+    "sources": [
+      "Type theory",
+      "MOF",
+      "SHACL"
+    ],
+    "forward": "Represent composite values as finite inductive trees with typed paths and reference leaves interpreted in the enclosing frame.",
+    "reverse": "Fold constructors back into tagged records, preserving occurrences and field statuses.",
+    "residual": "Prove traversal coverage across every variant and separate ownership from nesting.",
+    "challenge": "A reference buried in a collection points to a retired revision."
+  },
+  {
+    "id": "C29",
+    "sources": [
+      "Type theory",
+      "OCL",
+      "Formal verification"
+    ],
+    "forward": "Use a sort-indexed expression tree with explicit arities and total status-bearing denotation for each operator.",
+    "reverse": "Rebuild well-typed syntax from constructor tags and operand signatures, preserving evaluation order where relevant.",
+    "residual": "Need an exhaustive denotation correspondence including invalid, incomplete and empty inputs.",
+    "challenge": "False combined with unknown short-circuits under a non-strict Boolean semantics."
+  },
+  {
+    "id": "C30",
+    "sources": [
+      "Stratified Datalog",
+      "Type theory",
+      "Relational algebra"
+    ],
+    "forward": "Close each expression over a pinned frame and a finite variable assignment. Ground heads only over declared terms.",
+    "reverse": "Recover lexical references and assignments from explicit binder and domain records.",
+    "residual": "Check free-variable exclusion, domain closure and absence evidence at each stratum.",
+    "challenge": "The same rule reads an implicit current time on replay."
+  },
+  {
+    "id": "C31",
+    "sources": [
+      "Type theory",
+      "Dunn–Belnap FOUR",
+      "Constraint systems"
+    ],
+    "forward": "Represent reference targets by a disjoint sum of typed record and nonempty kind-set selectors. Give each operator a total tagged codomain.",
+    "reverse": "Invert result tags under the exact signature and retain original inputs for many-to-one operators.",
+    "residual": "Check each status precedence and distinguish known indeterminate policy from unknown value.",
+    "challenge": "Returning a bare identifier from lookup loses its record kind."
+  },
+  {
+    "id": "C32",
+    "sources": [
+      "UML",
+      "OCL",
+      "Constraint systems"
+    ],
+    "forward": "Intersect applicable inherited predicates and bounds [max lower,min upper] grouped by origin under C41.",
+    "reverse": "Recover each contributing refinement from retained declaration identities, not the intersection alone.",
+    "residual": "Reconcile C32 wording about same identity with C41 distinct refinement identifiers. Prove feasibility.",
+    "challenge": "Two parents constrain one root feature to disjoint sets."
+  },
+  {
+    "id": "C33",
+    "sources": [
+      "Relational algebra",
+      "TLA+",
+      "PROV-DM"
+    ],
+    "forward": "Represent selection as partial map S. Compute changed keys by S(k) ≠ S′(k), retaining old and new revisions.",
+    "reverse": "Rebuild S′ by applying exact removals and additions to S. Reverse using retained predecessors.",
+    "residual": "Prove expected revision checks, exact receipt sets, replay and nonempty change.",
+    "challenge": "A retirement-only commit yields no new revisions but changes selection."
+  },
+  {
+    "id": "C34",
+    "sources": [
+      "Relational algebra",
+      "RDF",
+      "PROV-DM"
+    ],
+    "forward": "Use a functional relation keyed by baseline, partition, namespace, kind and logical ID, with exact revision payload pins.",
+    "reverse": "Resolve only a unique row at the declared time cut and return complete revision identity.",
+    "residual": "Prove complete manifest selection and immutable history without recursive digest dependence.",
+    "challenge": "Identical local names occur in two partitions with different active revisions."
+  },
+  {
+    "id": "C35",
+    "sources": [
+      "Type theory",
+      "QUDT",
+      "SI Brochure"
+    ],
+    "forward": "Interpret metadata over integers and reduced rationals first. Encode canonical points as sx+b and differences as sx with s>0.",
+    "reverse": "Before rounding, invert by (y−b)/s for points and y/s for differences.",
+    "residual": "Require independent interpretation of epoch, scale and precision. Rounding may break injectivity.",
+    "challenge": "A precision unit recursively refers to the precision it is defining."
+  },
+  {
+    "id": "C36",
+    "sources": [
+      "Type theory",
+      "SACM",
+      "PROV-CONSTRAINTS"
+    ],
+    "forward": "Fold typed values into path-labelled reference occurrences. Derive a separate actual-premise DAG ranked by proof height.",
+    "reverse": "Recover a dependency explanation by following purpose-labelled edges to trusted leaves.",
+    "residual": "Prove all actual premises were extracted. Descriptive references may form cycles independently.",
+    "challenge": "Two assessments cite each other as sole justification."
+  },
+  {
+    "id": "C37",
+    "sources": [
+      "SACM",
+      "Relational algebra",
+      "Model theory"
+    ],
+    "forward": "Index coverage by full subject key and require one row per expected key with matching proof context and conclusion.",
+    "reverse": "Join each warrant back to the exact criterion, subject and trusted verifier scope.",
+    "residual": "A universal warrant requires demonstrated domain coverage and feasible premises.",
+    "challenge": "A certificate for system A is reused for B under the same control."
+  },
+  {
+    "id": "C38",
+    "sources": [
+      "Formal delegation models",
+      "XACML",
+      "Event calculus"
+    ],
+    "forward": "Restrict grant ancestry to the bitemporal view, propagate effective ancestor revocation and fold eligible decisions by the declared mode.",
+    "reverse": "Retain rule and ancestor witnesses. Recover decisions per frame, since the aggregate is not invertible.",
+    "residual": "Business.lean checks the applicable allPermit fragment. Compulsory membership, priority, historical view and grant correspondence are separate.",
+    "challenge": "One permit plus one inapplicable result separates applicable from compulsory unanimity."
+  },
+  {
+    "id": "C39",
+    "sources": [
+      "Certain answers",
+      "Dunn–Belnap FOUR",
+      "DMN"
+    ],
+    "forward": "Contradiction returns uncertainty. Enumerate all completions, counting incompatible assignments as uncertain. Return a unique outcome if all agree. Otherwise return uncertainty.",
+    "reverse": "Retain completions or separating assignments plus contradictory flags. A final label alone loses them.",
+    "residual": "The treatment of incompatible completions needs explicit endorsement. Verify completeness and predicate interpretation independently.",
+    "challenge": "An unknown high-priority failure changes a lower-priority pass."
+  },
+  {
+    "id": "C40",
+    "sources": [
+      "Stratified Datalog",
+      "Dunn–Belnap FOUR",
+      "Model theory"
+    ],
+    "forward": "For each stratum iterate S ↦ S ∪ T(S) on two support bits per finite ground atom with lower strata fixed.",
+    "reverse": "Read each signed atom from the least fixed point and recover derivations via retained rule witnesses.",
+    "residual": "Bound strict bit additions by 2N. Fairness, grounding adequacy and budget treatment require separate arguments.",
+    "challenge": "A negative support bit is mistaken for absence of positive support."
+  },
+  {
+    "id": "C41",
+    "sources": [
+      "UML",
+      "MOF",
+      "Constraint systems"
+    ],
+    "forward": "Assign each refinement its own key and a common immutable root. Intersect constraints without changing root representation.",
+    "reverse": "Rebuild declared refinement ancestry from exact origin and parent links.",
+    "residual": "Prove a unique reachable root, representation preservation and feasible applicable bounds.",
+    "challenge": "A list narrowed to one item becomes a scalar by mistake."
+  },
+  {
+    "id": "C42",
+    "sources": [
+      "Relational algebra",
+      "TLA+",
+      "PROV-DM"
+    ],
+    "forward": "Index requests by scoped operation key and input fingerprint. Derive redundant logicalId from the structured write subject.",
+    "reverse": "Restore logicalId by projection only after validating equality. Reconstruct replay from the prior receipt.",
+    "residual": "Show redundant storage removable on valid records while retaining rejection of inconsistent external inputs.",
+    "challenge": "Repeated request creates a new attempt before checking the prior result."
+  },
+  {
+    "id": "C43",
+    "sources": [
+      "QUDT",
+      "SI Brochure",
+      "Type theory"
+    ],
+    "forward": "Use finite integer exponent vectors for dimensions and separate affine point spaces from differences. Products add dimension vectors.",
+    "reverse": "For equal bases and before rounding use the inverse scale and, only for points, remove offset.",
+    "residual": "Prove the partial operation table, canonical bases, declared product sorts and post-conversion bounds.",
+    "challenge": "A one-degree Celsius interval is incorrectly assigned the Celsius point offset."
+  },
+  {
+    "id": "C44",
+    "sources": [
+      "Temporal logic",
+      "Relational algebra",
+      "PROV-DM"
+    ],
+    "forward": "Select records with journal J, sequence ≤ watermark and recordedAt ≤ knownAt, intersecting independently established eligibility.",
+    "reverse": "Replay this selection from an immutable journal and compare exact revision keys to the manifest.",
+    "residual": "Need an independent completeness proof and an explicit relation between different journals.",
+    "challenge": "Two records tie on timestamp but only the first lies below the watermark."
+  },
+  {
+    "id": "C45",
+    "sources": [
+      "Relational algebra",
+      "SACM",
+      "SHACL"
+    ],
+    "forward": "Compute expected claim and control instances from independent required subjects. Compare exact bags with multiplicity one. expectedControls is navigation only. Join exclusions on exact instance and criterion keys.",
+    "reverse": "Reconstruct responsibility by claim, specification, origin, evaluated subject and segment.",
+    "residual": "Prove both exact coverage and independently justified exclusions. Sets can hide duplicates.",
+    "challenge": "One definition-level exclusion suppresses another subject’s mandatory assessment."
+  },
+  {
+    "id": "C46",
+    "sources": [
+      "Type theory",
+      "PROV-CONSTRAINTS",
+      "SACM"
+    ],
+    "forward": "Encode paths as typed lists of field, index, map key, set identity or bag occurrence. Generate premise edges from justification rules.",
+    "reverse": "Follow each path in its pinned record and compare independently derived edges to submitted edges.",
+    "residual": "Check bag multiplicities, terminal metadata and independently grounded DAG leaves.",
+    "challenge": "Two equal bag items collapse into one occurrence and undercount references."
+  },
+  {
+    "id": "C47",
+    "sources": [
+      "XACML",
+      "ABAC",
+      "Relational algebra"
+    ],
+    "forward": "Compute all selected policy decisions first. Fold any deny before indeterminate before any permit, otherwise notApplicable.",
+    "reverse": "Retain all policies and per-policy clause traces to explain the fold at the trusted frame.",
+    "residual": "Prove population completeness, translate indeterminate variants and check independent competent grants.",
+    "challenge": "An omitted denying policy converts a denial into permission."
+  },
+  {
+    "id": "C48",
+    "sources": [
+      "Stratified Datalog",
+      "Dunn–Belnap FOUR",
+      "Formal verification"
+    ],
+    "forward": "Annotate dependency edges by monotonicity. Require strictly lower strata for absence and nonmonotone inputs, and completeness for absence.",
+    "reverse": "Recover admissible recursive components and identify forbidden edges from the labelled graph.",
+    "residual": "Prove operator monotonicity for the entire expression, including explicit negative support.",
+    "challenge": "Adding negative support changes qualifies(1,0) from true to false at (1,1)."
+  },
+  {
+    "id": "C49",
+    "sources": [
+      "W3C Data Integrity",
+      "FIPS 186-5",
+      "PROV-DM"
+    ],
+    "forward": "Bind a purpose-tagged statement to exact subject, digest, key and time. Record the observed verification as a separate activity.",
+    "reverse": "Recover the original statement and verification parameters from retained artifacts, never from a valid flag.",
+    "residual": "Check procedure trust, temporal validity and authority independently. Digest equality is conditional evidence.",
+    "challenge": "A valid signature for a different statement purpose is presented as approval."
+  },
+  {
+    "id": "C50",
+    "sources": [
+      "Event calculus",
+      "Relational algebra",
+      "PROV-CONSTRAINTS"
+    ],
+    "forward": "Select all eligible determinations at the trusted cut. Suppress a predecessor only by visible, strictly later authorised same-key supersession from its explicit effective boundary, even past successor expiry.",
+    "reverse": "Replay the earlier effective set using the original immutable selection and visible replacement edges.",
+    "residual": "Prove population independently, retain exact subject and procedure keys and block conflicts.",
+    "challenge": "An expired newer determination resurrects an earlier verification."
+  },
+  {
+    "id": "C51",
+    "sources": [
+      "Hyperproperties",
+      "ABAC",
+      "Bidirectional lenses"
+    ],
+    "forward": "Fix observer and trusted release frame. Require equality of permitted inputs and authorised release values to imply equality of public outputs.",
+    "reverse": "Factor observations through the authorised equivalence classes. Inverting to hidden states is neither required nor intended.",
+    "residual": "Prove every facet, including errors, output shape and derived results, respects the same observation relation.",
+    "challenge": "Two worlds with identical public facts expose different counts through hidden members."
+  }
+]

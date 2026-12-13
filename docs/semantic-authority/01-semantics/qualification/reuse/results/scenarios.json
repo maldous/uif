@@ -1,0 +1,1386 @@
+[
+  {
+    "id": "SC-01",
+    "process": "Organisational establishment and restructuring",
+    "condition": "A company formed at year 0 keeps its identity across a unit split at year 3. Exactly the required unit assignments must be active using half-open years.",
+    "standards": [
+      "W3C ORG",
+      "ISO 37000",
+      "OWL-Time"
+    ],
+    "contracts": [
+      "C01",
+      "C15",
+      "C34",
+      "C38"
+    ],
+    "ndr": [
+      "NDR-001",
+      "NDR-002",
+      "NDR-003",
+      "NDR-008",
+      "NDR-111"
+    ],
+    "cases": [
+      {
+        "input": {
+          "year": 3,
+          "org": "CoA",
+          "units": [
+            [
+              "Ops",
+              0,
+              3
+            ],
+            [
+              "Run",
+              3,
+              8
+            ],
+            [
+              "Support",
+              3,
+              8
+            ]
+          ]
+        },
+        "expected": true,
+        "observed": true
+      },
+      {
+        "input": {
+          "year": 2,
+          "org": "CoA",
+          "units": [
+            [
+              "Ops",
+              0,
+              3
+            ],
+            [
+              "Run",
+              3,
+              8
+            ],
+            [
+              "Support",
+              3,
+              8
+            ]
+          ]
+        },
+        "expected": true,
+        "observed": true
+      },
+      {
+        "input": {
+          "year": 3,
+          "org": "Run",
+          "units": [
+            [
+              "Ops",
+              0,
+              3
+            ],
+            [
+              "Run",
+              3,
+              8
+            ],
+            [
+              "Support",
+              3,
+              8
+            ]
+          ]
+        },
+        "expected": false,
+        "observed": false
+      },
+      {
+        "input": {
+          "year": 3,
+          "org": "CoA",
+          "units": [
+            [
+              "Ops",
+              0,
+              4
+            ],
+            [
+              "Run",
+              3,
+              8
+            ],
+            [
+              "Support",
+              3,
+              8
+            ]
+          ]
+        },
+        "expected": false,
+        "observed": false
+      }
+    ],
+    "limitation": "A legal merger or succession of obligations needs separate rules.",
+    "status": "Example checks passed. Standards and requirement links are provisional."
+  },
+  {
+    "id": "SC-02",
+    "process": "Governance and delegated authority",
+    "condition": "An invoice delegate can approve only for the inherited cost centre, within the delegated limit and before visible ancestor withdrawal.",
+    "standards": [
+      "PROV-DM",
+      "Formal delegation models",
+      "ABAC",
+      "ISO/IEC 38500"
+    ],
+    "contracts": [
+      "C08",
+      "C38",
+      "C47"
+    ],
+    "ndr": [
+      "NDR-039",
+      "NDR-043",
+      "NDR-054",
+      "NDR-103"
+    ],
+    "cases": [
+      {
+        "input": {
+          "amount": 500,
+          "centre": "CC7",
+          "day": 6,
+          "known": 6,
+          "withdrawn": 5,
+          "recorded": 7
+        },
+        "expected": true,
+        "observed": true
+      },
+      {
+        "input": {
+          "amount": 500,
+          "centre": "CC7",
+          "day": 6,
+          "known": 7,
+          "withdrawn": 5,
+          "recorded": 7
+        },
+        "expected": false,
+        "observed": false
+      },
+      {
+        "input": {
+          "amount": 501,
+          "centre": "CC7",
+          "day": 6,
+          "known": 6,
+          "withdrawn": 5,
+          "recorded": 7
+        },
+        "expected": false,
+        "observed": false
+      },
+      {
+        "input": {
+          "amount": 500,
+          "centre": "CC8",
+          "day": 6,
+          "known": 6,
+          "withdrawn": 5,
+          "recorded": 7
+        },
+        "expected": false,
+        "observed": false
+      }
+    ],
+    "limitation": "Single known chain and permitting policy. Omitted or circular issuance, rule conflicts and incomplete histories remain open.",
+    "status": "Example checks passed. Standards and requirement links are provisional."
+  },
+  {
+    "id": "SC-03",
+    "process": "Business objectives and requirements",
+    "condition": "A selected objective requires a response within ten minutes for a nonempty population of observed requests.",
+    "standards": [
+      "BMM",
+      "SBVR",
+      "ISO/IEC/IEEE 29148"
+    ],
+    "contracts": [
+      "C09",
+      "C17",
+      "C22"
+    ],
+    "ndr": [
+      "NDR-032",
+      "NDR-035",
+      "NDR-051",
+      "NDR-099"
+    ],
+    "cases": [
+      {
+        "input": {
+          "minutes": [
+            7,
+            10
+          ]
+        },
+        "expected": "met",
+        "observed": "met"
+      },
+      {
+        "input": {
+          "minutes": [
+            7,
+            11
+          ]
+        },
+        "expected": "missed",
+        "observed": "missed"
+      },
+      {
+        "input": {
+          "minutes": []
+        },
+        "expected": "unknown",
+        "observed": "unknown"
+      },
+      {
+        "input": {
+          "minutes": [
+            7,
+            null
+          ]
+        },
+        "expected": "unknown",
+        "observed": "unknown"
+      }
+    ],
+    "limitation": "No proof that the target captures customer benefit or that observations exhaust the business population.",
+    "status": "Example checks passed. Standards and requirement links are provisional."
+  },
+  {
+    "id": "SC-04",
+    "process": "Funding allocation and financial accountability",
+    "condition": "A funding code permits disjoint paid, outstanding and proposed amounts in AUD up to a 10000 AUD ceiling with financial approval.",
+    "standards": [
+      "REA",
+      "ISO/IEC 15944-4",
+      "ISO 37000"
+    ],
+    "contracts": [
+      "C11",
+      "C38",
+      "C43"
+    ],
+    "ndr": [
+      "NDR-089",
+      "NDR-090",
+      "NDR-091",
+      "NDR-092",
+      "NDR-101",
+      "NDR-102"
+    ],
+    "cases": [
+      {
+        "input": {
+          "code": "F1",
+          "currency": "AUD",
+          "paid": 6000,
+          "outstanding": 3000,
+          "proposed": 1000,
+          "approvals": [
+            "finance",
+            "technical"
+          ]
+        },
+        "expected": true,
+        "observed": true
+      },
+      {
+        "input": {
+          "code": "F1",
+          "currency": "AUD",
+          "paid": 6000,
+          "outstanding": 3000,
+          "proposed": 1001,
+          "approvals": [
+            "finance",
+            "technical"
+          ]
+        },
+        "expected": false,
+        "observed": false
+      },
+      {
+        "input": {
+          "code": "F1",
+          "currency": "NZD",
+          "paid": 6000,
+          "outstanding": 3000,
+          "proposed": 1000,
+          "approvals": [
+            "finance",
+            "technical"
+          ]
+        },
+        "expected": false,
+        "observed": false
+      },
+      {
+        "input": {
+          "code": "F1",
+          "currency": "AUD",
+          "paid": 6000,
+          "outstanding": 3000,
+          "proposed": 1000,
+          "approvals": [
+            "technical"
+          ]
+        },
+        "expected": false,
+        "observed": false
+      }
+    ],
+    "limitation": "No exchange-rate rule, reversal handling, double-entry proof or concurrent commitment protocol.",
+    "status": "Example checks passed. Standards and requirement links are provisional."
+  },
+  {
+    "id": "SC-05",
+    "process": "Resource allocation, staffing and work hours",
+    "condition": "Each worker has eight available hours. Overlapping half-open bookings for the same worker are prohibited and concurrent work by different workers adds person-hours.",
+    "standards": [
+      "ISO 18629-1",
+      "OWL-Time",
+      "Constraint systems"
+    ],
+    "contracts": [
+      "C11",
+      "C15",
+      "C43"
+    ],
+    "ndr": [
+      "NDR-083",
+      "NDR-084",
+      "NDR-093",
+      "NDR-094",
+      "NDR-095",
+      "NDR-096"
+    ],
+    "cases": [
+      {
+        "input": {
+          "bookings": [
+            [
+              "A",
+              0,
+              4
+            ],
+            [
+              "B",
+              0,
+              4
+            ]
+          ]
+        },
+        "expected": 8,
+        "observed": 8
+      },
+      {
+        "input": {
+          "bookings": [
+            [
+              "A",
+              0,
+              4
+            ],
+            [
+              "A",
+              2,
+              6
+            ]
+          ]
+        },
+        "expected": "infeasible",
+        "observed": "infeasible"
+      },
+      {
+        "input": {
+          "bookings": [
+            [
+              "A",
+              0,
+              4
+            ],
+            [
+              "A",
+              4,
+              8
+            ]
+          ]
+        },
+        "expected": 8,
+        "observed": 8
+      }
+    ],
+    "limitation": "No breaks, overtime policy, time-zone conversion or skill substitution.",
+    "status": "Example checks passed. Standards and requirement links are provisional."
+  },
+  {
+    "id": "SC-06",
+    "process": "Business capability and service delivery",
+    "condition": "Payment service requires distinct capture and settlement outcomes. Duplicate capture capacity cannot replace settlement.",
+    "standards": [
+      "BACM",
+      "ArchiMate",
+      "ISO/IEC 20000-1"
+    ],
+    "contracts": [
+      "C09",
+      "C12",
+      "C17"
+    ],
+    "ndr": [
+      "NDR-017",
+      "NDR-018",
+      "NDR-026",
+      "NDR-062",
+      "NDR-066",
+      "NDR-067",
+      "NDR-074"
+    ],
+    "cases": [
+      {
+        "input": {
+          "outcomes": [
+            "capture",
+            "settle"
+          ]
+        },
+        "expected": [],
+        "observed": []
+      },
+      {
+        "input": {
+          "outcomes": [
+            "capture",
+            "capture"
+          ]
+        },
+        "expected": [
+          "settle"
+        ],
+        "observed": [
+          "settle"
+        ]
+      },
+      {
+        "input": {
+          "outcomes": []
+        },
+        "expected": [
+          "capture",
+          "settle"
+        ],
+        "observed": [
+          "capture",
+          "settle"
+        ]
+      }
+    ],
+    "limitation": "Functional set coverage is separate from assurance, availability and supplier compatibility.",
+    "status": "Example checks passed. Standards and requirement links are provisional."
+  },
+  {
+    "id": "SC-07",
+    "process": "Engineering and technical change management",
+    "condition": "A change can proceed only on the reviewed baseline, with exact candidate evidence and approval by another principal.",
+    "standards": [
+      "ISO/IEC/IEEE 15288",
+      "ISO/IEC/IEEE 12207",
+      "PROV-DM"
+    ],
+    "contracts": [
+      "C09",
+      "C10",
+      "C33",
+      "C42",
+      "C49"
+    ],
+    "ndr": [
+      "NDR-057",
+      "NDR-088",
+      "NDR-107",
+      "NDR-110"
+    ],
+    "cases": [
+      {
+        "input": {
+          "parent": "v1",
+          "current": "v1",
+          "reviewed": "v2",
+          "candidate": "v2",
+          "author": "A",
+          "approver": "B"
+        },
+        "expected": true,
+        "observed": true
+      },
+      {
+        "input": {
+          "parent": "v1",
+          "current": "v3",
+          "reviewed": "v2",
+          "candidate": "v2",
+          "author": "A",
+          "approver": "B"
+        },
+        "expected": false,
+        "observed": false
+      },
+      {
+        "input": {
+          "parent": "v1",
+          "current": "v1",
+          "reviewed": "v1",
+          "candidate": "v2",
+          "author": "A",
+          "approver": "B"
+        },
+        "expected": false,
+        "observed": false
+      },
+      {
+        "input": {
+          "parent": "v1",
+          "current": "v1",
+          "reviewed": "v2",
+          "candidate": "v2",
+          "author": "A",
+          "approver": "A"
+        },
+        "expected": false,
+        "observed": false
+      },
+      {
+        "input": {
+          "parent": "v1",
+          "current": "v1",
+          "reviewed": "v2",
+          "candidate": "v2",
+          "author": "A",
+          "approver": null
+        },
+        "expected": false,
+        "observed": false
+      },
+      {
+        "input": {
+          "parent": "v1",
+          "current": "v1",
+          "reviewed": null,
+          "candidate": null,
+          "author": "A",
+          "approver": "B"
+        },
+        "expected": false,
+        "observed": false
+      },
+      {
+        "input": {
+          "parent": null,
+          "current": null,
+          "reviewed": "v2",
+          "candidate": "v2",
+          "author": "A",
+          "approver": "B"
+        },
+        "expected": false,
+        "observed": false
+      }
+    ],
+    "limitation": "No atomic publication proof. Different identities alone cannot prove independent control.",
+    "status": "Example checks passed. Standards and requirement links are provisional."
+  },
+  {
+    "id": "SC-08",
+    "process": "Procurement and contractual obligations",
+    "condition": "An order for ten units is accepted only when the full quantity is delivered by the named supplier and the competent recipient accepts it.",
+    "standards": [
+      "UBL",
+      "REA",
+      "ISO/IEC/IEEE 15288"
+    ],
+    "contracts": [
+      "C06",
+      "C09",
+      "C38"
+    ],
+    "ndr": [
+      "NDR-014",
+      "NDR-023",
+      "NDR-024",
+      "NDR-025",
+      "NDR-097",
+      "NDR-098"
+    ],
+    "cases": [
+      {
+        "input": {
+          "supplier": "S1",
+          "received": 10,
+          "recipient": "R1"
+        },
+        "expected": "accepted",
+        "observed": "accepted"
+      },
+      {
+        "input": {
+          "supplier": "S1",
+          "received": 9,
+          "recipient": "R1"
+        },
+        "expected": "short",
+        "observed": "short"
+      },
+      {
+        "input": {
+          "supplier": "S1",
+          "received": 10,
+          "recipient": null
+        },
+        "expected": "pending",
+        "observed": "pending"
+      },
+      {
+        "input": {
+          "supplier": "S2",
+          "received": 10,
+          "recipient": "R1"
+        },
+        "expected": "wrong supplier",
+        "observed": "wrong supplier"
+      }
+    ],
+    "limitation": "No partial invoicing, legal enforceability or replacement obligations modeled.",
+    "status": "Example checks passed. Standards and requirement links are provisional."
+  },
+  {
+    "id": "SC-09",
+    "process": "Risk identification and treatment",
+    "condition": "A treatment must link to the identified risk. Its residual score must meet a locally selected threshold of four or escalate.",
+    "standards": [
+      "ISO 31000",
+      "RAAML"
+    ],
+    "contracts": [
+      "C09",
+      "C17",
+      "C31"
+    ],
+    "ndr": [
+      "NDR-035",
+      "NDR-038",
+      "NDR-100",
+      "NDR-114"
+    ],
+    "cases": [
+      {
+        "input": {
+          "link": "R1",
+          "residual": 4
+        },
+        "expected": "within threshold",
+        "observed": "within threshold"
+      },
+      {
+        "input": {
+          "link": "R1",
+          "residual": 5
+        },
+        "expected": "escalate",
+        "observed": "escalate"
+      },
+      {
+        "input": {
+          "link": "R1",
+          "residual": null
+        },
+        "expected": "unassessed",
+        "observed": "unassessed"
+      },
+      {
+        "input": {
+          "link": "R2",
+          "residual": 4
+        },
+        "expected": "unassessed",
+        "observed": "unassessed"
+      }
+    ],
+    "limitation": "Threshold, scales and causal treatment effectiveness are independent business assumptions.",
+    "status": "Example checks passed. Standards and requirement links are provisional."
+  },
+  {
+    "id": "SC-10",
+    "process": "Incident and problem management",
+    "condition": "After an outage the incident can be restored while a separate problem record awaits verified recurrence prevention.",
+    "standards": [
+      "ISO 22320",
+      "ITIL",
+      "ISO/IEC 20000-1"
+    ],
+    "contracts": [
+      "C07",
+      "C19",
+      "C23",
+      "C39"
+    ],
+    "ndr": [
+      "NDR-028",
+      "NDR-080",
+      "NDR-086",
+      "NDR-087"
+    ],
+    "cases": [
+      {
+        "input": {
+          "capacity": 90,
+          "fixes": [
+            "installed"
+          ]
+        },
+        "expected": [
+          "restored",
+          "open"
+        ],
+        "observed": [
+          "restored",
+          "open"
+        ]
+      },
+      {
+        "input": {
+          "capacity": 89,
+          "fixes": [
+            "installed"
+          ]
+        },
+        "expected": [
+          "degraded",
+          "open"
+        ],
+        "observed": [
+          "degraded",
+          "open"
+        ]
+      },
+      {
+        "input": {
+          "capacity": 90,
+          "fixes": [
+            "verified"
+          ]
+        },
+        "expected": [
+          "restored",
+          "resolved"
+        ],
+        "observed": [
+          "restored",
+          "resolved"
+        ]
+      }
+    ],
+    "limitation": "No claim of root cause completeness or guaranteed prevention.",
+    "status": "Example checks passed. Standards and requirement links are provisional."
+  },
+  {
+    "id": "SC-11",
+    "process": "Business continuity and disaster recovery",
+    "condition": "Within four elapsed hours of disruption both service and supplier must deliver at least 80 percent capacity. Exercise evidence is separately labelled.",
+    "standards": [
+      "ISO 22301",
+      "ISO/TS 22317",
+      "ISO/IEC 27031",
+      "ISO 22398",
+      "OWL-Time"
+    ],
+    "contracts": [
+      "C09",
+      "C15",
+      "C43"
+    ],
+    "ndr": [
+      "NDR-018",
+      "NDR-019",
+      "NDR-026",
+      "NDR-084",
+      "NDR-087"
+    ],
+    "cases": [
+      {
+        "input": {
+          "outage": 8,
+          "recovered": 12,
+          "service": 80,
+          "supplier": 90,
+          "exercise": false
+        },
+        "expected": "met",
+        "observed": "met"
+      },
+      {
+        "input": {
+          "outage": 8,
+          "recovered": 13,
+          "service": 80,
+          "supplier": 90,
+          "exercise": false
+        },
+        "expected": "missed",
+        "observed": "missed"
+      },
+      {
+        "input": {
+          "outage": 8,
+          "recovered": 12,
+          "service": 80,
+          "supplier": 79,
+          "exercise": false
+        },
+        "expected": "missed",
+        "observed": "missed"
+      },
+      {
+        "input": {
+          "outage": 8,
+          "recovered": 12,
+          "service": 80,
+          "supplier": 90,
+          "exercise": true
+        },
+        "expected": "simulation",
+        "observed": "simulation"
+      }
+    ],
+    "limitation": "No sustained-capacity guarantee, data-loss target or enterprise continuity conclusion.",
+    "status": "Example checks passed. Standards and requirement links are provisional."
+  },
+  {
+    "id": "SC-12",
+    "process": "Operational handover and succession",
+    "condition": "At the transfer instant exactly one active custodian must match the recipient acknowledging the transferred evidence revision.",
+    "standards": [
+      "PROV-DM",
+      "ISO 15489-1",
+      "W3C ORG"
+    ],
+    "contracts": [
+      "C15",
+      "C38",
+      "C49"
+    ],
+    "ndr": [
+      "NDR-052",
+      "NDR-053",
+      "NDR-054",
+      "NDR-110",
+      "NDR-111"
+    ],
+    "cases": [
+      {
+        "input": {
+          "ends": 10,
+          "starts": 10,
+          "ack": "B",
+          "revision": "E2"
+        },
+        "expected": true,
+        "observed": true
+      },
+      {
+        "input": {
+          "ends": 11,
+          "starts": 10,
+          "ack": "B",
+          "revision": "E2"
+        },
+        "expected": false,
+        "observed": false
+      },
+      {
+        "input": {
+          "ends": 10,
+          "starts": 11,
+          "ack": "B",
+          "revision": "E2"
+        },
+        "expected": false,
+        "observed": false
+      },
+      {
+        "input": {
+          "ends": 10,
+          "starts": 10,
+          "ack": "B",
+          "revision": "E1"
+        },
+        "expected": false,
+        "observed": false
+      }
+    ],
+    "limitation": "Custody does not automatically transfer authority or certify the full evidence chain.",
+    "status": "Example checks passed. Standards and requirement links are provisional."
+  },
+  {
+    "id": "SC-13",
+    "process": "Independent assurance and audit",
+    "condition": "An audit compares observations to two independently selected mandatory controls and requires distinct submitter and auditor with no conflicting results.",
+    "standards": [
+      "ISO 19011",
+      "ISO/IEC/IEEE 15026-2",
+      "SACM"
+    ],
+    "contracts": [
+      "C09",
+      "C17",
+      "C22",
+      "C25"
+    ],
+    "ndr": [
+      "NDR-106",
+      "NDR-107",
+      "NDR-108",
+      "NDR-109"
+    ],
+    "cases": [
+      {
+        "input": {
+          "actor": "A",
+          "auditor": "B",
+          "results": {
+            "C1": [
+              "pass"
+            ],
+            "C2": [
+              "pass"
+            ]
+          }
+        },
+        "expected": true,
+        "observed": true
+      },
+      {
+        "input": {
+          "actor": "A",
+          "auditor": "A",
+          "results": {
+            "C1": [
+              "pass"
+            ],
+            "C2": [
+              "pass"
+            ]
+          }
+        },
+        "expected": false,
+        "observed": false
+      },
+      {
+        "input": {
+          "actor": "A",
+          "auditor": null,
+          "results": {
+            "C1": [
+              "pass"
+            ],
+            "C2": [
+              "pass"
+            ]
+          }
+        },
+        "expected": false,
+        "observed": false
+      },
+      {
+        "input": {
+          "actor": "A",
+          "auditor": "B",
+          "results": {
+            "C1": [
+              "pass"
+            ]
+          }
+        },
+        "expected": false,
+        "observed": false
+      },
+      {
+        "input": {
+          "actor": "A",
+          "auditor": "B",
+          "results": {
+            "C1": [
+              "pass"
+            ],
+            "C2": [
+              "pass",
+              "fail"
+            ]
+          }
+        },
+        "expected": false,
+        "observed": false
+      }
+    ],
+    "limitation": "No warrant proof, trust-chain verification or real-world assurance of independence.",
+    "status": "Example checks passed. Standards and requirement links are provisional."
+  },
+  {
+    "id": "SC-14",
+    "process": "Regulatory obligations and compliance",
+    "condition": "A fictional reporting obligation applies to a selected scope from day 5. Filing is due within two days and unknown scope remains unresolved.",
+    "standards": [
+      "ISO 37301",
+      "LegalRuleML",
+      "DMN"
+    ],
+    "contracts": [
+      "C09",
+      "C15",
+      "C17",
+      "C38"
+    ],
+    "ndr": [
+      "NDR-022",
+      "NDR-040",
+      "NDR-049",
+      "NDR-105",
+      "NDR-114"
+    ],
+    "cases": [
+      {
+        "input": {
+          "scope": "A",
+          "event": 5,
+          "filed": 7
+        },
+        "expected": "timely",
+        "observed": "timely"
+      },
+      {
+        "input": {
+          "scope": "A",
+          "event": 5,
+          "filed": 8
+        },
+        "expected": "late",
+        "observed": "late"
+      },
+      {
+        "input": {
+          "scope": "A",
+          "event": 4,
+          "filed": 7
+        },
+        "expected": "outside",
+        "observed": "outside"
+      },
+      {
+        "input": {
+          "scope": null,
+          "event": 5,
+          "filed": 7
+        },
+        "expected": "unknown",
+        "observed": "unknown"
+      },
+      {
+        "input": {
+          "scope": "C",
+          "event": 5,
+          "filed": 7
+        },
+        "expected": "unknown",
+        "observed": "unknown"
+      }
+    ],
+    "limitation": "The fictional rule supplies no legal interpretation or real compliance determination.",
+    "status": "Example checks passed. Standards and requirement links are provisional."
+  },
+  {
+    "id": "SC-15",
+    "process": "Evidence retention and disclosure",
+    "condition": "Before day 30 or during a hold retain a record. Only the auditor may see its contents. Two fixed comparison slots each model one possible world. Their hidden values must yield identical public views.",
+    "standards": [
+      "ISO 15489-1",
+      "ODRL",
+      "PROV-DM",
+      "Hyperproperties"
+    ],
+    "contracts": [
+      "C14",
+      "C27",
+      "C51"
+    ],
+    "ndr": [
+      "NDR-110",
+      "NDR-112",
+      "NDR-122",
+      "NDR-123",
+      "NDR-128"
+    ],
+    "cases": [
+      {
+        "input": {
+          "day": 30,
+          "hold": true,
+          "role": "public",
+          "values": [
+            "A",
+            "B"
+          ]
+        },
+        "expected": [
+          "retain",
+          [
+            null,
+            null
+          ]
+        ],
+        "observed": [
+          "retain",
+          [
+            null,
+            null
+          ]
+        ]
+      },
+      {
+        "input": {
+          "day": 30,
+          "hold": true,
+          "role": "auditor",
+          "values": [
+            "A",
+            "B"
+          ]
+        },
+        "expected": [
+          "retain",
+          [
+            "A",
+            "B"
+          ]
+        ],
+        "observed": [
+          "retain",
+          [
+            "A",
+            "B"
+          ]
+        ]
+      },
+      {
+        "input": {
+          "day": 30,
+          "hold": false,
+          "role": "public",
+          "values": [
+            "A",
+            "B"
+          ]
+        },
+        "expected": [
+          "eligible for review",
+          [
+            null,
+            null
+          ]
+        ],
+        "observed": [
+          "eligible for review",
+          [
+            null,
+            null
+          ]
+        ]
+      }
+    ],
+    "limitation": "Pairwise value check only. Existence, timing, correlations and repeated queries remain open.",
+    "status": "Example checks passed. Standards and requirement links are provisional."
+  },
+  {
+    "id": "SC-16",
+    "process": "Revocation, exception, cancellation and recovery",
+    "condition": "Effective cancellation blocks a work order even after the replacement expires. A temporary exception remains distinct from satisfaction. Recovery needs fresh authority.",
+    "standards": [
+      "Event calculus",
+      "Formal delegation models",
+      "SCXML state machines"
+    ],
+    "contracts": [
+      "C09",
+      "C24",
+      "C38",
+      "C50"
+    ],
+    "ndr": [
+      "NDR-041",
+      "NDR-055",
+      "NDR-079",
+      "NDR-087",
+      "NDR-111",
+      "NDR-114"
+    ],
+    "cases": [
+      {
+        "input": {
+          "day": 9,
+          "exception_end": 7,
+          "cancelled_at": 5,
+          "replacement_end": 8,
+          "new_grant": false
+        },
+        "expected": "still cancelled",
+        "observed": "still cancelled"
+      },
+      {
+        "input": {
+          "day": 5,
+          "exception_end": 7,
+          "cancelled_at": 5,
+          "replacement_end": 8,
+          "new_grant": false
+        },
+        "expected": "cancelled",
+        "observed": "cancelled"
+      },
+      {
+        "input": {
+          "day": 9,
+          "exception_end": 7,
+          "cancelled_at": 5,
+          "replacement_end": 8,
+          "new_grant": true
+        },
+        "expected": "new recovery order",
+        "observed": "new recovery order"
+      },
+      {
+        "input": {
+          "day": 4,
+          "exception_end": 7,
+          "cancelled_at": 5,
+          "replacement_end": 8,
+          "new_grant": false
+        },
+        "expected": "exception",
+        "observed": "exception"
+      },
+      {
+        "input": {
+          "day": 4,
+          "exception_end": 3,
+          "cancelled_at": 5,
+          "replacement_end": 8,
+          "new_grant": false
+        },
+        "expected": "unsatisfied",
+        "observed": "unsatisfied"
+      }
+    ],
+    "limitation": "One known effective cancellation. Recovery precedence and an old order staying cancelled are local business choices.",
+    "status": "Example checks passed. Standards and requirement links are provisional."
+  },
+  {
+    "id": "SC-17",
+    "process": "Conflicting, ambiguous, incomplete and evolving requirements",
+    "condition": "A target is selected from versions effective and known by the chosen dates. The new version explicitly replaces v1. Multiple distinct current limits conflict and an absent unit stays ambiguous.",
+    "standards": [
+      "ISO/IEC/IEEE 29148",
+      "ReqIF",
+      "Dunn–Belnap FOUR"
+    ],
+    "contracts": [
+      "C18",
+      "C31",
+      "C38",
+      "C50"
+    ],
+    "ndr": [
+      "NDR-032",
+      "NDR-041",
+      "NDR-044",
+      "NDR-064",
+      "NDR-117"
+    ],
+    "cases": [
+      {
+        "input": {
+          "valid": 6,
+          "known": 8,
+          "unit": "min",
+          "new": [
+            5
+          ]
+        },
+        "expected": "5 min",
+        "observed": "5 min"
+      },
+      {
+        "input": {
+          "valid": 6,
+          "known": 7,
+          "unit": "min",
+          "new": [
+            5
+          ]
+        },
+        "expected": "10 min",
+        "observed": "10 min"
+      },
+      {
+        "input": {
+          "valid": 6,
+          "known": 8,
+          "unit": "min",
+          "new": []
+        },
+        "expected": "missing",
+        "observed": "missing"
+      },
+      {
+        "input": {
+          "valid": 6,
+          "known": 8,
+          "unit": "min",
+          "new": [
+            5,
+            7
+          ]
+        },
+        "expected": "conflict",
+        "observed": "conflict"
+      },
+      {
+        "input": {
+          "valid": 6,
+          "known": 8,
+          "unit": null,
+          "new": [
+            5
+          ]
+        },
+        "expected": "ambiguous",
+        "observed": "ambiguous"
+      }
+    ],
+    "limitation": "No general priority, textual interpretation or arbitrary revision graph proof.",
+    "status": "Example checks passed. Standards and requirement links are provisional."
+  }
+]

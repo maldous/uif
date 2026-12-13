@@ -1,0 +1,258 @@
+{
+  "admit": false,
+  "candidate": "5536de6da12f7cb0d86d8ce1dbf2e33ea11dd3e0",
+  "discoveriesAdmitted": 0,
+  "findings": [
+    "P0-R01",
+    "P0-R02",
+    "P0-R03",
+    "P0-R04",
+    "P0-R05",
+    "P0-R06",
+    "P0-R07",
+    "P0-R08",
+    "P0-R09",
+    "P0-R10",
+    "P0-R11",
+    "P0-R12"
+  ],
+  "integrated": {
+    "generalProof": "OPEN",
+    "jointSatisfiability": "OPEN",
+    "normativeEntailment": "OPEN"
+  },
+  "operatorDenotationsComplete": 0,
+  "parentWarrantsComplete": 0,
+  "phase0": "HOLD",
+  "phase1": "HOLD",
+  "qualification": [
+    {
+      "axis": "Mathematical consistency",
+      "id": 1,
+      "remaining": "Joint admissible model for all contracts and intended witnesses is missing.",
+      "status": "HOLD"
+    },
+    {
+      "axis": "Semantic expressibility",
+      "id": 2,
+      "remaining": "Prove full typed catalogue interpretation and both directions on required observations.",
+      "status": "HOLD"
+    },
+    {
+      "axis": "Business requirement coverage",
+      "id": 3,
+      "remaining": "52 parent comparisons, 69 of 128 provisional discovery rows linked to scenarios. Validate independent business sources.",
+      "status": "HOLD"
+    },
+    {
+      "axis": "Normative correspondence",
+      "id": 4,
+      "remaining": "Discharge the 52 parent implications under all refinements.",
+      "status": "HOLD"
+    },
+    {
+      "axis": "Standards reuse",
+      "id": 5,
+      "remaining": "Three scoped results. Complete individual comparisons and hierarchy challenges.",
+      "status": "HOLD"
+    },
+    {
+      "axis": "Cross-standard interoperability",
+      "id": 6,
+      "remaining": "One integrated decision query. Qualify all shared keys, assumptions and admissible models.",
+      "status": "HOLD"
+    },
+    {
+      "axis": "Semantic preservation",
+      "id": 7,
+      "remaining": "Prove round trips or explicit observation equivalence for all required projections.",
+      "status": "HOLD"
+    },
+    {
+      "axis": "Extension necessity",
+      "id": 8,
+      "remaining": "No admitted new primitive. Adequacy of composition remains open.",
+      "status": "HOLD"
+    },
+    {
+      "axis": "Construct minimality",
+      "id": 9,
+      "remaining": "Two coordinates derivable. No whole-model irredundancy result.",
+      "status": "HOLD"
+    },
+    {
+      "axis": "Enterprise process correctness",
+      "id": 10,
+      "remaining": "Synthetic scenarios do not prove actual process execution.",
+      "status": "HOLD"
+    },
+    {
+      "axis": "Standards conformance",
+      "id": 11,
+      "remaining": "Clause text, edition and applicability checks incomplete. No certification.",
+      "status": "HOLD"
+    },
+    {
+      "axis": "Implementation refinement",
+      "id": 12,
+      "remaining": "Decoders, validator correspondence, end-to-end Lean and SMT correspondence unproved. Operational implementation deferred.",
+      "status": "HOLD"
+    },
+    {
+      "axis": "Independent assurance",
+      "id": 13,
+      "remaining": "Independent challenges conducted. No independent acceptance authority receipt.",
+      "status": "HOLD"
+    }
+  ],
+  "replay": {
+    "arrays": 3051,
+    "byKind": {
+      "classifier": 5,
+      "component": 211,
+      "contract": 51,
+      "enumeration": 82,
+      "family": 97,
+      "field": 656,
+      "incompatible": 23,
+      "inputs": 25,
+      "invariant": 54,
+      "literal": 410,
+      "operator": 35,
+      "ordered": 25,
+      "premise": 37,
+      "reference": 367,
+      "requirement": 52,
+      "rule": 11,
+      "sort": 59,
+      "template": 5,
+      "union": 29
+    },
+    "candidate": "5536de6da12f7cb0d86d8ce1dbf2e33ea11dd3e0",
+    "candidateCarrierNeighbourhoods": 960,
+    "claims": 52,
+    "code": {
+      "anchors": 24029,
+      "by_kind": {
+        "abbrev": 8,
+        "assert": 1503,
+        "assumption-marker": 1534,
+        "axiom-audit": 588,
+        "binding": 852,
+        "build-setting": 112,
+        "check-call": 234,
+        "class": 2,
+        "condition": 1054,
+        "const": 1743,
+        "constructor": 237,
+        "declare-const": 145,
+        "declare-datatypes": 151,
+        "declare-fun": 2101,
+        "declare-sort": 156,
+        "def": 366,
+        "define-fun": 97,
+        "define-fun-rec": 21,
+        "define-funs-rec": 6,
+        "function": 417,
+        "hypothesis": 393,
+        "import": 59,
+        "inductive": 52,
+        "iteration": 150,
+        "let": 279,
+        "member": 357,
+        "namespace": 52,
+        "set-option": 2,
+        "source-line": 8042,
+        "structure": 84,
+        "theorem": 588,
+        "workflow-command": 461,
+        "workflow-guard": 543,
+        "workflow-key": 1640
+      },
+      "by_language": {
+        "javascript": 30,
+        "lake": 2,
+        "lean": 53,
+        "python": 25,
+        "smt2": 8,
+        "toolchain": 2,
+        "workflow": 72
+      },
+      "files": 192,
+      "lines": 22332,
+      "nonblank": 21106,
+      "paths": 305
+    },
+    "dispositions": {
+      "Adopt": {
+        "count": 1,
+        "percent": 0.04476
+      },
+      "Compose": {
+        "count": 0,
+        "percent": 0.0
+      },
+      "Derive": {
+        "count": 2,
+        "percent": 0.08953
+      },
+      "Eliminate": {
+        "count": 0,
+        "percent": 0.0
+      },
+      "Extend": {
+        "count": 0,
+        "percent": 0.0
+      },
+      "Invent": {
+        "count": 0,
+        "percent": 0.0
+      },
+      "Profile": {
+        "count": 0,
+        "percent": 0.0
+      },
+      "Unresolved": {
+        "count": 2231,
+        "percent": 99.86571
+      }
+    },
+    "examples": 71,
+    "explicitWarrantContracts": 20,
+    "illustrativeParentCount": 1761,
+    "inventory": 2234,
+    "lean": {
+      "new": 83,
+      "prior": 587,
+      "smoke": 1
+    },
+    "leaves": 20574,
+    "legacySolver": {
+      "sat": 179,
+      "unsat": 607
+    },
+    "ndrLinked": 69,
+    "partial": 72,
+    "proofObligations": 1530,
+    "research": 128,
+    "revision": "21fd6de9467c75175910588e26101cc3ee13f55c",
+    "scenarioLinks": 1409,
+    "scenarios": 17,
+    "sourceGroups": {
+      "candidate change provenance": 16,
+      "candidate status": 1,
+      "correction decisions, no separate new declarations counted": 49,
+      "historical checks": 42,
+      "lineage": 1,
+      "mapped": 1832,
+      "older discovery": 8,
+      "prior crosswalk": 1085,
+      "project scopes": 7,
+      "review observations": 12
+    },
+    "sourceLabels": 127,
+    "treeBlobs": 1145
+  },
+  "source": "21fd6de9467c75175910588e26101cc3ee13f55c",
+  "standardsOnly": "OPEN"
+}

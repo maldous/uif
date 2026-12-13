@@ -1,0 +1,122 @@
+[
+  {
+    "template": "QualificationStatus",
+    "tested": 256,
+    "histogram": {
+      "unknown": 242,
+      "pending": 1,
+      "invalidated": 3,
+      "passed": 1,
+      "failed": 9
+    },
+    "filteredDifferences": 20,
+    "witness": {
+      "inputs": {
+        "failed": "F",
+        "passed": "T",
+        "invalidated": "F",
+        "pending": "N"
+      },
+      "all": "unknown",
+      "filtered": "passed"
+    }
+  },
+  {
+    "template": "DeploymentStatus",
+    "tested": 1024,
+    "histogram": {
+      "uncertain": 1009,
+      "undeployed": 1,
+      "deployed": 1,
+      "retired": 1,
+      "deploying": 5,
+      "retiring": 7
+    },
+    "filteredDifferences": 73,
+    "witness": {
+      "inputs": {
+        "retiring": "F",
+        "deploying": "F",
+        "retired": "F",
+        "deployed": "T",
+        "undeployed": "N"
+      },
+      "all": "uncertain",
+      "filtered": "deployed"
+    }
+  },
+  {
+    "template": "HealthStatus",
+    "tested": 1024,
+    "histogram": {
+      "unknown": 1007,
+      "starting": 1,
+      "recovering": 1,
+      "healthy": 5,
+      "degraded": 5,
+      "failed": 5
+    },
+    "filteredDifferences": 83,
+    "witness": {
+      "inputs": {
+        "failed": "F",
+        "degraded": "F",
+        "healthy": "T",
+        "recovering": "T",
+        "starting": "N"
+      },
+      "all": "unknown",
+      "filtered": "healthy"
+    }
+  },
+  {
+    "template": "ResourceStatus",
+    "tested": 4096,
+    "histogram": {
+      "unknown": 4038,
+      "available": 1,
+      "released": 3,
+      "reserved": 1,
+      "allocated": 3,
+      "draining": 17,
+      "quarantined": 33
+    },
+    "filteredDifferences": 182,
+    "witness": {
+      "inputs": {
+        "quarantined": "F",
+        "draining": "F",
+        "allocated": "F",
+        "reserved": "T",
+        "released": "F",
+        "available": "N"
+      },
+      "all": "unknown",
+      "filtered": "reserved"
+    }
+  },
+  {
+    "template": "ComplianceStatus",
+    "tested": 1024,
+    "histogram": {
+      "unknown": 1007,
+      "unassessed": 1,
+      "compliant": 1,
+      "noncompliant": 3,
+      "excepted": 9,
+      "notApplicable": 3
+    },
+    "filteredDifferences": 73,
+    "witness": {
+      "inputs": {
+        "notApplicable": "F",
+        "excepted": "F",
+        "noncompliant": "F",
+        "compliant": "T",
+        "unassessed": "N"
+      },
+      "all": "unknown",
+      "filtered": "compliant"
+    }
+  }
+]

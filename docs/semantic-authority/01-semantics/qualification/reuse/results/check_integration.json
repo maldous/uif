@@ -1,0 +1,48 @@
+{
+  "decision_translation_mismatches": {
+    "eligible": 0,
+    "strictEligible": 0
+  },
+  "lean_sha256": "7803816672eab989edc85984047b41d6cc2ec140288c3017c393f3834de842ca",
+  "limitation": "Bounded crosscheck on common supplied inputs. No determination of which evidence rule governs.",
+  "results": {
+    "any_not_every": 120,
+    "any_permits": 490,
+    "combinations": 50176,
+    "every_not_any": 40,
+    "every_permits": 410,
+    "separation_witness": 1
+  },
+  "semantics": "Each edge is [source bitmask, counter flag] or null. Qualified(i,a) uses bit 2*i+a. Policy bits 0..3 are permit, deny, indeterminate, not applicable.",
+  "witnesses": {
+    "any_not_every": {
+      "complete": 1,
+      "edges": [
+        null,
+        [
+          3,
+          0
+        ]
+      ],
+      "grant": 1,
+      "policy": 1,
+      "qualification": 4
+    },
+    "every_not_any": {
+      "complete": 1,
+      "edges": [
+        [
+          1,
+          0
+        ],
+        [
+          3,
+          1
+        ]
+      ],
+      "grant": 1,
+      "policy": 1,
+      "qualification": 5
+    }
+  }
+}

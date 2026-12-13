@@ -1,0 +1,37 @@
+[
+  {
+    "action": "Derive",
+    "expression": "subject.logicalId",
+    "item": "component/WriteIntent.logicalId",
+    "limit": "Admissible tuples only. Reject conflicting raw input.",
+    "proof": "Reduction.writeRecovery"
+  },
+  {
+    "action": "Derive",
+    "expression": "kind = absence",
+    "item": "component/RuleDependency.negative",
+    "limit": "Retain kind. Explicit negative support is independent.",
+    "proof": "Reduction.dependencyRecovery"
+  },
+  {
+    "action": "Unresolved",
+    "expression": "same outcome as denyOverrides on applicable-only reading",
+    "item": "literal/CombiningPolicy.allPermit",
+    "limit": "Compulsory population differs. Preserve mode identity.",
+    "proof": "Business.allApplicableAgrees"
+  },
+  {
+    "action": "Unresolved",
+    "expression": "ignore for core C47 aggregation",
+    "item": "field/Policy.precedence",
+    "limit": "Cannot recover declaration or other profiles.",
+    "proof": null
+  },
+  {
+    "action": "Unresolved",
+    "expression": "D(x) and not D(neg x)",
+    "item": "operator/qualifies",
+    "limit": "Completed support only. Expression, frame and status interpretation open.",
+    "proof": "Four.admission"
+  }
+]

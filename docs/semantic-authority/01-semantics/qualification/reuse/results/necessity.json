@@ -1,0 +1,104 @@
+{
+  "acceptedExtensions": [],
+  "acceptedInventions": [],
+  "candidates": [
+    {
+      "alternative": "Join an effective assertion or typed association to Instance.type then take subtype closure.",
+      "gap": "P0-R01",
+      "missing": "No demonstrated residual against all investigated alternatives. No proposed new primitive eligible for admission.",
+      "proposal": null,
+      "scope": "Two distinct links meet one requirement each without a shared concrete type. A Principal label supplies neither link."
+    },
+    {
+      "alternative": "Separate required quorum from applicability with a complete keyed population and relational division.",
+      "gap": "P0-R02",
+      "missing": "No demonstrated residual against all investigated alternatives. No proposed new primitive eligible for admission.",
+      "proposal": null,
+      "scope": "Permit plus an inapplicable officer permits under the applicable-only reading and fails unanimity under compulsory participation."
+    },
+    {
+      "alternative": "Retain the extended decision tags until combination. Alternative flat companion rules require pure frozen guards.",
+      "gap": "P0-R03",
+      "missing": "No demonstrated residual against all investigated alternatives. No proposed new primitive eligible for admission.",
+      "proposal": null,
+      "scope": "Permit plus possible-permit indeterminacy differs under early collapse in 2/64 outcome sets."
+    },
+    {
+      "alternative": "Apply a decision table to all completions with explicit incompatibility.",
+      "gap": "P0-R04",
+      "missing": "No demonstrated residual against all investigated alternatives. No proposed new primitive eligible for admission.",
+      "proposal": null,
+      "scope": "Pass true and pending unknown with other inputs false. Filtering incompatible completions can return passed instead of unknown."
+    },
+    {
+      "alternative": "Signed evidence relationships, relational join, FOUR and an explicit qualification predicate.",
+      "gap": "P0-R05",
+      "missing": "No demonstrated residual against all investigated alternatives. No proposed new primitive eligible for admission.",
+      "proposal": null,
+      "scope": "A two-source counter-link with one qualifying reference disappears under a universal test. 40 additional permits occurred in the finite domain."
+    },
+    {
+      "alternative": "Use scoped tuple and occurrence keys with position where ordered.",
+      "gap": "P0-R06",
+      "missing": "No demonstrated residual against all investigated alternatives. No proposed new primitive eligible for admission.",
+      "proposal": null,
+      "scope": "Two identical RDF arcs collapse. Marginal employee and department lists admit swapped assignments."
+    },
+    {
+      "alternative": "Use set union and reference closure over the batch. Keep authority, import and warrant graphs separate.",
+      "gap": "P0-R07",
+      "missing": "No demonstrated residual against all investigated alternatives. No proposed new primitive eligible for admission.",
+      "proposal": null,
+      "scope": "Neither singleton closes a reciprocal pair. Taking both closes references only."
+    },
+    {
+      "alternative": "Preserve exact revision, valid instant, recorded instant and journal watermark.",
+      "gap": "P0-R08",
+      "missing": "No demonstrated residual against all investigated alternatives. No proposed new primitive eligible for admission.",
+      "proposal": null,
+      "scope": "A later sequence at the same timestamp changes the revocation decision."
+    },
+    {
+      "alternative": "Use FOUR with separate completion status. Evaluate qualification outside positive recursion.",
+      "gap": "P0-R09",
+      "missing": "No demonstrated residual against all investigated alternatives. No proposed new primitive eligible for admission.",
+      "proposal": null,
+      "scope": "Positive only increases to both, while qualification is lost."
+    },
+    {
+      "alternative": "Factor the public observer through permitted equivalence classes.",
+      "gap": "P0-R10",
+      "missing": "No demonstrated residual against all investigated alternatives. No proposed new primitive eligible for admission.",
+      "proposal": null,
+      "scope": "A count or error can disclose a hidden member when the visible payload is constant."
+    },
+    {
+      "alternative": "Use the fibre product of models agreeing on exact shared keys.",
+      "gap": "P0-R11",
+      "missing": "No demonstrated residual against all investigated alternatives. No proposed new primitive eligible for admission.",
+      "proposal": null,
+      "scope": "Local satisfaction with opposite required Boolean keys admits no joint witness."
+    },
+    {
+      "alternative": "Use explicit tagged domains and a total case analysis.",
+      "gap": "P0-R12",
+      "missing": "No demonstrated residual against all investigated alternatives. No proposed new primitive eligible for admission.",
+      "proposal": null,
+      "scope": "The grouped if description refers to equal branches. E67TypedScalar.select yields unknown for an unknown guard even for equal known branches."
+    }
+  ],
+  "claim": "Neither global impossibility nor sufficiency established.",
+  "requirements": [
+    "business need",
+    "best existing encoding",
+    "profile, composition and derivation alternatives",
+    "residual formula",
+    "separating model",
+    "minimal proposed change",
+    "adequacy",
+    "preservation",
+    "joint consistency",
+    "minimality criterion and proof",
+    "new ambiguity, complexity and assurance costs"
+  ]
+}
