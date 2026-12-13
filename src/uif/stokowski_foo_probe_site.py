@@ -191,6 +191,9 @@ def bind_probe_site(profile_path, profile_sha256, enrollment_path, *, held_bindi
                 and held_binding.accounting == accounting_path
                 and held_binding.row['accounting_sha256'] == registration['accounting_sha256'],
                 'foo_held_probe_roles')
+        from .stokowski_foo_writer_barrier import selected_owner_release
+        require(selected_owner_release(held_binding, config) == held_binding.row['release_sha256'],
+                'foo_held_selected_release')
         if successor_writer is not None:
             from .stokowski_foo_writer_barrier import DeferredSuccessor
             require(type(successor_writer) is DeferredSuccessor, 'foo_held_probe_successor')

@@ -92,3 +92,148 @@ class IntegratedInstallerTests(TestCase):
             for _ in range(2):
                 with self.assertRaises(Hold):
                     observe()
+
+    def resume_owner(self, real_lock=False):
+        from uif.stokowski_foo_held_installer import SuccessorControl
+        from uif.stokowski_foo_writer_barrier import SuccessorSendReadback
+        from uif.stokowski_foo_admission_publication_transport import ControlProcessIdentity
+        self.resume_calls, self.resume_receipts = [], {}
+        self.resume_lost = False
+        self.admitted = False
+        if real_lock:
+            from test_stokowski_foo_writer_barrier import owner_directory
+            from uif.handoff_store import wire
+            self.barrier = owner_directory(self, self.directory.parent/'writer', self.intent)
+            for direction in ('forward', 'rollback'):
+                self.bindings[direction+'_owners'].binding.barrier = self.barrier
+            path = self.directory/'intent.json'
+            path.write_bytes(wire(dict(json.loads(path.read_bytes()),writer_barrier_sha256=self.barrier.pin)))
+        else:
+            self.barrier.successor_entered = lambda:self.admitted
+        def activate(intent, manifest, selection, *, expected_projects, read_successor, verify_exclusion):
+            self.assertTrue(verify_exclusion())
+            first = read_successor()
+            self.assertEqual(read_successor(), first)
+            self.admitted = True
+            return first
+        if not real_lock:
+            self.barrier.activate_successor = activate
+        def resume(intent, manifest, entry):
+            self.assertTrue((self.directory/'held-resume.json').exists())
+            self.resume_calls.append(entry)
+            self.current = replace(self.current, paused_projects=tuple(p for p in self.projects if p!='UIF'))
+            self.resume_receipts[entry] = dict(operation_sha256=intent.operation_sha256,
+                entry_sha256=entry, invocation=self.current.invocation, project='UIF',
+                selection_sha256='a'*64, accounting_epoch=self.current.accounting_epoch, user_stop=False)
+            if self.resume_lost:
+                raise TimeoutError
+        def successor():
+            return SuccessorSendReadback(self.intent.operation_sha256,'a'*64,
+                self.intent.successor_release_sha256,ControlProcessIdentity(123,self.current.invocation),
+                self.current.paused_projects,self.current.reservations)
+        control = self.control = SuccessorControl('f'*64,lambda *a:True,resume,
+            lambda op,entry:self.resume_receipts.get(entry),successor,lambda:self.current)
+        owner = coupled.bind_coupled_isolation(**self.ops, successor_control=control)
+        owner.transaction.stop()
+        owner.transaction.apply()
+        self.current = replace(self.current,invocation='f'*32,
+                               retained_projection_sha256='9'*64,settlements_sha256='8'*64)
+        for receipt in self.start_receipts.values():
+            receipt['invocation'] = 'f'*32
+        return owner
+
+    def test_resume_with_real_writer_lock_and_immutable_admission(self):
+        owner = self.resume_owner(real_lock=True)
+        owner.resume()
+        self.assertTrue(self.barrier.successor_entered())
+        self.assertTrue(self.barrier.sealed(self.intent, self.bindings['manifest_sha256']))
+        self.assertEqual(len(self.resume_calls), 1)
+        owner.reconcile_resume()
+        self.assertEqual(len(self.resume_calls), 1)
+
+    def test_resume_only_uif_after_postflight_preserves_all_originals(self):
+        owner = self.resume_owner()
+        before = {p.name:p.read_bytes() for p in self.directory.iterdir()}
+        result = owner.resume()
+        self.assertEqual(result.paused_projects,tuple(p for p in self.projects if p!='UIF'))
+        self.assertTrue(self.admitted)
+        self.assertEqual(len(self.resume_calls),1)
+        for name, raw in before.items():
+            self.assertEqual((self.directory/name).read_bytes(),raw)
+        with self.assertRaisesRegex(Hold,'replay'):
+            owner.resume()
+        with self.assertRaises(Hold):
+            owner.transaction.stop_for_rollback()
+        self.assertEqual(len(self.resume_calls),1)
+
+    def test_lost_resume_ack_reconstructed_read_only_without_paused_binders(self):
+        owner = self.resume_owner()
+        self.resume_lost = True
+        with self.assertRaises(TimeoutError):
+            owner.resume()
+        self.assertFalse(self.admitted)
+        original = json.loads((self.directory/'intent.json').read_bytes())
+        reader = coupled.bind_coupled_isolation_resume(artifacts=self.ops['artifacts'],
+            **self.bindings, expected_original_sha256=digest(original),
+            read_reservations=self.ops['read_reservations'],
+            verify_installer_exclusion=self.ops['verify_installer_exclusion'],
+            verify_persistent_exclusion=self.ops['verify_persistent_exclusion'],
+            successor_control=self.control,clock=self.ops['clock'])
+        self.assertEqual(reader.reconcile_resume().identity.invocation,'f'*32)
+        self.assertTrue(self.admitted)
+        with self.assertRaisesRegex(Hold,'recovery_only'):
+            reader.resume()
+        self.assertEqual(len(self.resume_calls),1)
+
+    def test_resume_refuses_unreviewed_or_changed_preservation_before_effect(self):
+        owner = self.resume_owner()
+        self.current = replace(self.current,epoch_live_effects=1)
+        with self.assertRaises(Hold):
+            owner.resume()
+        self.assertFalse((self.directory/'held-resume.json').exists())
+        self.assertFalse(self.resume_calls)
+        self.current = replace(self.current,epoch_live_effects=0)
+        self.packages = False
+        with self.assertRaises(Hold):
+            owner.resume()
+        self.assertFalse(self.resume_calls)
+
+    def test_resume_readback_refuses_other_lane_open_or_epoch_drift(self):
+        owner = self.resume_owner()
+        self.resume_lost = True
+        with self.assertRaises(TimeoutError):
+            owner.resume()
+        self.current = replace(self.current,paused_projects=('CIX',))
+        with self.assertRaisesRegex(Hold,'unverified'):
+            owner.reconcile_resume()
+        self.current = replace(self.current,paused_projects=tuple(p for p in self.projects if p!='UIF'),
+                               accounting_epoch='0'*64)
+        with self.assertRaises(Hold):
+            owner.reconcile_resume()
+        self.assertFalse(self.admitted)
+        self.assertEqual(len(self.resume_calls),1)
+
+    def test_missing_resume_receipt_never_admits_or_resends(self):
+        owner = self.resume_owner()
+        self.resume_lost = True
+        with self.assertRaises(TimeoutError):
+            owner.resume()
+        self.resume_receipts.clear()
+        with self.assertRaisesRegex(Hold,'unverified'):
+            owner.reconcile_resume()
+        with self.assertRaisesRegex(Hold,'replay'):
+            owner.resume()
+        self.assertFalse(self.admitted)
+        self.assertEqual(len(self.resume_calls),1)
+
+    def test_resume_control_cannot_alias_stop_effect(self):
+        self.resume_owner()
+        with self.assertRaisesRegex(Hold,'control_ports'):
+            coupled.bind_coupled_isolation(**self.ops,
+                successor_control=replace(self.control, observe_resume=self.control.read_successor))
+        aliased = replace(self.control,resume_uif=self.stop)
+        before = list(self.calls)
+        with self.assertRaisesRegex(Hold,'ports'):
+            coupled.bind_coupled_isolation(**self.ops,successor_control=aliased)
+        self.assertEqual(self.calls,before)
+        self.assertFalse(self.resume_calls)

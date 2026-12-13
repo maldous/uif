@@ -100,8 +100,27 @@ def _json(raw):
     return decode(raw, limit=LIMIT)
 
 
-def _binding(raw, intent, release):
+def _binding(raw, intent, release, predecessor=None):
     row = _json(raw)
+    if row.get('schema') == 'uif.foo-normal-owner-configuration/3':
+        # The legacy grant and endpoints remain byte-for-byte the same after
+        # canonical projection. Only the barrier and physical selection are new.
+        prior = _json(predecessor)
+        gate = row.get('writer_barrier')
+        require(prior.get('schema') == 'uif.foo-normal-owner-configuration/1'
+                and 'writer_barrier' not in prior and 'physical_release_sha256' not in prior
+                and prior.get('installation_sha256') == intent.installation_sha256
+                and pinned_sha(prior.get('release_sha256')) not in (
+                    intent.successor_release_sha256, intent.inverse_release)
+                and type(gate) is dict and set(gate) == {'directory', 'device', 'inode', 'operation_sha256'}
+                and gate['operation_sha256'] == intent.operation_sha256
+                and all(type(gate[k]) is int and gate[k] > 0 for k in ('device','inode'))
+                and _path(gate['directory'])
+                and digest(row) == digest(dict(prior, schema='uif.foo-normal-owner-configuration/3',
+                    physical_release_sha256=release, writer_barrier=gate)),
+                'foo_isolation_artifact_release_binding')
+        return
+    require('physical_release_sha256' not in row, 'foo_isolation_artifact_release_binding')
     require(row.get('installation_sha256') == intent.installation_sha256
             and any(key in row for key in ('release_sha256', 'release_binding_sha256'))
             and all(row[key] == release for key in ('release_sha256', 'release_binding_sha256')
@@ -130,7 +149,9 @@ def bind_foo_isolation_artifacts(*, manifest_path, manifest_sha256,
     release_binding_sha256). Legacy predecessor configurations retain their exact
     reviewed original release bindings; predecessor startup may be null and
     readers empty because isolated startup did not exist yet. Unchanged members
-    must still appear in all images. Service-specific wrapper semantics remain
+    must still appear in all images. Shared role configuration must be the
+    selected configuration. Only Feed and Accounting can share a launcher,
+    and both must name that exact measured code target. Service-specific wrapper semantics remain
     subject to the exact protected review; no direct-ExecStart shape is invented.
 
     Review schema ``uif.foo-isolation-package-review/1`` binds manifest_sha256,
@@ -216,9 +237,16 @@ def bind_foo_isolation_artifacts(*, manifest_path, manifest_sha256,
                 _metadata(image['custody'])
                 artifact = _path(image['artifact']['path'])
                 require(artifact not in (manifest_path, review_path), 'foo_isolation_artifact_cycle')
+                if str(artifact) in members:
+                    require(str(artifact) == target and artifact.name == 'receiver.json'
+                            and member['role'] in ('authority', 'standby')
+                            and member['kind'] == 'configuration'
+                            and all(member[d] == image for d in DIRECTIONS),
+                            'foo_isolation_artifact_live_alias')
                 payloads[direction, target] = _read(artifact, image['artifact']['sha256'], image['custody'])
         releases = dict(predecessor=intent.predecessor_release_sha256,
                         forward=intent.successor_release_sha256, inverse=intent.inverse_release)
+        prior_shared = None
         for direction, release in releases.items():
             selected = directions[direction]
             require(type(selected) is dict and set(selected) == {
@@ -234,8 +262,10 @@ def bind_foo_isolation_artifacts(*, manifest_path, manifest_sha256,
             require(selector.get('release_sha256') == release,
                     'foo_isolation_artifact_selector_release')
             shared = member_for(selected['configuration'], 'shared', {'configuration'})
-            if direction != 'predecessor':
-                _binding(shared, intent, release)
+            if direction == 'predecessor':
+                prior_shared = shared
+            else:
+                _binding(shared, intent, release, prior_shared)
             for role, binding in selected['roles'].items():
                 require(type(binding) is dict and set(binding) == {
                     'launcher', 'configuration', 'service', 'startup', 'readers', 'sockets'}
@@ -246,13 +276,19 @@ def bind_foo_isolation_artifacts(*, manifest_path, manifest_sha256,
                     and len(binding['readers']) == len(set(binding['readers']))
                     and len(binding['sockets']) == len(set(binding['sockets']))
                     and (direction == 'predecessor' or role != 'publisher' or bool(binding['sockets'])), 'foo_isolation_artifact_role')
-                launcher = member_for(binding['launcher'], role, {'code'})
+                launcher_owner = role
+                if role in ('accounting', 'feed'):
+                    peer = selected['roles']['accounting' if role == 'feed' else 'feed']
+                    if type(peer) is dict and peer.get('launcher') == binding['launcher']:
+                        launcher_owner = 'shared'
+                launcher = member_for(binding['launcher'], launcher_owner, {'code'})
                 member_for(binding['service'], role, {'service'})
                 if direction != 'predecessor' or binding['startup'] is not None:
                     member_for(binding['startup'], role, {'startup', 'configuration', 'code'})
-                config = member_for(binding['configuration'], role, {'configuration'})
+                config = (shared if binding['configuration'] == selected['configuration']
+                          else member_for(binding['configuration'], role, {'configuration'}))
                 if direction != 'predecessor':
-                    _binding(config, intent, release)
+                    _binding(config, intent, release, prior_shared)
                 # Legacy preimages may intentionally bind a base configuration
                 # release beneath the selected overlay. Their reviewed byte and
                 # role-target identity remains exact; never rebind the preimage.

@@ -43,10 +43,17 @@ class FooNormalOwnerConfiguration:
     native_workspace_endpoint: OwnerEndpoint
     control_unit: str
     writer_barrier: WriterBarrier | None = None
+    # release_sha256 remains the original owner protocol binding. Only v3
+    # separates the physical selection from the existing authority grant.
+    physical_release_sha256: str | None = None
 
     def __post_init__(self):
         pinned_sha(self.installation_sha256)
         pinned_sha(self.release_sha256)
+        if self.physical_release_sha256 is not None:
+            require(self.writer_barrier is not None
+                    and pinned_sha(self.physical_release_sha256) != self.release_sha256,
+                    'foo_normal_physical_release')
         roots = (self.workspace_root, self.plan_heads, self.plan_records,
                  self.stage_policies, self.admission_leaves, self.publisher_journal)
         if self.writer_barrier is not None:
@@ -72,8 +79,10 @@ def read_foo_normal_owner_configuration(path, expected_sha256):
     names = {"schema", *(f.name for f in fields(FooNormalOwnerConfiguration))}
     require(type(record) is dict and (
             record.get("schema") == "uif.foo-normal-owner-configuration/1"
-            and set(record) == names - {"writer_barrier"}
-            or record.get("schema") == "uif.foo-normal-owner-configuration/2" and set(record) == names)
+            and set(record) == names - {"writer_barrier", "physical_release_sha256"}
+            or record.get("schema") == "uif.foo-normal-owner-configuration/2" and set(record) == names - {"physical_release_sha256"}
+            or record.get("schema") == "uif.foo-normal-owner-configuration/3"
+            and set(record) == names and type(record["physical_release_sha256"]) is str)
             and digest(record) == pinned_sha(expected_sha256), "foo_normal_owner_configuration_pin")
     values = dict(record)
     del values["schema"]
@@ -110,10 +119,11 @@ def enroll_configured_writer(config, successor=None):
             'foo_configured_writer_ports')
     binding, deferred = successor
     if deferred is None:
+        from .stokowski_foo_writer_barrier import selected_owner_release
         require(binding.row.get('isolated_direction') == 'rollback'
                 and binding.barrier == config.writer_barrier
                 and binding.row['installation_sha256'] == config.installation_sha256
-                and binding.row['release_sha256'] == config.release_sha256,
+                and binding.row['release_sha256'] == selected_owner_release(binding, config),
                 'foo_configured_inverse_writer')
     else:
         deferred.check_scope(binding, config)

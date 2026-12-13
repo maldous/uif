@@ -26,6 +26,8 @@ OWNER_MEMBERS = (
     'src/uif/stokowski_foo_isolation_observer.py',
     'src/uif/stokowski_foo_isolation_transaction.py',
     'src/uif/stokowski_foo_isolation_artifacts.py',
+    'src/uif/stokowski_foo_isolation_review.py',
+    'src/uif/stokowski_foo_isolation_effective.py',
     'src/uif/stokowski_foo_coupled_isolation.py',
     'src/uif/stokowski_foo_retirement_stores.py',
     'src/uif/stokowski_cloudflare/ordinary_standing_source.py',

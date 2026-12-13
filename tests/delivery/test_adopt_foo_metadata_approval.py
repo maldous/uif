@@ -52,6 +52,7 @@ class ApprovalImport(IsolatedAsyncioTestCase):
                             'admission_leaves', 'publisher_journal')
         config = asdict(self.config) | {'schema': 'uif.foo-normal-owner-configuration/1'}
         self.assertIsNone(config.pop('writer_barrier'))  # Version 1 has no writer enrollment.
+        self.assertIsNone(config.pop('physical_release_sha256'))  # Only the isolated v3 profile carries this.
         for key in directory_fields:
             config[key] = str(config[key])
         for key in ('publisher_endpoint', 'control_endpoint', 'native_workspace_endpoint'):

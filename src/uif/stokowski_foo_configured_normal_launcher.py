@@ -157,6 +157,9 @@ def bind_configured_normal_launcher(*, profile_path, profile_sha256, held_native
         require(fence is not None, "foo_effect_stream_requires_recovery")
         if held_native is not None:
             from .stokowski_foo_writer_barrier import DeferredSuccessor, enroll_writer
+            from .stokowski_foo_writer_barrier import selected_owner_release
+            require(selected_owner_release(held_native.binding, config) == held_native.binding.row['release_sha256'],
+                    'foo_held_selected_release')
             if successor_writer is not None:
                 require(type(successor_writer) is DeferredSuccessor, 'foo_held_launcher_successor')
                 successor_writer.check_scope(held_native.binding, config)

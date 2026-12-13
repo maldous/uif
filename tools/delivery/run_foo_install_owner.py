@@ -12,17 +12,39 @@ from uif.stokowski_foo_normal_owner_configuration import read_foo_normal_owner_c
 
 
 def bind_coupled_owner(*, manifest_path, review_path, review_sha256, installer_enrollment_sha256,
-                       verify_enrolled_review, observe_effective, authority, **bindings):
-    """Called only by the protected release launcher, outside the delivery inbox."""
-    from uif.stokowski_foo_coupled_isolation import bind_coupled_isolation, bind_installer_reservations
+                       installer_enrollment_path, effective_plan_path, effective_plan_sha256,
+                       authority, resume_recovery_original_sha256=None, **bindings):
+    """Commission directly from protected installer pins, outside the delivery inbox.
+
+    A lost Control reply uses a separate recovery-only binding. Its constructor
+    must not reconstruct an all-paused state after a successful UIF resume.
+    """
+    from uif.handoff_store import require
+    from uif.stokowski_foo_coupled_isolation import (
+        bind_coupled_isolation, bind_coupled_isolation_resume, bind_installer_reservations,
+    )
     from uif.stokowski_foo_isolation_artifacts import bind_foo_isolation_artifacts
+    from uif.stokowski_foo_isolation_review import bind_foo_isolation_review
+    from uif.stokowski_foo_isolation_effective import bind_foo_isolation_effective_observer
+
+    require(len({Path(path) for path in (manifest_path, review_path, installer_enrollment_path,
+                                      effective_plan_path)}) == 4
+            and not {'verify_enrolled_review', 'observe_effective', 'artifacts',
+                     'read_reservations', 'expected_original_sha256'} & bindings.keys(),
+            'foo_install_isolation_enrollment')
     artifacts = bind_foo_isolation_artifacts(manifest_path=manifest_path,
         manifest_sha256=bindings['manifest_sha256'], review_path=review_path, review_sha256=review_sha256,
         installer_enrollment_sha256=installer_enrollment_sha256,
-        verify_enrolled_review=verify_enrolled_review, observe_effective=observe_effective)
+        verify_enrolled_review=bind_foo_isolation_review(enrollment_path=installer_enrollment_path,
+            enrollment_sha256=installer_enrollment_sha256),
+        observe_effective=bind_foo_isolation_effective_observer(plan_path=effective_plan_path,
+            plan_sha256=effective_plan_sha256))
     reservations = bind_installer_reservations(
         installation_sha256=bindings['intent'].installation_sha256,
         verify_installer_exclusion=bindings['verify_installer_exclusion'], **authority)
+    if resume_recovery_original_sha256 is not None:
+        return bind_coupled_isolation_resume(artifacts=artifacts, read_reservations=reservations,
+            expected_original_sha256=resume_recovery_original_sha256, **bindings)
     return bind_coupled_isolation(artifacts=artifacts, read_reservations=reservations, **bindings)
 
 

@@ -119,6 +119,46 @@ class IsolationArtifactsTests(TestCase):
                 custody=member[self.live_direction]['custody']) for target, member in self.members.items()},
             observed_at=100)
 
+    def test_pair_binds_same_legacy_owner_and_distinct_physical_releases(self):
+        base = dict(schema='uif.foo-normal-owner-configuration/1',
+                    installation_sha256='1'*64, release_sha256='a'*64, control_unit='old.service')
+        self.add('predecessor', 'shared', 'configuration', wire(base))
+        gate = dict(directory='/writers', device=1, inode=2, operation_sha256='4'*64)
+        for direction, pin in (('forward', '3'*64), ('inverse', '6'*64)):
+            new = dict(base, schema='uif.foo-normal-owner-configuration/3',
+                       writer_barrier=gate, physical_release_sha256=pin)
+            self.add(direction, 'shared', 'configuration', wire(new))
+            for role in ('control', 'native', 'publisher', 'source', 'probe', 'custody'):
+                self.directions[direction]['roles'][role]['configuration'] = '/opt/test/shared/configuration'
+        self.assertTrue(self.bind().verify_reviewed_packages(self.intent, self.original))
+        for drift in (dict(release_sha256='b'*64), dict(physical_release_sha256='3'*64),
+                      dict(control_unit='other.service'), dict(writer_barrier=dict(gate,operation_sha256='c'*64))):
+            self.add('inverse', 'shared', 'configuration', wire(dict(new, **drift)))
+            with self.assertRaisesRegex(Hold, 'release_binding'):
+                self.bind().verify_reviewed_packages(self.intent, self.original)
+
+    def test_shared_observer_and_configuration_bind_actual_targets(self):
+        selected = self.directions['forward']
+        roles = selected['roles']
+        for role in ('accounting', 'feed'):
+            roles[role]['launcher'] = self.add('forward', 'shared', 'code', b'run_observer()')
+        for role in ('source', 'installer'):
+            roles[role]['configuration'] = selected['configuration']
+        self.assertTrue(self.bind().verify_reviewed_packages(self.intent, self.original))
+        roles['probe']['launcher'] = roles['feed']['launcher']
+        with self.assertRaisesRegex(Hold, 'role_member'):
+            self.bind().verify_reviewed_packages(self.intent, self.original)
+        roles['probe']['launcher'] = '/opt/test/probe/code'
+        roles['feed']['launcher'] = '/opt/test/feed/code'
+        with self.assertRaisesRegex(Hold, 'role_member'):
+            self.bind().verify_reviewed_packages(self.intent, self.original)
+
+    def test_shared_configuration_cannot_alias_another_roles_private_file(self):
+        roles = self.directions['forward']['roles']
+        roles['source']['configuration'] = roles['installer']['configuration']
+        with self.assertRaisesRegex(Hold, 'role_member'):
+            self.bind().verify_reviewed_packages(self.intent, self.original)
+
     def test_complete_packages_verify_before_and_after_switch_without_live_reads(self):
         ports = self.bind()
         for direction in DIRECTIONS:

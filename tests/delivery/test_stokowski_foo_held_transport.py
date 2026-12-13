@@ -64,6 +64,21 @@ class HeldTransportTests(TestCase):
         self.assertEqual(observed,replace(self.sample,capture_sha256=calculated).observation_sha256)
         return BoundedReadTrace(observed,continuation,deployment,selected,0,False,'8'*64),'9'*64,'a'*64,0,0
 
+    def test_split_owner_release_is_required_on_both_directions(self):
+        for direction in ('forward', 'rollback'):
+            self.row.update(schema='uif.foo-isolated-readers/2', isolated_direction=direction,
+                            owner_release_binding_sha256='f'*64)
+            def load():
+                return ports.HeldReadBinding(path=self.path,sha256=digest(self.row),
+                                             verify_exclusion=lambda:self.locked)
+            self.assertEqual(load().row['owner_release_binding_sha256'], 'f'*64)
+            self.row['owner_release_binding_sha256'] = self.row['release_sha256']
+            with self.assertRaisesRegex(Hold, 'release_scope'):
+                load()
+            self.row.pop('owner_release_binding_sha256')
+            with self.assertRaisesRegex(Hold, 'enrollment'):
+                load()
+
     def test_isolated_paired_read_cannot_become_predecessor_capture(self):
         row = dict(self.failed.row, direction='forward', attempt={'unavailable':'attempt'},
                    error={'unavailable':'error'})

@@ -75,7 +75,7 @@ class IsolationIssuerTests(TestCase):
         return bind_foo_isolation_installer(**(arguments | overrides))
 
     def stop(self, intent, manifest, direction, pin):
-        self.assertTrue(self.barrier.sealed_value)
+        self.assertTrue(self.barrier.sealed(intent, manifest))
         self.assertTrue((self.directory / ('held-apply.json' if direction == 'forward'
                                            else 'held-rollback.json')).is_file())
         self.calls.append(direction)

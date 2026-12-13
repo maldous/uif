@@ -49,17 +49,21 @@ class HeldReadBinding:
         self.path, self.pin = _path(str(path)), pinned_sha(sha256)
         self.verify = verify_exclusion
         row = protected_record(self.path)
-        isolated = type(row) is dict and row.get('schema') == 'uif.foo-isolated-readers/1'
+        split = type(row) is dict and row.get('schema') == 'uif.foo-isolated-readers/2'
+        isolated = split or type(row) is dict and row.get('schema') == 'uif.foo-isolated-readers/1'
+        pins = (*_PINS, 'owner_release_binding_sha256') if split else _PINS
         require(type(row) is dict and digest(row) == self.pin and callable(self.verify)
-                and set(row) == ({'isolated_direction'} if isolated else set()) | {'schema', *_PINS, 'native_uid', 'native_socket', 'probe_socket',
+                and set(row) == ({'isolated_direction'} if isolated else set()) | {'schema', *pins, 'native_uid', 'native_socket', 'probe_socket',
                                  'probe_unit', 'installer_unit', 'destination', 'accounting_path',
                                  'writer_directory', 'writer_device', 'writer_inode'}
                 and (row['isolated_direction'] in ('forward', 'rollback') if isolated
                      else row['schema'] == 'uif.foo-held-readers/2')
                 and type(row['native_uid']) is int and 0 < row['native_uid'] < 2**32-1,
                 'foo_held_transport_enrollment')
-        for key in _PINS:
+        for key in pins:
             pinned_sha(row[key])
+        require(not split or row['owner_release_binding_sha256'] != row['release_sha256'],
+                'foo_held_transport_release_scope')
         dest = row['destination']
         require(type(dest) is dict and set(dest) == {f.name for f in fields(FooSelectedDestination)}
                 and dest['repository'] == 'maldous/uif', 'foo_held_transport_destination')

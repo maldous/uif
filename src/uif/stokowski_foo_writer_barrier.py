@@ -21,6 +21,24 @@ from .stokowski_foo_held_cutover import HeldOverlayIntent, HeldReservation
 _active = _active_successor = _pending_successor = None
 
 
+def selected_owner_release(binding, config):
+    """Require both sides of the enrolled mapping, including for inverse startup."""
+    row = binding.row
+    physical = getattr(config, 'physical_release_sha256', None)
+    split = row.get('schema') == 'uif.foo-isolated-readers/2'
+    require(split == (physical is not None)
+            and split == ('owner_release_binding_sha256' in row), 'foo_writer_release_mapping')
+    if not split:
+        return config.release_sha256
+    require(row['owner_release_binding_sha256'] == pinned_sha(config.release_sha256)
+            and row['release_sha256'] == pinned_sha(physical) != config.release_sha256
+            and binding.barrier == config.writer_barrier
+            and row['operation_sha256'] == binding.barrier.operation_sha256
+            and row['installation_sha256'] == config.installation_sha256,
+            'foo_writer_release_mapping')
+    return physical
+
+
 @dataclass(frozen=True)
 class SuccessorSendReadback:
     """An enrolled, authenticated successor observation, never CLI input."""
@@ -322,7 +340,8 @@ class DeferredSuccessor:
                 and row.get('isolated_direction') == 'forward'
                 and row['installation_sha256'] == self.intent.installation_sha256 == config.installation_sha256
                 and row['operation_sha256'] == self.intent.operation_sha256
-                and row['release_sha256'] == self.intent.successor_release_sha256 == config.release_sha256
+                and row['release_sha256'] == self.intent.successor_release_sha256
+                == selected_owner_release(binding, config)
                 and row['selection_sha256'] == self.selection, 'foo_writer_successor_scope')
 
     @contextmanager

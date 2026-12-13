@@ -1,0 +1,50 @@
+"""Check the protected launcher boundary without any service operation."""
+from types import SimpleNamespace
+from unittest import TestCase
+from unittest.mock import patch
+
+from tools.delivery.run_foo_install_owner import bind_coupled_owner
+from uif.handoff_store import Hold
+
+
+class CoupledEntryTests(TestCase):
+    def setUp(self):
+        self.args = dict(manifest_path='/stage/manifest', manifest_sha256='a'*64,
+            review_path='/stage/review', review_sha256='b'*64,
+            installer_enrollment_path='/owner/enrollment', installer_enrollment_sha256='c'*64,
+            effective_plan_path='/owner/plan', effective_plan_sha256='d'*64, authority={},
+            intent=SimpleNamespace(installation_sha256='e'*64), verify_installer_exclusion=lambda: True)
+        self.ports = {}
+        for module, names in {
+            'isolation_review': ('bind_foo_isolation_review',),
+            'isolation_effective': ('bind_foo_isolation_effective_observer',),
+            'isolation_artifacts': ('bind_foo_isolation_artifacts',),
+            'coupled_isolation': ('bind_coupled_isolation', 'bind_coupled_isolation_resume',
+                                  'bind_installer_reservations'),
+        }.items():
+            for name in names:
+                self.ports[name] = self.enterContext(patch('uif.stokowski_foo_' + module + '.' + name))
+
+    def test_enrolled_production_ports(self):
+        owner = bind_coupled_owner(**self.args)
+        ports = self.ports
+        self.assertIs(owner, ports['bind_coupled_isolation'].return_value)
+        observed = ports['bind_foo_isolation_artifacts'].call_args.kwargs
+        self.assertIs(observed['verify_enrolled_review'], ports['bind_foo_isolation_review'].return_value)
+        self.assertIs(observed['observe_effective'], ports['bind_foo_isolation_effective_observer'].return_value)
+        self.assertIs(ports['bind_coupled_isolation'].call_args.kwargs['read_reservations'],
+                      ports['bind_installer_reservations'].return_value)
+        ports['bind_coupled_isolation_resume'].assert_not_called()
+
+    def test_resume_reconstruction_never_reopens_the_stop_path(self):
+        owner = bind_coupled_owner(**self.args, resume_recovery_original_sha256='f'*64)
+        self.assertIs(owner, self.ports['bind_coupled_isolation_resume'].return_value)
+        self.ports['bind_coupled_isolation'].assert_not_called()
+
+    def test_role_plan_and_authorization_are_distinct_and_not_overridable(self):
+        for change in (dict(review_path='/owner/enrollment'), dict(effective_plan_path='/stage/manifest'),
+                       dict(verify_enrolled_review=lambda request: True), dict(observe_effective=lambda: {})):
+            with self.assertRaisesRegex(Hold, 'enrollment'):
+                bind_coupled_owner(**dict(self.args, **change))
+        for port in self.ports.values():
+            port.assert_not_called()
