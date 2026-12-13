@@ -34,7 +34,8 @@ class ConfiguredSourceMaintenance(TestCase):
             profile_sha256=digest(self.profile), enrollment_path=Path("/approved/enrollment.json"),
             enrollment_sha256=pin or digest(self.enrollment),
             verify_owner_configuration=self.owner_check, observe_native=Mock(),
-            project="Example", authority=SourceAuthority("example/project"))
+            project="Example", authority=SourceAuthority("example/project"),
+            release_events=Path("/protected/release-events"))
 
     def test_verify_only_cannot_apply_and_uses_fixed_owner_paths(self):
         self.assertEqual(self.selected()(), {"status":"verified_only"})

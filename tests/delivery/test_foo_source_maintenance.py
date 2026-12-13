@@ -22,7 +22,9 @@ class SourceMaintenanceTests(TestCase):
         folder = Path(self.enterContext(TemporaryDirectory(dir="/var/lib")))
         self.source_root, self.publication, self.maintenance, self.approvals = (
             folder / n for n in ("source", "publication", "maintenance", "approvals"))
-        for path in (self.source_root, self.publication, self.maintenance, self.approvals):
+        self.refresh, self.events, self.checkout = (folder / n for n in ("refresh", "events", "checkout"))
+        for path in (self.source_root, self.publication, self.maintenance, self.approvals,
+                     self.refresh, self.events, self.checkout):
             path.mkdir(mode=0o700)
         self.project = "Example"
         self.authority = SourceAuthority("example/project")
@@ -31,10 +33,13 @@ class SourceMaintenanceTests(TestCase):
         self.selected = self.source_root / (self.project + ".json")
         self.other = self.source_root / "Other.json"
         self.first = self.publication / "first-standing-source.original"
-        self.first.write_bytes(b"preserved original")
         self.other.write_bytes(b"unrelated")
         self.before = dict(schema=INITIAL_SCHEMA, project=self.project, source=asdict(old))
         self.selected.write_bytes(wire(self.before))
+        self.first_bytes = wire(dict(schema="uif.foo-approved-first-standing-source/1",
+            installation_sha256="a"*64, release_sha256="b"*64, selection={"project": self.project},
+            predecessor_sha256="0"*64, source=asdict(old)))
+        self.first.write_bytes(self.first_bytes)
         self.approval = self.approvals / "fixed.json"
         self.row = dict(schema=APPROVAL_SCHEMA, project=self.project,
             installation_sha256="a"*64, release_sha256="b"*64, operation="c"*64,
@@ -50,7 +55,9 @@ class SourceMaintenanceTests(TestCase):
     def bind(self):
         return bind_source_maintenance(project=self.project, authority=self.authority,
             installation="a"*64, release="b"*64, source_root=self.source_root,
-            publication_journal=self.publication, maintenance_journal=self.maintenance,
+            publication_journal=self.publication, refresh_journal=self.refresh,
+            release_events=self.events, checkout_approvals=self.checkout,
+            maintenance_journal=self.maintenance,
             approval_path=self.approval, approval_sha256=digest(self.row),
             verify_configuration=self.configuration, observe_source=self.observe,
             clock=lambda: self.now)
@@ -70,7 +77,7 @@ class SourceMaintenanceTests(TestCase):
             select(self.project)
         self.now = 150
         self.assertEqual(self.apply(), dict(status="already_applied", receipt=first["receipt"]))
-        self.assertEqual(self.first.read_bytes(), b"preserved original")
+        self.assertEqual(self.first.read_bytes(), self.first_bytes)
         self.assertEqual(self.other.read_bytes(), b"unrelated")
 
     def test_wrong_approval_or_owner_has_no_effect(self):
@@ -122,3 +129,47 @@ class SourceMaintenanceTests(TestCase):
             approval_sha256=digest(self.row),bundle_sha256=self.row["bundle_sha256"])))
         with self.assertRaisesRegex(Hold, "maintenance_original"):
             self.apply()
+
+    def test_pending_release_and_expiry_after_native_read_preserve_source(self):
+        for path in (self.events / ("a"*64 + ".notice"), self.refresh / ("a"*64 + ".source-intent"),
+                     self.checkout / ("approved-" + "a"*64 + ".json")):
+            with self.subTest(path=path):
+                path.touch()
+                with self.assertRaisesRegex(Hold, "maintenance_publication_active"):
+                    self.apply()
+                path.unlink()
+        def witness(_):
+            self.now = 100
+            return self.seen
+        self.observe.side_effect = witness
+        with self.assertRaisesRegex(Hold, "maintenance_expired"):
+            self.apply()
+        self.assertEqual(protected_record(self.selected), self.before)
+        self.assertEqual(list(self.maintenance.iterdir()), [])
+
+    def test_uncommitted_first_bootstrap_cannot_be_replaced(self):
+        self.first.unlink()
+        with self.assertRaises(FileNotFoundError):
+            self.apply()
+        self.assertEqual(protected_record(self.selected), self.before)
+        self.assertEqual(list(self.maintenance.iterdir()), [])
+
+    def test_lost_ack_reconciles_after_real_successor_publication(self):
+        from uif import stokowski_foo_source_maintenance as module
+        from uif.stokowski_foo_refill import RefillSourceReceipt
+        from uif.stokowski_foo_standing_source_publish import bind_standing_source_publisher
+        with patch.object(module, "_retain_handoff_original", side_effect=OSError("lost ack")):
+            with self.assertRaises(OSError):
+                self.apply()
+        predecessor = protected_record(self.selected)
+        publish, _ = bind_standing_source_publisher(project=self.project,
+            authority=self.authority, source_root=self.source_root,
+            journal_root=self.publication, verify_current=lambda _: True)
+        new = replace(self.new, head="e"*40, base="e"*40)
+        publish(RefillSourceReceipt("e"*64, new, "f"*64),
+                replace(self.seen, source=new, current_develop=new.base),
+                expected_predecessor=digest(predecessor))
+        selected_after = protected_record(self.selected)
+        self.assertEqual(self.verify()["status"], "effect_observed")
+        self.assertEqual(self.apply()["status"], "applied")
+        self.assertEqual(protected_record(self.selected), selected_after)

@@ -2,6 +2,7 @@
 
 from dataclasses import asdict
 import os
+import re
 from pathlib import Path
 from time import time
 
@@ -11,7 +12,7 @@ from .quota_handoff import token
 from .stokowski_cloudflare.native_composition import _retain_handoff_original
 from .stokowski_cloudflare.ordinary_admission_evidence import CurrentOrdinarySource
 from .stokowski_cloudflare.ordinary_standing_source import (
-    INITIAL_SCHEMA, MAINTENANCE_SCHEMA, SourceAuthority, _root, parse_standing_source,
+    INITIAL_SCHEMA, MAINTENANCE_SCHEMA, PUBLICATION_SCHEMA, SourceAuthority, _root, parse_standing_source,
 )
 from .stokowski_cloudflare.remote_authority import protected_record
 from .stokowski_foo_standing_source_publish import (
@@ -22,7 +23,8 @@ APPROVAL_SCHEMA = "uif.foo-source-maintenance-approval/1"
 
 
 def bind_source_maintenance(*, project, authority, installation, release,
-        source_root, publication_journal, maintenance_journal, approval_path,
+        source_root, publication_journal, refresh_journal, release_events, checkout_approvals,
+        maintenance_journal, approval_path,
         approval_sha256, verify_configuration, observe_source, clock=time):
     """Return fixed verify/apply ports; the caller cannot supply operation inputs.
 
@@ -36,13 +38,16 @@ def bind_source_maintenance(*, project, authority, installation, release,
             "foo_source_maintenance_binding")
     source_root, publication_journal, maintenance_journal = map(
         _root, (source_root, publication_journal, maintenance_journal))
-    roots = (source_root, publication_journal, maintenance_journal)
+    refresh_journal, release_events, checkout_approvals = map(
+        _root, (refresh_journal, release_events, checkout_approvals))
+    roots = (source_root, publication_journal, maintenance_journal, refresh_journal,
+             release_events, checkout_approvals)
     require(isinstance(approval_path, Path),
             "foo_source_maintenance_approval_path")
     require(approval_path.is_absolute() and ".." not in approval_path.parts
             and all(not approval_path.is_relative_to(r) for r in roots)
             and all(not a.is_relative_to(b) for a in roots for b in roots if a != b)
-            and len(set(roots)) == 3, "foo_source_maintenance_paths")
+            and len(set(roots)) == len(roots), "foo_source_maintenance_paths")
     selected = source_root / (project + ".json")
 
     def approval():
@@ -61,6 +66,54 @@ def bind_source_maintenance(*, project, authority, installation, release,
                        bundle_sha256=pinned_sha(row["bundle_sha256"]))
         source = parse_standing_source(pointer, project, authority)
         return row, source, pointer, pinned_sha(row["predecessor_sha256"])
+
+    def check_lineage(previous):
+        first = protected_record(publication_journal / "first-standing-source.original")
+        require(type(first) is dict and first.get("schema") == "uif.foo-approved-first-standing-source/1"
+                and (first.get("installation_sha256"), first.get("release_sha256"))
+                    == (installation, release)
+                and type(first.get("selection")) is dict
+                and first["selection"].get("project") == project,
+                "foo_source_maintenance_first_original")
+        initial = dict(schema=INITIAL_SCHEMA, project=project, source=first.get("source"))
+        parse_standing_source(initial, project, authority)
+        if previous["schema"] == INITIAL_SCHEMA:
+            require(previous == initial, "foo_source_maintenance_first_original")
+        elif previous["schema"] == MAINTENANCE_SCHEMA:
+            op = previous["operation"]
+            held = _private_original(maintenance_journal, op + ".intent")
+            require(type(held) is dict and held.get("record") == previous,
+                    "foo_source_maintenance_lineage")
+        else:
+            require(False, "foo_source_maintenance_publication_active")
+
+    def successor_observed(pointer, operation):
+        predecessor_pin = digest(pointer)
+        for folder, suffix, schema in ((publication_journal, ".publish-intent", PUBLICATION_SCHEMA),
+                                       (maintenance_journal, ".intent", MAINTENANCE_SCHEMA)):
+            for name in os.listdir(folder):
+                if not re.fullmatch(r"[a-f0-9]{64}" + re.escape(suffix), name):
+                    continue
+                successor = _private_original(folder, name)
+                if not isinstance(successor, dict) or successor.get("previous_sha256") != predecessor_pin:
+                    continue
+                target = successor.get("record")
+                if (type(target) is dict and target.get("schema") == schema
+                        and target.get("operation") == name[:-len(suffix)]
+                        and target["operation"] != operation):
+                    parse_standing_source(target, project, authority)
+                    return True
+        return False
+
+    def no_release_transition():
+        require(not any(name.endswith((".publish-intent", ".published"))
+                        for name in os.listdir(publication_journal))
+                and not any(name.endswith(".source-intent") for name in os.listdir(refresh_journal))
+                and not any(re.fullmatch(r"[a-f0-9]{64}\.(notice|delivered)", name)
+                            for name in os.listdir(release_events))
+                and not any(re.fullmatch(r"approved-[a-f0-9]{64}\.json", name)
+                            for name in os.listdir(checkout_approvals)),
+                "foo_source_maintenance_publication_active")
 
     def execute(*, apply):
         with _owner_lock(source_root) as fd:
@@ -89,19 +142,22 @@ def bind_source_maintenance(*, project, authority, installation, release,
             if previous == pointer:
                 require(saved == intent, "foo_source_maintenance_original")
                 return finish()
+            if saved == intent and successor_observed(pointer, op):
+                return finish()
 
             def verify_current():
                 require(approval()[0] == row and clock() < row["valid_until"],
                         "foo_source_maintenance_expired_or_changed")
-                require(previous["schema"] in (INITIAL_SCHEMA, MAINTENANCE_SCHEMA)
-                        and not any(name.endswith((".publish-intent", ".published"))
-                                    for name in os.listdir(publication_journal)),
-                        "foo_source_maintenance_publication_active")
+                check_lineage(previous)
+                no_release_transition()
                 observed = observe_source(source)
                 require(type(observed) is CurrentOrdinarySource and observed.source == source
                         and observed.current_develop == source.base
                         and observed.bundle_sha256 == pointer["bundle_sha256"],
                         "foo_source_maintenance_native_source")
+                require(approval()[0] == row and clock() < row["valid_until"],
+                        "foo_source_maintenance_expired_or_changed")
+                no_release_transition()
                 require(protected_record(selected) == previous, "foo_source_maintenance_predecessor")
                 return True
 

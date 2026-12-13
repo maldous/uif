@@ -301,7 +301,7 @@ def bind_service(config, profile, pin, *, metadata=None, retirement=None):
 
 def bind_configured_maintenance(*, config, profile, profile_sha256, enrollment_path,
                                 enrollment_sha256, verify_owner_configuration,
-                                observe_native, project, authority):
+                                observe_native, project, authority, release_events):
     """Fix both the action and its approval at the existing owner entrypoint."""
     from uif.stokowski_foo_source_maintenance import bind_source_maintenance
 
@@ -338,7 +338,8 @@ def bind_configured_maintenance(*, config, profile, profile_sha256, enrollment_p
     verify_binding()
     verify, apply = bind_source_maintenance(project=project, authority=authority,
         installation=config.installation_sha256, release=config.release_sha256,
-        source_root=roots[0], publication_journal=roots[1], maintenance_journal=journal,
+        source_root=roots[0], publication_journal=roots[1], refresh_journal=roots[2],
+        release_events=release_events, checkout_approvals=roots[3], maintenance_journal=journal,
         approval_path=approval, approval_sha256=enrollment["approval_sha256"],
         verify_configuration=verify_binding, observe_source=observe_native)
 
@@ -387,10 +388,12 @@ def main():
                     "foo_source_metadata_changed")
         verify()
         endpoint,owner,receive,site,events=bind_service(config,profile,args.profile_sha256,metadata=(row,verify),retirement=retirement)
-    maintenance = None
-    require((args.maintenance_enrollment is None) == (args.maintenance_enrollment_sha256 is None),
-            "foo_source_maintenance_enrollment_pin")
-    if args.maintenance_enrollment is not None:
+    def optional_maintenance():
+        require((args.maintenance_enrollment is None) == (args.maintenance_enrollment_sha256 is None),
+                "foo_source_maintenance_enrollment_pin")
+        if args.maintenance_enrollment is None:
+            return None
+        require(site is not None, "foo_source_maintenance_metadata")
         def verify_maintenance_owner():
             require(protected_record(args.profile) == profile
                     and read_foo_normal_owner_configuration(args.configuration, args.configuration_sha256) == config,
@@ -399,13 +402,22 @@ def main():
                 require(os.getresuid() == (0, 0, 0) and owner().pid == os.getpid(),
                         "foo_source_service_owner")
 
-        maintenance = bind_configured_maintenance(config=config, profile=profile,
+        return bind_configured_maintenance(config=config, profile=profile,
             profile_sha256=args.profile_sha256, enrollment_path=args.maintenance_enrollment,
             enrollment_sha256=args.maintenance_enrollment_sha256,
             verify_owner_configuration=verify_maintenance_owner,
             observe_native=bind_native_publisher_source_client(
                 endpoint=config.native_workspace_endpoint, release_sha256=config.release_sha256),
-            project="UIF", authority=SourceAuthority("maldous/uif"))
+            project="UIF", authority=SourceAuthority("maldous/uif"), release_events=events)
+
+    maintenance = None
+    try:
+        maintenance = optional_maintenance()
+    except (Hold, OSError, ValueError, KeyError, TypeError, TimeoutError) as error:
+        if args.check:
+            raise
+        print(json.dumps({"status": "source-maintenance-enrollment-held",
+                          "error_type": type(error).__name__}), flush=True)
     if args.check:
         print(json.dumps({"status":"source-owner-configured","effects":False}))
         return

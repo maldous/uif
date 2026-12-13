@@ -24,8 +24,11 @@ not a caller's path, current ticket or stale configuration.
 3. Under the existing source-owner lock, compare the exact predecessor and
    freshly verify the candidate source. Retain intent before replacement and
    verify the destination and same-original receipt afterward. A retry
-   observes the exact original; an unrelated matching commit does not prove
-   that original executed. A changed predecessor or source holds the operation.
+   observes the exact original, or the protected successor intent proving
+   that exact maintenance pointer was selected before supersession. An
+   unrelated matching commit does not prove execution. Release notices and
+   normal refresh approvals or intents take priority. Recheck expiry,
+   enrollment and source after the Native observation and before replacement.
 4. Verify Native's selected-source read through its enrolled peer. Fresh
    issue admission still needs its ordinary independently approved plan and
    stage policies. Source repair itself does not unblock retained originals.
@@ -58,7 +61,9 @@ requires a separately pinned envelope for the same approval; it repeats
 verification before mutation. The existing launcher `--check` is still only
 a configuration check. The real operation runs only from the verified
 Source service identity after listener confirmation, and a held operation
-does not disable the ordinary Source owner.
+does not disable the ordinary Source owner. An invalid optional enrollment
+also leaves the normal Source owner running; a configuration check reports
+the error instead of certifying the enrollment.
 
 Before live enrollment, stage the verified bundle and source record through
 existing owner custody so Native can observe them. The adapter does not stage
