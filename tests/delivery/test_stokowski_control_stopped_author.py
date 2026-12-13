@@ -3,6 +3,7 @@ import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase
+from unittest.mock import Mock, patch
 
 import test_stokowski_foo_writable_policy as policy_fixture
 import test_ordinary_control_launch as binding_fixture
@@ -206,12 +207,40 @@ class StoppedAuthorTest(TestCase):
                 return {"reply": "not-authoritative"}
             return self.read(path, body, **kwargs)
 
-        self.transport.request = transport
-        bound = bind_enrolled_stopped_author_control(binding=self.binding,
-            read_retained_plan=lambda _: self.plan, read_native_no_start=lambda *_: self.native,
-            workspace_observer=self.observer, read_quiescence=lambda _: self.quiet, clock=lambda: self.clock)
-        self.ack = "lost"
-        stopped, completion = self.run_original(bound)
-        self.assertEqual(completion.receipt_sha256, digest(stopped))
-        self.assertEqual(self.run_original(bound), (stopped, completion))
-        self.assertEqual(len(self.sent), 1)
+        # Keep the real client's allowlist, body serialization, error mapping
+        # and absence handling in the test. Only the connection is a fixture.
+        client = UnixAuthorityTransport('/fixture/control.sock', peer_uid=0, directory_uid=0)
+        binding = replace(self.binding, transport=client)
+
+        def connection(_timeout):
+            conn, response = Mock(), Mock()
+            conn.getresponse.return_value = response
+            response.getheader.return_value = 'application/json'
+
+            def request(method, path, *, body, headers):
+                self.assertEqual(method, 'GET' if path == '/v1/status' else 'POST')
+                decoded = None if body is None else decode(body)
+                try:
+                    value = transport(path, decoded)
+                except AuthorityUnavailable as exc:
+                    raise OSError('fixture: acknowledgement lost') from exc
+                if value is None:
+                    self.assertEqual(path, '/v1/transition/original')
+                    response.status = 404
+                    response.read.return_value = wire({'error': 'original_transition_absent'})
+                else:
+                    response.status = 200
+                    response.read.return_value = wire(value)
+
+            conn.request.side_effect = request
+            return conn
+
+        with patch.object(client, '_connection', side_effect=connection):
+            bound = bind_enrolled_stopped_author_control(binding=binding,
+                read_retained_plan=lambda _: self.plan, read_native_no_start=lambda *_: self.native,
+                workspace_observer=self.observer, read_quiescence=lambda _: self.quiet, clock=lambda: self.clock)
+            self.ack = "lost"
+            stopped, completion = self.run_original(bound)
+            self.assertEqual(completion.receipt_sha256, digest(stopped))
+            self.assertEqual(self.run_original(bound), (stopped, completion))
+            self.assertEqual(len(self.sent), 1)
