@@ -98,12 +98,14 @@ class AccountingOwnerTests(unittest.TestCase):
                      patch(module+'bind_control_systemd_identity', return_value=lambda: owner), \
                      patch(module+'bind_foo_live_destination_observer', return_value=lambda _: (selected, 'e'*64, 'f'*64)):
                     trace = bind_foo_accounted_read_trace(enrollment_path=Path('/fixture/enrollment'),
-                        enrollment_sha256=digest(enrollment), destination=destination)
+                        enrollment_sha256=digest(enrollment), destination=destination, include_coverage=True)
                     if effect:
                         with self.assertRaisesRegex(Hold, 'discontinuous_or_effect'):
                             trace(lambda: (selected, '1'*64), '2'*64, '3'*64)
                     else:
-                        result = trace(lambda: (selected, '1'*64), '2'*64, '3'*64)
+                        result, epoch, baseline = trace(lambda: (selected, '1'*64), '2'*64, '3'*64)
+                        self.assertRegex(epoch, '^[a-f0-9]{64}$')
+                        self.assertRegex(baseline, '^[a-f0-9]{64}$')
                         self.assertEqual((result.model_calls, result.live_effects), (0, False))
                 process.join(3)
                 self.assertEqual(process.exitcode, 0)

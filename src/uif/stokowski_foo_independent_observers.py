@@ -94,7 +94,8 @@ def bind_foo_installed_source_observer(*, destination, source_path, source_sha25
     return read
 
 
-def bind_foo_accounted_read_trace(*, enrollment_path, enrollment_sha256, destination):
+def bind_foo_accounted_read_trace(*, enrollment_path, enrollment_sha256, destination,
+                                   include_coverage=False):
     """Bracket reads with cumulative, lossless accounting over one live invocation.
 
     The separately enrolled accounting service implements this read-only Unix
@@ -104,6 +105,7 @@ def bind_foo_accounted_read_trace(*, enrollment_path, enrollment_sha256, destina
     both that probe and the selected destination. Counters count attempts, including failed attempts, rather than final results.
     Missing instrumentation, history loss or unavailable service fails closed.
     """
+    require(type(include_coverage) is bool, 'foo_accounting_binding')
     enrollment_path = _absolute(str(enrollment_path))
     pin = pinned_sha(enrollment_sha256)
     row = protected_record(enrollment_path)
@@ -171,7 +173,15 @@ def bind_foo_accounted_read_trace(*, enrollment_path, enrollment_sha256, destina
         pinned_sha(observation)
         measured = {'enrollment_sha256': pin, 'before': before, 'after': after,
                     'start_ns': start, 'finish_ns': finish, 'observation_sha256': observation}
-        return BoundedReadTrace(observation, continuation, deployment, selected,
+        result = BoundedReadTrace(observation, continuation, deployment, selected,
             after['model_calls'] - before['model_calls'],
             after['live_effects'] != before['live_effects'], digest(measured))
+        if include_coverage:
+            # Keep the same measured totals across adjacent held-state
+            # brackets. A write between two individually clean reads counts.
+            baseline = digest({key: after[key] for key in (
+                'owner', 'selected', 'probe_pid', 'epoch', 'coverage_start_ns',
+                'model_calls', 'live_effects')})
+            return result, after['epoch'], baseline
+        return result
     return trace

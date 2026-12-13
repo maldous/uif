@@ -37,10 +37,15 @@ class HeldReadback:
     active_workers: int
     active_writes: int
     reservations: tuple[HeldReservation, ...]
+    accounting_epoch: str | None = None
+    accounting_baseline: str | None = None
 
     def __post_init__(self):
         pinned_sha(self.installation_sha256)
         pinned_sha(self.release_sha256)
+        if self.accounting_epoch is not None or self.accounting_baseline is not None:
+            pinned_sha(self.accounting_epoch)
+            pinned_sha(self.accounting_baseline)
         token(self.invocation)
         require(type(self.observed_at) is int and self.observed_at > 0
                 and type(self.paused_projects) is tuple

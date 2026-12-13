@@ -67,7 +67,8 @@ def _claim_pins(db, installation, epoch):
 
 
 def bind_foo_held_authority_readback(*, enrollment_path, enrollment_sha256,
-                                     observe_authority, verify_installer_exclusion):
+                                     observe_authority, verify_installer_exclusion,
+                                     installation_sha256=None):
     """Read the full active Authority inventory under installer exclusion.
 
     It accepts only a protected selection and repeated live owner identity.
@@ -88,6 +89,9 @@ def bind_foo_held_authority_readback(*, enrollment_path, enrollment_sha256,
         pinned_sha(row['installation_sha256'])
         return row
     expected = enrollment()
+    if installation_sha256 is not None:
+        require(expected['installation_sha256'] == pinned_sha(installation_sha256),
+                'foo_held_authority_installation')
     path = Path(expected['database'])
     def observe():
         require(verify_installer_exclusion() is True and wire(enrollment()) == wire(expected),

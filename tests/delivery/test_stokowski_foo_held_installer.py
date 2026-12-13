@@ -1,0 +1,211 @@
+"""Offline coupled switch and recovery, with real private files and SQLite."""
+from contextlib import nullcontext
+from dataclasses import asdict, replace
+from hashlib import sha256
+import os
+from pathlib import Path
+import sqlite3
+from unittest import TestCase, skipIf
+from unittest.mock import patch
+
+import test_stokowski_foo_held_authority_readback as fixtures
+from uif.handoff_store import Hold, digest
+from uif.stokowski_foo_held_cutover import (
+    HeldCutoverIntent, HeldReadback, HeldReservation, custody_sha256,
+)
+from uif.stokowski_foo_held_installer import bind_foo_held_installer
+from uif.stokowski_foo_held_journal_readback import bind_foo_held_journal_readback
+
+
+@skipIf(os.geteuid() == 0, 'journal reader requires the enrolled non-root identity')
+class HeldInstallerTests(TestCase):
+    def setUp(self):
+        db = self.db = fixtures.HeldAuthorityTests()
+        db.setUp()
+        self.addCleanup(db.doCleanups)
+        self.root = db.path.parent.resolve()
+        self.operation = self.root / 'operation'
+        self.operation.mkdir(mode=0o700)
+        self.original = dict(operation=self.operation.name, manifest='7'*64)
+        self.enterContext(patch('uif.stokowski_foo_held_installer.protected_record',
+                                side_effect=lambda _: dict(self.original)))
+        self.live = self.root / 'selected'
+        self.live.write_bytes(b'previous')
+        self.images = {sha256(b).hexdigest(): b for b in (b'previous', b'next')}
+        previous, successor = self.images
+        self.locked = self.artifacts = True
+        self.lost = self.missing = False
+        self.calls, self.receipts = [], {}
+        self.projects = ('ANQR', 'CIX', 'CQ', 'Cloud', 'OffMenu', 'UIF')
+        installation = db.manifest['installation_sha256']
+        fence, claim = db.observe()[0]
+        spec = dict(fence_sha256=fence)
+        for kind in ('journal', 'replay'):
+            path = self.root / kind
+            path.mkdir(mode=0o700)
+            member = path / 'original'
+            member.write_bytes(kind.encode())
+            member.chmod(0o600)
+            spec[kind] = dict(path=str(path), members={'original': sha256(member.read_bytes()).hexdigest()})
+        enrollment = dict(schema='uif.foo-held-journal-enrollment/1', installation_sha256=installation,
+                          owner_uid=os.geteuid(), rows=[spec])
+        module = 'uif.stokowski_foo_held_'
+        self.enterContext(patch(module+'journal_readback.protected_record', return_value=enrollment))
+        self.enterContext(patch(module+'authority_readback.protected_record', return_value=db.manifest))
+        self.enterContext(patch(module+'authority_readback._files', side_effect=lambda p: p.stat().st_ino))
+        self.journals = bind_foo_held_journal_readback(
+            enrollment_path=self.root/'journals.json', enrollment_sha256=digest(enrollment),
+            installation_sha256=installation, verify_owner=lambda: True,
+            verify_installer_exclusion=lambda: self.locked)
+        self.current = HeldReadback(installation, previous, 'a'*32, 100, self.projects, 0, 0, (), 'a'*64, '4'*64)
+        row = HeldReservation(fence, claim, digest(spec['journal']), digest(spec['replay']))
+        self.intent = HeldCutoverIntent(installation, previous, successor, self.current.invocation,
+            sha256(self.operation.name.encode()).hexdigest(), custody_sha256(replace(self.current, reservations=(row,))))
+        self.original['held_intent_sha256'] = digest(asdict(self.intent))
+        self.owner = self.bind()
+
+    def bind(self, **overrides):
+        kwargs = dict(intent=self.intent, expected_projects=self.projects, operation_directory=self.operation,
+            manifest_sha256='7'*64, authority_path=self.root/'authority.json',
+            authority_sha256=digest(self.db.manifest), observe_authority=lambda _: self.db.owner,
+            read_journal_inventory=self.journals, read_activity=lambda: self.current,
+            verify_installer_exclusion=lambda: self.locked, verify_artifacts=self.verify,
+            observe_installer_original=lambda op, phase: self.receipts.get((op, phase)),
+            quiesce_effects=lambda i, p: nullcontext(lambda: self.locked),
+            switch=lambda *args: self.restart(False, *args), restore=lambda *args: self.restart(True, *args),
+            clock=lambda: 101)
+        return bind_foo_held_installer(**(kwargs | overrides))
+
+    def verify(self, intent, manifest, release):
+        return (self.artifacts and manifest == '7'*64 and intent == self.intent
+                and self.images[release] == self.live.read_bytes()
+                and all(sha256(v).hexdigest() == k for k, v in self.images.items()))
+
+    def restart(self, rollback, intent, manifest, previous, pin_record):
+        phase = 'rollback-started' if rollback else 'successor-started'
+        self.calls.append(phase)
+        direction = 'rollback' if rollback else 'apply'
+        self.assertTrue((self.operation / ('held-' + direction + '.json')).is_file())
+        self.assertEqual(manifest, '7'*64)
+        pin = intent.predecessor_release_sha256 if rollback else intent.successor_release_sha256
+        barrier = dict(epoch=self.current.accounting_epoch, baseline=self.current.accounting_baseline,
+                       entry_sha256=pin_record)
+        self.live.write_bytes(self.images[pin])
+        invocation = ('c' if rollback else 'b')*32
+        self.current = replace(self.current, invocation=invocation, release_sha256=pin,
+                               accounting_epoch=invocation * 2)
+        if not self.missing:
+            self.receipts[intent.operation_sha256, phase] = dict(phase=phase, invocation=invocation, before_stop=barrier,
+                operation_sha256=intent.operation_sha256, intent_sha256=digest(asdict(intent)))
+        if self.lost:
+            raise TimeoutError
+
+    def test_lost_both_replies_readback_after_reconstruction_never_replays(self):
+        before = self.owner.preflight()
+        original = self.db.path.read_bytes()
+        self.lost = True
+        for action, read, expected in (('apply', 'reconcile_apply', b'next'),
+                                        ('rollback', 'reconcile_rollback', b'previous')):
+            with self.assertRaises(TimeoutError):
+                getattr(self.bind(), action)()
+            observed = getattr(self.bind(), read)()
+            self.assertEqual(before.reservations, observed.reservations)
+            self.assertEqual(self.live.read_bytes(), expected)
+            self.assertEqual(self.db.path.read_bytes(), original)
+            with self.assertRaisesRegex(Hold, 'replay'):
+                getattr(self.bind(), action)()
+        with self.assertRaisesRegex(Hold, 'replay'):
+            self.bind().apply()
+        self.assertEqual(self.calls, ['successor-started', 'rollback-started'])
+
+    def test_running_successor_without_original_cannot_authorize_rollback_or_retry(self):
+        self.missing = True
+        with self.assertRaisesRegex(Hold, 'cutover_original'):
+            self.owner.apply()
+        for action in ('apply', 'reconcile_apply', 'rollback'):
+            with self.assertRaises(Hold):
+                getattr(self.bind(), action)()
+        self.assertEqual(self.calls, ['successor-started'])
+
+    def test_custody_drift_blocks_reverse_switch(self):
+        self.owner.apply()
+        (self.root/'replay'/'original').write_bytes(b'replaced')
+        with self.assertRaisesRegex(Hold, 'journal_changed'):
+            self.owner.rollback()
+        self.assertEqual(self.calls, ['successor-started'])
+
+    def test_unverified_inputs_never_enter_switch(self):
+        for field, value in (('active_workers', 1), ('active_writes', 1), ('paused_projects', ())):
+            with self.assertRaisesRegex(Hold, 'cutover_custody'):
+                self.bind(read_activity=lambda: replace(self.current, **{field: value})).apply()
+        self.images[self.intent.predecessor_release_sha256] = b'wrong'
+        with self.assertRaisesRegex(Hold, 'installer_artifacts'):
+            self.owner.apply()
+        self.images[self.intent.predecessor_release_sha256] = b'previous'
+        with sqlite3.connect(self.db.path) as db:
+            db.execute("INSERT INTO effects VALUES ('x','sending')")
+        with self.assertRaisesRegex(Hold, 'unresolved_effect'):
+            self.owner.apply()
+        self.assertFalse(list(self.operation.iterdir()))
+        self.assertFalse(self.calls)
+
+    def test_wrong_authority_installation_and_changed_original_refused(self):
+        with self.assertRaisesRegex(Hold, 'authority_installation'):
+            self.bind(intent=replace(self.intent, installation_sha256='9'*64))
+        self.owner.apply()
+        with self.assertRaisesRegex(Hold, 'installer_operation'):
+            self.bind(manifest_sha256='9'*64).reconcile_apply()
+        self.locked = False
+        with self.assertRaisesRegex(Hold, 'installer_exclusion'):
+            self.owner.rollback()
+
+    def test_old_epoch_and_intervening_effect_are_refused(self):
+        self.owner.apply()
+        self.current = replace(self.current, accounting_epoch='a'*64)
+        with self.assertRaisesRegex(Hold, 'installer_epoch'):
+            self.owner.reconcile_apply()
+        self.current = replace(self.current, accounting_epoch='b'*64)
+        samples = iter([self.current, replace(self.current, accounting_baseline='f'*64)])
+        with self.assertRaisesRegex(Hold, 'activity_changed'):
+            self.bind(read_activity=lambda: next(samples)).rollback()
+        self.assertEqual(self.calls, ['successor-started'])
+
+    def test_cross_operation_rebinding_fails_before_attempt(self):
+        with self.assertRaisesRegex(Hold, 'installer_operation'):
+            self.bind(intent=replace(self.intent, operation_sha256='0'*64))
+        self.original['manifest'] = '1'*64
+        with self.assertRaisesRegex(Hold, 'installer_exclusion'):
+            self.owner.apply()
+        self.assertFalse(self.calls)
+
+    def test_final_check_refusal_before_entry_does_not_consume_original(self):
+        for advance in (False, True):
+            if advance:
+                self.owner.apply()
+            action = 'rollback' if advance else 'apply'
+            earlier = self.current
+            blocked = replace(earlier, active_workers=1)
+            samples = iter([earlier, earlier, blocked, blocked])
+            with self.assertRaisesRegex(Hold, 'cutover_custody'):
+                getattr(self.bind(read_activity=lambda: next(samples)), action)()
+            self.assertFalse((self.operation / ('held-' + action + '.json')).exists())
+            self.assertEqual(len(self.calls), int(advance))
+        self.bind().rollback()
+        self.assertEqual(self.calls, ['successor-started', 'rollback-started'])
+
+    def test_old_epoch_write_at_stop_cannot_hide_behind_clean_successor(self):
+        def intervening_effect(*args):
+            self.current = replace(self.current, accounting_baseline='f'*64)
+            self.restart(False, *args)
+        with self.assertRaisesRegex(Hold, 'installer_stop_barrier'):
+            self.bind(switch=intervening_effect).apply()
+        for action in ('reconcile_apply', 'rollback'):
+            with self.assertRaisesRegex(Hold, 'installer_stop_barrier'):
+                getattr(self.bind(), action)()
+        self.assertEqual(self.calls, ['successor-started'])
+
+    def test_quiescence_unavailable_refuses_before_marker(self):
+        with self.assertRaisesRegex(Hold, 'installer_exclusion'):
+            self.bind(quiesce_effects=lambda *_: nullcontext(lambda: False)).apply()
+        self.assertFalse(self.calls)
+        self.assertFalse(list(self.operation.iterdir()))
