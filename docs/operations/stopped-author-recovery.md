@@ -105,6 +105,16 @@ staged source bundle as either an installed revision or a rollback receipt.
   Done separately if its authorized writer is not part of this cutover.
   Offline qualification and a staged release do not establish this result.
 
+The existing sealed-Publish drain is a useful precedent, not an alternative
+for a failed Author original. It can return a completed worker's local
+execution slot while retaining the original Authority claim, but requires a
+sealed Publish continuation and a completed, non-cancelled worker. An
+occupied failed Author with no tracked worker does not meet those conditions.
+Do not recast it as settling, discard its slot record, or apply the
+sealed-Publish proof to it. A separate design to carry such a reservation
+across a cutover would have to prove durable same-original fencing and rule
+out replay across restart and rollback; this document does not enable one.
+
 The fixed Foo Control and Native site modules each expose
 `bind_stopped_author_owner` for their enrolled maintenance composition.
 They check the local role and release/installation binding, and Native
