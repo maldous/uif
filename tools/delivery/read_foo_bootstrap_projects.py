@@ -97,7 +97,7 @@ def _paused(state, projects):
 def bind_foo_bootstrap_projects(*, enrollment_path, enrollment_sha256, binding, intent, projects,
                                 native_unit, read_manager=_manager, sample=_sample,
                                 read_stop_receipt=None, verify_persistent_exclusion=None,
-                                read_forward_invocation=None, clock=time):
+                                read_forward_invocation=None, clock=time, cold_recovery=None):
     """Return read-only ``read_inventory`` and ``read_paused_projects`` ports.
 
     The stopped fallback is intentionally unavailable unless both supplied
@@ -113,7 +113,8 @@ def bind_foo_bootstrap_projects(*, enrollment_path, enrollment_sha256, binding, 
     require(getattr(binding, 'units', (None,))[0] == native_unit,
             'foo_bootstrap_projects_native_unit')
     stopped_ports = (read_stop_receipt, verify_persistent_exclusion)
-    require((all(callable(port) for port in stopped_ports) or stopped_ports == (None, None)),
+    require((all(callable(port) for port in stopped_ports) or stopped_ports == (None, None) or (cold_recovery is not None
+                and read_stop_receipt is None and callable(verify_persistent_exclusion))),
             'foo_bootstrap_projects_stopped_ports')
 
     def read():
@@ -131,6 +132,17 @@ def bind_foo_bootstrap_projects(*, enrollment_path, enrollment_sha256, binding, 
             require(_enrollment(enrollment_path, enrollment_sha256, binding, intent, projects) == enrollment,
                     'foo_bootstrap_projects_changed')
             return paused, int(clock())
+        if cold_recovery is not None:
+            from tools.delivery.recover_foo_cold import ColdRecovery
+            require(type(cold_recovery) is ColdRecovery and state.active_state=='inactive'
+                    and cold_recovery.directory.name==cold_recovery.approval['operation']
+                    and cold_recovery.old['receipt']['operation_sha256']==intent.operation_sha256
+                    and cold_recovery.group.units['native']==native_unit
+                    and cold_recovery.stopped() and callable(verify_persistent_exclusion)
+                    and verify_persistent_exclusion(intent,cold_recovery.originals['held-apply']) is True
+                    and _enrollment(enrollment_path,enrollment_sha256,binding,intent,projects)==enrollment
+                    and read_manager(native_unit)==state and cold_recovery.stopped(),'foo_bootstrap_cold_stopped')
+            return projects,int(clock())
         require(state.active_state == 'inactive' and all(callable(port) for port in stopped_ports),
                 'foo_bootstrap_native_startup')
         receipt = read_stop_receipt()

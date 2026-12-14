@@ -37,6 +37,13 @@ class ColdGroup(TestCase):
             u=k+'.service'
             self.state[u]=replace(old[u],active='inactive',sub='dead',processes=(),pid=0,group='')
         self.assertTrue(self.reader.verify('stopped',{}))
+        feed=self.state['feed.service']
+        self.state['feed.service']=replace(feed,active='failed',sub='failed')
+        self.assertTrue(self.reader.verify('stopped',{}))
+        self.state['feed.service']=replace(self.state['feed.service'],invocation='d'*32)
+        with self.assertRaises(Hold):
+            self.reader.verify('stopped',{})
+        self.state['feed.service']=feed
         live={}
         for i,k in enumerate(m.ORDER,100):
             u=k+'.service'

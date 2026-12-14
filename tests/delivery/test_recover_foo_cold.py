@@ -35,7 +35,7 @@ class ColdRecoveryTests(TestCase):
         self.enterContext(patch.object(m,'bind_foo_live_destination_observer',
             return_value=lambda d:(self.owner,'a'*64,'b'*64)))
         self.enterContext(patch.object(m,'_read_unit',side_effect=lambda u:NS(
-            pid=self.new.pid,active='active' if u in self.calls else 'inactive',invocation=self.new.invocation)))
+            pid=self.new.pid if u in self.calls else 0,job='',processes=(),active='active' if u in self.calls else 'inactive',invocation=self.new.invocation)))
         self.c=m.ColdRecovery(directory=self.op,folder=self.folder,approval=approval,
             pin=digest(approval),scope=lambda:True)
         self.c.verify=lambda:True
@@ -89,3 +89,36 @@ class ColdRecoveryTests(TestCase):
             self.c.run(**self.args)
         self.assertEqual(self.calls,[])
         self.assertFalse(self.folder.exists())
+
+    def test_reconcile_confirmed_exit_once(self):
+        stop=Mock(side_effect=TimeoutError)
+        self.args['stop']=stop
+        with self.assertRaises(TimeoutError):
+            self.c.run(**self.args)
+        options=dict(directory=self.op,folder=self.folder,approval=self.c.approval,pin=self.c.pin,
+            scope=lambda:True,stopped_pin=self.c.pins['stop'],read_exit=lambda:{'verified':True})
+        with self.assertRaises(Hold):
+            m.ColdRecovery(**dict(options,stopped_pin='b'*64))
+        self.c=m.ColdRecovery(**options)
+        self.c.verify=lambda:True
+        self.c.prepare(lambda serve:lambda:True)
+        self.c.exit_reader=lambda:{'verified':False}
+        with self.assertRaises(Hold):
+            self.c.run(**self.args)
+        self.assertFalse(self.calls)
+        self.c.exit_reader=options['read_exit']
+        self.c.run(**self.args)
+        stop.assert_called_once()
+        self.assertEqual(self.calls,list(m.ORDER))
+        self.assertIn('registered',self.c.pins)
+        with self.assertRaises(Hold):
+            m.ColdRecovery(**options)
+
+    def test_transient_manager_wait_does_not_resend_stop(self):
+        observe=m._read_unit.side_effect
+        m._read_unit.side_effect=[Hold('foo_isolation_service_state')]+[observe(k) for k in m.ORDER]
+        def wait(_):
+            m._read_unit.side_effect=observe
+        with patch.object(m,'sleep',side_effect=wait):
+            self.c.run(**self.args)
+        self.assertEqual(self.calls,['stop',*m.ORDER])

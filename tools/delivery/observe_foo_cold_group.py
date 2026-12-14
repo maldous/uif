@@ -56,8 +56,11 @@ def bind_cold_group(*, operation_directory, group_terminal_sha256,
             if phase!='initial' and k not in live:
                 value=read_unit(unit)
                 require(value.unit==unit and not value.job and not value.pid and not value.processes
-                        and value.invocation in ('',previous[k][1]) and value.active=='inactive'
-                        and value.sub=='dead' and value.group in ('','/system.slice/'+unit),
+                        and value.invocation in ('',previous[k][1])
+                        and ((value.active,value.sub)==('inactive','dead') or (
+                            k=='feed' and (value.active,value.sub)==('failed','failed')
+                            and value.invocation==previous[k][1]))
+                        and value.group in ('','/system.slice/'+unit),
                         'foo_cold_group_parked')
                 continue
             pid,inv=previous[k] if phase=='initial' else live[k]

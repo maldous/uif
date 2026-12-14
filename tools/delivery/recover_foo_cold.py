@@ -10,7 +10,7 @@ from threading import Event, Lock
 from time import monotonic, sleep
 import traceback
 
-from uif.handoff_store import digest, require
+from uif.handoff_store import Hold, digest, require
 from uif.stokowski_cloudflare.remote_authority import protected_record
 from uif.stokowski_foo_admission_publication_transport import bind_control_systemd_identity
 from uif.stokowski_foo_isolation_service_owner import _read_unit,_start
@@ -25,7 +25,7 @@ TEN=(*ORIGINALS,'service-group-started-forward','native-start-forward','native-s
 
 
 class ColdRecovery:
-    def __init__(self,*,directory,folder,approval,pin,scope):
+    def __init__(self,*,directory,folder,approval,pin,scope,stopped_pin=None,read_exit=None):
         self.directory=directory
         self.folder=folder
         self.approval=approval
@@ -44,7 +44,7 @@ class ColdRecovery:
         self.originals=approval['originals']
         require(digest(approval)==pin and approval['schema']=='uif.foo-cold-recovery/1'
                 and set(self.originals)==set(TEN) and approval['operation']==directory.name
-                and folder.parent==directory.parent.parent and not os.path.lexists(folder)
+                and folder.parent==directory.parent.parent and (stopped_pin is not None or not os.path.lexists(folder))
                 and approval['linked_roles']==list(ORDER) and approval['authorization'],
                 'foo_cold_approval')
         self.group=bind_cold_group(operation_directory=directory,
@@ -52,7 +52,25 @@ class ColdRecovery:
             native_terminal_sha256=self.originals['native-started-forward'],native_unit=approval['native_unit'])
         self.old=protected_record(directory/'native-started-forward.json')
         self.native=bind_control_systemd_identity(approval['native_unit'])
+        self.exit_reader=read_exit
+        if stopped_pin is not None:
+            require(callable(read_exit) and set(os.listdir(folder))=={'approval.json','stop.json'}
+                    and protected_record(folder/'approval.json')==approval,'foo_cold_replay')
+            expected=dict(approval=self.pin,unit=self.group.units['native'],previous=self.old['process'],
+                          linked=list(ORDER[:-1]))
+            require(digest(expected)==stopped_pin and protected_record(folder/'stop.json')==expected,
+                    'foo_cold_stop_original')
+            self.pins.update(approval=self.pin,stop=stopped_pin)
+            self.phase='stopped'
+            self.exit_evidence=read_exit()
+            require(self.exit_evidence and self.stopped(),'foo_cold_stop_exit')
         self._records()
+
+    def stopped(self):
+        return (self.phase=='stopped' and set(self.pins)=={'approval','stop'}
+                and set(os.listdir(self.folder))=={'approval.json','stop.json'}
+                and self.coverage() and self.exit_reader()==self.exit_evidence)
+
 
     def _records(self):
         require(digest(self.approval)==self.pin and all(digest(protected_record(self.directory/(k+'.json')))==v
@@ -124,40 +142,55 @@ class ColdRecovery:
 
     def run(self,*,intent,manifest,projects,owners,verify_owner,exclusion,check_claims,barrier,
             check_old,wait_ready,check_restored,stop=_stop_native_unit,start=_start):
-        require(self.phase=='initial' and not self.pins and not os.path.lexists(self.folder)
-                and self.attach is not None,'foo_cold_replay')
+        require(((self.phase=='initial' and not self.pins and not os.path.lexists(self.folder))
+                 or (self.phase=='stopped' and self.stopped())) and self.attach is not None,'foo_cold_replay')
         self.exclusion,self.check_claims,self.barrier=exclusion,check_claims,barrier
         self.destination=owners.binding.destination
         self.observe=bind_foo_live_destination_observer(self.destination)
         self.serve,_=bind_foo_isolated_startup_reads(intent=intent,manifest_sha256=manifest,
             operation_directory=self.directory,projects=projects,owners=owners,verify_installer_exclusion=verify_owner)
-        require(self._guard() and check_old() and self.observe(self.destination)[0]==self.native(),
-                'foo_cold_predecessor')
-        _,pair=_binding(owners.checkpoint_path,owners.checkpoint_sha256)
-        tick=monotonic()
-        owners._check(intent,manifest,projects,'forward',pair())
-        elapsed=monotonic()-tick
-        print('cold original check seconds',elapsed,flush=True)
-        require(elapsed<5,'foo_cold_handshake_budget')
-        ready=self.attach(self._cold)
-        require(ready() and self._guard() and check_old(),'foo_cold_observers')
-        self.folder.mkdir(mode=0o700)
-        fd=os.open(self.folder.parent,os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW)
-        try:os.fsync(fd)
-        finally:os.close(fd)
-        self._save('approval',self.approval)
-        self._save('stop',dict(approval=self.pin,unit=self.group.units['native'],
-            previous=self.old['process'],linked=list(ORDER[:-1])))
-        require(check_old() and self._guard() and ready(),'foo_cold_scope')
-        stop(self.group.units['native'])
-        # PartOf stop jobs may finish after the Native job. Wait for all
-        # manager results without submitting another request.
-        for _ in range(120):
-            if all(_read_unit(self.group.units[k]).active=='inactive' for k in ORDER):
-                break
-            sleep(.25)
-        self.phase='stopped'
-        self._save('stopped',dict(action=self.pins['stop'],previous=self.old['process']))
+        if self.phase=='stopped':
+            require(self.stopped() and self._guard(),'foo_cold_replay')
+            ready=self.attach(self._cold)
+            require(ready() and self.stopped() and self._guard(),'foo_cold_changed')
+            self._save('stopped',dict(action=self.pins['stop'],previous=self.old['process'],
+                                      exits=self.exit_evidence))
+        else:
+            require(self._guard() and check_old() and self.observe(self.destination)[0]==self.native(),
+                    'foo_cold_predecessor')
+            _,pair=_binding(owners.checkpoint_path,owners.checkpoint_sha256)
+            tick=monotonic()
+            owners._check(intent,manifest,projects,'forward',pair())
+            elapsed=monotonic()-tick
+            print('cold original check seconds',elapsed,flush=True)
+            require(elapsed<5,'foo_cold_handshake_budget')
+            ready=self.attach(self._cold)
+            require(ready() and self._guard() and check_old(),'foo_cold_observers')
+            self.folder.mkdir(mode=0o700)
+            fd=os.open(self.folder.parent,os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW)
+            try:os.fsync(fd)
+            finally:os.close(fd)
+            self._save('approval',self.approval)
+            self._save('stop',dict(approval=self.pin,unit=self.group.units['native'],
+                previous=self.old['process'],linked=list(ORDER[:-1])))
+            require(check_old() and self._guard() and ready(),'foo_cold_scope')
+            stop(self.group.units['native'])
+            # PartOf stop jobs may finish after the Native job. Wait for all
+            # manager results without submitting another request.
+            for _ in range(120):
+                try:
+                    states = [_read_unit(self.group.units[k]) for k in ORDER]
+                    if all(not v.pid and not v.job and not v.processes and v.active in ('inactive','failed')
+                           for v in states):
+                        break
+                except Hold as error:
+                    if str(error) != 'foo_isolation_service_state':
+                        raise
+                sleep(.25)
+            else:
+                raise Hold('foo_cold_stop_timeout')
+            self.phase='stopped'
+            self._save('stopped',dict(action=self.pins['stop'],previous=self.old['process']))
         for role in ORDER:
             unit=self.group.units[role]
             self._save('start-'+role,dict(approval=self.pin,role=role,unit=unit,
