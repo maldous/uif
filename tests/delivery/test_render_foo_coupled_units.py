@@ -1,10 +1,11 @@
 """Offline systemd-shape tests for the coupled unit renderer."""
 from hashlib import sha256
 import importlib.util
+import json
 from pathlib import Path
 from unittest import TestCase
 
-from uif.handoff_store import Hold
+from uif.handoff_store import Hold, digest, wire
 from uif.stokowski_foo_isolation_effective import _unit_digest
 
 
@@ -158,3 +159,112 @@ class CoupledUnitRendererTests(TestCase):
             self.render(**options,argument_replacements={'--execute':replacement})
         with self.assertRaisesRegex(Hold,'dropin_order'):
             self.render(**(options | dict(replacement_dropin='/etc/systemd/system/example.service.d/10-early.conf')))
+
+
+    def maintenance_inputs(self, *, unit='example.service', action='verify'):
+        profile = dict(schema='uif.foo-normal-source-owner-profile/1',
+            installation_sha256='1'*64,release_sha256='2'*64,
+            socket='/run/source.sock',source_unit=unit,native_unit='stokowski-foo.service',native_gid=1000,
+            source_root='/protected/source',approval_root='/protected/approvals',
+            publication_journal='/protected/publication',refresh_journal='/protected/refresh')
+        configuration = dict(schema='uif.foo-normal-owner-configuration/3',
+            installation_sha256='1'*64,release_sha256='2'*64,physical_release_sha256='3'*64)
+        enrollment = dict(schema='uif.foo-source-maintenance-enrollment/1',profile_sha256=digest(profile),
+            installation_sha256='1'*64,release_sha256='2'*64,project='UIF',repository='maldous/uif',
+            action=action,approval_path='/protected/maintenance-approval.json',approval_sha256='4'*64,
+            journal_root='/protected/maintenance-journal')
+        inputs = dict(enrollment_path='/protected/source-maintenance-'+action+'.json',
+            enrollment_sha256=digest(enrollment),enrollment_raw=wire(enrollment),
+            profile_raw=wire(profile),configuration_raw=wire(configuration))
+        command = ('/usr/bin/python3 -I -B /opt/old/entry.py --configuration /protected/owner.json '
+            '--configuration-sha256 ' + digest(configuration) +
+            ' --profile /protected/source-profile.json --profile-sha256 ' + digest(profile) +
+            ' --metadata /protected/source-metadata.json --metadata-sha256 ' + '5'*64)
+        return inputs,self.full_show(command)
+
+    def render_maintenance(self, inputs, raw, **overrides):
+        return self.render(predecessor_show=raw,predecessor_show_sha256=sha256(raw).hexdigest(),
+            measured_profile=None,approved_profile=None,source_maintenance=inputs,
+            replacement_dropin='/etc/systemd/system/example.service.d/99-isolation.conf',**overrides)
+
+    def test_source_only_verified_pair_is_rendered_in_both_directions_and_manager_pin(self):
+        inputs,raw = self.maintenance_inputs()
+        for direction in ('forward','inverse'):
+            row = self.render_maintenance(inputs,raw,direction=direction)
+            expected = ('--maintenance-enrollment ' + inputs['enrollment_path'] +
+                ' --maintenance-enrollment-sha256 ' + inputs['enrollment_sha256']).encode()
+            self.assertIn(expected,row.content)
+            self.assertIn('--maintenance-enrollment '+inputs['enrollment_path'],row.effective_manager_fields['ExecStart'])
+            self.assertEqual(row.effective_unit_sha256,_unit_digest(row.effective_manager_fields))
+            self.assertIn(b'--metadata /protected/source-metadata.json',row.content)
+        ordinary = self.render(predecessor_show=raw,predecessor_show_sha256=sha256(raw).hexdigest(),
+            measured_profile=None,approved_profile=None,
+            replacement_dropin='/etc/systemd/system/example.service.d/99-isolation.conf')
+        self.assertNotIn(b'--maintenance-enrollment',ordinary.content)
+
+    def test_source_maintenance_rejects_wrong_owner_or_non_source_profile(self):
+        inputs,raw = self.maintenance_inputs(unit='different-source.service')
+        with self.assertRaisesRegex(Hold,'maintenance_owner'):
+            self.render_maintenance(inputs,raw)
+        inputs,raw = self.maintenance_inputs()
+        profile = json.loads(inputs['profile_raw'])
+        old = digest(profile)
+        profile['schema'] = 'uif.not-a-source-profile/1'
+        inputs['profile_raw'] = wire(profile)
+        enrollment = json.loads(inputs['enrollment_raw'])
+        enrollment['profile_sha256'] = digest(profile)
+        inputs['enrollment_raw'] = wire(enrollment)
+        inputs['enrollment_sha256'] = digest(enrollment)
+        raw = raw.replace(old.encode(),digest(profile).encode())
+        with self.assertRaisesRegex(Hold,'maintenance_owner'):
+            self.render_maintenance(inputs,raw)
+
+    def test_source_enrollment_and_selected_profile_configuration_pins_are_required(self):
+        inputs,raw = self.maintenance_inputs()
+        inputs['enrollment_sha256'] = 'f'*64
+        with self.assertRaisesRegex(Hold,'maintenance_pin'):
+            self.render_maintenance(inputs,raw)
+        inputs,raw = self.maintenance_inputs()
+        with self.assertRaisesRegex(Hold,'maintenance_pin'):
+            self.render_maintenance(inputs,raw.replace(b'--configuration-sha256 ',b'--configuration-sha256 '+b'f'*64+b' '))
+        profile = json.loads(inputs['profile_raw'])
+        profile['source_root'] = '/changed/source'
+        inputs['profile_raw'] = wire(profile)
+        with self.assertRaisesRegex(Hold,'maintenance_pin'):
+            self.render_maintenance(inputs,raw)
+
+    def test_apply_requires_its_own_exact_pinned_envelope(self):
+        verify,raw = self.maintenance_inputs()
+        apply,apply_raw = self.maintenance_inputs(action='apply')
+        self.assertNotEqual(verify['enrollment_sha256'],apply['enrollment_sha256'])
+        stale = dict(apply,enrollment_sha256=verify['enrollment_sha256'])
+        with self.assertRaisesRegex(Hold,'maintenance_pin'):
+            self.render_maintenance(stale,apply_raw)
+        self.assertIn(apply['enrollment_sha256'].encode(),self.render_maintenance(apply,apply_raw).content)
+
+    def test_existing_maintenance_arguments_and_inline_forms_are_not_appended_again(self):
+        inputs,raw = self.maintenance_inputs()
+        for token in ('--maintenance-enrollment /old/envelope.json',
+                      '--maintenance-enrollment=/old/envelope.json',
+                      '--maintenance-enrollment-sha256='+('a'*64)):
+            changed = raw.replace(b' ; ignore_errors=no',(' '+token+' ; ignore_errors=no').encode())
+            with self.subTest(token=token),self.assertRaisesRegex(Hold,'maintenance_predecessor'):
+                self.render_maintenance(inputs,changed)
+
+    def test_source_maintenance_scope_path_and_arbitrary_append_refused(self):
+        inputs,raw = self.maintenance_inputs()
+        enrollment = json.loads(inputs['enrollment_raw'])
+        enrollment['repository'] = 'another/project'
+        inputs['enrollment_raw'] = wire(enrollment)
+        inputs['enrollment_sha256'] = digest(enrollment)
+        with self.assertRaisesRegex(Hold,'maintenance_scope'):
+            self.render_maintenance(inputs,raw)
+        inputs,raw = self.maintenance_inputs()
+        inputs['enrollment_path'] = '/protected/source/envelope.json'
+        with self.assertRaisesRegex(Hold,'maintenance_path'):
+            self.render_maintenance(inputs,raw)
+        inputs,raw = self.maintenance_inputs()
+        with self.assertRaisesRegex(Hold,'options'):
+            self.render_maintenance(inputs,raw,argument_replacements={
+                '--maintenance-enrollment':dict(measured_path='/old',replacement_path='/new',
+                    measured_sha256=None,replacement_sha256=None)})

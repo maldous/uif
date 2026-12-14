@@ -102,6 +102,21 @@ class WriterTests(TestCase):
         with self.assertRaisesRegex(Hold,'writer_sealed'), observe_attempt():
             self.fail()
 
+    def test_immutable_seal_evidence_reads_under_real_exclusive_lock_without_successor_access(self):
+        self.seal()
+        expected = self.barrier.read_immutable_seal_evidence(self.intent, self.manifest)
+        self.assertEqual(expected.barrier_sha256, self.barrier.pin)
+        self.assertEqual(expected.operation_sha256, self.intent.operation_sha256)
+        self.assertEqual(expected.manifest_sha256, self.manifest)
+        with self.barrier._lock(gate.fcntl.LOCK_EX):
+            # sealed() would acquire a second shared lock and report busy.
+            self.assertEqual(self.barrier.read_immutable_seal_evidence(self.intent, self.manifest), expected)
+        with patch.object(gate.WriterBarrier, '_successor_record', side_effect=AssertionError('successor read')):
+            self.assertEqual(self.barrier.read_immutable_seal_evidence(self.intent, self.manifest), expected)
+        with self.assertRaisesRegex(Hold, 'directory_changed'):
+            replace(self.barrier, inode=self.barrier.inode + 1).read_immutable_seal_evidence(
+                self.intent, self.manifest)
+
     def test_corrupt_seal_does_not_reopen_writes(self):
         self.seal()
         leaf = self.barrier.directory/self.barrier.leaf

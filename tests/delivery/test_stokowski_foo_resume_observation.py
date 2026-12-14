@@ -1,5 +1,7 @@
 """Real framed Unix exchange, mocked existing authenticated Accounting boundary."""
 import asyncio
+from contextlib import contextmanager
+from threading import Event
 from dataclasses import asdict,replace
 import os
 from pathlib import Path
@@ -144,3 +146,78 @@ class ResumeObservationTests(IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(Hold,'selection'):
             self.reader()
         self.assertFalse(self.events)
+
+    def listener_environment(self,handler):
+        runtime=self.root/'dedicated-probe';runtime.mkdir()
+        self.profile['socket']=str(runtime/'resume.sock')
+        @contextmanager
+        def listener(endpoint,peer_gid):
+            self.assertEqual(endpoint.uid,0);self.assertEqual(peer_gid,1000)
+            server=socket.socket(socket.AF_UNIX,socket.SOCK_STREAM)
+            bound=False
+            try:
+                server.bind(str(endpoint.path));bound=True;server.listen(8)
+                yield server
+            finally:
+                server.close()
+                if bound:
+                    endpoint.path.unlink()
+        self.enterContext(patch.object(observation,'owner_listener',side_effect=listener))
+        self.enterContext(patch.object(observation,'_socket_custody',side_effect=lambda endpoint,gid:(
+            endpoint.path.stat().st_dev,endpoint.path.stat().st_ino)))
+        return self.enterContext(patch.object(observation,'bind_probe_resume_observer',return_value=handler))
+
+    async def test_probe_listener_delegates_read_only_frames_and_readiness_expires(self):
+        def handler(peer):
+            row=observation._receive(peer)
+            if row.get('bad'):
+                raise Hold('invalid_read')
+            observation._send(peer,dict(observed=row))
+        binding=self.listener_environment(handler)
+        with observation.serve_probe_resume_observer(enrollment_path=self.path,
+                enrollment_sha256=digest(self.profile),verify_scope=lambda:self.scope,peer_gid=1000) as ready:
+            self.assertTrue(ready())
+            binding.assert_called_once()
+            for request in ({'bad':True},{'read':'one'},{'read':'two'}):
+                with socket.socket(socket.AF_UNIX,socket.SOCK_STREAM) as peer:
+                    peer.settimeout(2);peer.connect(self.profile['socket']);observation._send(peer,request)
+                    if request.get('bad'):
+                        self.assertEqual(peer.recv(1),b'')
+                    else:
+                        self.assertEqual(observation._receive(peer),dict(observed=request))
+                self.assertTrue(ready())
+            self.scope=False;self.assertFalse(ready());self.scope=True
+        self.assertFalse(ready())
+        self.assertFalse(Path(self.profile['socket']).exists())
+
+    async def test_listener_rejects_shared_directory_and_never_takes_over_socket(self):
+        self.listener_environment(lambda peer:None)
+        target=Path(self.profile['socket'])
+        other=target.parent/'another-owner';other.write_text('preserve')
+        with self.assertRaisesRegex(Hold,'directory'):
+            with observation.serve_probe_resume_observer(enrollment_path=self.path,
+                    enrollment_sha256=digest(self.profile),verify_scope=lambda:True,peer_gid=1000):
+                self.fail('shared directory admitted')
+        self.assertEqual(other.read_text(),'preserve');other.unlink()
+        with socket.socket(socket.AF_UNIX,socket.SOCK_STREAM) as original:
+            original.bind(str(target));original.listen(1)
+            inode=target.stat().st_ino
+            with self.assertRaises(OSError):
+                with observation.serve_probe_resume_observer(enrollment_path=self.path,
+                        enrollment_sha256=digest(self.profile),verify_scope=lambda:True,peer_gid=1000):
+                    self.fail('existing endpoint adopted')
+            self.assertEqual(target.stat().st_ino,inode)
+        target.unlink()
+
+    async def test_listener_exit_drains_active_connection_without_extra_owner(self):
+        entered=Event()
+        def handler(peer):
+            entered.set();peer.recv(1)
+        self.listener_environment(handler)
+        with observation.serve_probe_resume_observer(enrollment_path=self.path,
+                enrollment_sha256=digest(self.profile),verify_scope=lambda:True,peer_gid=1000) as ready:
+            peer=socket.socket(socket.AF_UNIX,socket.SOCK_STREAM)
+            peer.connect(self.profile['socket'])
+            self.assertTrue(entered.wait(2));self.assertTrue(ready())
+        self.assertFalse(ready());peer.close()
+        self.assertFalse(Path(self.profile['socket']).exists())

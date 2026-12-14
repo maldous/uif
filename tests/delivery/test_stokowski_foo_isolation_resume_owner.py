@@ -107,6 +107,24 @@ class NativeResumeOwnerTests(IsolatedAsyncioTestCase):
         self.assertEqual(self.resume_calls,['UIF'])
         self.assertTrue(all(call.args[1]==0 for call in self.auth.call_args_list))
 
+    async def test_read_only_activity_before_and_after_resume_creates_no_intent(self):
+        before = await self.invoke('activity')
+        self.assertEqual(tuple(before['paused_projects']),self.projects)
+        self.assertFalse(list(self.journal.iterdir()))
+        await self.invoke('resume')
+        originals = tuple(sorted(path.name for path in self.journal.iterdir()))
+        after = await self.invoke('activity')
+        self.assertEqual(tuple(after['paused_projects']),tuple(p for p in self.projects if p!='UIF'))
+        self.assertEqual(tuple(sorted(path.name for path in self.journal.iterdir())),originals)
+        self.assertEqual(self.resume_calls,['UIF'])
+
+    async def test_activity_refuses_any_pause_state_other_than_all_or_uif_only(self):
+        self.paused.remove('OffMenu')
+        with self.assertRaisesRegex(Hold,'activity'):
+            await self.invoke('activity')
+        self.assertFalse(self.resume_calls)
+        self.assertFalse(list(self.journal.iterdir()))
+
     async def test_lost_reply_observes_original_without_another_resume(self):
         await self.invoke('resume',lose_reply=True)
         self.receiver = self.bind()
@@ -117,6 +135,8 @@ class NativeResumeOwnerTests(IsolatedAsyncioTestCase):
         await self.invoke('resume',lose_reply=True)
         self.stopped = resume.NativeUserStop(5,True);self.paused.add('UIF')
         self.receiver = self.bind()
+        with self.assertRaisesRegex(Hold,'user_stop'):
+            await self.invoke('activity')
         with self.assertRaisesRegex(Hold,'user_stop'):
             await self.invoke('observe')
         with self.assertRaisesRegex(Hold,'replay'):
@@ -159,14 +179,25 @@ class NativeResumeOwnerTests(IsolatedAsyncioTestCase):
         peer.sendall.side_effect = lambda raw:captured.update(request=json.loads(raw))
         receipt = dict(operation_sha256=self.intent.operation_sha256,entry_sha256=digest(self.entry),
             invocation='a'*32,project='UIF',selection_sha256='2'*64,accounting_epoch='8'*64,user_stop=False)
+        def reply(*args,**kwargs):
+            request = captured['request']
+            value = asdict(replace(self.row,paused_projects=tuple(sorted(self.paused)))) \
+                if request['action']=='activity' else receipt
+            return wire(dict(schema=resume.SCHEMA,request_sha256=digest(request),value=value))
         with patch.object(resume.socket,'socket',return_value=peer), \
              patch.object(resume.os,'getresuid',return_value=(0,0,0)), \
-             patch.object(resume,'_read_deadline',side_effect=lambda *a,**k:wire(dict(schema=resume.SCHEMA,
-                request_sha256=digest(captured['request']),value=receipt))):
+             patch.object(resume,'_read_deadline',side_effect=reply), patch.object(resume,'time',return_value=101):
             client = resume.bind_isolation_resume_client(enrollment_path=self.path,enrollment_sha256=digest(self.profile),
                 intent=self.intent,manifest_sha256='0'*64,operation_directory=self.operation,
                 endpoint=OwnerEndpoint(self.root/'native.sock',1000),
                 observe_native=lambda:self.native,observe_installer=lambda:ControlProcessIdentity(os.getpid(),'b'*32))
+            self.assertEqual(client.read_accounted_activity(),self.row)
+            self.assertEqual(captured['request']['action'],'activity')
+            original = self.row
+            self.row = replace(original,observed_at=90)
+            with self.assertRaisesRegex(Hold,'activity'):
+                client.read_accounted_activity()
+            self.row = original
             self.assertEqual(client.resume_uif(self.intent,'0'*64,digest(self.entry)),receipt)
             self.assertEqual(captured['request']['action'],'resume')
             self.assertEqual(client.observe_resume(self.intent.operation_sha256,digest(self.entry)),receipt)
@@ -174,7 +205,7 @@ class NativeResumeOwnerTests(IsolatedAsyncioTestCase):
             peer.connect.side_effect = TimeoutError
             with self.assertRaises(TimeoutError):
                 client.resume_uif(self.intent,'0'*64,digest(self.entry))
-            self.assertEqual(peer.connect.call_count,3)
+            self.assertEqual(peer.connect.call_count,5)
 
     async def test_user_stop_after_internal_lost_reply_preserves_unknown_original(self):
         self.raise_after_effect = True

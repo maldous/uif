@@ -40,7 +40,7 @@ def _publish(target, value, verify):
 @contextmanager
 def serve_switch_observers(*, serve_coupled_owner, site_paths, site_pins, owners, intent,
                            manifest_sha256, peer_gid, read_successor, verify_writer_scope,
-                           startup_server, control_directory):
+                           startup_server, control_directory, read_resume=None):
     require(type(owners) is IsolatedStartupOwners and set(site_paths) == set(site_pins) == set(ROLES)
             and all(callable(p) for p in (serve_coupled_owner, read_successor, verify_writer_scope,
                                           startup_server)), 'foo_isolation_listener_binding')
@@ -54,5 +54,5 @@ def serve_switch_observers(*, serve_coupled_owner, site_paths, site_pins, owners
     with serve_coupled_owner(site_paths=site_paths, handoff=handoff, owners=owners,
             intent=intent, manifest_sha256=manifest_sha256, peer_gid=peer_gid,
             read_successor=read_successor, verify_writer_scope=verify_writer_scope,
-            startup_server=startup_server, control_directory=control_directory) as ready:
+            startup_server=startup_server, control_directory=control_directory, read_resume=read_resume) as ready:
         yield lambda: ready() is True and verify_writer_scope() is True and protected_record(target) == handoff

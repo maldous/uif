@@ -87,7 +87,7 @@ class SiteTests(TestCase):
         path = self.root/'native.sock'
         listener = self.enterContext(socket.socket(socket.AF_UNIX))
         listener.bind(str(path))
-        listener.listen(3)
+        listener.listen(4)
         listener.settimeout(3)
         args = site._options(self.sites['native'],self.b) | dict(endpoint=transport.OwnerEndpoint(path,0))
         def identity(unit):
@@ -101,14 +101,18 @@ class SiteTests(TestCase):
         self.enterContext(patch.object(os,'getresuid',side_effect=lambda:(1000,)*3 if main() else (0,)*3))
         self.enterContext(patch.object(os,'getpid',side_effect=lambda:10 if main() else 20))
         serve,*_ = transport.bind_isolation_observer(**args,read_successor=lambda:self.subject,
-            read_custody=lambda i:self.pins if i==self.issue else None,verify_writer_scope=lambda:True)
+            read_custody=lambda i:self.pins if i==self.issue else None,verify_writer_scope=lambda:True,
+            read_resume=lambda:('a'*64,self.reservations))
+        resume = transport.bind_isolation_observer(**args,resume_reader=True)
+        with self.assertRaises(Hold):
+            transport.bind_isolation_observer(**site._options(self.sites['probe'],self.b),resume_reader=True)
         _,successor,custody,scope = transport.bind_isolation_observer(**args)
         with self.assertRaises(Hold):
             custody('different')
         errors = []
         def run():
             try:
-                for _ in range(3):
+                for _ in range(4):
                     with listener.accept()[0] as conn:
                         conn.sendall(serve(conn,transport._read_deadline(conn,2)))
             except BaseException as exc:
@@ -116,6 +120,7 @@ class SiteTests(TestCase):
         worker = Thread(target=run)
         worker.start()
         try:
+            self.assertEqual(resume(),("a"*64,self.reservations))
             self.assertTrue(scope())
             self.assertEqual(successor(),self.subject)
             self.assertEqual(custody(self.issue),self.pins)

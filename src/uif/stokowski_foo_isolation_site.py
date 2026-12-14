@@ -5,7 +5,7 @@ digest exists. The installer writes the direction-specific handoff separately,
 after verification. A stale file cannot admit a writer: the seal, enrolled
 installer process, current selection and successor receipt are checked live.
 """
-from dataclasses import asdict, fields
+from dataclasses import asdict, fields, replace
 from contextlib import contextmanager
 import os
 from pathlib import Path
@@ -72,7 +72,8 @@ def _scope(site, binding, intent, manifest):
             and binding.row['release_sha256'] == (intent.successor_release_sha256
                 if site['direction'] == 'forward' else intent.inverse_release)
             and _path(site['observer_socket']) not in binding.endpoints
-            and binding.barrier.sealed(intent, pinned_sha(manifest)), 'foo_isolation_site_scope')
+            and binding.barrier.read_immutable_seal_evidence(intent, pinned_sha(manifest)).manifest_sha256
+                == manifest, 'foo_isolation_site_scope')
     if role in ('native', 'probe'):
         i = ('native', 'probe').index(role)
         require((site['role_unit'], site['role_uid']) == (binding.units[i], binding.uids[i]),
@@ -137,11 +138,18 @@ def bind_isolated_role(path, sha256, role):
     _, successor, custody, scope = bind_isolation_observer(**_options(site, binding))
     require(verify(), 'foo_isolation_site_exclusion')
     launch = IsolatedRoleLaunch(binding, intent, manifest, tuple(site['projects']), successor, verify)
+    if (role in ('native','probe') and site['direction'] == 'forward'
+            and binding.row.get('schema') == 'uif.foo-isolated-readers/3'):
+        from .stokowski_foo_isolation_control import bind_role_resume
+        resume = (bind_isolation_observer(**_options(site, binding), resume_reader=True)
+                  if role == 'native' else None)
+        launch = replace(launch, resume=bind_role_resume(launch=launch, role=role,
+            folder=handoff.parent, read_custody=custody, read_resume=resume))
     return launch, custody
 
 
 def bind_installer_observers(*, site_paths, handoff, binding, intent, manifest_sha256,
-                             read_successor, read_custody, verify_writer_scope):
+                             read_successor, read_custody, verify_writer_scope, read_resume=None):
     """Produce six separately authenticated read handlers inside the installer."""
     require(type(site_paths) is dict and set(site_paths) == set(ROLES)
             and type(handoff) is dict and handoff.get('schema') == _HANDOFF,
@@ -160,7 +168,8 @@ def bind_installer_observers(*, site_paths, handoff, binding, intent, manifest_s
     def handler(site):
         options = _options(site, binding)
         serve, *_ = bind_isolation_observer(**options, read_successor=read_successor,
-            read_custody=read_custody, verify_writer_scope=checked)
+            read_custody=read_custody, verify_writer_scope=checked,
+            read_resume=read_resume if site['role'] == 'native' else None)
         def respond(peer, raw):
             checked()
             reply = serve(peer, raw)

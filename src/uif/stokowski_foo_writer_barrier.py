@@ -64,6 +64,20 @@ class SuccessorSendReadback:
                 'foo_writer_successor_readback')
 
 
+@dataclass(frozen=True)
+class ImmutableSealEvidence:
+    """Read-only proof of one original seal. It grants no sending authority."""
+
+    barrier_sha256: str
+    operation_sha256: str
+    manifest_sha256: str
+    seal_sha256: str
+
+    def __post_init__(self):
+        for value in asdict(self).values():
+            pinned_sha(value)
+
+
 class SuccessorSendBinding:
     """Read-side send guard bound to one sealed, reviewed successor."""
 
@@ -290,6 +304,32 @@ class WriterBarrier:
         expected = self._record(intent, manifest)
         with self._lock(fcntl.LOCK_SH) as fd:
             return _read_record_at(fd, self.leaf, 0) == expected
+
+    def read_immutable_seal_evidence(self, intent, manifest):
+        """Read the protected original without taking, testing or granting a lock.
+
+        Native and Probe use this while a successor owns the exclusive barrier.
+        The result is a proof record only. It cannot enter ``sending``, admit a
+        successor, or be converted into a writer permit.
+        """
+        from .stokowski_cloudflare.ordinary_provisioning import _protected_directory, _read_record_at
+        expected = self._record(intent, manifest)
+        with _protected_directory(self.directory, 0) as fd:
+            info = os.fstat(fd)
+            # _protected_directory has already proved root ownership, no
+            # mutable permissions and exact 0755 mode. Keep the enrolled inode
+            # check local to this barrier as well.
+            require((info.st_dev, info.st_ino) == (self.device, self.inode),
+                    'foo_writer_directory_changed')
+            # Deliberately do not flock and do not inspect successor_leaf.
+            require(_read_record_at(fd, self.leaf, 0) == expected,
+                    'foo_writer_immutable_seal_changed')
+            current = os.fstat(fd)
+            require((current.st_dev, current.st_ino) == (self.device, self.inode),
+                    'foo_writer_directory_changed')
+        return ImmutableSealEvidence(barrier_sha256=self.pin,
+            operation_sha256=self.operation_sha256, manifest_sha256=pinned_sha(manifest),
+            seal_sha256=sha256(expected).hexdigest())
 
 
 def enroll_writer(barrier, *, deferred=None):

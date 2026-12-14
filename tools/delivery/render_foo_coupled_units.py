@@ -11,7 +11,7 @@ from hashlib import sha256
 from pathlib import PurePosixPath
 import re
 
-from uif.handoff_store import Hold, require, wire
+from uif.handoff_store import Hold, decode, digest, require, wire
 from uif.stokowski_foo_isolation_effective import _unit_digest
 
 
@@ -75,6 +75,78 @@ def effective_command_sha256(exec_start):
     return sha256(wire(parse_effective_command(exec_start))).hexdigest()
 
 
+def _source_maintenance_pair(value, *, unit, argv, path):
+    """Check existing Source-bound inputs without creating or reading enrollment."""
+    require(type(value) is dict and set(value) == {'enrollment_path', 'enrollment_sha256',
+                'enrollment_raw', 'profile_raw', 'configuration_raw'},
+            'foo_coupled_unit_source_maintenance')
+    require('--' not in argv and not any(token == '--maintenance-enrollment'
+                or token.startswith('--maintenance-enrollment=')
+                or token == '--maintenance-enrollment-sha256'
+                or token.startswith('--maintenance-enrollment-sha256=') for token in argv),
+            'foo_coupled_unit_source_maintenance_predecessor')
+
+    def record(raw):
+        require(type(raw) is bytes and 0 < len(raw) <= 128000,
+                'foo_coupled_unit_source_maintenance_bytes')
+        row = decode(raw, limit=128000)
+        require(wire(row) == raw, 'foo_coupled_unit_source_maintenance_bytes')
+        return row
+
+    def selected(flag):
+        positions = [index for index,token in enumerate(argv[:-1]) if token == flag]
+        require(len(positions) == 1 and argv.count(flag) == 1,
+                'foo_coupled_unit_source_maintenance_binding')
+        return argv[positions[0]+1]
+
+    enrollment = record(value['enrollment_raw'])
+    profile = record(value['profile_raw'])
+    configuration = record(value['configuration_raw'])
+    pin = _pin(value['enrollment_sha256'])
+    enrollment_path = path(value['enrollment_path'])
+    require(enrollment_path != '/', 'foo_coupled_unit_source_maintenance_path')
+    require(digest(enrollment) == pin
+            and digest(profile) == selected('--profile-sha256')
+            and digest(configuration) == selected('--configuration-sha256'),
+            'foo_coupled_unit_source_maintenance_pin')
+    path(selected('--profile'))
+    path(selected('--configuration'))
+    require(set(profile) == {'schema', 'installation_sha256', 'release_sha256', 'socket',
+                'source_unit', 'native_unit', 'native_gid', 'source_root', 'approval_root',
+                'publication_journal', 'refresh_journal'}
+            and profile['schema'] == 'uif.foo-normal-source-owner-profile/1'
+            and profile['source_unit'] == unit and type(profile['native_gid']) is int
+            and profile['native_gid'] > 0
+            and configuration.get('schema') in ('uif.foo-normal-owner-configuration/1',
+                'uif.foo-normal-owner-configuration/2', 'uif.foo-normal-owner-configuration/3'),
+            'foo_coupled_unit_source_maintenance_owner')
+    require(set(enrollment) == {'schema', 'profile_sha256', 'installation_sha256', 'release_sha256',
+                'project', 'repository', 'action', 'approval_path', 'approval_sha256', 'journal_root'}
+            and enrollment['schema'] == 'uif.foo-source-maintenance-enrollment/1'
+            and enrollment['profile_sha256'] == digest(profile)
+            and enrollment['installation_sha256'] == profile['installation_sha256']
+                == configuration.get('installation_sha256')
+            and enrollment['release_sha256'] == profile['release_sha256']
+                == configuration.get('release_sha256')
+            and (enrollment['project'],enrollment['repository']) == ('UIF','maldous/uif')
+            and enrollment['action'] in ('verify','apply'),
+            'foo_coupled_unit_source_maintenance_scope')
+    for key in ('installation_sha256','release_sha256','approval_sha256'):
+        _pin(enrollment[key])
+    roots = [PurePosixPath(path(profile[key])) for key in
+             ('source_root','approval_root','publication_journal','refresh_journal')]
+    journal = PurePosixPath(path(enrollment['journal_root']))
+    approval = PurePosixPath(path(enrollment['approval_path']))
+    envelope = PurePosixPath(enrollment_path)
+    require(all(root != PurePosixPath('/') for root in [*roots,journal,approval])
+            and all(not left.is_relative_to(right) and not right.is_relative_to(left)
+                    for index,left in enumerate(roots) for right in roots[index+1:])
+            and all(not envelope.is_relative_to(root) for root in [*roots,journal])
+            and all(not journal.is_relative_to(root) and not root.is_relative_to(journal) for root in roots)
+            and not approval.is_relative_to(journal), 'foo_coupled_unit_source_maintenance_path')
+    return ('--maintenance-enrollment',enrollment_path,'--maintenance-enrollment-sha256',pin)
+
+
 @dataclass(frozen=True)
 class CoupledUnitOverride:
     unit: str
@@ -92,7 +164,7 @@ class CoupledUnitOverride:
 def render_coupled_unit_override(*, unit, direction, predecessor_show, predecessor_show_sha256,
                                  predecessor_dropins, measured_launcher, replacement_launcher,
                                  measured_profile=None, approved_profile=None,
-                                 argument_replacements=None, replacement_dropin=None):
+                                 argument_replacements=None, replacement_dropin=None, source_maintenance=None):
     """Render exact approved token changes; never accept replacement argv.
 
     argument_replacements maps only known path flags to {measured_path,
@@ -102,6 +174,15 @@ def render_coupled_unit_override(*, unit, direction, predecessor_show, predecess
     once. Legacy measured_profile/approved_profile supports only unpaired
     profile labels. Omitted profile arguments leave measured profile unchanged,
     including a Native launcher-only command with no profile.
+
+    source_maintenance optionally mounts ONLY the actual Source CLI pair when
+    absent from the predecessor. Supply {enrollment_path,enrollment_sha256,
+    enrollment_raw,profile_raw,configuration_raw}; all raw JSON must be canonical
+    bytes from independently approved inputs. Pins must match the effective
+    existing profile/configuration arguments, the Source profile must bind this
+    unit, and envelope scope/paths must match the real Source contract. This is
+    not enrollment or maintenance execution. Use the verify envelope first;
+    apply requires its own independently pinned envelope for the same original.
 
     Full five-property manager readback plus replacement_dropin yields the
     effective_unit_sha256 expected by the independent observer's _unit_digest.
@@ -175,6 +256,8 @@ def render_coupled_unit_override(*, unit, direction, predecessor_show, predecess
         require(positions[0]+1 != launcher_index, 'foo_coupled_unit_launcher')
         argv[positions[0]+1] = selected['replacement_path']
     argv[launcher_index] = replacement_launcher
+    if source_maintenance is not None:
+        argv.extend(_source_maintenance_pair(source_maintenance,unit=unit,argv=argv,path=path))
     require(all(_SAFE_TOKEN.fullmatch(arg) for arg in argv), 'foo_coupled_unit_command')
     executable = replacement_launcher if launcher_index == 0 else command['path']
     require(argv[0] == executable, 'foo_coupled_unit_command')

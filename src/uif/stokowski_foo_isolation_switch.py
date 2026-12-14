@@ -16,6 +16,7 @@ from .stokowski_foo_admission_publication_transport import bind_control_systemd_
 from .stokowski_foo_held_transport import HeldReadBinding
 from .stokowski_foo_isolation_artifacts import _path, _read
 from .stokowski_foo_isolation_effective import _plan
+from .stokowski_foo_isolation_control import control_member, publish_resume_inputs
 from .stokowski_foo_isolation_file_switch import bind_foo_isolation_file_switch
 from .stokowski_foo_isolation_issuer import validate_isolation_entry
 from .stokowski_foo_isolation_listener import serve_switch_observers
@@ -169,6 +170,8 @@ def bind_foo_isolation_switch(*, enrollment_path, enrollment_sha256, stop_enroll
         phase = 'apply' if direction == 'forward' else 'rollback'
         owner = owners[direction]
         layout = plan['directions'][target]
+        if direction == 'forward':
+            control_member(layout, successor_control.enrollment_sha256)
         sites = {role: _path(layout['roles'][role]['startup']) for role in ROLES}
         folder = sites['native'].parent.parent
         checkpoint = folder / 'checkpoint.json'
@@ -205,10 +208,11 @@ def bind_foo_isolation_switch(*, enrollment_path, enrollment_sha256, stop_enroll
                     selection_sha256=owner.binding.row['selection_sha256']), 'foo_switch_marker')
                 return value
             def scope():
-                return (exclusive() and original() == issued and barrier.sealed(intent, manifest)
+                return (exclusive() and original() == issued and barrier.read_immutable_seal_evidence(
+                            intent, manifest).manifest_sha256 == manifest
                         and digest(marker()) == pin and prior() == stop)
             def fenced():
-                return (scope() and not barrier.successor_entered()
+                return (scope() and barrier.sealed(intent, manifest) and not barrier.successor_entered()
                         and verify_persistent_exclusion(intent, manifest, digest(stop)) is True
                         and digest(dict(projects=projects, reservations=[asdict(r) for r in read_reservations()]))
                             == intent.custody_sha256)
@@ -230,7 +234,20 @@ def bind_foo_isolation_switch(*, enrollment_path, enrollment_sha256, stop_enroll
                         and digest(protected_record(checkpoint)) == owner.checkpoint_sha256,
                         'foo_switch_installed_observer')
                 runtime = replace(owner, binding=deployed, checkpoint_path=checkpoint)
-                return serve_switch_observers(serve_coupled_owner=serve_coupled_owner, site_paths=sites,
+                if direction == 'forward':
+                    publish_resume_inputs(folder=folder,binding=deployed,intent=intent,manifest=manifest,
+                                          original=issued,projects=projects,verify=scope)
+                def resume_evidence():
+                    path = operation_directory/'held-resume.json'
+                    before = protected_record(path)
+                    require(before['original_sha256'] == digest(issued)
+                            and before['switch_entry_sha256'] == pin and scope(),
+                            'foo_switch_resume_origin')
+                    rows = read_reservations()
+                    require(protected_record(path) == before and scope(), 'foo_switch_resume_changed')
+                    return digest(before),rows
+                return serve_switch_observers(read_resume=resume_evidence if direction == 'forward' else None,
+                    serve_coupled_owner=serve_coupled_owner, site_paths=sites,
                     site_pins={role: layout['members'][str(path)]['sha256'] for role,path in sites.items()},
                     owners=runtime, intent=intent, manifest_sha256=manifest, peer_gid=profile['peer_gid'],
                     read_successor=successor_control.read_successor, verify_writer_scope=scope,

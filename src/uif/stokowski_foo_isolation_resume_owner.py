@@ -5,7 +5,7 @@ never becomes permission to replay resume, including when its reply was lost.
 """
 import asyncio
 from hashlib import sha256
-from dataclasses import asdict, dataclass, replace
+from dataclasses import asdict, dataclass, fields, replace
 import os
 from pathlib import Path
 import secrets
@@ -23,7 +23,9 @@ from .stokowski_cloudflare.native_composition import (
 from .stokowski_cloudflare.ordinary_owner_transport import OwnerEndpoint, _read_deadline
 from .stokowski_cloudflare.remote_authority import protected_record
 from .stokowski_foo_admission_publication_transport import ControlProcessIdentity, bind_control_systemd_identity
-from .stokowski_foo_held_cutover import HeldOverlayIntent, HeldReadback, custody_sha256
+from .stokowski_foo_held_cutover import (
+    HeldOverlayIntent, HeldReadback, HeldReservation, custody_sha256,
+)
 from .stokowski_foo_install_notice import _peer
 from .stokowski_foo_held_installer import _port_identity
 
@@ -45,6 +47,16 @@ class NativeUserStop:
 class NativeResumeClient:
     resume_uif: object
     observe_resume: object
+    read_accounted_activity: object
+
+
+def _activity(value):
+    require(type(value) is dict and set(value) == {field.name for field in fields(HeldReadback)}
+            and type(value['paused_projects']) is list and type(value['reservations']) is list
+            and all(type(row) is dict and set(row) == {field.name for field in fields(HeldReservation)}
+                    for row in value['reservations']), 'foo_isolation_resume_activity')
+    return HeldReadback(**dict(value, paused_projects=tuple(value['paused_projects']),
+        reservations=tuple(HeldReservation(**row) for row in value['reservations'])))
 
 
 def _enrollment(path,pin,intent,manifest):
@@ -138,7 +150,7 @@ def bind_native_isolation_resume_owner(*, manager, loop, enrollment_path, enroll
                 and stopped.generation == profile['user_stop_generation'], 'foo_isolation_resume_user_stop')
         return stopped
 
-    def retained(entry,paused):
+    def retained_activity(entry,paused):
         on_loop(); current = owner(); user_state()
         require(verify_scope_on_loop(entry) is True,'foo_isolation_resume_scope')
         row = read_activity_on_loop()
@@ -156,6 +168,10 @@ def bind_native_isolation_resume_owner(*, manager, loop, enrollment_path, enroll
                     == entry['retained'], 'foo_isolation_resume_state')
         require(owner() == current and verify_scope_on_loop(entry) is True and user_state() == NativeUserStop(
             profile['user_stop_generation'],False),'foo_isolation_resume_changed')
+        return current,row
+
+    def retained(entry,paused):
+        current,_ = retained_activity(entry,paused)
         return current
 
     def read(fd,name):
@@ -168,6 +184,13 @@ def bind_native_isolation_resume_owner(*, manager, loop, enrollment_path, enroll
         on_loop()
         entry = _entry(request['entry'],request['entry_sha256'],profile,intent)
         require(installer() == caller,'foo_isolation_resume_caller')
+        if request['action'] == 'activity':
+            resumed = tuple(project for project in projects if project != 'UIF')
+            paused = tuple(sorted(name for name in manager.orchestrators if manager.pool.is_paused(name)))
+            require(paused in (projects,resumed),'foo_isolation_resume_activity')
+            _,row = retained_activity(entry,paused)
+            require(installer() == caller,'foo_isolation_resume_changed')
+            return asdict(row)
         expected = dict(schema='uif.foo-native-resume-action/1',enrollment_sha256=enrollment_sha256,
             operation_sha256=intent.operation_sha256,entry_sha256=request['entry_sha256'],entry=entry,
             user_stop_generation=profile['user_stop_generation'])
@@ -208,7 +231,7 @@ def bind_native_isolation_resume_owner(*, manager, loop, enrollment_path, enroll
             require(type(raw) is bytes and 0 < len(raw) <= LIMIT
                     and peer.family == socket.AF_UNIX and peer.type == socket.SOCK_STREAM
                     and set(record) == {'schema','action','operation_sha256','manifest_sha256','entry_sha256','entry','challenge'}
-                    and record['action'] in ('resume','observe') and raw == wire(record)
+                    and record['action'] in ('resume','observe','activity') and raw == wire(record)
                     and record['operation_sha256'] == intent.operation_sha256
                     and record['manifest_sha256'] == profile['manifest_sha256'],'foo_isolation_resume_request')
             pinned_sha(record['challenge'])
@@ -231,7 +254,7 @@ def bind_native_isolation_resume_owner(*, manager, loop, enrollment_path, enroll
 
 def bind_isolation_resume_client(*, enrollment_path,enrollment_sha256,intent,manifest_sha256,
         operation_directory,endpoint,observe_native=None,observe_installer=None):
-    """Expose exactly the resume_uif/observe_resume SuccessorControl port shapes."""
+    """Expose the resume, observation and read-only activity Control ports."""
     profile = _enrollment(enrollment_path,enrollment_sha256,intent,manifest_sha256)
     require(type(endpoint) is OwnerEndpoint and endpoint.uid == profile['native_uid']
             and isinstance(operation_directory,Path) and operation_directory.is_absolute()
@@ -239,7 +262,7 @@ def bind_isolation_resume_client(*, enrollment_path,enrollment_sha256,intent,man
             'foo_isolation_resume_endpoint')
     native = observe_native or bind_control_systemd_identity(profile['native_unit'])
     installer = observe_installer or bind_control_systemd_identity(profile['installer_unit'])
-    def exchange(action,entry_pin):
+    def exchange(action,entry_pin=None):
         caller = installer()
         require(_enrollment(enrollment_path,enrollment_sha256,intent,manifest_sha256) == profile
                 and os.getresuid() == (0,0,0) and type(caller) is ControlProcessIdentity
@@ -248,6 +271,8 @@ def bind_isolation_resume_client(*, enrollment_path,enrollment_sha256,intent,man
             raw = _retained_handoff_bytes(fd,'held-resume.json',LIMIT)
             entry = decode(raw,limit=LIMIT)
             require(raw == wire(entry),'foo_isolation_resume_entry')
+            if entry_pin is None:
+                entry_pin = digest(entry)
             _entry(entry,entry_pin,profile,intent)
         request = dict(schema=SCHEMA,action=action,operation_sha256=intent.operation_sha256,
             manifest_sha256=profile['manifest_sha256'],entry_sha256=entry_pin,entry=entry,challenge=secrets.token_hex(32))
@@ -263,6 +288,25 @@ def bind_isolation_resume_client(*, enrollment_path,enrollment_sha256,intent,man
                 and raw == wire(reply) and reply['schema'] == SCHEMA
                 and reply['request_sha256'] == digest(request),'foo_isolation_resume_reply')
         value = reply['value']
+        if action == 'activity':
+            row = _activity(value)
+            projects = tuple(profile['projects'])
+            require(row.installation_sha256 == intent.installation_sha256
+                    and row.release_sha256 == intent.successor_release_sha256
+                    and row.invocation == entry['retained']['invocation']
+                    and row.paused_projects in (projects,tuple(p for p in projects if p != 'UIF'))
+                    and row.active_workers == row.active_writes == 0
+                    and row.epoch_model_calls == row.epoch_live_effects == 0
+                    and 0 <= time()-row.observed_at <= 5
+                    and custody_sha256(replace(row,paused_projects=projects)) == intent.custody_sha256
+                    and dict(invocation=row.invocation,accounting_epoch=row.accounting_epoch,
+                        accounting_baseline=row.accounting_baseline,
+                        retained_projection_sha256=row.retained_projection_sha256,
+                        settlements_sha256=row.settlements_sha256,
+                        reservations_sha256=digest([asdict(r) for r in row.reservations])) == entry['retained']
+                    and _enrollment(enrollment_path,enrollment_sha256,intent,manifest_sha256) == profile,
+                    'foo_isolation_resume_activity')
+            return row
         require(value == dict(operation_sha256=intent.operation_sha256,entry_sha256=entry_pin,
                 invocation=entry['retained']['invocation'],project='UIF',
                 selection_sha256=profile['selection_sha256'],
@@ -277,4 +321,6 @@ def bind_isolation_resume_client(*, enrollment_path,enrollment_sha256,intent,man
     def observe(operation,entry_pin):
         require(operation == intent.operation_sha256,'foo_isolation_resume_scope')
         return exchange('observe',entry_pin)
-    return NativeResumeClient(resume,observe)
+    def read_activity():
+        return exchange('activity')
+    return NativeResumeClient(resume,observe,read_activity)

@@ -5,6 +5,8 @@ bracket. Native samples directly on its owning loop, so no Probe-to-Native
 socket dispatch or loop reentry occurs. No service control is available here.
 """
 import asyncio
+from contextlib import contextmanager
+from threading import Event,Lock,Thread
 from dataclasses import asdict,fields,replace
 import os
 from pathlib import Path
@@ -14,8 +16,11 @@ import struct
 from time import time
 
 from .effect_authority import pinned_sha
-from .handoff_store import decode,digest,require,wire
+from .handoff_store import Hold,decode,digest,require,wire
 from .stokowski_cloudflare.remote_authority import protected_record
+from .stokowski_cloudflare.ordinary_owner_transport import OwnerEndpoint
+from .stokowski_foo_process_listener import owner_listener
+from .stokowski_foo_normal_git_custody_ingress import _socket_custody
 from .stokowski_foo_admission_publication_transport import ControlProcessIdentity,bind_control_systemd_identity
 from .stokowski_foo_held_activity import NativeHeldActivity,bind_native_resume_sample
 from .stokowski_foo_held_cutover import HeldReadback,HeldReservation,custody_sha256
@@ -257,3 +262,83 @@ def bind_native_resume_observer(*,manager,loop,enrollment_path,enrollment_sha256
             _selected(profile,destination)
             return activity
     return read
+
+
+@contextmanager
+def serve_probe_resume_observer(*,enrollment_path,enrollment_sha256,verify_scope,peer_gid):
+    """Serve only the pinned read-only endpoint in its own Probe RuntimeDirectory.
+
+    owner_listener enforces root ownership, group/custody, /run placement and
+    exclusive create. No pre-existing socket is removed or adopted. The
+    directory must contain only this endpoint; no other listener shares custody.
+    """
+    profile,_=_profile(enrollment_path,enrollment_sha256)
+    require(type(peer_gid) is int and peer_gid>0 and callable(verify_scope),
+            'foo_resume_observer_listener_binding')
+    endpoint=OwnerEndpoint(Path(profile['socket']),0)
+    observe_probe=bind_control_systemd_identity(profile['probe_unit'])
+    principal=_role(observe_probe,0)
+    require(verify_scope() is True,'foo_resume_observer_listener_scope')
+    handler=bind_probe_resume_observer(enrollment_path=enrollment_path,
+        enrollment_sha256=enrollment_sha256,verify_scope=verify_scope)
+    stop=Event(); started=Event(); lock=Lock(); active=[None]; failures=[]
+    with owner_listener(endpoint,peer_gid) as server:
+        require(server.family==socket.AF_UNIX and server.type==socket.SOCK_STREAM
+                and server.getsockname()==str(endpoint.path)
+                and server.getsockopt(socket.SOL_SOCKET,socket.SO_ACCEPTCONN)
+                and set(os.listdir(endpoint.path.parent))=={endpoint.path.name},
+                'foo_resume_observer_listener_directory')
+        inode=_socket_custody(endpoint,peer_gid)
+        server.settimeout(0.1)
+        def serve():
+            started.set()
+            try:
+                while not stop.is_set():
+                    try:
+                        peer,_=server.accept()
+                    except TimeoutError:
+                        continue
+                    with lock:
+                        active[0]=peer
+                    try:
+                        with peer:
+                            if not stop.is_set():
+                                handler(peer)
+                    except (Hold,OSError,ValueError,TypeError,KeyError):
+                        # Invalid/unavailable read requests have no receipt or
+                        # effect to replay. Preserve the independent endpoint.
+                        continue
+                    finally:
+                        with lock:
+                            active[0]=None
+            except BaseException as error:
+                failures.append(error);stop.set()
+        worker=Thread(target=serve,name='uif-resume-probe-reader',daemon=True)
+        worker.start()
+        def ready():
+            if stop.is_set() or not started.is_set() or not worker.is_alive() or failures:
+                return False
+            try:
+                return (_profile(enrollment_path,enrollment_sha256)[0]==profile
+                    and _role(observe_probe,0)==principal and verify_scope() is True
+                    and server.getsockopt(socket.SOL_SOCKET,socket.SO_ACCEPTCONN)==1
+                    and server.getsockname()==str(endpoint.path)
+                    and set(os.listdir(endpoint.path.parent))=={endpoint.path.name}
+                    and _socket_custody(endpoint,peer_gid)==inode)
+            except (Hold,OSError,ValueError,TypeError,KeyError):
+                return False
+        try:
+            require(started.wait(2) and ready(),'foo_resume_observer_listener_unavailable')
+            yield ready
+        finally:
+            stop.set()
+            with lock:
+                peer=active[0]
+                if peer is not None:
+                    try:
+                        peer.shutdown(socket.SHUT_RDWR)
+                    except OSError:
+                        pass
+            worker.join(15)
+            require(not worker.is_alive(),'foo_resume_observer_listener_drain')
+            require(not failures,'foo_resume_observer_listener_failed')

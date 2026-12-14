@@ -25,6 +25,7 @@ class IsolatedRoleLaunch:
     projects: tuple[str, ...]
     read_successor: Callable
     verify_writer_scope: Callable
+    resume: object = None
 
     def __post_init__(self):
         b = self.binding
@@ -79,6 +80,9 @@ class IsolatedRoleLaunch:
 
     def native(self, *, profile_path, profile_sha256, read_custody, resume_handoff=None):
         from .stokowski_foo_configured_normal_launcher import bind_configured_normal_launcher
+        if self.resume is not None:
+            require(resume_handoff is None, 'foo_isolation_role_resume_override')
+            resume_handoff = self.resume
         if resume_handoff is not None:
             from .stokowski_foo_held_loop import NativeResumeHandoff
             require(type(resume_handoff) is NativeResumeHandoff and self._check() == 'forward'
@@ -93,6 +97,12 @@ class IsolatedRoleLaunch:
             successor_writer=self._deferred())
 
     def probe(self, entry):
+        if self.resume is not None:
+            require(self._check() == 'forward' and self.binding.row.get('schema') == 'uif.foo-isolated-readers/3',
+                    'foo_isolation_role_resume')
+            with self.resume as ready:
+                require(ready() is True,'foo_isolation_probe_listener')
+                return entry(held_binding=self.binding, successor_writer=self._deferred())
         return entry(held_binding=self.binding, successor_writer=self._deferred())
 
     def writer(self, entry, **kwargs):

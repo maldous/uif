@@ -17,12 +17,15 @@ _SCHEMA = 'uif.foo-isolation-observer/1'
 
 def bind_isolation_observer(*, endpoint, operation_sha256, binding_sha256, role, role_unit,
                             role_uid, installer_unit, custody_issue_id, read_successor=None,
-                            read_custody=None, verify_writer_scope=None):
+                            read_custody=None, verify_writer_scope=None, read_resume=None, resume_reader=False):
     """Use enrolled readers on the server only. Clients send locators, never evidence."""
     ports = (read_successor, read_custody, verify_writer_scope)
     require(type(endpoint) is OwnerEndpoint and endpoint.uid == 0
             and type(role) is str and role and type(role_uid) is int and role_uid >= 0
             and role_unit != installer_unit and type(custody_issue_id) is str and custody_issue_id
+            and type(resume_reader) is bool
+            and (not resume_reader or role == 'native' and read_successor is None)
+            and (read_resume is None or role == 'native' and callable(read_resume) and callable(read_successor))
             and (all(p is None for p in ports) or all(callable(p) for p in ports)),
             'foo_isolation_observer_binding')
     installer = bind_control_systemd_identity(installer_unit)
@@ -31,12 +34,23 @@ def bind_isolation_observer(*, endpoint, operation_sha256, binding_sha256, role,
     pinned_sha(binding_sha256)
 
     def request(kind, nonce):
-        require(kind in ('successor', 'custody', 'scope') and (kind != 'custody' or role == 'native'),
+        require(kind in ('successor', 'scope') or role == 'native' and
+                (kind == 'custody' or kind == 'resume-evidence' and (resume_reader or read_resume is not None)),
                 'foo_isolation_observer_kind')
         return dict(schema=_SCHEMA, operation_sha256=operation_sha256, binding_sha256=binding_sha256,
                     role=role, kind=kind, nonce=pinned_sha(nonce))
 
     def typed(kind, value):
+        if kind == 'resume-evidence':
+            require(type(value) is dict and set(value) == {'entry_sha256','reservations'}
+                    and type(value['reservations']) is list and value['reservations']
+                    and all(type(r) is dict and set(r) == {'fence_sha256','claim_sha256',
+                            'journals_sha256','replay_fence_sha256'} for r in value['reservations']),
+                    'foo_isolation_resume_evidence')
+            rows = tuple(HeldReservation(**r) for r in value['reservations'])
+            require(tuple(r.fence_sha256 for r in rows) == tuple(sorted({r.fence_sha256 for r in rows})),
+                    'foo_isolation_resume_evidence')
+            return pinned_sha(value['entry_sha256']),rows
         if kind == 'successor':
             require(type(value) is dict and set(value) == {'operation_sha256', 'selection_sha256',
                 'release_sha256', 'identity', 'paused_projects', 'reservations'}
@@ -77,6 +91,12 @@ def bind_isolation_observer(*, endpoint, operation_sha256, binding_sha256, role,
             require(type(row) is SuccessorSendReadback and row.operation_sha256 == operation_sha256,
                     'foo_isolation_observer_result')
             result = asdict(row)
+        elif kind == 'resume-evidence':
+            pin,rows = read_resume()
+            require(type(rows) is tuple and all(type(r) is HeldReservation for r in rows),
+                    'foo_isolation_resume_evidence')
+            result = dict(entry_sha256=pin,reservations=[asdict(r) for r in rows])
+            typed(kind,result)
         elif kind == 'custody':
             result = typed(kind, read_custody(custody_issue_id))
         else:
@@ -107,5 +127,7 @@ def bind_isolation_observer(*, endpoint, operation_sha256, binding_sha256, role,
         require(issue_id == custody_issue_id, 'foo_isolation_observer_issue')
         return read('custody')
 
+    if resume_reader:
+        return lambda: read('resume-evidence')
     return (serve if read_successor is not None else None,
             lambda: read('successor'), custody, lambda: read('scope'))

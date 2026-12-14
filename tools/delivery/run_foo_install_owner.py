@@ -65,13 +65,31 @@ def bind_coupled_owner(*, manifest_path, review_path, review_sha256, installer_e
     from uif.stokowski_foo_isolation_effective import bind_foo_isolation_effective_observer
 
     from uif.stokowski_foo_held_installer import SuccessorControl
-    require(type(bindings.get('successor_control')) is SuccessorControl,
+    require(('successor_enrollment' in bindings and 'successor_control' not in bindings
+             and type(bindings['successor_enrollment']) is dict)
+            or ('successor_enrollment' not in bindings and type(bindings.get('successor_control')) is SuccessorControl),
             'foo_install_isolation_control')
     require(len({Path(path) for path in (manifest_path, review_path, installer_enrollment_path,
                                       effective_plan_path)}) == 4
             and not {'verify_enrolled_review', 'observe_effective', 'artifacts',
                      'read_reservations', 'expected_original_sha256'} & bindings.keys(),
             'foo_install_isolation_enrollment')
+    reservations = bind_installer_reservations(
+        installation_sha256=bindings['intent'].installation_sha256,
+        verify_installer_exclusion=bindings['verify_installer_exclusion'], **authority)
+    if 'successor_enrollment' in bindings:
+        from uif.stokowski_foo_held_authority_readback import bind_foo_held_authority_readback
+        read_authority = bind_foo_held_authority_readback(enrollment_path=authority['authority_path'],
+            enrollment_sha256=authority['authority_sha256'], observe_authority=authority['observe_authority'],
+            installation_sha256=bindings['intent'].installation_sha256,
+            verify_installer_exclusion=bindings['verify_installer_exclusion'])
+        from uif.stokowski_foo_isolation_control import bind_foo_successor_control
+        bindings['successor_control'] = bind_foo_successor_control(**bindings.pop('successor_enrollment'),
+            read_original_reservations=reservations, read_authority=read_authority,
+            binding=bindings['forward_owners'].binding, **{name: bindings[name] for name in (
+                'intent','manifest_sha256','operation_directory','projects','verify_installer_exclusion')})
+    require(type(bindings.get('successor_control')) is SuccessorControl,
+            'foo_install_isolation_control')
     artifacts = bind_foo_isolation_artifacts(manifest_path=manifest_path,
         manifest_sha256=bindings['manifest_sha256'], review_path=review_path, review_sha256=review_sha256,
         installer_enrollment_sha256=installer_enrollment_sha256,
@@ -79,9 +97,6 @@ def bind_coupled_owner(*, manifest_path, review_path, review_sha256, installer_e
             enrollment_sha256=installer_enrollment_sha256),
         observe_effective=bind_foo_isolation_effective_observer(plan_path=effective_plan_path,
             plan_sha256=effective_plan_sha256))
-    reservations = bind_installer_reservations(
-        installation_sha256=bindings['intent'].installation_sha256,
-        verify_installer_exclusion=bindings['verify_installer_exclusion'], **authority)
     if resume_recovery_original_sha256 is not None:
         return bind_coupled_isolation_resume(artifacts=artifacts, read_reservations=reservations,
             expected_original_sha256=resume_recovery_original_sha256, **bindings)
@@ -99,7 +114,7 @@ def bind_coupled_owner(*, manifest_path, review_path, review_sha256, installer_e
 
 
 def serve_coupled_owner(*, site_paths, handoff, owners, intent, manifest_sha256, peer_gid,
-                        read_successor, verify_writer_scope, startup_server=None, control_directory=None):
+                        read_successor, verify_writer_scope, startup_server=None, control_directory=None, read_resume=None):
     """Keep observations in the installer MainPID, including after the switch.
 
     Cold-start service exists only for the entered switch. The transaction's
@@ -118,7 +133,7 @@ def serve_coupled_owner(*, site_paths, handoff, owners, intent, manifest_sha256,
     handlers = bind_installer_observers(site_paths=site_paths, handoff=handoff,
         binding=owners.binding, intent=intent, manifest_sha256=manifest_sha256,
         read_successor=read_successor, read_custody=owners.read_custody,
-        verify_writer_scope=verify_writer_scope)
+        verify_writer_scope=verify_writer_scope, read_resume=read_resume)
     startup = None if startup_server is None else (
         OwnerEndpoint(Path(record['socket']), 0), startup_server)
     return serve_installer_observations(handlers=handlers, peer_gid=peer_gid, startup=startup,
