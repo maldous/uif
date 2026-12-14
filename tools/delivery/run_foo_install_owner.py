@@ -194,13 +194,25 @@ def bind_coupled_owner(*, manifest_path, review_path, review_sha256, installer_e
                 'intent','manifest_sha256','operation_directory','projects','verify_installer_exclusion')})
     require(type(bindings.get('successor_control')) is SuccessorControl,
             'foo_install_isolation_control')
-    artifacts = bind_foo_isolation_artifacts(manifest_path=manifest_path,
+    supplement = {}
+    if 'repair_enrollment' in bindings:
+        from tools.delivery.repair_foo_partial_start import bind_owner_repair
+        require(bootstrap is not None and resume_recovery_original_sha256 is None,
+                'foo_install_bootstrap_repair')
+        options = bindings.pop('repair_enrollment')
+        require(type(options) is dict and set(options)=={'folder','approval_sha256','terminal_sha256'},
+                'foo_install_bootstrap_repair')
+        supplement['repair'] = bind_owner_repair(**options,
+            operation_directory=bindings['operation_directory'],manifest_path=manifest_path,
+            manifest_sha256=bindings['manifest_sha256'],verify_exclusion=bindings['verify_installer_exclusion'])
+    require('repair' not in bindings,'foo_install_bootstrap_override')
+    artifacts = bind_foo_isolation_artifacts(manifest_path=manifest_path, **supplement,
         manifest_sha256=bindings['manifest_sha256'], review_path=review_path, review_sha256=review_sha256,
         installer_enrollment_sha256=installer_enrollment_sha256,
         verify_enrolled_review=bind_foo_isolation_review(enrollment_path=installer_enrollment_path,
             enrollment_sha256=installer_enrollment_sha256),
         observe_effective=bind_foo_isolation_effective_observer(plan_path=effective_plan_path,
-            plan_sha256=effective_plan_sha256))
+            plan_sha256=effective_plan_sha256, **supplement))
     if resume_recovery_original_sha256 is not None:
         return bind_coupled_isolation_resume(artifacts=artifacts, read_reservations=reservations,
             expected_original_sha256=resume_recovery_original_sha256, **bindings)
@@ -208,13 +220,13 @@ def bind_coupled_owner(*, manifest_path, review_path, review_sha256, installer_e
         from uif.stokowski_foo_isolation_switch import bind_foo_isolation_switch
         require(not {'switch', 'restore', 'stop', 'observe_stop', 'observe_start'} & bindings.keys(),
                 'foo_install_bootstrap_override')
-        bindings.update(bind_foo_isolation_switch(**bootstrap, artifacts=artifacts,
+        bindings.update(bind_foo_isolation_switch(**bootstrap, **supplement, artifacts=artifacts,
             read_reservations=reservations, manifest_path=manifest_path, effective_plan_path=effective_plan_path,
             effective_plan_sha256=effective_plan_sha256, serve_coupled_owner=serve_coupled_owner,
             **{name: bindings[name] for name in ('intent', 'manifest_sha256', 'operation_directory',
                 'forward_owners', 'rollback_owners', 'verify_installer_exclusion',
                 'verify_persistent_exclusion', 'successor_control', 'projects')}))
-    return bind_coupled_isolation(artifacts=artifacts, read_reservations=reservations, **bindings)
+    return bind_coupled_isolation(artifacts=artifacts, read_reservations=reservations, **supplement, **bindings)
 
 
 def serve_coupled_owner(*, site_paths, handoff, owners, intent, manifest_sha256, peer_gid,

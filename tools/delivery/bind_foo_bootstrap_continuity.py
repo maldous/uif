@@ -22,7 +22,8 @@ def bind_bootstrap_continuity(*, intent, manifest, original, operation_directory
                               native_unit, initial, authorities, observe_authorities,
                               verify_exclusion, read_pre_stop, read_unit=_read_unit,
                               initial_sockets=None, recovery_entry_sha256=None,
-                              recovery_switch_sha256=None, recovery_group_stop_sha256=None):
+                              recovery_switch_sha256=None, recovery_group_stop_sha256=None,
+                              recovery_group_start_sha256=None):
     """Return pre-stop and participant_coverage for the paired holder bridge.
 
     initial contains all eight enrolled services and Native, including the
@@ -69,6 +70,8 @@ def bind_bootstrap_continuity(*, intent, manifest, original, operation_directory
             'foo_continuity_recovery_pair')
     switch_pin = None if recovery_switch_sha256 is None else pinned_sha(recovery_switch_sha256)
     group_pin = None if recovery_group_stop_sha256 is None else pinned_sha(recovery_group_stop_sha256)
+    start_pin = None if recovery_group_start_sha256 is None else pinned_sha(recovery_group_start_sha256)
+    require(start_pin is None or switch_pin is not None, 'foo_continuity_recovery_start')
     lock = RLock()
 
     def guard():
@@ -365,8 +368,8 @@ def bind_bootstrap_continuity(*, intent, manifest, original, operation_directory
                     and not barrier.successor_entered()
                     and all(not os.path.lexists(operation_directory/(name+'.json')) for name in (
                         'held-rollback','held-switch-rollback','held-resume',
-                        'service-group-start-forward',
-                        'service-group-started-forward','native-start-forward','native-started-forward')),
+                        *(() if start_pin is not None else ('service-group-start-forward','service-group-started-forward')),
+                        'native-start-forward','native-started-forward')),
                     'foo_continuity_recovery_scope')
             current = read_unit(native_unit)
             require(current.active == 'inactive' and current.sub == 'dead'
@@ -392,9 +395,26 @@ def bind_bootstrap_continuity(*, intent, manifest, original, operation_directory
             validate_stopped(stopped, action, start['native'], 'forward')
             validate_switch(switch, action, stopped, start['native'], 'forward')
             saved = validate_service_stop(group, start, socket_start, action, switch, 'forward')
-            for values in saved.values():
-                require(all(is_parked(read_unit(value.unit), value) for value in values),
-                        'foo_continuity_recovery_parked')
+            started = record('service-group-start-forward')
+            if start_pin is None:
+                for values in saved.values():
+                    require(all(is_parked(read_unit(value.unit), value) for value in values),
+                            'foo_continuity_recovery_parked')
+            else:
+                require(started is not None and digest(started) == start_pin,
+                        'foo_continuity_recovery_start')
+                validate_service_start(started, group, 'forward')
+                for role, values in saved.items():
+                    current = (read_unit(values[0].unit), *(read_unit(x.unit) for x in values[1:]))
+                    require(current[0].active == 'active' and current[0].sub == 'running'
+                            and current[0].pid and current[0].processes,
+                            'foo_continuity_recovery_started')
+                    check_role(role, values[0], current[0], True, True, True, None, 'forward')
+                    for old, value in zip(values[1:], current[1:], strict=True):
+                        require(value.active == 'active' and value.sub in ('listening','running')
+                                and not value.pid and not value.processes,
+                                'foo_continuity_recovery_started')
+                        check_role(role, old, value, True, True, True, None, 'forward')
         samples['apply'] = {key: entry[key] for key in (
             'capture_sha256','accounting_epoch','accounting_baseline',
             'accounting_gap_sha256','direct_evidence_sha256',

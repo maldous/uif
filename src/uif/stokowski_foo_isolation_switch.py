@@ -54,16 +54,18 @@ def _stopped(profile, invocation):
     return True
 
 
-def _before_first_start(directory):
+def _before_first_start(directory, *, allow_forward_group=False):
     """An entered start is observation-only, even if its acknowledgement was lost."""
     names = os.listdir(directory)
-    require(not any(name.lstrip('.').startswith(('service-group-start', 'service-start', 'native-start'))
-                    or 'rollback' in name or 'resume' in name for name in names),
+    allowed = {'service-group-start-forward.json', 'service-group-started-forward.json'} if allow_forward_group else set()
+    require(not any(name not in allowed and (
+                    name.lstrip('.').startswith(('service-group-start', 'service-start', 'native-start'))
+                    or 'rollback' in name or 'resume' in name) for name in names),
             'foo_switch_placed_already_entered')
 
 
 def _start_placed(*, direction, pin, group, lifetime, listener, ready, start, startup_server,
-                  before_start=None, wait_seconds=60):
+                  before_start=None, reconcile_only=False, wait_seconds=60):
     # Type=exec only confirms execve. Keep the transaction's single-purpose
     # startup port live until the authenticated Native exchange actually finishes.
     answered = Event()
@@ -78,8 +80,9 @@ def _start_placed(*, direction, pin, group, lifetime, listener, ready, start, st
     require(listening() is True, 'foo_switch_group_start')
     if before_start is not None:
         require(before_start() is True, 'foo_switch_placed_changed')
-    require(group.start()['started'] is True and group.reconcile_start()['started'] is True,
-            'foo_switch_group_start')
+    if not reconcile_only:
+        require(group.start()['started'] is True, 'foo_switch_group_start')
+    require(group.reconcile_start()['started'] is True, 'foo_switch_group_start')
     start(direction, pin)
     require(answered.wait(wait_seconds) and listening() is True, 'foo_switch_cold_unconfirmed')
 
@@ -98,14 +101,19 @@ def bind_foo_isolation_switch(*, enrollment_path, enrollment_sha256, stop_enroll
         stop_enrollment_sha256, lifetime, serve_coupled_owner, intent, manifest_path, manifest_sha256,
         effective_plan_path, effective_plan_sha256, operation_directory, forward_owners, rollback_owners,
         artifacts, verify_installer_exclusion, verify_persistent_exclusion, read_reservations,
-        successor_control, projects):
+        successor_control, projects, repair=None):
     """Bind normal switch/restore and a first-start-only placed continuation.
 
     continue_placed(intent, manifest, pin, startup_server) authenticates an
     existing forward switch and placed files without repeating placement or
     stop. Once any start action exists, only the original observation ports
-    remain usable; continuation never retries an uncertain service start.
+    remain usable; continuation never retries an uncertain service start. A
+    separately verified repair permits only reconciliation of that exact group
+    start and the first Native start, with no new group start or placement.
     """
+    repair_verify = None if repair is None else getattr(repair, 'verify', None)
+    repair_group_pin = None if repair is None else pinned_sha(getattr(repair, 'group_start_sha256', None))
+    require(repair is None or callable(repair_verify), 'foo_switch_repair_binding')
     profile = protected_record(enrollment_path)
     require(type(lifetime) is ExitStack and type(profile) is dict and set(profile) == {
         'schema', 'installation_sha256', 'operation_sha256', 'intent_sha256', 'manifest_sha256',
@@ -168,12 +176,23 @@ def bind_foo_isolation_switch(*, enrollment_path, enrollment_sha256, stop_enroll
                 'foo_switch_original')
         return value
 
+    def verified_repair():
+        require(exclusive() and repair is not None and repair.verify == repair_verify
+                and repair.group_start_sha256 == repair_group_pin
+                and digest(protected_record(operation_directory/'service-group-start-forward.json'))
+                    == repair_group_pin, 'foo_switch_repair')
+        require(repair_verify() is True and exclusive()
+                and digest(protected_record(operation_directory/'service-group-start-forward.json'))
+                    == repair_group_pin, 'foo_switch_repair')
+        return True
+
     def effective(direction):
         return exclusive() and artifacts.verify_effective_state(intent, original(), direction) is True
 
     def selected(i, manifest, direction, record):
         return (i == intent and manifest == manifest_sha256
                 and record == protected_record(operation_directory/('held-switch-'+direction+'.json'))
+                and (repair is None or direction == 'forward' and verified_repair())
                 and effective('forward' if direction == 'forward' else 'inverse'))
 
     def listening(i, manifest, direction, pin):
@@ -210,11 +229,12 @@ def bind_foo_isolation_switch(*, enrollment_path, enrollment_sha256, stop_enroll
                 'foo_switch_site_paths')
 
         def switch(request, manifest, pin, startup_server):
+            require(repair is None or direction == 'forward' and placed, 'foo_switch_repair_scope')
             require(request == intent and manifest == manifest_sha256 and callable(startup_server)
                     and direction not in ready and (not placed or direction == 'forward')
                     and exclusive(), 'foo_switch_request')
             if placed:
-                _before_first_start(operation_directory)
+                _before_first_start(operation_directory, allow_forward_group=repair is not None)
             issued = original()
             def prior():
                 value = protected_record(operation_directory/('held-'+phase+'.json'))
@@ -238,7 +258,8 @@ def bind_foo_isolation_switch(*, enrollment_path, enrollment_sha256, stop_enroll
             def scope():
                 return (exclusive() and original() == issued and barrier.read_immutable_seal_evidence(
                             intent, manifest).manifest_sha256 == manifest
-                        and digest(marker()) == pin and prior() == stop)
+                        and digest(marker()) == pin and prior() == stop
+                        and (repair is None or verified_repair()))
             def fenced():
                 return (scope() and barrier.sealed(intent, manifest) and not barrier.successor_entered()
                         and verify_persistent_exclusion(intent, manifest, digest(stop)) is True
@@ -252,7 +273,9 @@ def bind_foo_isolation_switch(*, enrollment_path, enrollment_sha256, stop_enroll
                 verify_review=lambda: artifacts.verify_reviewed_packages(intent, issued))
             group = bind_foo_isolation_service_owner(enrollment_path=_path(profile['services']['path']),
                 enrollment_sha256=profile['services']['sha256'], direction=direction,
-                read_switch_intent=marker, read_prior_stop=prior, verify_files=lambda: files.verify_files(direction),
+                read_switch_intent=marker, read_prior_stop=prior,
+                verify_files=lambda: (verified_repair() and effective('forward') if repair is not None
+                                      else files.verify_files(direction)),
                 verify_reloaded=lambda: effective(target) and _stopped(native, stop['predecessor_invocation']), **shared)
             def listener(cold):
                 # Before selection the installer uses independent protected
@@ -284,20 +307,25 @@ def bind_foo_isolation_switch(*, enrollment_path, enrollment_sha256, stop_enroll
                     **({'verify_existing': True} if placed else {}))
             if placed:
                 def placed_ready():
-                    _before_first_start(operation_directory)
-                    require(fenced() and parked() and files.verify_files('forward') is True
-                            and artifacts.verify_reviewed_packages(intent, issued) is True and fenced(),
+                    _before_first_start(operation_directory, allow_forward_group=repair is not None)
+                    require(fenced() and artifacts.verify_reviewed_packages(intent, issued) is True,
                             'foo_switch_placed_preflight')
-                    _before_first_start(operation_directory)
+                    placement = (verified_repair() and effective('forward')
+                                 and _stopped(native, stop['predecessor_invocation'])
+                                 and group.reconcile_start()['started'] is True if repair is not None
+                                 else parked() and files.verify_files('forward') is True)
+                    require(fenced() and placement and fenced(),
+                            'foo_switch_placed_preflight')
+                    _before_first_start(operation_directory, allow_forward_group=repair is not None)
                     return True
 
                 placed_ready()
-                # Loaded manager state still describes the predecessor here.
-                # group.start owns the first durable start original, then its
-                # reviewed daemon-reload and effective-forward verification.
+                # The normal continuation defers loaded-manager verification
+                # to group.start's reviewed reload. An approved repair instead
+                # authenticates the already-started group without replaying it.
                 _start_placed(direction=direction, pin=pin, group=group, lifetime=lifetime,
                     listener=listener, ready=ready, start=starts.start, startup_server=startup_server,
-                    before_start=placed_ready)
+                    before_start=placed_ready, reconcile_only=repair is not None)
                 return
             require(fenced() and _stopped(native, stop['predecessor_invocation'])
                     and effective('predecessor' if direction == 'forward' else 'forward') and fenced(),
@@ -312,6 +340,10 @@ def bind_foo_isolation_switch(*, enrollment_path, enrollment_sha256, stop_enroll
     def continue_placed(intent, manifest, pin, startup_server):
         return placed_forward(intent, manifest, pin, startup_server)
 
+    def stop(*args, **kwargs):
+        require(repair is None, 'foo_switch_repair_scope')
+        return stops.stop(*args, **kwargs)
+
     return dict(switch=bind('forward'), restore=bind('rollback'), continue_placed=continue_placed,
                 observe_start=observe_start,
-                stop=stops.stop, observe_stop=stops.observe_stop)
+                stop=stops.stop if repair is None else stop, observe_stop=stops.observe_stop)

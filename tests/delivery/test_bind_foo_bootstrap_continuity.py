@@ -279,6 +279,35 @@ class ContinuityTests(TestCase):
         with self.assertRaisesRegex(Hold,'recovery_parked'):
             M.bind_bootstrap_continuity(**args)
 
+    def test_placed_recovery_accepts_only_pinned_fully_active_group(self):
+        prior, sockets = dict(self.live), dict(self.sockets)
+        self.switch('forward','apply',100,park_only=True)
+        self.records['intent'] = dict(self.original)
+        self.enterContext(patch.object(WriterBarrier,'sealed',return_value=True))
+        self.enterContext(patch.object(WriterBarrier,'successor_entered',return_value=False))
+        group = self.records['service-group-stop-forward']
+        self.records['service-group-start-forward'] = dict(schema='uif.foo-isolation-service-start/1',
+            operation_sha256=self.intent.operation_sha256,direction='forward',stop_sha256=digest(group),
+            enrollment_sha256=group['enrollment_sha256'])
+        for index, role in enumerate(_ROLES, 200):
+            self.launch(role,index)
+            self.launch_sockets(role,index+100)
+        args = dict(intent=self.intent,manifest=self.manifest,original=self.original,
+            operation_directory=Path('/secured/op'),barrier=self.barrier,native_unit='native.service',
+            initial=prior,initial_sockets=sockets,authorities=self.authorities,
+            observe_authorities=lambda:self.authorities,verify_exclusion=lambda:True,
+            read_pre_stop=lambda _:self.fail('sample'),read_unit=self.read_unit,
+            recovery_entry_sha256=digest(self.records['held-apply']),
+            recovery_switch_sha256=digest(self.records['held-switch-forward']),
+            recovery_group_stop_sha256=digest(group),
+            recovery_group_start_sha256=digest(self.records['service-group-start-forward']))
+        M.bind_bootstrap_continuity(**args)
+        with self.assertRaises(Hold):
+            M.bind_bootstrap_continuity(**dict(args,recovery_group_start_sha256='0'*64))
+        self.park('accounting')
+        with self.assertRaises(Hold):
+            M.bind_bootstrap_continuity(**args)
+
     def test_forward_rollback_and_restarted_owner(self):
         self.switch('forward','apply',100)
         self.value = replace(self.value,accounting_epoch='f'*64,accounting_baseline='c'*64,

@@ -87,17 +87,32 @@ def render_service(preimage, preimage_sha256, *, enrollment_path, enrollment_sha
     functions = [node.name for node in tree.body if isinstance(node, ast.FunctionDef)]
     if _ENTRY[role] not in functions:
         raise ValueError('Unexpected protected role entrypoint')
+    if role in ('publisher', 'custody'):
+        # Independent socket launchers live beside their src directory. Coupled
+        # launchers live at <role-root>/tools/delivery/<role>.py instead.
+        original = 'sys.path.insert(0, str(Path(__file__).resolve().parent / "src"))'
+        inserts = [node for node in ast.walk(tree) if isinstance(node, ast.Call)
+                   and ast.unparse(node.func) == 'sys.path.insert']
+        if (len(inserts) != 1 or source.splitlines().count(original) != 1
+                or ast.get_source_segment(source, inserts[0]) != original
+                or not any(isinstance(node, ast.Expr) and node.value is inserts[0]
+                           for node in tree.body)):
+            raise ValueError('Unexpected protected socket import root')
+        source = source.replace(original,
+            'sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))', 1)
     header = ('from pathlib import Path as _IsolatedPath\n'
-              'from uif.stokowski_foo_isolation_site import bind_isolated_role as _BindIsolated\n'
               f'_IsolatedEnrollment = {enrollment_path!r}\n'
               f'_IsolatedEnrollmentSha256 = {enrollment_sha256!r}\n\n')
     if role == 'control':
         output = source + "\n" + header + f'''\n_RealGetInputs = get_inputs
 def get_inputs(*, assembly, stop, **kwargs):
+    from uif.stokowski_foo_isolation_site import bind_isolated_role as _BindIsolated
     launch, _ = _BindIsolated(_IsolatedPath(_IsolatedEnrollment), _IsolatedEnrollmentSha256, "control")
     return launch.writer(_RealGetInputs, assembly=assembly, stop=stop, **kwargs)
 '''
     else:
+        header = ('from uif.stokowski_foo_isolation_site import bind_isolated_role as _BindIsolated\n'
+                  + header)
         anchor = re.compile(r'if __name__\s*==\s*["\']__main__["\']:\n\s*main\(\)')
         if len(anchor.findall(source)) != 1 or source.count('def main(') != 1:
             raise ValueError('Unexpected protected service main')

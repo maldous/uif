@@ -77,7 +77,7 @@ def bind_coupled_isolation(*, artifacts, intent, manifest_sha256, operation_dire
                            verify_installer_exclusion, verify_persistent_exclusion,
                            read_project_inventory, read_pre_stop, read_successor_invocation,
                            quiesce_effects, stop, observe_stop, switch, restore, observe_start,
-                           clock=time, successor_control=None, continue_placed=None):
+                           clock=time, successor_control=None, continue_placed=None, repair=None):
     """One operation, one authenticated reservation view and two cold-start paths."""
     require(type(artifacts) is IsolationArtifacts and callable(read_reservations),
             'foo_coupled_isolation_artifacts')
@@ -143,6 +143,7 @@ def bind_coupled_isolation(*, artifacts, intent, manifest_sha256, operation_dire
                   verify_reviewed_packages=artifacts.verify_reviewed_packages,
                   read_project_inventory=read_project_inventory, clock=clock)
     def issue():
+        require(repair is None, 'foo_coupled_isolation_repair')
         expected = check()
         require(not (operation_directory / 'intent.json').exists(), 'foo_coupled_isolation_existing')
         actual = issue_foo_isolation_operation(stop=stop, **common)
@@ -152,9 +153,13 @@ def bind_coupled_isolation(*, artifacts, intent, manifest_sha256, operation_dire
     installer = bind_foo_isolation_installer(**common, read_pre_stop=evidence,
         read_successor_invocation=read_successor_invocation, quiesce_effects=quiesce_effects,
         stop=stop, observe_stop=observe_stop, verify_persistent_exclusion=verify_persistent_exclusion)
+    if repair is not None:
+        preflight = lambda: require(False, 'foo_coupled_isolation_repair')
+    else:
+        preflight = installer.preflight
     tx = bind_foo_isolation_transaction(**common, isolation_installer=installer,
         verify_persistent_exclusion=verify_persistent_exclusion, switch=switch, restore=restore,
-        observe_start=observe_start, continue_placed=continue_placed)
+        observe_start=observe_start, continue_placed=continue_placed, repair=repair)
 
     def confirmed(action, direction):
         def run():
@@ -194,7 +199,7 @@ def bind_coupled_isolation(*, artifacts, intent, manifest_sha256, operation_dire
         verify_persistent_exclusion=verify_persistent_exclusion,
         postflight=verified_tx.reconcile_apply, clock=clock)
 
-    return CoupledIsolation(check, issue, installer.preflight, verified_tx,
+    return CoupledIsolation(check, issue, preflight, verified_tx,
                             resume_owner.resume, resume_owner.reconcile_resume)
 
 

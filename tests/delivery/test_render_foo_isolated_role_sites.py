@@ -2,6 +2,9 @@ from hashlib import sha256
 import importlib.util
 from pathlib import Path
 import sys
+import subprocess
+import shutil
+from tempfile import TemporaryDirectory
 from types import ModuleType, SimpleNamespace
 from unittest import TestCase
 from unittest.mock import Mock, patch
@@ -26,7 +29,10 @@ class RenderIsolatedRoleSitesTests(TestCase):
         if role == 'control':
             return b'def get_inputs(*args, **kwargs):\n    return None\n'
         if role in ('publisher','custody'):
-            return b'def main(*args, **kwargs):\n    args = p.parse_args()\n\nif __name__ == "__main__":\n    main()\n'
+            return (b'import sys\nfrom pathlib import Path\n'
+                    b'__file__ = "/opt/uif/tools/delivery/entry.py"\n'
+                    b'sys.path.insert(0, str(Path(__file__).resolve().parent / "src"))\n'
+                    b'def main(*args, **kwargs):\n    args = p.parse_args()\n\nif __name__ == "__main__":\n    main()\n')
         return b'def main(*args, **kwargs):\n    return None\n\nif __name__ == "__main__":\n    main()\n'
 
     def render(self, role, **extra):
@@ -63,7 +69,8 @@ class RenderIsolatedRoleSitesTests(TestCase):
                 launch = Mock()
                 module = ModuleType('uif.stokowski_foo_isolation_site')
                 module.bind_isolated_role = Mock(return_value=(launch, Mock()))
-                with patch.dict(sys.modules, {'uif.stokowski_foo_isolation_site': module}):
+                with patch.dict(sys.modules, {'uif.stokowski_foo_isolation_site': module}), \
+                        patch.object(sys, 'path', sys.path.copy()):
                     scope = {}
                     exec(rendered, scope)
                     self.assertIs(scope['main'](),
@@ -110,6 +117,79 @@ class RenderIsolatedRoleSitesTests(TestCase):
     def test_wrong_socket_role_refuses_before_effect(self):
         for role, other in (('publisher','custody'),('custody','publisher')):
             scope = {'p':SimpleNamespace(parse_args=lambda:SimpleNamespace(role=other))}
-            exec(self.render(role), scope)
+            module = ModuleType('uif.stokowski_foo_isolation_site')
+            module.bind_isolated_role = Mock()
+            with patch.object(sys, 'path', sys.path.copy()), \
+                    patch.dict(sys.modules, {'uif.stokowski_foo_isolation_site': module}):
+                exec(self.render(role), scope)
             with self.assertRaisesRegex(ValueError,'Wrong isolated socket role'):
                 scope['_isolated_real_main']()
+
+    def test_socket_import_root_refuses_unexpected_preimages(self):
+        original = b'sys.path.insert(0, str(Path(__file__).resolve().parent / "src"))'
+        for role in ('custody', 'publisher'):
+            raw = self.source(role)
+            for changed in (raw.replace(original, b''),
+                            raw.replace(original, original.replace(b'.parent /', b'.parents[2] /')),
+                            raw.replace(original, original + b'\n' + original),
+                            raw.replace(original, b'if True:\n    ' + original)):
+                with self.subTest(role=role, changed=changed), self.assertRaisesRegex(
+                        ValueError, 'socket import root'):
+                    M.render_service(changed, pin(changed), enrollment_path='/opt/uif/e',
+                                     enrollment_sha256='a'*64, role=role)
+
+    def test_control_binding_is_imported_only_when_get_inputs_is_called(self):
+        scope = {}
+        exec(self.render('control'), scope)
+        self.assertNotIn('_BindIsolated', scope)
+        launch = Mock()
+        module = ModuleType('uif.stokowski_foo_isolation_site')
+        module.bind_isolated_role = Mock(return_value=(launch, Mock()))
+        with patch.dict(sys.modules, {'uif.stokowski_foo_isolation_site': module}):
+            self.assertIs(scope['get_inputs'](assembly='assembly', stop='stop'),
+                          launch.writer.return_value)
+        module.bind_isolated_role.assert_called_once_with(
+            Path('/opt/uif/enrollment.json'), 'a'*64, 'control')
+        launch.writer.assert_called_once_with(scope['_RealGetInputs'], assembly='assembly', stop='stop')
+
+    def test_roles_import_rendered_control_in_clean_directional_source_copies(self):
+        entries = {
+            'probe': 'run_foo_probe_owner.py', 'installer': 'run_foo_install_owner.py',
+            'source': 'run_foo_normal_source_owner.py',
+            'custody': 'run_foo_normal_socket_owner.py',
+            'publisher': 'run_foo_normal_socket_owner.py',
+        }
+        originals = {role:(ROOT / 'tools/delivery' / leaf).read_bytes()
+                     for role,leaf in entries.items()}
+        control_relative = 'uif/stokowski_cloudflare/ordinary_foo_control_site.py'
+        control = (ROOT / 'src' / control_relative).read_bytes()
+        with TemporaryDirectory() as temporary:
+            for direction in ('forward', 'inverse'):
+                root = Path(temporary) / direction
+                delivery = root / 'tools/delivery'
+                delivery.mkdir(parents=True)
+                shutil.copytree(ROOT / 'src', root / 'src',
+                                ignore=shutil.ignore_patterns('__pycache__', '*.pyc'))
+                (root / 'src' / control_relative).write_bytes(M.render_service(
+                    control, pin(control), enrollment_path='/opt/uif/enrollment.json',
+                    enrollment_sha256='a'*64, role='control'))
+                for role,raw in originals.items():
+                    entry = delivery / (role + '.py')
+                    entry.write_bytes(raw if role == 'installer' else M.render_service(raw, pin(raw),
+                        enrollment_path='/opt/uif/enrollment.json',
+                        enrollment_sha256='a'*64, role=role))
+                    result = subprocess.run([sys.executable, '-I', '-B', '-S', '-c',
+                        'import sys, runpy; assert "uif" not in sys.modules; '
+                        'scope = runpy.run_path(sys.argv[1]); '
+                        'import uif.stokowski_foo_isolation_site as site; '
+                        'from pathlib import Path; '
+                        'assert Path(site.__file__) == Path(sys.argv[2])/"src/uif/stokowski_foo_isolation_site.py"; '
+                        'import uif.stokowski_cloudflare.ordinary_foo_control_site as control; '
+                        'assert Path(control.__file__) == Path(sys.argv[2])/"src/uif/stokowski_cloudflare/ordinary_foo_control_site.py"; '
+                        'assert "_BindIsolated" not in vars(control); '
+                        'assert callable(control.get_inputs); '
+                        'assert callable(scope["main"])', str(entry), str(root)],
+                        cwd=temporary, capture_output=True, text=True, timeout=30)
+                    self.assertEqual(result.returncode, 0, f'{direction}/{role}: {result.stderr}')
+        for role,leaf in entries.items():
+            self.assertEqual((ROOT / 'tools/delivery' / leaf).read_bytes(), originals[role])

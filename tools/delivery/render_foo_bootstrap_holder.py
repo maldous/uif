@@ -133,7 +133,7 @@ def _observe(plan, read_installer):
 
 def bind_commissioned_exclusion(*, plan, receipt, binding, intent, manifest_sha256,
                                 original_sha256, operation_directory, participant_coverage,
-                                recovery_group_stop_sha256=None):
+                                recovery_group_stop_sha256=None, recovery_group_start_sha256=None):
     """Consume the already observed handoff in the enrolled installer MainPID."""
     require(type(plan) is BootstrapHolder and type(receipt) is ControlProcessIdentity
             and type(binding) is HeldReadBinding and binding.verify() is True
@@ -148,6 +148,7 @@ def bind_commissioned_exclusion(*, plan, receipt, binding, intent, manifest_sha2
     current = installer()
     def handoff():
         if recovery_group_stop_sha256 is None:
+            require(recovery_group_start_sha256 is None, 'foo_holder_repair')
             return observe_holder(plan)
 
         def parked_installer():
@@ -161,11 +162,21 @@ def bind_commissioned_exclusion(*, plan, receipt, binding, intent, manifest_sha2
                     and switch['stop_entry_sha256'] == digest(entry)
                     and binding.barrier.sealed(intent, manifest_sha256)
                     and not binding.barrier.successor_entered()
-                    and not os.path.lexists(operation_directory / 'service-group-start-forward.json')
+                    and (not os.path.lexists(operation_directory / 'service-group-start-forward.json')
+                         if recovery_group_start_sha256 is None else
+                         digest(protected_record(operation_directory / 'service-group-start-forward.json'))
+                             == pinned_sha(recovery_group_start_sha256))
                     and participant_coverage(intent, manifest_sha256, entry) is True,
                     'foo_holder_placed')
             saved = group['states']['installer'][0]
             state = _read_unit(plan.installer_unit)
+            if recovery_group_start_sha256 is not None:
+                require(saved['unit'] == plan.installer_unit == state.unit
+                        and state.active == 'active' and state.sub == 'running'
+                        and state.invocation and state.invocation != saved['invocation']
+                        and state.pid > 0 and state.pid in state.processes
+                        and state.job in ('','0'), 'foo_holder_repair')
+                return state
             require(saved['unit'] == plan.installer_unit == state.unit
                     and saved['active'] == 'active' and saved['pid'] > 0
                     and state.invocation in ('', saved['invocation']) and not state.pid

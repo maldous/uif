@@ -37,7 +37,7 @@ def bind_foo_isolation_transaction(*, isolation_installer, intent, manifest_sha2
         operation_directory, forward_owners, rollback_owners, projects,
         verify_installer_exclusion, verify_reviewed_packages, read_project_inventory,
         verify_persistent_exclusion, switch, restore, observe_start, clock=time, successor_control_sha256=None,
-        continue_placed=None):
+        continue_placed=None, repair=None):
     """Bind protected capabilities; callers first stop, then apply that direction.
 
     switch/restore receive (intent, manifest, switch_entry_sha256, startup_server).
@@ -66,6 +66,8 @@ def bind_foo_isolation_transaction(*, isolation_installer, intent, manifest_sha2
     if continue_placed is not None:
         _ports(continue_placed, *readers, switch, restore, isolation_installer.apply,
                isolation_installer.rollback)
+    require(repair is None or (continue_placed is not None and callable(getattr(repair,'verify',None))
+            and type(getattr(repair,'group_start_sha256',None)) is str), 'foo_isolation_transaction_repair')
     original['project_inventory_sha256'] = _inventory(read_project_inventory, intent, projects, clock)
     capability_binding = _installer_binding(bindings, original)
     require(isolation_installer.binding == capability_binding, 'foo_isolation_transaction_misbinding')
@@ -230,6 +232,7 @@ def bind_foo_isolation_transaction(*, isolation_installer, intent, manifest_sha2
 
     def stop_for_rollback():
         reconcile('forward')
+        require(repair is None, 'foo_isolation_transaction_repair_effect')
         return isolation_installer.rollback()
 
     def continue_forward():
@@ -238,8 +241,14 @@ def bind_foo_isolation_transaction(*, isolation_installer, intent, manifest_sha2
             stopped, receipt = stop_original(fd, 'forward')
             record = entry(fd, 'forward', marker('forward', stopped, receipt))
             originals = set(os.listdir(fd))
+            allowed = repair is not None
             require(record is not None and 'service-group-stop-forward.json' in originals
-                    and not {'service-group-start-forward.json', 'service-group-started-forward.json',
+                    and ((not allowed and not {'service-group-start-forward.json', 'service-group-started-forward.json'} & originals)
+                         or (allowed and 'service-group-start-forward.json' in originals
+                             and 'service-group-started-forward.json' not in originals
+                             and digest(protected_record(operation_directory/'service-group-start-forward.json')) == repair.group_start_sha256
+                             and repair.verify() is True))
+                    and not {
                              'native-start-forward.json', 'native-started-forward.json',
                              'held-resume.json'} & originals
                     and not any('rollback' in name for name in originals)
@@ -262,7 +271,7 @@ def bind_foo_isolation_transaction(*, isolation_installer, intent, manifest_sha2
     def stop():
         # Unlike checked(), this permits the unsealed predecessor, but preserves
         # the exact capability identity and enrolled inventory before stop entry.
-        require(_installer_binding(bindings, original) == capability_binding
+        require(repair is None and _installer_binding(bindings, original) == capability_binding
                 and isolation_installer.binding == capability_binding
                 and _original(**bindings) == {k: v for k, v in original.items()
                                               if k != 'project_inventory_sha256'}
@@ -271,6 +280,12 @@ def bind_foo_isolation_transaction(*, isolation_installer, intent, manifest_sha2
                     == original['project_inventory_sha256'], 'foo_isolation_transaction_misbinding')
         return isolation_installer.apply()
 
-    return IsolationTransaction(stop, lambda: run('forward'),
-        lambda: reconcile('forward'), continue_forward, stop_for_rollback, lambda: run('rollback'),
+    def apply():
+        require(repair is None, 'foo_isolation_transaction_repair_effect')
+        return run('forward')
+    def rollback():
+        require(repair is None, 'foo_isolation_transaction_repair_effect')
+        return run('rollback')
+    return IsolationTransaction(stop, apply,
+        lambda: reconcile('forward'), continue_forward, stop_for_rollback, rollback,
         lambda: reconcile('rollback'))

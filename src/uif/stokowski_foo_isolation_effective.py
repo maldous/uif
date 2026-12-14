@@ -207,7 +207,7 @@ def _plan(raw):
 
 
 def bind_foo_isolation_effective_observer(*, plan_path, plan_sha256, clock=time,
-                                          read_unit=_default_read_unit):
+                                          read_unit=_default_read_unit, repair=None):
     """Bind a separately enrolled role plan to an observer callback.
 
     The returned callable is suitable for ``bind_foo_isolation_artifacts``.
@@ -223,6 +223,10 @@ def bind_foo_isolation_effective_observer(*, plan_path, plan_sha256, clock=time,
         require(direction in DIRECTIONS, 'foo_isolation_effective_direction')
         plan = _plan(_read(plan_path, plan_sha256))
         selected = plan['directions'][direction]
+
+        if repair is not None:
+            require(direction == 'forward', 'foo_repair_direction')
+            selected = dict(selected, members=repair.project(selected['members']))
 
         def measured():
             result = {}
@@ -265,6 +269,9 @@ def bind_foo_isolation_effective_observer(*, plan_path, plan_sha256, clock=time,
                     release_sha256=selected['release_sha256'], roles=selected['roles'],
                     selector=selected['selector'], configuration=selected['configuration'],
                     members=after, observed_at=int(clock()))
+        if repair is not None:
+            require(repair.verify() is True, 'foo_repair_drift')
+            result['repair_sha256'] = _pin(repair.terminal_sha256)
         if plan.get('unchanged_anchors'):
             result['unchanged_anchor_service_plans'] = plan['unchanged_anchors']
         return result

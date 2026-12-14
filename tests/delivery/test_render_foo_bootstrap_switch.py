@@ -10,7 +10,7 @@ from uif.handoff_store import Hold
 class ServiceRendering(TestCase):
     def setUp(self):
         self.scope = dict(native_unit='native.service')
-        self.order = ('accounting','feed','control','custody','installer','publisher','source','probe')
+        self.order = ('accounting','feed','probe','control','custody','publisher','source','installer')
         self.observations, self.units = {}, {}
         for i,role in enumerate((*_ROLES,'native'),1):
             unit = role+'.service'
@@ -35,6 +35,16 @@ class ServiceRendering(TestCase):
         self.assertEqual(row['roles']['publisher']['socket_units'],['publisher.socket'])
         self.assertEqual(set(row['roles']),set(_ROLES))
         self.assertEqual(row['start_order'],list(self.order))
+
+    def test_probe_socket_must_precede_installer_wait(self):
+        # The installer ExecStartPre waits for Probe, which in turn waits for feed.
+        for order in (
+            ('accounting','feed','control','custody','installer','publisher','source','probe'),
+            ('accounting','probe','feed','control','custody','publisher','source','installer'),
+            ('accounting','feed','probe','control','custody','publisher','source','probe'),
+        ):
+            with self.subTest(order=order),self.assertRaisesRegex(Hold,'render_services'):
+                _services(self.scope,self.units,self.observations,order,'system.slice')
 
     def test_ambiguous_feed_or_host_slice_rejected(self):
         with self.assertRaisesRegex(Hold,'feed'):

@@ -106,6 +106,19 @@ class IsolationTransactionTests(TestCase):
         self.assertEqual(called,[])
         self.assertEqual(self.switches,['forward'])
 
+    def test_repair_uses_group_start_action_without_terminal(self):
+        self.transaction().stop(); self.transaction().apply()
+        (self.directory/'service-group-stop-forward.json').write_bytes(b'{}')
+        action={'action':'existing'}
+        (self.directory/'service-group-start-forward.json').write_bytes(wire(action))
+        repair=type('Repair',(),{'group_start_sha256':digest(action),'verify':lambda self:True})()
+        called=[]
+        def continued(*args):
+            called.append(args); self.effect('forward',*args)
+        tx=self.transaction(continue_placed=continued,repair=repair)
+        self.assertEqual(tx.continue_placed().invocation,'forward')
+        self.assertEqual(len(called),1)
+
     def test_first_start_after_placement_and_lost_response(self):
         self.transaction().stop()
         def placed(*args):

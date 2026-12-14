@@ -182,7 +182,7 @@ class IsolationArtifacts:
 
 def bind_foo_isolation_artifacts(*, manifest_path, manifest_sha256,
                                  review_path, review_sha256, observe_effective,
-                                 installer_enrollment_sha256, verify_enrolled_review, clock=time):
+                                 installer_enrollment_sha256, verify_enrolled_review, clock=time, repair=None):
     """Return issuer callable (intent, original), plus independent effective check.
 
     Schema ``uif.foo-isolation-coupled-artifacts/1`` contains installation_sha256,
@@ -397,6 +397,10 @@ def bind_foo_isolation_artifacts(*, manifest_path, manifest_sha256,
             expected['unchanged_anchor_service_plans'] = {
                 role: anchor['service_plan_sha256']
                 for role, anchor in manifest['unchanged_anchors'].items()}
+        if repair is not None:
+            require(direction == 'forward', 'foo_repair_direction')
+            expected['members'] = repair.project(expected['members'])
+            expected['repair_sha256'] = pinned_sha(repair.terminal_sha256)
         observed = observe_effective(direction)
         require(type(observed) is dict and type(observed.get('observed_at')) is int
                 and 0 <= clock() - observed['observed_at'] <= 5

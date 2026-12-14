@@ -212,7 +212,7 @@ class PlacedContinuationTests(TestCase):
         path.parent.mkdir(parents=True,exist_ok=True)
         path.write_bytes(wire(row))
 
-    def bind(self):
+    def bind(self,**more):
         return switch.bind_foo_isolation_switch(enrollment_path=self.root/'profile.json',
             enrollment_sha256=self.digest(self.profile),stop_enrollment_path=self.root/'stop.json',
             stop_enrollment_sha256=self.stop_pin,lifetime=self.lifetime,serve_coupled_owner=lambda **k:None,
@@ -220,7 +220,7 @@ class PlacedContinuationTests(TestCase):
             effective_plan_path=self.root/'plan',effective_plan_sha256='f'*64,operation_directory=self.operation,
             forward_owners=self.owners['forward'],rollback_owners=self.owners['rollback'],artifacts=self.artifacts,
             verify_installer_exclusion=lambda:True,verify_persistent_exclusion=lambda *a:True,
-            read_reservations=lambda:self.reservations,successor_control=self.control,projects=self.projects)
+            read_reservations=lambda:self.reservations,successor_control=self.control,projects=self.projects,**more)
 
     def bind_group(self,**options): self.group_options=options; return self.group
     def bind_start(self,**options): self.start_options=options; return SimpleNamespace(start=self.native_start,observe_start=lambda *a:None)
@@ -325,4 +325,97 @@ class PlacedContinuationTests(TestCase):
     def test_forward_file_change_during_listener_setup_blocks_first_start(self):
         self.on_listen=lambda:setattr(self.files.verify_files,'return_value',False)
         with self.assertRaisesRegex(Hold,'placed_preflight'): self.continue_placed()
+        self.group.start.assert_not_called()
+
+    def enable_repair(self):
+        from unittest.mock import Mock
+        group_record={'entered':'approved original group start'}
+        self.save(self.operation/'service-group-start-forward.json',group_record)
+        self.repair=SimpleNamespace(verify=Mock(return_value=True),group_start_sha256=self.digest(group_record))
+        self.reloaded=True
+        self.files.verify_files.side_effect=AssertionError('original launcher hashes cannot verify a repair')
+        self.group.start.side_effect=AssertionError('must not enter group start again')
+        self.group.reconcile_stop.side_effect=AssertionError('repaired group is already active')
+        def reconcile():
+            self.events.append('reconcile existing')
+            self.assertTrue(self.group_options['verify_files']())
+            self.assertTrue(self.group_options['verify_reloaded']())
+            return {'started':True}
+        self.group.reconcile_start.side_effect=reconcile
+        self.ports=self.bind(repair=self.repair)
+
+    def test_repair_reconciles_existing_group_and_only_starts_native(self):
+        self.enable_repair()
+        self.continue_placed()
+        self.assertEqual(self.events.count('native start'),1)
+        self.assertIn('listen',self.events)
+        self.assertIn('reconcile existing',self.events)
+        self.assertNotIn('reload',self.events)
+        self.assertNotIn('group start original',self.events)
+        self.files.apply_files.assert_not_called(); self.files.verify_files.assert_not_called()
+        self.group.start.assert_not_called(); self.group.stop.assert_not_called()
+        self.group.reconcile_stop.assert_not_called()
+        self.assertIs(switch.publish_resume_inputs.call_args.kwargs['verify_existing'],True)
+
+    def test_repair_rejects_stop_restore_and_unplaced_switch(self):
+        self.enable_repair()
+        for name in ('stop','restore','switch'):
+            with self.subTest(name=name):
+                with self.assertRaisesRegex(Hold,'repair_scope'):
+                    self.ports[name](self.intent,self.manifest,self.marker_pin,lambda _:None)
+        self.assertEqual(self.events,[]); self.group.reconcile_start.assert_not_called()
+
+    def test_repair_requires_exact_group_original_and_approved_verifier(self):
+        self.enable_repair()
+        self.repair.verify.return_value=False
+        with self.assertRaisesRegex(Hold,'repair'): self.continue_placed()
+        self.repair.verify.return_value=True
+        self.save(self.operation/'service-group-start-forward.json',{'entered':'another original'})
+        with self.assertRaisesRegex(Hold,'repair'): self.continue_placed()
+        self.group.reconcile_start.assert_not_called(); self.assertEqual(self.events,[])
+
+    def test_repair_refuses_incomplete_active_group_and_effective_state(self):
+        self.enable_repair()
+        self.group.reconcile_start.side_effect=None
+        self.group.reconcile_start.return_value={'started':False}
+        with self.assertRaises(Hold): self.continue_placed()
+        self.events.clear()
+        self.artifacts.verify_effective_state.side_effect=None
+        self.artifacts.verify_effective_state.return_value=False
+        with self.assertRaises(Hold): self.continue_placed()
+        self.assertNotIn('listen',self.events)
+
+    def test_repair_rejects_native_start_rollback_and_resume_records(self):
+        self.enable_repair()
+        for name in ('native-start-forward.json','native-started-forward.json','held-rollback.json',
+                     'service-group-stop-rollback.json','held-resume.json','service-group-start-rollback.json'):
+            with self.subTest(name=name):
+                path=self.operation/name; path.symlink_to(self.operation/'absent')
+                with self.assertRaisesRegex(Hold,'already_entered'): self.continue_placed()
+                path.unlink()
+        self.assertEqual(self.events,[])
+
+    def test_repair_native_start_lost_ack_is_never_replayed(self):
+        self.enable_repair()
+        def lost(direction,pin):
+            self.save(self.operation/'native-start-forward.json',{'entered':True})
+            self.events.append('native entered')
+            raise TimeoutError('lost first start reply')
+        with patch.object(self,'native_start',lost):
+            self.ports=self.bind(repair=self.repair)
+            with self.assertRaises(TimeoutError): self.continue_placed()
+            self.ports=self.bind(repair=self.repair)
+            with self.assertRaisesRegex(Hold,'already_entered'): self.continue_placed()
+        self.assertEqual(self.events.count('native entered'),1)
+        self.group.start.assert_not_called(); self.files.apply_files.assert_not_called()
+
+    def test_repair_drift_after_listener_setup_and_running_native_refuse(self):
+        self.enable_repair()
+        with patch.object(switch,'_stopped',return_value=False), self.assertRaises(Hold):
+            self.continue_placed()
+        self.assertNotIn('listen',self.events)
+        self.events.clear()
+        self.on_listen=lambda:self.save(self.operation/'service-group-start-forward.json',{'different':'original'})
+        with self.assertRaisesRegex(Hold,'repair'): self.continue_placed()
+        self.assertNotIn('native start',self.events)
         self.group.start.assert_not_called()

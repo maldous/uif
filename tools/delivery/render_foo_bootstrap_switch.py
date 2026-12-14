@@ -27,6 +27,7 @@ def _services(scope, units, observations, start_order, feed_slice):
     """Pin the expected start group separately from the failed feed's empty live group."""
     require(type(start_order) is tuple and len(start_order) == len(_ROLES)
             and set(start_order) == set(_ROLES) and start_order[:2] == ('accounting','feed')
+            and start_order.index('probe') < start_order.index('installer')
             and set(observations) == set(_ROLES) | {'native'}, 'foo_switch_render_services')
     roles = {}
     for role in (*_ROLES,'native'):
