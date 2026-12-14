@@ -214,7 +214,8 @@ def bind_native_resume_observer(*,manager,loop,enrollment_path,enrollment_sha256
         require(type(holds) is dict and len(holds)==1,'foo_resume_observation_hold')
         issue,hold=next(iter(holds.items()))
         require(type(hold) is InertUnavailableHold and issue==hold.reservation.issue_id and hold.direction=='forward'
-                and read_inert_unavailable_hold(owner,hold) is hold,'foo_resume_observation_hold')
+                and read_inert_unavailable_hold(owner,hold,
+                    resume_projects=tuple(profile['projects'])) is hold,'foo_resume_observation_hold')
         pins={key:getattr(hold.reservation,key) for key in ('claim_sha256','fence_sha256','journal_sha256',
             'replay_fence_sha256','owner_sha256','workspace_sha256','original_sha256')}
         require(read_custody(issue)==pins,'foo_resume_observation_custody')

@@ -45,8 +45,8 @@ class IsolatedUnavailableHoldTests(unittest.TestCase):
     def _owner(self, root):
         pool = ConcurrencyPool(
             global_cap=1,
-            per_project_caps={"UIF": 1, "Other": 1},
-            paused={"UIF", "Other"},
+            per_project_caps={name: 1 for name in ("ANQR", "CIX", "CQ", "Cloud", "OffMenu", "UIF")},
+            paused={"ANQR", "CIX", "CQ", "Cloud", "OffMenu", "UIF"},
         )
         owner = Orchestrator(root / "workflow.yaml", "UIF", pool=pool)
         settlements = {
@@ -111,6 +111,40 @@ class IsolatedUnavailableHoldTests(unittest.TestCase):
                     self.assertEqual(owner.running, settlements)
                     self.assertEqual(owner.retry_attempts, retries)
                     self.assertEqual(owner.pool.total_running(), 1)
+
+    def test_only_resume_reader_accepts_precisely_resumed_uif(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            hold = authenticate_inert_unavailable_hold("forward", self.row,
+                                                       verify=self._verify("forward"))
+            owner, settlements = self._owner(Path(temporary))
+            restore_inert_unavailable_hold(owner, hold, project="UIF", verify=self._verify("forward"))
+            roster = ("ANQR", "CIX", "CQ", "Cloud", "OffMenu", "UIF")
+            owner.pool.per_project_caps = {"UIF": 1}
+            self.assertIs(read_inert_unavailable_hold(owner, hold, resume_projects=roster), hold)
+            owner.pool.paused.remove("UIF")
+            self.assertIs(read_inert_unavailable_hold(owner, hold, resume_projects=roster), hold)
+            self.assertEqual(owner.running, settlements)
+            self.assertEqual(set(owner.retry_attempts), {
+                "00000000-0000-4000-8001-000000000001",
+                "00000000-0000-4000-8001-000000000002",
+            })
+            self.assertFalse(owner._tasks)
+            with self.assertRaises(Hold):
+                read_inert_unavailable_hold(owner, hold)
+            owner.pool.paused.remove("CIX")
+            with self.assertRaises(Hold):
+                read_inert_unavailable_hold(owner, hold, resume_projects=roster)
+            owner.pool.paused = set(roster)
+            with self.assertRaises(Hold):
+                read_inert_unavailable_hold(owner, hold, resume_projects=("CIX", "CQ", "Cloud", "OffMenu", "UIF"))
+            owner.pool.paused.add("Extra")
+            with self.assertRaises(Hold):
+                read_inert_unavailable_hold(owner, hold, resume_projects=roster)
+            rollback = authenticate_inert_unavailable_hold("rollback", self.row,
+                                                            verify=self._verify("rollback"))
+            owner._uif_isolated_unavailable_holds = {rollback.reservation.issue_id: rollback}
+            with self.assertRaises(Hold):
+                read_inert_unavailable_hold(owner, rollback, resume_projects=roster)
 
     def test_fresh_verifier_refuses_drift_before_mutating_the_owner(self):
         hold = authenticate_inert_unavailable_hold("forward", self.row,

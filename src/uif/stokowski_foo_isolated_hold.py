@@ -182,15 +182,30 @@ def _install_inert_guards(owner, ids, identifier):
     owner._handle_retry, owner._release_slot, owner._observe_terminal = held_retry, held_release, held_terminal
 
 
-def read_inert_unavailable_hold(owner, hold):
+def read_inert_unavailable_hold(owner, hold, *, resume_projects=None):
+    """Observe the same unavailable slot on either side of a UIF-only resume."""
+    if resume_projects is None:
+        paused = (all(name in owner.pool.paused for name in owner.pool.per_project_caps)
+                  and owner.pool.is_paused(owner.project_name))
+    else:
+        require(type(resume_projects) is tuple and len(resume_projects) == 6
+                and all(type(name) is str and name for name in resume_projects)
+                and 'UIF' in resume_projects and resume_projects == tuple(sorted(set(resume_projects)))
+                and owner.project_name == 'UIF' and type(hold) is InertUnavailableHold
+                and hold.direction == 'forward', 'foo_isolated_hold_resume_scope')
+        roster = set(resume_projects)
+        require(set(owner.pool.per_project_caps) <= roster
+                and owner.pool.paused in (roster, roster - {'UIF'})
+                and all(owner.pool.is_paused(name) == (name in owner.pool.paused)
+                        for name in roster), 'foo_isolated_hold_resume_scope')
+        paused = True
     require(type(hold) is InertUnavailableHold
             and owner._uif_isolated_unavailable_holds == {hold.reservation.issue_id: hold}
             and hold.reservation.issue_id not in owner.running and hold.reservation.issue_id in owner.claimed
             and owner._slot_held == {hold.reservation.issue_id}
             and hold.reservation.issue_id not in owner.retry_attempts
             and not owner._retry_timers and not owner._tasks
-            and all(pool_project in owner.pool.paused for pool_project in owner.pool.per_project_caps)
-            and owner.pool.is_paused(owner.project_name)
+            and paused
             and owner.claimed == set(owner.running) | {hold.reservation.issue_id}
             and all(item.status == "settling" for item in owner.running.values())
             and owner.pool.project_running(owner.project_name) == owner.pool.total_running() == 1,

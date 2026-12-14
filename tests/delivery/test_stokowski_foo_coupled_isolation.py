@@ -117,7 +117,7 @@ class IntegratedInstallerTests(TestCase):
                 with self.assertRaises(Hold):
                     observe()
 
-    def resume_owner(self, real_lock=False):
+    def resume_owner(self, real_lock=False, activity=None):
         from uif.stokowski_foo_held_installer import SuccessorControl
         from uif.stokowski_foo_writer_barrier import SuccessorSendReadback
         from uif.stokowski_foo_admission_publication_transport import ControlProcessIdentity
@@ -153,7 +153,7 @@ class IntegratedInstallerTests(TestCase):
                 self.intent.successor_release_sha256,ControlProcessIdentity(123,self.current.invocation),
                 self.current.paused_projects,self.current.reservations)
         control = self.control = SuccessorControl('f'*64,lambda *a:True,resume,
-            lambda op,entry:self.resume_receipts.get(entry),successor,lambda:self.current)
+            lambda op,entry:self.resume_receipts.get(entry),successor,activity if activity is not None else lambda:self.current)
         (self.directory/'intent.json').unlink()  # Discard the unentered fixture only.
         owner = coupled.bind_coupled_isolation(**self.ops, successor_control=control)
         owner.issue()
@@ -164,6 +164,32 @@ class IntegratedInstallerTests(TestCase):
         for receipt in self.start_receipts.values():
             receipt['invocation'] = 'f'*32
         return owner
+
+    def test_inspect_unsent_entry_is_read_only_and_pin_bound(self):
+        activity = Mock(side_effect=Hold('activity_held'))
+        owner = self.resume_owner(real_lock=True, activity=activity)
+        with self.assertRaisesRegex(Hold, 'activity_held'):
+            owner.resume()
+        entry = self.directory/'held-resume.json'
+        prior = entry.read_bytes()
+        pin = digest(json.loads(prior))
+        for wrong in (None, 'd'*64):
+            with self.assertRaises(Hold):
+                owner.inspect_pending_resume(wrong)
+        self.assertEqual(activity.call_count, 1)
+        activity.side_effect = None
+        activity.return_value = self.current
+        self.assertEqual(owner.inspect_pending_resume(pin), self.current)
+        for field, changed in (('accounting_epoch', '3'*64), ('invocation', '4'*32),
+                               ('paused_projects', tuple(p for p in self.projects if p != 'UIF'))):
+            activity.return_value = replace(self.current, **{field: changed})
+            with self.assertRaises(Hold):
+                owner.inspect_pending_resume(pin)
+        with self.assertRaisesRegex(Hold, 'resume_replay'):
+            owner.resume()
+        self.assertEqual(self.resume_calls, [])
+        self.assertFalse(self.barrier.successor_entered())
+        self.assertEqual(entry.read_bytes(), prior)
 
     def test_resume_with_real_writer_lock_and_immutable_admission(self):
         owner = self.resume_owner(real_lock=True)

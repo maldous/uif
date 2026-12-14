@@ -195,8 +195,10 @@ class NativeResumeOwnerTests(IsolatedAsyncioTestCase):
         await self.invoke('resume',lose_reply=True)
         self.stopped = resume.NativeUserStop(5,True);self.paused.add('UIF')
         self.receiver = self.bind()
-        with self.assertRaisesRegex(Hold,'user_stop'):
-            await self.invoke('activity')
+        with self.assertLogs(resume.__name__, level='WARNING') as logs:
+            with self.assertRaisesRegex(Hold,'user_stop'):
+                await self.invoke('activity')
+        self.assertIn('Native resume activity held (foo_isolation_resume_user_stop)', logs.output[0])
         with self.assertRaisesRegex(Hold,'user_stop'):
             await self.invoke('observe')
         with self.assertRaisesRegex(Hold,'replay'):

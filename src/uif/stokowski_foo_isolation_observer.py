@@ -96,6 +96,7 @@ def bind_isolation_observer(*, endpoint, operation_sha256, binding_sha256, role,
         # Authenticate the peer and request before the opening scope check.
         # A scope request returns this very observation. Check again before
         # returning the response, including for custody and resume reads.
+        logging.getLogger(__name__).debug('observer authenticated role=%s kind=%s', role, value['kind'])
         scope = verify_writer_scope()
         require(scope is True, 'foo_isolation_observer_scope')
         kind = value['kind']

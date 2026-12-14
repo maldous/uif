@@ -122,7 +122,7 @@ def bind_foo_held_activity_readback(*, installation_sha256, release_sha256,
     return observe
 
 
-def _retained_projection(manager, operation, native, *, isolated_direction=None):
+def _retained_projection(manager, operation, native, *, isolated_direction=None, resume_projects=None):
     """Read the actual cold-restored objects, independent of durable records."""
     from stokowski.models import RetryEntry, RunAttempt
     from .stokowski_cloudflare.retained_failed_holds import HeldFailedReservation
@@ -145,7 +145,7 @@ def _retained_projection(manager, operation, native, *, isolated_direction=None)
             issue_id, hold = next(iter(holds.items()))
             require(type(hold) is InertUnavailableHold and issue_id == hold.reservation.issue_id
                     and hold.direction == isolated_direction
-                    and read_inert_unavailable_hold(owner, hold) is hold,
+                    and read_inert_unavailable_hold(owner, hold, resume_projects=resume_projects) is hold,
                     'foo_held_native_isolated_hold')
             inert.append((project, owner, hold))
     if inert:
@@ -310,7 +310,8 @@ def _bind_native_sample(*, manager, destination, installation_sha256, operation_
             require(paused in (resume_projects,tuple(name for name in resume_projects if name!='UIF')),
                     'foo_resume_native_unpaused')
         projection = _retained_projection(manager, operation, native,
-                                         isolated_direction=isolated_direction)
+                                         isolated_direction=isolated_direction,
+                                         resume_projects=resume_projects)
         with stream.lock:
             require(stream.connection is not None and stream.selected == peer
                     and not stream.reconnecting, 'foo_held_native_reporter')

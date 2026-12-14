@@ -26,7 +26,8 @@ TEN=(*ORIGINALS,'service-group-started-forward','native-start-forward','native-s
 
 class ColdRecovery:
     def __init__(self,*,directory,folder,approval,pin,scope,stopped_pin=None,read_exit=None,
-                 registered_pin=None,probe_correction=None,accounting_repair=None):
+                 registered_pin=None,probe_correction=None,accounting_repair=None,qualified_pin=None,
+                 held_resume_pin=None):
         self.directory=directory
         self.folder=folder
         self.approval=approval
@@ -66,11 +67,14 @@ class ColdRecovery:
                 and set(accounting_repair) in ({'folder','approval_pin','terminal_pin'},
                     {'folder','approval_pin','terminal_pin','feed_schedule'})),
                 'foo_cold_accounting_scope')
+        require(registered_pin is not None or (qualified_pin is None and held_resume_pin is None),
+                'foo_cold_qualified_scope')
         if registered_pin is not None:
             from tools.delivery.read_foo_cold_registration import bind_registered
             require(stopped_pin is None and read_exit is None,'foo_cold_resume_scope')
             bind_registered(self,registered_pin,probe_correction=probe_correction,
-                            accounting_repair=accounting_repair)
+                            accounting_repair=accounting_repair,qualified_pin=qualified_pin,
+                            held_resume_pin=held_resume_pin)
         if stopped_pin is not None:
             require(callable(read_exit) and set(os.listdir(folder))=={'approval.json','stop.json'}
                     and protected_record(folder/'approval.json')==approval,'foo_cold_replay')
@@ -92,7 +96,9 @@ class ColdRecovery:
 
     def _records(self):
         require(digest(self.approval)==self.pin and all(digest(protected_record(self.directory/(k+'.json')))==v
-                for k,v in self.originals.items()) and all(digest(protected_record(self.folder/(k+'.json')))==v
+                for k,v in self.originals.items())
+                and (not hasattr(self,'held_resume_pin') or digest(protected_record(self.directory/'held-resume.json'))==self.held_resume_pin)
+                and all(digest(protected_record(self.folder/(k+'.json')))==v
                 for k,v in tuple(self.pins.items())),'foo_cold_originals')
         return True
 
@@ -200,9 +206,13 @@ class ColdRecovery:
         return ready
 
     def _guard(self):
+        expected={k+'.json' for k in TEN}
+        if hasattr(self,'held_resume_pin'):
+            require(self.qualified and self._records(),'foo_cold_qualified_scope')
+            expected.add('held-resume.json')
         require(self.coverage() and self.exclusion() is True and self.verify() is True
                 and self.check_claims() is True and self.barrier() is True
-                and set(os.listdir(self.directory))=={k+'.json' for k in TEN},
+                and set(os.listdir(self.directory))==expected,
                 'foo_cold_exclusion')
         return True
 

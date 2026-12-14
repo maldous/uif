@@ -59,6 +59,7 @@ class CoupledIsolation:
     transaction: object
     resume: Callable
     reconcile_resume: Callable
+    inspect_pending_resume: Callable
 
 
 def _control_ports(control):
@@ -200,19 +201,21 @@ def bind_coupled_isolation(*, artifacts, intent, manifest_sha256, operation_dire
         postflight=verified_tx.reconcile_apply, clock=clock)
 
     return CoupledIsolation(check, issue, preflight, verified_tx,
-                            resume_owner.resume, resume_owner.reconcile_resume)
+                            resume_owner.resume, resume_owner.reconcile_resume,
+                            resume_owner.inspect_pending_resume)
 
 
 @dataclass(frozen=True)
 class CoupledIsolationResume:
     resume: Callable
     reconcile_resume: Callable
+    inspect_pending_resume: Callable | None = None
 
 
 def _bind_resume(*, intent, original, operation_directory, projects, forward_owners, control,
                  artifacts, effective, preserved, verify_persistent_exclusion, postflight, clock):
     directory_identity = operation_directory.lstat()
-    def handoff(recover):
+    def handoff(recover, *, inspect_pin=None):
         """One Control original, then one immutable admission beside the old seal."""
         require(control is not None and original.get('successor_control_sha256')
                 == pinned_sha(control.enrollment_sha256), 'foo_coupled_isolation_control')
@@ -308,6 +311,19 @@ def _bind_resume(*, intent, original, operation_directory, projects, forward_own
             verify()
             require(verify_persistent_exclusion(intent, manifest, stop_pin) is True,
                     'foo_coupled_isolation_resume_exclusion')
+            if inspect_pin is not None:
+                # Read the authenticated activity branch for an existing entry.
+                # A missing response is never a reason to issue another resume.
+                require(recover and digest(entered) == pinned_sha(inspect_pin)
+                        and not barrier.successor_entered(), 'foo_coupled_pending_entry')
+                activity = control.read_accounted_activity()
+                require(activity.paused_projects == projects and retained(activity) == entered['retained'],
+                        'foo_coupled_pending_changed')
+                verify()
+                require(not barrier.successor_entered() and originals() == (stop_pin, switch_pin)
+                        and _retained_handoff_bytes(fd, 'held-resume.json', 4096) == raw,
+                        'foo_coupled_pending_changed')
+                return activity
             if not recover:
                 require(entered == expected, 'foo_coupled_isolation_resume_original')
                 before_resume = control.read_accounted_activity()
@@ -346,7 +362,10 @@ def _bind_resume(*, intent, original, operation_directory, projects, forward_own
             return barrier.activate_successor(intent, manifest, selection, expected_projects=projects,
                                                read_successor=read, verify_exclusion=verify_scope)
 
-    return CoupledIsolationResume(lambda: handoff(False), lambda: handoff(True))
+    def inspect_pending_resume(entry_sha256):
+        return handoff(True, inspect_pin=pinned_sha(entry_sha256))
+
+    return CoupledIsolationResume(lambda: handoff(False), lambda: handoff(True), inspect_pending_resume)
 
 
 def bind_coupled_isolation_resume(*, artifacts, intent, manifest_sha256, operation_directory,

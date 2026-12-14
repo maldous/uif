@@ -6,6 +6,7 @@ for the narrow post-registration interruption: it rebuilds the in-memory
 Native terminal, and the still-running cohort agree.  It observes manager identities and cannot start a unit.
 """
 import os
+from hashlib import sha256
 
 from uif.effect_authority import pinned_sha
 from uif.handoff_store import digest, require
@@ -56,7 +57,8 @@ def _old_terminal(cold):
     return ControlProcessIdentity(**terminal['process'])
 
 
-def bind_registered(cold, registered_pin, *, probe_correction=None, accounting_repair=None):
+def bind_registered(cold, registered_pin, *, probe_correction=None, accounting_repair=None,
+                    qualified_pin=None, held_resume_pin=None):
     """Restore an already-completed registered cold cohort into ``cold``.
 
     ``registered_pin`` is an independently supplied protected-record digest.
@@ -78,6 +80,11 @@ def bind_registered(cold, registered_pin, *, probe_correction=None, accounting_r
             'foo_cold_registered_roles')
     expected_names = ('approval', 'stop', 'stopped', *sum(
         ((f'start-{role}', f'started-{role}') for role in roles), ()), 'registered')
+    require((qualified_pin is None) == (held_resume_pin is None), 'foo_cold_qualified_scope')
+    qualified = None if qualified_pin is None else pinned_sha(qualified_pin)
+    resume_pin = None if held_resume_pin is None else pinned_sha(held_resume_pin)
+    if qualified is not None:
+        expected_names += ('qualified',)
     require(set(os.listdir(cold.folder)) == {name + '.json' for name in expected_names},
             'foo_cold_registered_scope')
 
@@ -148,5 +155,38 @@ def bind_registered(cold, registered_pin, *, probe_correction=None, accounting_r
             probe_correction = dict(probe_correction, accounting_repair=accounting_repair)
         require(bind_probe_correction(cold, **probe_correction) is cold,
                 'foo_cold_registered_correction')
+    if qualified is not None:
+        row = _row(cold.folder / 'qualified.json')
+        latest = (getattr(cold, 'feed_correction', None) or getattr(cold, 'accounting_correction', None)
+                  or getattr(cold, 'correction', None))
+        require(latest is not None and type(getattr(latest, 'receipts', None)) is dict
+                and 'terminal' in latest.receipts, 'foo_cold_qualified_receipt')
+        terminal_pin = latest.receipts['terminal']
+        resume = _row(cold.directory / 'held-resume.json')
+        retained = resume.get('retained') if type(resume) is dict else None
+        require(digest(row) == qualified and digest(resume) == resume_pin and type(retained) is dict
+                and set(row) == {'registered','readback','repair_sha256','invocation','accounting_epoch','accounting_baseline'}
+                and set(resume) == {'schema','operation_sha256','original_sha256','manifest_sha256',
+                    'control_sha256','selection_sha256','stop_entry_sha256','switch_entry_sha256',
+                    'custody_sha256','retained'}
+                and all(pinned_sha(resume[k]) for k in resume if k.endswith('_sha256'))
+                and resume['switch_entry_sha256'] == cold.originals['held-switch-forward']
+                and resume['stop_entry_sha256'] == cold.originals['held-apply']
+                and resume['original_sha256'] == cold.originals['intent']
+                and row['registered'] == pin and row['repair_sha256'] == terminal_pin
+                and row['invocation'] == live['native'][1]
+                and row['accounting_epoch'] == retained.get('accounting_epoch')
+                and row['accounting_baseline'] == retained.get('accounting_baseline')
+                and resume.get('schema') == 'uif.foo-isolated-resume/1'
+                and set(retained) == {'invocation','accounting_epoch','accounting_baseline',
+                    'retained_projection_sha256','settlements_sha256','reservations_sha256'}
+                and retained['invocation'] == row['invocation']
+                and all(pinned_sha(retained[k]) for k in retained if k.endswith('_sha256'))
+                and resume.get('operation_sha256') == sha256(cold.directory.name.encode()).hexdigest()
+                and all(pinned_sha(row[key]) for key in ('readback','repair_sha256','accounting_epoch','accounting_baseline')),
+                'foo_cold_qualified_receipt')
+        cold.pins['qualified'] = qualified
+        cold.held_resume_pin = resume_pin
+        cold.qualified = True
     require(cold.coverage() is True and cold.native() == native, 'foo_cold_registered_coverage')
     return cold

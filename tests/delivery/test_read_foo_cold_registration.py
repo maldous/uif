@@ -1,6 +1,7 @@
 from dataclasses import dataclass, field
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 from unittest import TestCase
 from unittest.mock import patch
 
@@ -177,3 +178,47 @@ class ReadColdRegistrationTests(TestCase):
             bind_registered(self.cold, digest(self.registered), accounting_repair={})
         self.assertFalse(self.cold.pins)
         self.assertFalse(self.cold.live)
+
+    def _prepare_qualified(self):
+        terminal = 'f' * 64
+        self.cold.correction = SimpleNamespace(receipts={'terminal': terminal})
+        retained = {'invocation': self.registered['processes']['native'][1], 'accounting_epoch': '1'*64,
+                    'accounting_baseline': '2'*64, 'retained_projection_sha256':'4'*64,
+                    'settlements_sha256':'5'*64, 'reservations_sha256':'6'*64}
+        from hashlib import sha256
+        self.cold.originals.update({'intent':'d'*64, 'held-apply':'e'*64})
+        resume = {'schema':'uif.foo-isolated-resume/1',
+                  'original_sha256':'d'*64,'manifest_sha256':'3'*64,'control_sha256':'2'*64,
+                  'selection_sha256':'3'*64,'stop_entry_sha256':'e'*64,
+                  'switch_entry_sha256':digest(self.marker),'custody_sha256':'c'*64,
+                  'operation_sha256': sha256(self.directory.name.encode()).hexdigest(), 'retained': retained}
+        (self.directory/'held-resume.json').write_bytes(wire(resume))
+        qualified = {'registered': digest(self.registered), 'readback': '3'*64,
+                     'repair_sha256': terminal, 'invocation': self.registered['processes']['native'][1],
+                     'accounting_epoch':retained['accounting_epoch'], 'accounting_baseline':retained['accounting_baseline']}
+        self._put('qualified', qualified)
+        return qualified, resume
+
+    def test_reattaches_existing_qualified_receipt_only_with_matching_resume_pin(self):
+        qualified, resume = self._prepare_qualified()
+        self.assertTrue(bind_registered(self.cold, digest(self.registered),
+            qualified_pin=digest(qualified), held_resume_pin=digest(resume)).qualified)
+
+    def test_rejects_unpaired_or_stale_qualification_pins(self):
+        with self.assertRaisesRegex(Hold, 'foo_cold_qualified_scope'):
+            bind_registered(self.cold, digest(self.registered), qualified_pin='f'*64)
+
+
+    def test_rejects_mismatched_epoch_even_with_pinned_receipts(self):
+        qualified, resume = self._prepare_qualified()
+        resume['retained']['accounting_epoch'] = 'a'*64
+        (self.directory/'held-resume.json').write_bytes(wire(resume))
+        with self.assertRaisesRegex(Hold, 'foo_cold_qualified_receipt'):
+            bind_registered(self.cold, digest(self.registered), qualified_pin=digest(qualified),
+                            held_resume_pin=digest(resume))
+
+    def test_rejects_stale_resume_pin(self):
+        qualified, _ = self._prepare_qualified()
+        with self.assertRaisesRegex(Hold, 'foo_cold_qualified_receipt'):
+            bind_registered(self.cold, digest(self.registered), qualified_pin=digest(qualified),
+                            held_resume_pin='0'*64)

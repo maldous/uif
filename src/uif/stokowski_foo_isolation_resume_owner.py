@@ -4,6 +4,7 @@ A lost response only permits observation of the same entry. A later user stop
 never becomes permission to replay resume, including when its reply was lost.
 """
 import asyncio
+import logging
 from hashlib import sha256
 from dataclasses import asdict, dataclass, fields, replace
 import os
@@ -16,7 +17,7 @@ import threading
 from time import monotonic, time
 
 from .effect_authority import pinned_sha
-from .handoff_store import decode, digest, require, wire
+from .handoff_store import Hold, decode, digest, require, wire
 from .stokowski_cloudflare.native_composition import (
     _handoff_directory, _publish_private_original, _retained_handoff_bytes,
 )
@@ -329,7 +330,17 @@ def bind_native_isolation_resume_owner(*, manager, loop, enrollment_path, enroll
                 pending = asyncio.run_coroutine_threadsafe(
                     handle(record,caller,work_deadline,effect_deadline),loop)
                 # Do not resubmit or cancel an unknown mutation on timeout.
-                value = pending.result(timeout=_remaining(work_deadline,monotonic_clock))
+                try:
+                    value = pending.result(timeout=_remaining(work_deadline,monotonic_clock))
+                except (Hold, OSError, ValueError, TypeError, KeyError) as error:
+                    # The peer receives no evidence on failure. Log only a bounded
+                    # refusal code, never the request, receipt, or an OS message.
+                    reason = str(error) if isinstance(error, Hold) else ''
+                    if not re.fullmatch(r'[a-z][a-z0-9_]{0,79}', reason):
+                        reason = type(error).__name__
+                    logging.getLogger(__name__).warning('Native resume %s held (%s)',
+                                                        record['action'], reason)
+                    raise
             require(owner() == selected and _peer(peer,0,installer) == caller,'foo_isolation_resume_changed')
             reply_deadline = work_deadline + _REPLY_BUDGET
             peer.settimeout(_remaining(reply_deadline,monotonic_clock))
