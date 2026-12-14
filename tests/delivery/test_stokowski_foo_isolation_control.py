@@ -119,6 +119,17 @@ class ControlTests(TestCase):
             control.publish_resume_inputs(folder=self.folder,binding=self.binding,intent=self.intent,
                 manifest='9'*64,original=original,projects=self.projects,verify=lambda:True)
         self.assertEqual(self.records[self.folder/'resume-owner.json']['original_sha256'],digest(original))
+        from uif import stokowski_foo_isolation_listener as listener
+        with patch.object(listener,'_publish',side_effect=AssertionError), \
+                patch.object(listener,'_verify_existing') as verify:
+            control.publish_resume_inputs(folder=self.folder,binding=self.binding,intent=self.intent,
+                manifest='9'*64,original=original,projects=self.projects,verify=lambda:True,
+                verify_existing=True)
+            self.assertEqual(verify.call_count,2)
+            for call in verify.call_args_list:
+                path, value, check = call.args
+                self.assertTrue(check())
+                self.assertEqual(value,self.records[path])
         launch = SimpleNamespace(binding=self.binding,intent=self.intent,projects=self.projects,
             manifest_sha256='9'*64,verify_writer_scope=lambda:True)
         entry = dict(operation='existing')
@@ -185,3 +196,29 @@ class ControlTests(TestCase):
                 read()
             with patch.dict(enrollment,inventory={}),self.assertRaisesRegex(Hold,'bootstrap_reservations'):
                 read()
+
+
+class RetainedHandoffTests(TestCase):
+    def test_existing_is_canonical_immutable_and_never_repaired(self):
+        from uif import stokowski_foo_isolation_listener as listener
+        from uif.handoff_store import wire
+        from os import stat_result
+        root = Path(self.enterContext(TemporaryDirectory()))
+        path = root/'handoff.json'
+        value = dict(operation='existing')
+        source = wire(value)
+        path.write_bytes(source)
+        path.chmod(0o444)
+        original = path.lstat()
+        attrs = list(original)
+        attrs[4] = 0
+        with patch.object(listener.os,'getresuid',return_value=(0,)*3), \
+                patch.object(listener,'protected_record',return_value=value), \
+                patch.object(Path,'lstat',return_value=stat_result(attrs)):
+            listener._verify_existing(path,value,lambda:True)
+            with self.assertRaises(Hold):
+                listener._verify_existing(path,dict(operation='replaced'),lambda:True)
+            with self.assertRaises(Hold):
+                listener._verify_existing(path,value,lambda:False)
+        self.assertEqual(path.read_bytes(),source)
+        self.assertEqual(original.st_ino,path.lstat().st_ino)

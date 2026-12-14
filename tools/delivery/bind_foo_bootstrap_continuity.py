@@ -21,7 +21,8 @@ from uif.stokowski_foo_isolation_stop_owner import _processes,_safe_policy
 def bind_bootstrap_continuity(*, intent, manifest, original, operation_directory, barrier,
                               native_unit, initial, authorities, observe_authorities,
                               verify_exclusion, read_pre_stop, read_unit=_read_unit,
-                              initial_sockets=None, recovery_entry_sha256=None):
+                              initial_sockets=None, recovery_entry_sha256=None,
+                              recovery_switch_sha256=None, recovery_group_stop_sha256=None):
     """Return pre-stop and participant_coverage for the paired holder bridge.
 
     initial contains all eight enrolled services and Native, including the
@@ -63,6 +64,11 @@ def bind_bootstrap_continuity(*, intent, manifest, original, operation_directory
     socket_start = {role:tuple(values) for role,values in sockets.items()}
     samples,seen,forward,forward_sockets,parked = {},{},{},{},set()
     recovery = None if recovery_entry_sha256 is None else pinned_sha(recovery_entry_sha256)
+    require((recovery_switch_sha256 is None) == (recovery_group_stop_sha256 is None)
+            and (recovery_switch_sha256 is None or recovery is not None),
+            'foo_continuity_recovery_pair')
+    switch_pin = None if recovery_switch_sha256 is None else pinned_sha(recovery_switch_sha256)
+    group_pin = None if recovery_group_stop_sha256 is None else pinned_sha(recovery_group_stop_sha256)
     lock = RLock()
 
     def guard():
@@ -358,8 +364,8 @@ def bind_bootstrap_continuity(*, intent, manifest, original, operation_directory
             require(record('intent') == original and barrier.sealed(intent, manifest)
                     and not barrier.successor_entered()
                     and all(not os.path.lexists(operation_directory/(name+'.json')) for name in (
-                        'held-rollback','held-switch-rollback','held-switch-forward','held-resume',
-                        'service-group-stop-forward','service-group-start-forward',
+                        'held-rollback','held-switch-rollback','held-resume',
+                        'service-group-start-forward',
                         'service-group-started-forward','native-start-forward','native-started-forward')),
                     'foo_continuity_recovery_scope')
             current = read_unit(native_unit)
@@ -375,12 +381,28 @@ def bind_bootstrap_continuity(*, intent, manifest, original, operation_directory
         action = record('native-stop-forward')
         require(action is not None, 'foo_continuity_recovery_stop')
         validate_stop_action(action, start['native'], entry, 'forward')
+        switch, group = record('held-switch-forward'), record('service-group-stop-forward')
+        stopped = record('native-stopped-forward')
+        if switch_pin is None:
+            require(switch is None and group is None, 'foo_continuity_recovery_scope')
+        else:
+            require(switch is not None and group is not None and stopped is not None
+                    and digest(switch) == switch_pin and digest(group) == group_pin,
+                    'foo_continuity_recovery_records')
+            validate_stopped(stopped, action, start['native'], 'forward')
+            validate_switch(switch, action, stopped, start['native'], 'forward')
+            saved = validate_service_stop(group, start, socket_start, action, switch, 'forward')
+            for values in saved.values():
+                require(all(is_parked(read_unit(value.unit), value) for value in values),
+                        'foo_continuity_recovery_parked')
         samples['apply'] = {key: entry[key] for key in (
             'capture_sha256','accounting_epoch','accounting_baseline',
             'accounting_gap_sha256','direct_evidence_sha256',
             'predecessor_invocation','release_sha256')}
         covered(intent, manifest, entry)
-        require(record('held-apply') == entry and record('native-stop-forward') == action,
+        require(record('held-apply') == entry and record('native-stop-forward') == action
+                and record('native-stopped-forward') == stopped and record('held-switch-forward') == switch
+                and record('service-group-stop-forward') == group,
                 'foo_continuity_recovery_changed')
         stopped_scope()
     return sample,covered

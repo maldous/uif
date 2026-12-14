@@ -197,7 +197,7 @@ class ContinuityTests(TestCase):
         self.verify(phase)
         return action
 
-    def switch(self,direction,phase,pid):
+    def switch(self,direction,phase,pid,*,park_only=False):
         action = self.stop(direction,phase)
         context = dict(operation_sha256=self.intent.operation_sha256,direction=direction)
         stopped = self.records['native-stopped-'+direction]
@@ -217,6 +217,8 @@ class ContinuityTests(TestCase):
             self.park(r)
             self.park_sockets(r)
         self.verify(phase)
+        if park_only:
+            return
         start = self.records['service-group-start-'+direction] = dict(
             schema='uif.foo-isolation-service-start/1',**context,stop_sha256=digest(stop),
             enrollment_sha256=stop['enrollment_sha256'])
@@ -247,6 +249,35 @@ class ContinuityTests(TestCase):
             schema='uif.foo-isolation-native-started/1',action_sha256=digest(boot),process=process,
             argv_sha256='6'*64,launcher_sha256=boot['launcher_sha256'],receipt=receipt)
         self.verify(phase)
+
+    def test_placed_recovery_requires_paired_originals_and_all_parked(self):
+        prior, sockets = dict(self.live), dict(self.sockets)
+        self.switch('forward','apply',100,park_only=True)
+        self.records['intent'] = dict(self.original)
+        self.enterContext(patch.object(WriterBarrier,'sealed',return_value=True))
+        self.enterContext(patch.object(WriterBarrier,'successor_entered',return_value=False))
+        args = dict(intent=self.intent,manifest=self.manifest,original=self.original,
+            operation_directory=Path('/secured/op'),barrier=self.barrier,native_unit='native.service',
+            initial=prior,initial_sockets=sockets,authorities=self.authorities,
+            observe_authorities=lambda:self.authorities,verify_exclusion=lambda:self.owned,
+            read_pre_stop=lambda d:self.fail('unexpected sample '+d),read_unit=self.read_unit,
+            recovery_entry_sha256=digest(self.records['held-apply']),
+            recovery_switch_sha256=digest(self.records['held-switch-forward']),
+            recovery_group_stop_sha256=digest(self.records['service-group-stop-forward']))
+        sample,cover = M.bind_bootstrap_continuity(**args)
+        self.assertTrue(cover(self.intent,self.manifest,self.records['held-apply']))
+        with self.assertRaisesRegex(Hold,'recovery_forward'):
+            sample('forward')
+        for key in ('recovery_switch_sha256','recovery_group_stop_sha256','recovery_entry_sha256'):
+            for value in (None,'0'*64):
+                with self.subTest(key=key,value=value),self.assertRaises(Hold):
+                    M.bind_bootstrap_continuity(**dict(args,**{key:value}))
+        for name in ('held-resume','native-start-forward','service-group-start-forward'):
+            with patch.dict(self.records,{name:{}}),self.assertRaises(Hold):
+                M.bind_bootstrap_continuity(**args)
+        self.sockets['custody'] = sockets['custody']
+        with self.assertRaisesRegex(Hold,'recovery_parked'):
+            M.bind_bootstrap_continuity(**args)
 
     def test_forward_rollback_and_restarted_owner(self):
         self.switch('forward','apply',100)

@@ -100,3 +100,30 @@ class HolderTests(TestCase):
         with patch.object(m,'bind_foo_bootstrap_exclusion'),patch.object(m,'observe_holder',
                 side_effect=[self.owner,self.delivery]),self.assertRaisesRegex(Hold,'handoff'):
             m.bind_commissioned_exclusion(**self.binding())
+
+    def test_placed_handoff_requires_same_live_holder_and_parked_installer(self):
+        args = self.binding()
+        args['binding'].barrier = NS(sealed=lambda *a:True,successor_entered=lambda:False)
+        args['participant_coverage'] = lambda *a:True
+        entry = dict(entered=True)
+        switch = dict(original_sha256=args['original_sha256'],stop_entry_sha256=m.digest(entry),
+                      operation_sha256=self.plan.operation_sha256)
+        group = dict(operation_sha256=self.plan.operation_sha256,switch_intent_sha256=m.digest(switch),
+                     states=dict(installer=[dict(unit=self.plan.installer_unit,active='active',
+                                            pid=self.delivery.pid,invocation=self.delivery.invocation)]))
+        records = {'held-apply':entry,'held-switch-forward':switch,'service-group-stop-forward':group}
+        parked = NS(unit=self.plan.installer_unit,pid=0,active='inactive',sub='dead',
+                    invocation=self.delivery.invocation,job='',processes=())
+        args['recovery_group_stop_sha256'] = m.digest(group)
+        with patch.object(m,'protected_record',side_effect=lambda path:records[path.stem]), \
+                patch.object(m,'_selected_installer',side_effect=AssertionError), \
+                patch.object(m,'_read_unit',side_effect=lambda u:self.state if u==self.plan.unit else parked), \
+                patch.object(m,'bind_foo_bootstrap_exclusion',side_effect=lambda **kw:kw):
+            self.assertEqual(m.bind_commissioned_exclusion(**args)['holder_identity'], self.owner)
+            for change in (dict(receipt=self.delivery),dict(recovery_group_stop_sha256='e'*64),
+                           dict(participant_coverage=lambda *a:False)):
+                with self.assertRaises(Hold):
+                    m.bind_commissioned_exclusion(**dict(args,**change))
+            parked.pid = 45
+            with self.assertRaises(Hold):
+                m.bind_commissioned_exclusion(**args)

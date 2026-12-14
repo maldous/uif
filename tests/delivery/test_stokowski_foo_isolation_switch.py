@@ -115,3 +115,214 @@ class TransferTests(TestCase):
             with self.assertRaises(FileExistsError):
                 listener._publish(target,{},lambda:True)
             self.assertEqual(target.read_bytes(),wire(record))
+
+
+class PlacedContinuationTests(TestCase):
+    """Bind the real continuation closure; mock only its already-tested owners."""
+    def setUp(self):
+        from dataclasses import asdict
+        from unittest.mock import Mock
+        from uif.handoff_store import digest
+        from uif.stokowski_foo_held_cutover import HeldOverlayIntent, HeldReservation
+        from uif.stokowski_foo_isolated_startup import IsolatedStartupOwners
+        from uif.stokowski_foo_admission_publication_transport import ControlProcessIdentity
+        self.digest = digest
+        self.root = Path(self.enterContext(TemporaryDirectory()))
+        self.operation = self.root/'operation'; self.operation.mkdir()
+        self.events=[]; self.reloaded=False; self.records={}; self.on_listen=lambda:None
+        self.projects=('ANQR','CIX','CQ','Cloud','OffMenu','UIF')
+        self.reservations=(HeldReservation('a'*64,'b'*64,'c'*64,'d'*64),)
+        custody=digest(dict(projects=self.projects,reservations=[asdict(r) for r in self.reservations]))
+        self.intent=HeldOverlayIntent('1'*64,'2'*64,'3'*64,'a'*32,'4'*64,custody,'5'*64)
+        self.manifest='6'*64; self.control=SimpleNamespace(enrollment_sha256='7'*64,read_successor=lambda:None)
+        self.original=dict(successor_control_sha256=self.control.enrollment_sha256,
+            manifest=self.manifest,held_intent_sha256=digest(asdict(self.intent)))
+        self.save(self.operation/'intent.json',self.original)
+        self.stop=dict(predecessor_invocation='a'*32)
+        self.save(self.operation/'held-apply.json',self.stop)
+        self.stop_receipt=dict(stopped=True,entry_sha256=digest(self.stop),custody_sha256=custody)
+        self.barrier=SimpleNamespace(read_immutable_seal_evidence=lambda *a:SimpleNamespace(manifest_sha256=self.manifest),
+            sealed=Mock(return_value=True),successor_entered=Mock(return_value=False))
+        self.owners={}; self.layouts={}
+        for direction,target,release in (('forward','forward','3'*64),('rollback','inverse','5'*64)):
+            folder=self.root/target
+            checkpoint=folder/'checkpoint.json'; reader=folder/'readers/native.json'
+            row=dict(selection_sha256='8'*64)
+            binding=SimpleNamespace(path=reader,pin=digest(row),row=row,barrier=self.barrier,
+                units=('native.service','probe.service','observer.service'))
+            self.save(reader,row); self.save(checkpoint,{'checkpoint':direction})
+            owner=IsolatedStartupOwners(checkpoint,digest(self.records[checkpoint]),binding,
+                lambda:None,lambda _:None,lambda:self.reservations,lambda *a:True)
+            self.owners[direction]=owner
+            sites={role:folder/'roles'/(role+'.json') for role in switch.ROLES}
+            members={str(checkpoint):{'sha256':owner.checkpoint_sha256},str(reader):{'sha256':binding.pin}}
+            members.update({str(path):{'sha256':'9'*64} for path in sites.values()})
+            self.layouts[target]=dict(roles={role:dict(startup=str(path),readers=[str(reader)] if role=='native' else [])
+                for role,path in sites.items()},members=members,release_sha256=release)
+        owner=self.owners['forward']
+        self.marker=dict(schema='uif.foo-isolation-switch/1',operation_sha256=self.intent.operation_sha256,
+            direction='forward',manifest_sha256=self.manifest,intent_sha256=digest(asdict(self.intent)),
+            original_sha256=digest(self.original),predecessor_invocation=self.stop['predecessor_invocation'],
+            stop_entry_sha256=digest(self.stop),stop_receipt_sha256=digest(self.stop_receipt),
+            binding_sha256=owner.binding.pin,checkpoint_sha256=owner.checkpoint_sha256,
+            release_sha256='3'*64,selection_sha256='8'*64)
+        self.marker_pin=digest(self.marker)
+        self.save(self.operation/'held-switch-forward.json',self.marker)
+        self.save(self.operation/'service-group-stop-forward.json',{'group':'protected stop'})
+        native=dict(stop_enrollment_sha256='e'*64,original_sha256=digest(self.original),
+                    native_unit='native.service',control_group='/native',projects=list(self.projects))
+        self.stop_profile=dict(native); self.stop_pin=digest(self.stop_profile)
+        native['stop_enrollment_sha256']=self.stop_pin
+        self.save(self.root/'native.json',native)
+        services=dict(roles={},native_unit='native.service')
+        self.save(self.root/'services.json',services)
+        self.save(self.root/'control.json',dict(operation_sha256=self.intent.operation_sha256,device=1,inode=2,gid=3))
+        self.save(self.root/'stop.json',self.stop_profile)
+        self.profile=dict(schema='uif.foo-isolation-switch-owner/1',installation_sha256='1'*64,
+            operation_sha256='4'*64,intent_sha256=digest(asdict(self.intent)),manifest_sha256=self.manifest,
+            original_sha256=digest(self.original),observer_unit='observer.service',target_roots=['/targets'],
+            artifact_roots=['/artifacts'],peer_gid=1000,effective_plan_sha256='f'*64,
+            **{key:dict(path=str(self.root/filename),sha256=digest(self.records[self.root/filename]))
+               for key,filename in (('native_start','native.json'),('services','services.json'),('control_directory','control.json'))})
+        self.save(self.root/'profile.json',self.profile)
+        self.plan=dict(installation_sha256='1'*64,manifest_sha256=self.manifest,directions=self.layouts)
+        self.identity=ControlProcessIdentity(os.getpid(),'b'*32)
+        self.files=SimpleNamespace(apply_files=Mock(side_effect=AssertionError('must not replace files')),
+                                   verify_files=Mock(return_value=True))
+        self.group=SimpleNamespace(stop=Mock(side_effect=AssertionError('must not stop twice')),
+            reconcile_stop=Mock(side_effect=self.reconcile_stop),start=Mock(side_effect=self.group_start),
+            reconcile_start=Mock(return_value={'started':True}))
+        self.artifacts=SimpleNamespace(verify_reviewed_packages=Mock(return_value=True),
+            verify_effective_state=Mock(side_effect=self.effective))
+        self.lifetime=self.enterContext(ExitStack())
+        patches=dict(protected_record=lambda p:self.records[Path(p)],_plan=lambda _:self.plan,_read=lambda *a:b'plan',
+            _units=lambda *a:None,bind_control_systemd_identity=lambda _:lambda:self.identity,
+            validate_isolation_entry=lambda *a,**k:None,_stopped=Mock(return_value=True),
+            bind_foo_isolation_stop_owner=lambda **k:SimpleNamespace(stop=Mock(),observe_stop=lambda *a:self.stop_receipt),
+            bind_foo_isolation_start_owner=self.bind_start,bind_foo_isolation_file_switch=lambda **k:self.files,
+            bind_foo_isolation_service_owner=self.bind_group,verify_staged_control=lambda **k:None,
+            HeldReadBinding=lambda **k:self.owners['forward'].binding,publish_resume_inputs=Mock(),
+            serve_switch_observers=self.observers)
+        for name,value in patches.items(): self.enterContext(patch.object(switch,name,value))
+        self.enterContext(patch.object(switch.os,'getresuid',return_value=(0,0,0)))
+        self.ports=self.bind()
+
+    def save(self,path,row):
+        self.records[path]=row
+        path.parent.mkdir(parents=True,exist_ok=True)
+        path.write_bytes(wire(row))
+
+    def bind(self):
+        return switch.bind_foo_isolation_switch(enrollment_path=self.root/'profile.json',
+            enrollment_sha256=self.digest(self.profile),stop_enrollment_path=self.root/'stop.json',
+            stop_enrollment_sha256=self.stop_pin,lifetime=self.lifetime,serve_coupled_owner=lambda **k:None,
+            intent=self.intent,manifest_path=self.root/'manifest',manifest_sha256=self.manifest,
+            effective_plan_path=self.root/'plan',effective_plan_sha256='f'*64,operation_directory=self.operation,
+            forward_owners=self.owners['forward'],rollback_owners=self.owners['rollback'],artifacts=self.artifacts,
+            verify_installer_exclusion=lambda:True,verify_persistent_exclusion=lambda *a:True,
+            read_reservations=lambda:self.reservations,successor_control=self.control,projects=self.projects)
+
+    def bind_group(self,**options): self.group_options=options; return self.group
+    def bind_start(self,**options): self.start_options=options; return SimpleNamespace(start=self.native_start,observe_start=lambda *a:None)
+    def reconcile_stop(self):
+        self.group_options['read_switch_intent']()
+        self.group_options['read_prior_stop']()
+        return {'stopped':True}
+    def effective(self,intent,original,direction):
+        self.events.append('effective '+direction)
+        self.assertTrue(self.reloaded,'effective manager read before reviewed reload')
+        return True
+    def group_start(self):
+        self.events.append('group start original')
+        self.save(self.operation/'service-group-start-forward.json',{'entered':True})
+        self.events.append('reload'); self.reloaded=True
+        self.assertTrue(self.group_options['verify_reloaded']())
+        return {'started':True}
+    def native_start(self,direction,pin):
+        self.events.append('native start')
+        self.assertTrue(self.start_options['verify_selected'](self.intent,self.manifest,direction,self.marker))
+        self.assertTrue(self.start_options['verify_observer_ready'](self.intent,self.manifest,direction,pin))
+        self.cold(object())
+    @contextmanager
+    def observers(self,**options):
+        self.events.append('listen')
+        self.assertIs(options['verify_existing'],True)
+        self.cold=options['startup_server']
+        self.on_listen()
+        yield lambda:True
+    def continue_placed(self,**changes):
+        arguments=dict(intent=self.intent,manifest=self.manifest,pin=self.marker_pin,startup_server=lambda _:None)
+        arguments.update(changes)
+        return self.ports['continue_placed'](**arguments)
+
+    def test_continues_only_listener_and_first_starts_without_effective_before_reload(self):
+        self.continue_placed()
+        self.assertEqual(self.events,['listen','group start original','reload','effective forward','native start','effective forward'])
+        self.files.apply_files.assert_not_called(); self.group.stop.assert_not_called()
+        switch.publish_resume_inputs.assert_called_once()
+        self.assertIs(switch.publish_resume_inputs.call_args.kwargs['verify_existing'],True)
+        self.group.start.assert_called_once(); self.group.reconcile_start.assert_called_once()
+        self.files.verify_files.assert_called_with('forward')
+
+    def test_any_entered_start_rollback_resume_or_dangling_symlink_refuses(self):
+        for name in ('service-group-start-forward.json','service-group-started-forward.json',
+                     'native-start-forward.json','native-started-forward.json','held-rollback.json',
+                     'held-switch-rollback.json','native-stop-rollback.json','held-resume.json',
+                     '.service-start-incomplete','.native-start-incomplete'):
+            with self.subTest(name=name):
+                leaf=self.operation/name; leaf.symlink_to(self.operation/'absent')
+                with self.assertRaisesRegex(Hold,'already_entered'): self.continue_placed()
+                leaf.unlink()
+        self.group.start.assert_not_called(); self.assertEqual(self.events,[])
+
+    def test_wrong_marker_scope_or_unplaced_files_refuse(self):
+        with self.assertRaises(Hold): self.continue_placed(pin='0'*64)
+        with self.assertRaises(Hold): self.continue_placed(manifest='0'*64)
+        self.marker['selection_sha256']='0'*64
+        with self.assertRaises(Hold): self.continue_placed()
+        self.marker['selection_sha256']='8'*64
+        self.files.verify_files.return_value=False
+        with self.assertRaises(Hold): self.continue_placed()
+        self.assertEqual(self.events,[]); self.group.start.assert_not_called()
+
+    def test_existing_resume_input_mismatch_or_listener_import_failure_never_starts(self):
+        with patch.object(switch,'publish_resume_inputs',side_effect=Hold('mismatched existing input')):
+            with self.assertRaises(Hold): self.continue_placed()
+        with patch.object(switch,'serve_switch_observers',side_effect=ModuleNotFoundError('missing module')):
+            with self.assertRaises(ModuleNotFoundError): self.continue_placed()
+        self.assertFalse((self.operation/'service-group-start-forward.json').exists())
+        self.group.start.assert_not_called(); self.group.stop.assert_not_called(); self.files.apply_files.assert_not_called()
+
+    def test_rechecks_for_start_and_file_drift_after_listeners_open(self):
+        self.on_listen=lambda:self.save(self.operation/'native-start-forward.json',{})
+        with self.assertRaisesRegex(Hold,'already_entered'): self.continue_placed()
+        self.group.start.assert_not_called()
+
+    def test_lost_group_start_ack_cannot_be_retried_by_fresh_binding(self):
+        def lost():
+            self.group_start()
+            raise TimeoutError('ack lost')
+        self.group.start.side_effect=lost
+        with self.assertRaises(TimeoutError): self.continue_placed()
+        self.ports=self.bind()
+        with self.assertRaisesRegex(Hold,'already_entered'): self.continue_placed()
+        self.assertEqual(self.events.count('group start original'),1)
+
+    def test_custody_seal_stop_and_review_fail_closed_before_listening(self):
+        for owner, attribute, value in ((self.barrier,'sealed',False),
+                (self.barrier,'successor_entered',True), (self.group,'reconcile_stop',{'stopped':False}),
+                (self.artifacts,'verify_reviewed_packages',False)):
+            with self.subTest(attribute=attribute):
+                with patch.object(owner,attribute,return_value=value), self.assertRaises(Hold):
+                    self.continue_placed()
+        with patch.object(switch,'_stopped',return_value=False), self.assertRaises(Hold):
+            self.continue_placed()
+        previous=self.reservations; self.reservations=()
+        with self.assertRaises(Hold): self.continue_placed()
+        self.reservations=previous
+        self.assertEqual(self.events,[]); self.group.start.assert_not_called()
+
+    def test_forward_file_change_during_listener_setup_blocks_first_start(self):
+        self.on_listen=lambda:setattr(self.files.verify_files,'return_value',False)
+        with self.assertRaisesRegex(Hold,'placed_preflight'): self.continue_placed()
+        self.group.start.assert_not_called()

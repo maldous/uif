@@ -116,16 +116,18 @@ def verify_staged_control(*, layout, manifest_path, manifest_sha256, pin, bindin
     _stop(control)
 
 
-def publish_resume_inputs(*, folder, binding, intent, manifest, original, projects, verify):
-    from .stokowski_foo_isolation_listener import _publish
+def publish_resume_inputs(*, folder, binding, intent, manifest, original, projects, verify, verify_existing=False):
+    from .stokowski_foo_isolation_listener import _publish, _verify_existing
+    require(type(verify_existing) is bool, 'foo_isolation_control_original')
+    publish = _verify_existing if verify_existing else _publish
     row = _control(folder/'readers/successor-control.json', original['successor_control_sha256'],
                    binding, intent, projects)
     _stop(row)
     require(original['manifest'] == manifest and original['held_intent_sha256'] == digest(asdict(intent))
             and original['isolated_readers']['forward']['binding_sha256'] == binding.pin,
             'foo_isolation_control_original')
-    _publish(folder/'resume-owner.json', _native(row,binding,intent,manifest,digest(original)), verify)
-    _publish(folder/'resume-observation.json', _observation(row,binding,intent), verify)
+    publish(folder/'resume-owner.json', _native(row,binding,intent,manifest,digest(original)), verify)
+    publish(folder/'resume-observation.json', _observation(row,binding,intent), verify)
 
 
 def bind_role_resume(*, launch, role, folder, read_custody, read_resume):

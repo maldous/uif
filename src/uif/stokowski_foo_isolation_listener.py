@@ -9,6 +9,18 @@ from .stokowski_foo_isolation_site import ROLES, _enrollment, role_handoff
 from .stokowski_foo_isolated_startup import IsolatedStartupOwners
 
 
+def _verify_existing(target, value, verify):
+    # No creation or repair on continuation, even if a file has disappeared.
+    require(verify() is True and os.getresuid() == (0,)*3, 'foo_isolation_listener_scope')
+    before = target.lstat()
+    require(stat.S_ISREG(before.st_mode) and stat.S_IMODE(before.st_mode) == 0o444
+            and before.st_uid == 0 and before.st_nlink == 1 and target.resolve(strict=True) == target
+            and before.st_size == len(wire(value)) and protected_record(target) == value
+            and target.read_bytes() == wire(value) and verify() is True
+            and os.path.samestat(before, target.lstat()) and before.st_ctime_ns == target.lstat().st_ctime_ns,
+            'foo_isolation_listener_handoff')
+
+
 def _publish(target, value, verify):
     # The six enrollment reads validated the parent chain. Bind the write to
     # the same root-owned directory and never truncate an existing original.
@@ -40,7 +52,7 @@ def _publish(target, value, verify):
 @contextmanager
 def serve_switch_observers(*, serve_coupled_owner, site_paths, site_pins, owners, intent,
                            manifest_sha256, peer_gid, read_successor, verify_writer_scope,
-                           startup_server, control_directory, read_resume=None):
+                           startup_server, control_directory, read_resume=None, verify_existing=False):
     require(type(owners) is IsolatedStartupOwners and set(site_paths) == set(site_pins) == set(ROLES)
             and all(callable(p) for p in (serve_coupled_owner, read_successor, verify_writer_scope,
                                           startup_server)), 'foo_isolation_listener_binding')
@@ -50,7 +62,8 @@ def serve_switch_observers(*, serve_coupled_owner, site_paths, site_pins, owners
                 and site_paths[role] == target.parent/'roles'/(role+'.json')
                 for role,site in sites.items()), 'foo_isolation_listener_paths')
     handoff = role_handoff(sites=sites, binding=owners.binding, intent=intent, manifest_sha256=manifest_sha256)
-    _publish(target, handoff, verify_writer_scope)
+    require(type(verify_existing) is bool, 'foo_isolation_listener_scope')
+    (_verify_existing if verify_existing else _publish)(target, handoff, verify_writer_scope)
     with serve_coupled_owner(site_paths=site_paths, handoff=handoff, owners=owners,
             intent=intent, manifest_sha256=manifest_sha256, peer_gid=peer_gid,
             read_successor=read_successor, verify_writer_scope=verify_writer_scope,

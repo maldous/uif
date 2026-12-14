@@ -11,7 +11,8 @@ from pathlib import Path
 import subprocess
 
 from uif.effect_authority import pinned_sha
-from uif.handoff_store import require
+from uif.handoff_store import digest, require
+from uif.stokowski_cloudflare.remote_authority import protected_record
 from uif.stokowski_foo_admission_publication_transport import (
     ControlProcessIdentity, bind_control_systemd_identity,
 )
@@ -105,8 +106,14 @@ def _policy(unit):
 def observe_holder(plan):
     """Read the pre-stop receipt. The ordinary installer must still be selected."""
     require(type(plan) is BootstrapHolder, 'foo_holder_binding')
+    def selected():
+        return _selected_installer(plan.installer_unit,plan.installer_profile,plan.installer_profile_sha256)
+    return _observe(plan, selected)
+
+
+def _observe(plan, read_installer):
     identity = bind_control_systemd_identity(plan.unit)
-    selected = _selected_installer(plan.installer_unit,plan.installer_profile,plan.installer_profile_sha256)
+    selected = read_installer()
     expected = identity()
     pair = _pair(**plan.pair_arguments())
     for _ in range(2):
@@ -119,14 +126,14 @@ def observe_holder(plan):
         raw = (Path('/proc')/str(state.pid)/'cmdline').read_bytes()
         require(raw == b''.join(os.fsencode(v)+b'\0' for v in plan.command())
                 and _pair(**plan.pair_arguments()) == pair and _owns_pair(expected.pid,pair)
-                and identity() == expected and selected == _selected_installer(
-                    plan.installer_unit,plan.installer_profile,plan.installer_profile_sha256),
+                and identity() == expected and selected == read_installer(),
                 'foo_holder_changed')
     return expected
 
 
 def bind_commissioned_exclusion(*, plan, receipt, binding, intent, manifest_sha256,
-                                original_sha256, operation_directory, participant_coverage):
+                                original_sha256, operation_directory, participant_coverage,
+                                recovery_group_stop_sha256=None):
     """Consume the already observed handoff in the enrolled installer MainPID."""
     require(type(plan) is BootstrapHolder and type(receipt) is ControlProcessIdentity
             and type(binding) is HeldReadBinding and binding.verify() is True
@@ -139,7 +146,37 @@ def bind_commissioned_exclusion(*, plan, receipt, binding, intent, manifest_sha2
             'foo_holder_scope')
     installer = bind_control_systemd_identity(plan.bootstrap_unit)
     current = installer()
-    require(current.pid == os.getpid() and receipt == observe_holder(plan), 'foo_holder_handoff')
+    def handoff():
+        if recovery_group_stop_sha256 is None:
+            return observe_holder(plan)
+
+        def parked_installer():
+            group = protected_record(operation_directory / 'service-group-stop-forward.json')
+            switch = protected_record(operation_directory / 'held-switch-forward.json')
+            entry = protected_record(operation_directory / 'held-apply.json')
+            require(digest(group) == pinned_sha(recovery_group_stop_sha256)
+                    and group['operation_sha256'] == switch['operation_sha256'] == intent.operation_sha256
+                    and group['switch_intent_sha256'] == digest(switch)
+                    and switch['original_sha256'] == original_sha256
+                    and switch['stop_entry_sha256'] == digest(entry)
+                    and binding.barrier.sealed(intent, manifest_sha256)
+                    and not binding.barrier.successor_entered()
+                    and not os.path.lexists(operation_directory / 'service-group-start-forward.json')
+                    and participant_coverage(intent, manifest_sha256, entry) is True,
+                    'foo_holder_placed')
+            saved = group['states']['installer'][0]
+            state = _read_unit(plan.installer_unit)
+            require(saved['unit'] == plan.installer_unit == state.unit
+                    and saved['active'] == 'active' and saved['pid'] > 0
+                    and state.invocation in ('', saved['invocation']) and not state.pid
+                    and not state.processes and state.job in ('','0')
+                    and (state.active, state.sub) == ('inactive','dead'),
+                    'foo_holder_parked')
+            return state
+
+        return _observe(plan, parked_installer)
+
+    require(current.pid == os.getpid() and receipt == handoff(), 'foo_holder_handoff')
     options = plan.pair_arguments()
     del options['installation_sha256']
 
@@ -153,5 +190,5 @@ def bind_commissioned_exclusion(*, plan, receipt, binding, intent, manifest_sha2
         original_sha256=original_sha256, operation_directory=operation_directory,
         holder_unit=plan.unit, holder_identity=receipt, barrier=binding.barrier,
         participant_coverage=covered, **options)
-    require(installer() == current and receipt == observe_holder(plan), 'foo_holder_handoff')
+    require(installer() == current and receipt == handoff(), 'foo_holder_handoff')
     return ports

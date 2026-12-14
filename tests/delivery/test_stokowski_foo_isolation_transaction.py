@@ -96,6 +96,41 @@ class IsolationTransactionTests(TestCase):
         self.assertFalse((self.directory/'held-switch-forward.json').exists())
         self.assertEqual(self.switches, [])
 
+    def test_continue_placed_refuses_without_service_stop_and_never_calls_switch(self):
+        self.transaction().stop()
+        self.transaction().apply()
+        called=[]
+        tx=self.transaction(continue_placed=lambda *args: called.append(args))
+        with self.assertRaisesRegex(Hold,'continue_scope'):
+            tx.continue_placed()
+        self.assertEqual(called,[])
+        self.assertEqual(self.switches,['forward'])
+
+    def test_first_start_after_placement_and_lost_response(self):
+        self.transaction().stop()
+        def placed(*args):
+            (self.directory/'service-group-stop-forward.json').write_bytes(wire({}))
+            raise TimeoutError
+        with self.assertRaises(TimeoutError):
+            self.transaction(switch=placed).apply()
+        pin = (self.directory/'held-switch-forward.json').read_bytes()
+        def start(*args):
+            (self.directory/'service-group-start-forward.json').write_bytes(wire({}))
+            self.effect('forward',*args)
+        tx = self.transaction(continue_placed=start)
+        self.start_lost = True
+        with self.assertRaises(TimeoutError):
+            tx.continue_placed()
+        with self.assertRaises(Hold):
+            self.saved_server()
+        with self.assertRaisesRegex(Hold,'continue_scope'):
+            tx.continue_placed()
+        self.assertEqual(tx.reconcile_apply().invocation,'forward')
+        self.assertEqual(self.switches,['forward'])
+        self.assertEqual((self.directory/'held-switch-forward.json').read_bytes(),pin)
+        with self.assertRaises(Hold):
+            self.transaction(continue_placed=self.switch)
+
     def test_unknown_start_cannot_retry_switch_or_stop_inverse(self):
         self.transaction().stop()
         self.start_missing = True

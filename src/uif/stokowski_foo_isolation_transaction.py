@@ -27,6 +27,7 @@ class IsolationTransaction:
     stop: Callable
     apply: Callable
     reconcile_apply: Callable
+    continue_placed: Callable
     stop_for_rollback: Callable
     rollback: Callable
     reconcile_rollback: Callable
@@ -35,7 +36,8 @@ class IsolationTransaction:
 def bind_foo_isolation_transaction(*, isolation_installer, intent, manifest_sha256,
         operation_directory, forward_owners, rollback_owners, projects,
         verify_installer_exclusion, verify_reviewed_packages, read_project_inventory,
-        verify_persistent_exclusion, switch, restore, observe_start, clock=time, successor_control_sha256=None):
+        verify_persistent_exclusion, switch, restore, observe_start, clock=time, successor_control_sha256=None,
+        continue_placed=None):
     """Bind protected capabilities; callers first stop, then apply that direction.
 
     switch/restore receive (intent, manifest, switch_entry_sha256, startup_server).
@@ -61,6 +63,9 @@ def bind_foo_isolation_transaction(*, isolation_installer, intent, manifest_sha2
             'foo_isolation_transaction_ports')
     require(_port_identity(verify_persistent_exclusion) != _port_identity(verify_installer_exclusion),
             'foo_isolation_transaction_persistent_reader')
+    if continue_placed is not None:
+        _ports(continue_placed, *readers, switch, restore, isolation_installer.apply,
+               isolation_installer.rollback)
     original['project_inventory_sha256'] = _inventory(read_project_inventory, intent, projects, clock)
     capability_binding = _installer_binding(bindings, original)
     require(isolation_installer.binding == capability_binding, 'foo_isolation_transaction_misbinding')
@@ -227,6 +232,33 @@ def bind_foo_isolation_transaction(*, isolation_installer, intent, manifest_sha2
         reconcile('forward')
         return isolation_installer.rollback()
 
+    def continue_forward():
+        require(continue_placed is not None, 'foo_isolation_transaction_continue_unavailable')
+        with _handoff_directory(operation_directory) as fd:
+            stopped, receipt = stop_original(fd, 'forward')
+            record = entry(fd, 'forward', marker('forward', stopped, receipt))
+            originals = set(os.listdir(fd))
+            require(record is not None and 'service-group-stop-forward.json' in originals
+                    and not {'service-group-start-forward.json', 'service-group-started-forward.json',
+                             'native-start-forward.json', 'native-started-forward.json',
+                             'held-resume.json'} & originals
+                    and not any('rollback' in name for name in originals)
+                    and not barrier.successor_entered(), 'foo_isolation_transaction_continue_scope')
+            serve, observe = reads('forward')
+            active = True
+
+            def startup_server(*args, **kwargs):
+                # The Native dashboard is unavailable until the cold handshake completes.
+                require(active and verify_installer_exclusion() is True
+                        and verify_persistent_exclusion(intent, manifest, digest(stopped)) is True,
+                        'foo_isolation_transaction_startup_exclusion')
+                return serve(*args, **kwargs)
+            try:
+                continue_placed(intent, manifest, digest(record), startup_server)
+            finally:
+                active = False
+            return read_started('forward', record, observe)
+
     def stop():
         # Unlike checked(), this permits the unsealed predecessor, but preserves
         # the exact capability identity and enrolled inventory before stop entry.
@@ -240,5 +272,5 @@ def bind_foo_isolation_transaction(*, isolation_installer, intent, manifest_sha2
         return isolation_installer.apply()
 
     return IsolationTransaction(stop, lambda: run('forward'),
-        lambda: reconcile('forward'), stop_for_rollback, lambda: run('rollback'),
+        lambda: reconcile('forward'), continue_forward, stop_for_rollback, lambda: run('rollback'),
         lambda: reconcile('rollback'))

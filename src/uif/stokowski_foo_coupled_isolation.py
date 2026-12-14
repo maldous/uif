@@ -77,7 +77,7 @@ def bind_coupled_isolation(*, artifacts, intent, manifest_sha256, operation_dire
                            verify_installer_exclusion, verify_persistent_exclusion,
                            read_project_inventory, read_pre_stop, read_successor_invocation,
                            quiesce_effects, stop, observe_stop, switch, restore, observe_start,
-                           clock=time, successor_control=None):
+                           clock=time, successor_control=None, continue_placed=None):
     """One operation, one authenticated reservation view and two cold-start paths."""
     require(type(artifacts) is IsolationArtifacts and callable(read_reservations),
             'foo_coupled_isolation_artifacts')
@@ -93,6 +93,8 @@ def bind_coupled_isolation(*, artifacts, intent, manifest_sha256, operation_dire
                observe_stop, observe_start, artifacts.verify_effective_state,
                artifacts.verify_reviewed_packages, verify_installer_exclusion,
                verify_persistent_exclusion, read_project_inventory, quiesce_effects, clock)
+    if continue_placed is not None:
+        _ports(continue_placed, stop, switch, restore, *control_ports)
     for effect in (stop, switch, restore):
         _ports(effect, read_reservations, read_pre_stop, read_successor_invocation, observe_stop,
                observe_start, artifacts.verify_effective_state, artifacts.verify_reviewed_packages,
@@ -152,7 +154,7 @@ def bind_coupled_isolation(*, artifacts, intent, manifest_sha256, operation_dire
         stop=stop, observe_stop=observe_stop, verify_persistent_exclusion=verify_persistent_exclusion)
     tx = bind_foo_isolation_transaction(**common, isolation_installer=installer,
         verify_persistent_exclusion=verify_persistent_exclusion, switch=switch, restore=restore,
-        observe_start=observe_start)
+        observe_start=observe_start, continue_placed=continue_placed)
 
     def confirmed(action, direction):
         def run():
@@ -183,7 +185,8 @@ def bind_coupled_isolation(*, artifacts, intent, manifest_sha256, operation_dire
     verified_tx = replace(tx,
         apply=confirmed(tx.apply, 'forward'), reconcile_apply=confirmed(tx.reconcile_apply, 'forward'),
         rollback=confirmed(tx.rollback, 'inverse'),
-        reconcile_rollback=confirmed(tx.reconcile_rollback, 'inverse'))
+        reconcile_rollback=confirmed(tx.reconcile_rollback, 'inverse'),
+        continue_placed=confirmed(tx.continue_placed, 'forward') if continue_placed is not None else tx.continue_placed)
 
     resume_owner = _bind_resume(intent=intent, original=original, operation_directory=operation_directory,
         projects=projects, forward_owners=forward_owners, control=control,

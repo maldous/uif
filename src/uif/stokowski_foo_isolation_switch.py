@@ -54,8 +54,16 @@ def _stopped(profile, invocation):
     return True
 
 
-def _transfer(*, direction, pin, group, files, lifetime, listener, ready, start, startup_server,
-              previous, wait_seconds=60):
+def _before_first_start(directory):
+    """An entered start is observation-only, even if its acknowledgement was lost."""
+    names = os.listdir(directory)
+    require(not any(name.lstrip('.').startswith(('service-group-start', 'service-start', 'native-start'))
+                    or 'rollback' in name or 'resume' in name for name in names),
+            'foo_switch_placed_already_entered')
+
+
+def _start_placed(*, direction, pin, group, lifetime, listener, ready, start, startup_server,
+                  before_start=None, wait_seconds=60):
     # Type=exec only confirms execve. Keep the transaction's single-purpose
     # startup port live until the authenticated Native exchange actually finishes.
     answered = Event()
@@ -64,17 +72,26 @@ def _transfer(*, direction, pin, group, files, lifetime, listener, ready, start,
         startup_server(connection)
         answered.set()
 
+    current = lifetime.enter_context(ExitStack())
+    listening = current.enter_context(listener(cold))
+    ready[direction] = (pin, listening, current)
+    require(listening() is True, 'foo_switch_group_start')
+    if before_start is not None:
+        require(before_start() is True, 'foo_switch_placed_changed')
+    require(group.start()['started'] is True and group.reconcile_start()['started'] is True,
+            'foo_switch_group_start')
+    start(direction, pin)
+    require(answered.wait(wait_seconds) and listening() is True, 'foo_switch_cold_unconfirmed')
+
+
+def _transfer(*, direction, pin, group, files, lifetime, listener, ready, start, startup_server,
+              previous, wait_seconds=60):
     require(group.stop()['stopped'] is True, 'foo_switch_group_stop')
     if previous is not None:
         previous.close()
     require(files.apply_files(direction, pin) is True, 'foo_switch_placement')
-    current = lifetime.enter_context(ExitStack())
-    listening = current.enter_context(listener(cold))
-    ready[direction] = (pin, listening, current)
-    require(listening() is True and group.start()['started'] is True
-            and group.reconcile_start()['started'] is True, 'foo_switch_group_start')
-    start(direction, pin)
-    require(answered.wait(wait_seconds) and listening() is True, 'foo_switch_cold_unconfirmed')
+    _start_placed(direction=direction, pin=pin, group=group, lifetime=lifetime, listener=listener,
+        ready=ready, start=start, startup_server=startup_server, wait_seconds=wait_seconds)
 
 
 def bind_foo_isolation_switch(*, enrollment_path, enrollment_sha256, stop_enrollment_path,
@@ -82,6 +99,13 @@ def bind_foo_isolation_switch(*, enrollment_path, enrollment_sha256, stop_enroll
         effective_plan_path, effective_plan_sha256, operation_directory, forward_owners, rollback_owners,
         artifacts, verify_installer_exclusion, verify_persistent_exclusion, read_reservations,
         successor_control, projects):
+    """Bind normal switch/restore and a first-start-only placed continuation.
+
+    continue_placed(intent, manifest, pin, startup_server) authenticates an
+    existing forward switch and placed files without repeating placement or
+    stop. Once any start action exists, only the original observation ports
+    remain usable; continuation never retries an uncertain service start.
+    """
     profile = protected_record(enrollment_path)
     require(type(lifetime) is ExitStack and type(profile) is dict and set(profile) == {
         'schema', 'installation_sha256', 'operation_sha256', 'intent_sha256', 'manifest_sha256',
@@ -165,7 +189,7 @@ def bind_foo_isolation_switch(*, enrollment_path, enrollment_sha256, stop_enroll
         enrollment_sha256=profile['native_start']['sha256'], observe_stop=stops.observe_stop,
         verify_selected=selected, verify_observer_ready=listening, **common)
 
-    def bind(direction):
+    def bind(direction, *, placed=False):
         target = 'forward' if direction == 'forward' else 'inverse'
         phase = 'apply' if direction == 'forward' else 'rollback'
         owner = owners[direction]
@@ -187,7 +211,10 @@ def bind_foo_isolation_switch(*, enrollment_path, enrollment_sha256, stop_enroll
 
         def switch(request, manifest, pin, startup_server):
             require(request == intent and manifest == manifest_sha256 and callable(startup_server)
-                    and direction not in ready and exclusive(), 'foo_switch_request')
+                    and direction not in ready and (not placed or direction == 'forward')
+                    and exclusive(), 'foo_switch_request')
+            if placed:
+                _before_first_start(operation_directory)
             issued = original()
             def prior():
                 value = protected_record(operation_directory/('held-'+phase+'.json'))
@@ -237,7 +264,8 @@ def bind_foo_isolation_switch(*, enrollment_path, enrollment_sha256, stop_enroll
                 runtime = replace(owner, binding=deployed, checkpoint_path=checkpoint)
                 if direction == 'forward':
                     publish_resume_inputs(folder=folder,binding=deployed,intent=intent,manifest=manifest,
-                                          original=issued,projects=projects,verify=scope)
+                                          original=issued,projects=projects,verify=scope,
+                                          **({'verify_existing': True} if placed else {}))
                 def resume_evidence():
                     path = operation_directory/'held-resume.json'
                     before = protected_record(path)
@@ -252,7 +280,25 @@ def bind_foo_isolation_switch(*, enrollment_path, enrollment_sha256, stop_enroll
                     site_pins={role: layout['members'][str(path)]['sha256'] for role,path in sites.items()},
                     owners=runtime, intent=intent, manifest_sha256=manifest, peer_gid=profile['peer_gid'],
                     read_successor=successor_control.read_successor, verify_writer_scope=scope,
-                    startup_server=cold, control_directory=tuple(control[k] for k in ('device','inode','gid')))
+                    startup_server=cold, control_directory=tuple(control[k] for k in ('device','inode','gid')),
+                    **({'verify_existing': True} if placed else {}))
+            if placed:
+                def placed_ready():
+                    _before_first_start(operation_directory)
+                    require(fenced() and parked() and files.verify_files('forward') is True
+                            and artifacts.verify_reviewed_packages(intent, issued) is True and fenced(),
+                            'foo_switch_placed_preflight')
+                    _before_first_start(operation_directory)
+                    return True
+
+                placed_ready()
+                # Loaded manager state still describes the predecessor here.
+                # group.start owns the first durable start original, then its
+                # reviewed daemon-reload and effective-forward verification.
+                _start_placed(direction=direction, pin=pin, group=group, lifetime=lifetime,
+                    listener=listener, ready=ready, start=starts.start, startup_server=startup_server,
+                    before_start=placed_ready)
+                return
             require(fenced() and _stopped(native, stop['predecessor_invocation'])
                     and effective('predecessor' if direction == 'forward' else 'forward') and fenced(),
                     'foo_switch_preflight')
@@ -261,5 +307,11 @@ def bind_foo_isolation_switch(*, enrollment_path, enrollment_sha256, stop_enroll
                 previous=ready['forward'][2] if direction == 'rollback' and 'forward' in ready else None)
         return switch
 
-    return dict(switch=bind('forward'), restore=bind('rollback'), observe_start=observe_start,
+    placed_forward = bind('forward', placed=True)
+
+    def continue_placed(intent, manifest, pin, startup_server):
+        return placed_forward(intent, manifest, pin, startup_server)
+
+    return dict(switch=bind('forward'), restore=bind('rollback'), continue_placed=continue_placed,
+                observe_start=observe_start,
                 stop=stops.stop, observe_stop=stops.observe_stop)
