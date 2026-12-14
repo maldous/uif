@@ -224,3 +224,106 @@ class HeldAuthorityTests(TestCase):
                 db.execute('UPDATE claims SET state=? WHERE issue=?', ('released',self.issue))
             with self.assertRaisesRegex(Hold,'predecessor_changed'):
                 read()
+
+    def test_released_successor_requires_exact_generation_completion_and_original_reply(self):
+        from copy import deepcopy
+        from uif.stokowski_foo_held_authority_readback import bind_foo_released_successor_claims
+        from uif.effect_authority import ReleaseRequest
+
+        frozen = self.observe()
+        original = deepcopy(self.original)
+        grant, lease = original['grant'], original['lease']
+        key = grant['scope']['key']
+        uid = key['issue_id'] = '00000000-0000-4000-8000-000000000034'
+        fence = lease['fence']
+        fence['scope']['key'] = key
+        grant['attempt_ids'] = ['new-author']
+        original['request_id'] = '7' * 64
+        issue = key['workspace_id'] + ':' + uid
+        peer = self.manifest['installation_sha256'] + ':' + fence['owner_session']
+        completion = dict(fence=fence, accepted=True, receipt_sha256='d' * 64)
+        request_id = digest(dict(release=completion))
+        body = dict(request_id=request_id, completion=completion)
+        identity = {k: fence[k] for k in ('authority_id', 'deployment_sha256', 'policy_sha256')}
+        identity['session_id'] = fence['owner_session']
+        result = dict(body, request_kind=ReleaseRequest.kind,
+                      request_sha256=digest(dict(kind=ReleaseRequest.kind, request=dict(body, authority=identity))))
+        fingerprint = digest(dict(path='/v1/release', body=body))
+        ids = ()
+        with patch('uif.stokowski_foo_held_authority_readback.protected_record',
+                   return_value=self.manifest), patch('uif.stokowski_foo_held_authority_readback._files',
+                   side_effect=lambda path: (path.stat().st_ino, path.stat().st_mode)):
+            read = bind_foo_released_successor_claims(enrollment_path=self.path.with_suffix('.json'),
+                enrollment_sha256=digest(self.manifest), observe_authority=lambda _: self.owner,
+                verify_installer_exclusion=lambda: self.locked, original_claims=frozen,
+                project_id=key['project_id'], repository_id=grant['scope']['repository_id'],
+                read_issue_ids=lambda: ids)
+            self.assertEqual(read(), ())
+            ids = (uid,)
+            self.assertEqual(read(), ())
+            with sqlite3.connect(self.path) as db:
+                db.execute("INSERT INTO claims VALUES (?,?,?,'released')",
+                           (issue, 'new-author', wire(lease).decode()))
+            with self.assertRaisesRegex(Hold, 'generation'):
+                read()
+            with sqlite3.connect(self.path) as db:
+                db.execute('INSERT INTO claim_generations VALUES (?,?,?)',
+                           (issue, fence['generation'], wire(original).decode()))
+            with self.assertRaisesRegex(Hold, 'completion'):
+                read()
+            with sqlite3.connect(self.path) as db:
+                db.execute('INSERT INTO completions VALUES (?,?)', (wire(fence).decode(), wire(completion).decode()))
+                db.execute('INSERT INTO receipts VALUES (?,?,?,?)',
+                           (peer, request_id, fingerprint, wire(dict(completion=completion)).decode()))
+            with self.assertRaisesRegex(Hold, 'receipt'):
+                read()
+            with sqlite3.connect(self.path) as db:
+                db.execute('UPDATE receipts SET result=?', (wire(result).decode(),))
+            row, = read()
+            self.assertEqual((row.issue_id, row.operation_id, row.fence_sha256, row.release_sha256),
+                             (uid, 'new-author', digest(fence), digest(result)))
+            self.assertEqual(self.observe(), frozen)
+            for field in ('peer', 'fingerprint', 'id'):
+                with sqlite3.connect(self.path) as db:
+                    db.execute('UPDATE receipts SET ' + field + "='wrong'")
+                with self.assertRaisesRegex(Hold, 'receipt'):
+                    read()
+                with sqlite3.connect(self.path) as db:
+                    db.execute('UPDATE receipts SET peer=?,fingerprint=?,id=?', (peer, fingerprint, request_id))
+            ids = ()
+            self.assertEqual(read(), ())
+
+    def test_stage_advances_bind_prior_grant_and_exact_authority_receipts(self):
+        from uif.stokowski_foo_held_authority_readback import _normal_attempts
+        grant = self.original['grant']
+        stages = [self.attempt, 'review', 'publish']
+        extended = dict(grant, attempt_ids=stages, review_of={'review': self.attempt})
+        body = dict(grant=extended, previous_sha256=digest(grant), expected_attempt_id=self.attempt,
+                    current=self.lease, request_id='3'*64, stage_attempts=[
+                        ['investigate', self.attempt], ['independent-review','review'], ['publish','publish']])
+        fence = self.lease['fence']
+        with sqlite3.connect(self.path) as db:
+            def receipt(peer, path, data, result):
+                db.execute('INSERT INTO receipts VALUES (?,?,?,?)', (
+                    self.manifest['installation_sha256']+':'+peer, data['request_id'],
+                    digest(dict(path=path,body=data)), wire(result).decode()))
+            db.execute('INSERT INTO grants VALUES (?,?)', (self.issue,wire(extended).decode()))
+            db.execute('INSERT INTO normal_deliveries VALUES (?,?,?,?)',
+                       (self.issue,'control',body['request_id'],wire(body).decode()))
+            receipt('control','/v1/ordinary/delivery/continue',body,dict(grant_sha256=digest(extended)))
+            for index, (old, new) in enumerate(zip(stages,stages[1:]), 2):
+                db.execute('INSERT INTO next_attempts VALUES (?,?,?)', (wire(fence).decode(), old, new))
+                db.execute('INSERT INTO attempts VALUES (?,?)', (new,self.issue))
+                data = dict(current=self.lease, expected_attempt_id=old, attempt_id=new,
+                            request_id=digest(dict(lease=fence['lease_id'], attempt=new)))
+                with self.assertRaisesRegex(Hold, 'advance'):
+                    _normal_attempts(db, self.issue, self.lease, grant, new)
+                receipt(fence['owner_session'],'/v1/claim/attempt',data,
+                        dict(project='UIF',attempt_id=new,lease=self.lease))
+                self.assertEqual(_normal_attempts(db,self.issue,self.lease,grant,new), tuple(stages[:index]))
+            db.execute("UPDATE claims SET attempt='publish'")
+        self.assertEqual(self.observe()[0][0],digest(fence))
+        with sqlite3.connect(self.path) as db:
+            db.execute("DELETE FROM next_attempts WHERE successor='review'")
+        with self.assertRaisesRegex(Hold,'edge'):
+            self.observe()

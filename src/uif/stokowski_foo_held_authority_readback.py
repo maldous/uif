@@ -1,6 +1,7 @@
 """Read the enrolled Authority's held-claim inventory without altering it."""
 
 from contextlib import closing
+from dataclasses import dataclass
 from hashlib import sha256
 from pathlib import Path
 import sqlite3
@@ -15,6 +16,19 @@ from .stokowski_foo_retirement_stores import _files
 
 _SCHEMA = 'uif.foo-held-authority-readback/1'
 _MAX_ROWS = 256
+
+
+@dataclass(frozen=True)
+class ClosedAuthorityClaim:
+    project: str
+    issue_id: str
+    operation_id: str
+    fence_sha256: str
+    claim_sha256: str
+    grant_sha256: str
+    request_id: str
+    receipt_sha256: str
+    release_sha256: str
 
 
 def _canonical(value):
@@ -170,6 +184,61 @@ def _history_pin(db, issue, attempt, lease, original):
                    **{name: tuple(stable(row) for row in table) for name, table in rows.items()}})
 
 
+def _normal_attempts(db, issue, lease, grant, attempt):
+    """Check the Control extension and each Native advance on this same fence."""
+    f = lease['fence']
+    attempts = grant['attempt_ids']
+    require(len(attempts) == 1, 'foo_successor_claims_grant')
+    author, = attempts
+    selected = db.execute('SELECT body FROM grants WHERE issue=?', (issue,)).fetchall()
+    require(len(selected) == 1, 'foo_successor_claims_grant')
+    active = _canonical(selected[0][0])
+    if active == grant:
+        require(attempt == author, 'foo_successor_claims_grant')
+        return (author,)
+    saved = db.execute('SELECT control_session,request_id,body FROM normal_deliveries WHERE issue=?',
+                       (issue,)).fetchall()
+    require(len(saved) == 1, 'foo_successor_claims_grant')
+    session, request, raw = saved[0]
+    body = _canonical(raw)
+    stages = active['attempt_ids']
+    require(f['generation'] == 1 and len(stages) == len(set(stages)) == 3 and attempt in stages
+            and stages[0] == author == body['expected_attempt_id']
+            and body['grant'] == active and body['previous_sha256'] == digest(grant)
+            and body['current']['fence'] == f and body['request_id'] == request
+            and body['stage_attempts'] == [list(pair) for pair in zip(
+                ('investigate','independent-review','publish'), stages, strict=True)]
+            and active['review_of'] == {stages[1]:author}
+            and active['scope'] == grant['scope'] and active['source'] == grant['source']
+            and active['sessions'] == grant['sessions'] == [f['owner_session']]
+            and session != f['owner_session'], 'foo_successor_claims_grant')
+    installation, = db.execute('SELECT realm FROM installation WHERE singleton=1').fetchone()
+
+    def receipt(peer, path, data):
+        rows = db.execute('SELECT fingerprint,result FROM receipts WHERE peer=? AND id=?',
+                          (installation + ':' + peer, data['request_id'])).fetchall()
+        require(len(rows) == 1 and rows[0][0] == digest(dict(path=path, body=data)),
+                'foo_successor_claims_receipt')
+        return _canonical(rows[0][1])
+
+    require(receipt(session, '/v1/ordinary/delivery/continue', body) == dict(grant_sha256=digest(active)),
+            'foo_successor_claims_extension')
+    used = stages[:stages.index(attempt)+1]
+    for previous, successor in zip(used, used[1:]):
+        require(db.execute('SELECT issue FROM attempts WHERE id=?', (successor,)).fetchall() == [(issue,)]
+                and db.execute('SELECT 1 FROM next_attempts WHERE fence=? AND previous=? AND successor=?',
+                    (wire(f).decode(), previous, successor)).fetchall() == [(1,)], 'foo_successor_claims_edge')
+        request_id = digest(dict(lease=f['lease_id'], attempt=successor))
+        replies = db.execute('SELECT result FROM receipts WHERE peer=? AND id=?',
+                             (installation+':'+f['owner_session'], request_id)).fetchall()
+        require(len(replies) == 1, 'foo_successor_claims_advance')
+        current = _canonical(replies[0][0])['lease']
+        advance = dict(current=current, expected_attempt_id=previous, attempt_id=successor, request_id=request_id)
+        require(current['fence'] == f and receipt(f['owner_session'], '/v1/claim/attempt', advance)
+                == dict(project='UIF', attempt_id=successor, lease=current), 'foo_successor_claims_advance')
+    return tuple(used)
+
+
 def _claim_pins(db, installation, epoch):
     require(db.execute('SELECT singleton,realm FROM installation').fetchall() ==
             [(1, installation)] and db.execute('SELECT singleton,epoch,stopped FROM control').fetchall()
@@ -199,7 +268,8 @@ def _claim_pins(db, installation, epoch):
                 and wire(original['lease'].get('fence')) == wire(lease['fence'])
                 and isinstance(original['grant'].get('attempt_ids'), list)
                 and isinstance(original['grant'].get('sessions'), list)
-                and attempt in original['grant']['attempt_ids']
+                and (attempt in original['grant']['attempt_ids'] or
+                     attempt in _normal_attempts(db, issue, lease, original['grant'], attempt))
                 and fence.owner_session in original['grant']['sessions']
                 and wire(original['grant'].get('scope')) == wire(lease['fence']['scope'])
                 and wire(original['grant'].get('source')) == wire(lease['fence']['source']),
@@ -316,23 +386,97 @@ def bind_foo_successor_claims(*, original_claims, project_id, repository_id,
             row = db.execute('SELECT record FROM claim_generations WHERE issue=? AND generation=?',
                              (issue, fence.generation)).fetchone()
             grant = _canonical(row[0])['grant']
-            current = db.execute('SELECT body FROM grants WHERE issue=?', (issue,)).fetchall()
-            require(len(current) == 1 and len(grant['attempt_ids']) == 1
-                    and grant['attempt_ids'] == [attempt], 'foo_successor_claims_grant')
-            active = _canonical(current[0][0])
-            if active != grant:
-                # The sole normal extension retains the initial grant and adds
-                # the independently authorized review and publication attempts.
-                continued = db.execute('SELECT body FROM normal_deliveries WHERE issue=?', (issue,)).fetchall()
-                require(len(continued) == 1, 'foo_successor_claims_grant')
-                body = _canonical(continued[0][0])
-                require(body['grant'] == active and body['previous_sha256'] == digest(grant)
-                        and body['expected_attempt_id'] == attempt and active['attempt_ids'][0] == attempt
-                        and active['scope'] == grant['scope'] and active['source'] == grant['source'],
-                        'foo_successor_claims_grant')
-            results.append(ExactAuthorityClaim('UIF', key.issue_id, attempt, fence_pin,
+            stages = _normal_attempts(db, issue, lease, grant, attempt)
+            results.append(ExactAuthorityClaim('UIF', key.issue_id, stages[0], fence_pin,
                                                pins[fence_pin], digest(grant)))
         require(len(results) == len(pins) - len(frozen), 'foo_successor_claims_changed')
         return tuple(sorted(results, key=lambda item: item.fence_sha256))
+
+    return _bind_snapshot(project_rows=project, **options)
+
+
+def bind_foo_released_successor_claims(*, original_claims, project_id, repository_id,
+                                       read_issue_ids, **options):
+    """Join only newly admitted issues to the durable original release receipt."""
+    from dataclasses import asdict
+    from uuid import UUID
+    from .effect_authority import (
+        AuthorityIdentity, Completion, ReleaseRequest, ReleaseReceipt, transition_request_sha256,
+    )
+
+    require(callable(read_issue_ids), 'foo_released_successor_binding')
+    frozen = {pinned_sha(a): pinned_sha(b) for a, b in original_claims}
+    require(frozen and len(frozen) == len(original_claims), 'foo_released_successor_original')
+    token(project_id)
+    token(repository_id)
+
+    def project(db, active_rows):
+        require(frozen.items() <= dict(active_rows).items(), 'foo_released_successor_predecessor_changed')
+        installation, = db.execute('SELECT realm FROM installation WHERE singleton=1').fetchone()
+        retained = db.execute("SELECT lease FROM claims WHERE state!='released'")
+        scopes = [_fence(row['fence']).scope for (raw,) in retained
+                  if digest((row := _canonical(raw))['fence']) in frozen]
+        spaces = {s.key.workspace_id for s in scopes
+                  if (s.key.project_id, s.repository_id) == (project_id, repository_id)}
+        require(len(spaces) == 1, 'foo_released_successor_realm')
+        workspace, = spaces
+        issue_ids = read_issue_ids()
+        require(type(issue_ids) is tuple and len(issue_ids) <= _MAX_ROWS
+                and all(type(x) is str and str(UUID(x)) == x for x in issue_ids)
+                and tuple(sorted(set(issue_ids))) == issue_ids, 'foo_released_successor_issue_ids')
+        out = []
+        for uid in issue_ids:
+            issue = workspace + ':' + uid
+            closed = db.execute("SELECT attempt,lease FROM claims WHERE issue=? AND state='released'",
+                                (issue,)).fetchall()
+            if not closed:
+                continue
+            require(len(closed) == 1, 'foo_released_successor_duplicate')
+            attempt, raw = closed[0]
+            lease = _canonical(raw)
+            fence = _fence(lease['fence'])
+            key = fence.scope.key
+            pin = digest(lease['fence'])
+            require(set(lease) == {'fence', 'expires_at'} and type(lease['expires_at']) is int
+                    and lease['expires_at'] > 0 and pin not in dict(active_rows)
+                    and (key.issue_id, key.project_id, key.workspace_id, fence.scope.repository_id)
+                    == (uid, project_id, workspace, repository_id), 'foo_released_successor_scope')
+            generations = db.execute('SELECT record FROM claim_generations WHERE issue=? AND generation=?',
+                                     (issue, fence.generation)).fetchall()
+            require(len(generations) == 1, 'foo_released_successor_generation')
+            original = _canonical(generations[0][0])
+            grant = original['grant']
+            token(attempt)
+            require(original['lease']['fence'] == lease['fence'] and len(grant['attempt_ids']) == 1
+                    and type(grant['sessions']) is list and fence.owner_session in grant['sessions']
+                    and grant['scope'] == lease['fence']['scope'] and grant['source'] == lease['fence']['source'],
+                    'foo_released_successor_generation')
+            author, = grant['attempt_ids']
+            if attempt != author:
+                require(len(_normal_attempts(db, issue, lease, grant, attempt)) == 3,
+                        'foo_released_successor_stage')
+            completion_rows = db.execute('SELECT completion FROM completions WHERE fence=?',
+                                         (wire(lease['fence']).decode(),)).fetchall()
+            require(len(completion_rows) == 1, 'foo_released_successor_completion')
+            done = _canonical(completion_rows[0][0])
+            completion = Completion(fence, True, pinned_sha(done['receipt_sha256']))
+            require(wire(done) == wire(asdict(completion)), 'foo_released_successor_completion')
+            identity = AuthorityIdentity(fence.authority_id, fence.deployment_sha256,
+                                         fence.policy_sha256, fence.owner_session)
+            request = ReleaseRequest(identity, completion, digest({'release': done}))
+            receipt = ReleaseReceipt(request.kind, request.request_id,
+                                     transition_request_sha256(request), completion)
+            fingerprint = digest(dict(path='/v1/release',
+                                      body=dict(request_id=request.request_id, completion=done)))
+            proofs = db.execute('SELECT fingerprint,result FROM receipts WHERE peer=? AND id=?',
+                                (installation + ':' + fence.owner_session, request.request_id)).fetchall()
+            require(proofs == [(fingerprint, wire(asdict(receipt)).decode())],
+                    'foo_released_successor_receipt')
+            claim = digest(dict(issue=issue, attempt=attempt, state='released', lease=lease,
+                                generation=original, replay_history=_history_pin(db, issue, attempt, lease, original)))
+            out.append(ClosedAuthorityClaim('UIF', uid, author, pin, claim, digest(grant),
+                       pinned_sha(original['request_id']), completion.receipt_sha256, digest(asdict(receipt))))
+        require(read_issue_ids() == issue_ids, 'foo_released_successor_changed')
+        return tuple(out)
 
     return _bind_snapshot(project_rows=project, **options)
