@@ -81,3 +81,51 @@ class ProbeSite(TestCase):
                     self.assertIn(b'--check', run.stdout)
                     if role in ('normal_source_owner', 'deployment_readback_owner'):
                         self.assertIn(b'--process-listener', run.stdout)
+
+
+class IsolatedProbeDestinationTests(TestCase):
+    def setUp(self):
+        from dataclasses import replace
+        from uif.handoff_store import digest
+        from uif.stokowski_foo_production_readbacks import FooSelectedDestination
+        self.ordinary = FooSelectedDestination('maldous/uif', 'native.service',
+            Path('/owner/delivery.json'), Path('/owner/receipts'), Path('/stage/launch.py'))
+        self.selected = replace(self.ordinary, selection_path=Path('/commissioned/selection.json'))
+        self.record = dict(schema='uif.stokowski-commissioned-normal/1', mode='normal',
+            unit='native.service', stage='/stage', release_sha256='a'*64, launcher_sha256='b'*64)
+        self.binding = SimpleNamespace(destination=self.selected, row=dict(
+            schema='uif.foo-isolated-readers/2', selection_sha256=digest(self.record),
+            release_sha256='a'*64))
+
+    def test_only_commissioned_selector_is_read(self):
+        with patch.object(site, 'protected_record', return_value=self.record) as read:
+            self.assertTrue(site._held_destination(self.binding, self.ordinary))
+            read.assert_called_once_with(self.selected.selection_path)
+        self.assertEqual(self.ordinary.selection_path, Path('/owner/delivery.json'))
+
+    def test_rejects_substituted_destination_or_selector(self):
+        from dataclasses import replace
+        from uif.handoff_store import digest
+        for field, value in [('repository', 'maldous/other'), ('unit', 'other.service'),
+                             ('receipt_root', Path('/other')), ('entry_path', Path('/other/launch.py')),
+                             ('selection_path', self.ordinary.selection_path)]:
+            self.binding.destination = replace(self.selected, **{field: value})
+            with self.subTest(field=field), self.assertRaisesRegex(Hold, 'probe_destination'):
+                site._held_destination(self.binding, self.ordinary)
+        self.binding.destination = self.selected
+        for field, value in [('stage', '/other'), ('mode', 'test'), ('unit', 'other.service'),
+                             ('release_sha256', 'c'*64), ('schema', 'other')]:
+            row = dict(self.record, **{field: value})
+            self.binding.row['selection_sha256'] = digest(row)
+            with self.subTest(field=field), patch.object(site, 'protected_record', return_value=row), \
+                    self.assertRaisesRegex(Hold, 'probe_selection'):
+                site._held_destination(self.binding, self.ordinary)
+        with patch.object(site, 'protected_record', return_value=self.record), \
+                self.assertRaisesRegex(Hold, 'probe_selection'):
+            site._held_destination(self.binding, self.ordinary)
+
+    def test_legacy_requires_exact_destination(self):
+        self.binding.row['schema'] = 'uif.foo-isolated-readers/1'
+        self.assertFalse(site._held_destination(self.binding, self.ordinary))
+        self.binding.destination = self.ordinary
+        self.assertTrue(site._held_destination(self.binding, self.ordinary))

@@ -3,17 +3,20 @@
 The independent feed counts begin events, never caller-reported totals. An
 ordered watermark is sent under the same lock as each begin/end. It covers
 only earlier events on that uninterrupted stream. Failure to observe must
-not retry, deny, or alter a business operation. A failed stream goes silent
-and cannot produce a new watermark for this invocation.
+not retry, deny, or alter a business operation. After loss only a replacement
+feed may open a new interval, with no continuity across the gap.
 """
 from contextlib import contextmanager
 from dataclasses import asdict
 from functools import wraps
+from hashlib import sha256
 import os
 import socket
 import struct
 import threading
-from time import monotonic_ns
+from select import select
+from subprocess import SubprocessError
+from time import monotonic, monotonic_ns
 
 from .handoff_store import Hold, decode, digest, require, wire
 from .stokowski_cloudflare.ordinary_owner_transport import _peer_equals, _read_deadline
@@ -26,48 +29,141 @@ _stream = None
 
 class EventStream:
     """One stream per process from startup, before any worker can enter."""
-    def __init__(self, connection):
+    def __init__(self, connection, *, path=None, feed=None, feed_uid=None, selected=None):
         require(connection.family == socket.AF_UNIX and connection.type == socket.SOCK_SEQPACKET,
                 "effect_stream_socket")
+        require((path is feed is feed_uid is selected is None)
+                or (isinstance(path, str) and path and callable(feed)
+                    and type(feed_uid) is int and feed_uid >= 0 and selected is not None),
+                "effect_stream_reconnect_binding")
         self.pid = os.getpid()
         self.connection = connection
+        self.path, self.feed, self.feed_uid, self.selected = path, feed, feed_uid, selected
         self.lock = threading.Lock()
         self.sequence = 0
+        self.pending = 0
+        self.reconnecting = False
+        self.retry_at, self.retry_delay = 0.0, 0.25
         connection.setblocking(False)
         self.emit(b"S")
+
+    def _send_locked(self, code):
+        if self.connection is None or self.pid != os.getpid():
+            return False
+        self.sequence += 1
+        try:
+            if self.connection.send(_FRAME.pack(code, self.sequence, monotonic_ns())) == _FRAME.size:
+                return True
+        except OSError:
+            pass
+        self._disconnect_locked()
+        return False
+
+    def _disconnect_locked(self):
+        if self.connection is not None:
+            self.connection.close()
+            self.connection = None
+
+    def reconnect_if_idle(self):
+        """Reconnect from the background after a genuine feed replacement.
+
+        Business attempts never call this method.  Their begin/end accounting
+        stays local while disconnected, so a new feed cannot mistake a late
+        end for an event in its clean epoch.
+        """
+        with self.lock:
+            if (self.path is None or self.connection is not None or self.pending
+                    or self.reconnecting or self.pid != os.getpid()
+                    or monotonic() < self.retry_at):
+                return False
+            self.reconnecting = True
+            previous = self.selected
+        conn = None
+        connected = False
+        try:
+            selected = self.feed()
+            if selected == previous:
+                return False
+            conn = socket.socket(socket.AF_UNIX, socket.SOCK_SEQPACKET)
+            conn.settimeout(3)
+            conn.connect(self.path)
+            _peer_equals(conn, self.feed_uid, selected.pid)
+            if self.feed() != selected:
+                return False
+            conn.setblocking(False)
+            with self.lock:
+                if self.pending or self.connection is not None or self.pid != os.getpid():
+                    return False
+                self.connection, self.sequence = conn, 0
+                conn = None
+                connected = self._send_locked(b"S")
+                if connected:
+                    self.selected = selected
+                return connected
+        except (Hold, OSError, TimeoutError, SubprocessError):
+            return False
+        finally:
+            if conn is not None:
+                conn.close()
+            with self.lock:
+                self.reconnecting = False
+                if connected:
+                    self.retry_at, self.retry_delay = 0.0, 0.25
+                else:
+                    self.retry_at = monotonic() + self.retry_delay
+                    self.retry_delay = min(self.retry_delay * 2, 5.0)
+
+    def begin(self, code):
+        with self.lock:
+            if self.pid != os.getpid():
+                return False
+            self.pending += 1
+            return self._send_locked(code)
+
+    def finish(self, code):
+        with self.lock:
+            if self.pid != os.getpid():
+                return False
+            require(self.pending > 0, "effect_stream_unmatched_end")
+            self.pending -= 1
+            return self._send_locked(code)
+
+    def pulse(self, stopped=None):
+        stopped = threading.Event() if stopped is None else stopped
+        while self.pid == os.getpid() and not stopped.is_set():
+            if not self.emit(b"T"):
+                if self.path is None:
+                    return
+                self.reconnect_if_idle()
+            stopped.wait(0.25)
 
     def emit(self, code):
         with self.lock:
             if self.connection is None or self.pid != os.getpid():
                 return False
-            self.sequence += 1
-            try:
-                if self.connection.send(_FRAME.pack(code, self.sequence, monotonic_ns())) == _FRAME.size:
-                    return True
-            except OSError:
-                pass
-            self.connection.close()
-            self.connection = None
-            return False
-
-    def pulse(self):
-        while self.emit(b"T"):
-            threading.Event().wait(0.25)
+            return self._send_locked(code)
 
 
 @contextmanager
 def observe_attempt(model=False):
     """Count a whole admitted operation, including exceptions and cancellation."""
+    from .stokowski_foo_writer_barrier import guard_send
+    with guard_send(), _count_attempt(model):
+        yield
+
+
+@contextmanager
+def _count_attempt(model):
     stream = _stream
     if stream is None:
         yield
         return
     code = b"M" if model else b"W"
-    stream.emit(code)
+    stream.begin(code)
     try:
         yield
     finally:
-        stream.emit(code.lower())
+        stream.finish(code.lower())
 
 
 def _measured_write(method):
@@ -93,7 +189,7 @@ def start_reporting(*, path, feed, feed_uid, tracker=None):
         conn.connect(str(path))
         _peer_equals(conn, feed_uid, selected.pid)
         require(feed() == selected, "effect_stream_changed")
-        stream = EventStream(conn)
+        stream = EventStream(conn, path=str(path), feed=feed, feed_uid=feed_uid, selected=selected)
         require(stream.connection is not None, "effect_stream_unavailable")
     except BaseException:
         conn.close()
@@ -116,46 +212,63 @@ class EventReader:
         _peer_equals(connection, uid, self.selected.pid)
         self.connection = connection
         self.frame = self.sequence = self.through = self.start = self.time = 0
+        self.startup_sha256 = None
         self.totals = dict.fromkeys(COUNTERS, 0)
         self.invalid = False
+
+    def _consume(self, raw):
+        require(len(raw) == _FRAME.size, "effect_reader_disconnected")
+        code, index, when = _FRAME.unpack(raw)
+        require(index == self.frame + 1 and self.time <= when <= monotonic_ns()
+                and (self.frame == 0) == (code == b"S"), "effect_reader_gap")
+        self.time, self.frame = when, index
+        if code == b"S":
+            self.start = self.through = when
+            self.startup_sha256 = sha256(raw + wire({"subject": self.subject,
+                "selected": asdict(self.selected)})).hexdigest()
+            return None
+        if code == b"T":
+            require(self.identity() == self.selected, "effect_reader_restarted")
+            require(self.startup_sha256 is not None, "effect_reader_startup")
+            self.sequence += 1
+            packet = dict(schema=INGEST, subject=self.subject, selected=asdict(self.selected),
+                coverage=list(COVERAGE), coverage_start_ns=self.start, from_ns=self.through,
+                through_ns=when, sequence=self.sequence, startup_sha256=self.startup_sha256,
+                lost_events=0, **self.totals)
+            self.through = when
+            return packet
+        name = _BEGIN.get(code.upper())
+        require(name is not None, "effect_reader_code")
+        pending = "pending_" + name
+        if code in _BEGIN:
+            self.totals[name] += 1
+            self.totals[pending] += 1
+        else:
+            require(self.totals[pending] > 0, "effect_reader_unmatched_end")
+            self.totals[pending] -= 1
+        return None
 
     def read(self):
         require(not self.invalid, "effect_reader_closed")
         self.invalid = True
         while True:
             raw = self.connection.recv(_FRAME.size + 1)
-            require(len(raw) == _FRAME.size, "effect_reader_disconnected")
-            code, index, when = _FRAME.unpack(raw)
-            require(index == self.frame + 1 and self.time <= when <= monotonic_ns()
-                    and (self.frame == 0) == (code == b"S"), "effect_reader_gap")
-            self.time, self.frame = when, index
-            if code == b"S":
-                self.start = self.through = when
-            elif code == b"T":
-                require(self.identity() == self.selected, "effect_reader_restarted")
-                self.sequence += 1
-                packet = dict(schema=INGEST, subject=self.subject, selected=asdict(self.selected),
-                    coverage=list(COVERAGE), coverage_start_ns=self.start, from_ns=self.through,
-                    through_ns=when, sequence=self.sequence, lost_events=0, **self.totals)
-                self.through = when
+            packet = self._consume(raw)
+            if packet is not None:
                 self.invalid = False
                 return packet
-            else:
-                name = _BEGIN.get(code.upper())
-                require(name is not None, "effect_reader_code")
-                pending = "pending_" + name
-                if code in _BEGIN:
-                    self.totals[name] += 1
-                    self.totals[pending] += 1
-                else:
-                    require(self.totals[pending] > 0, "effect_reader_unmatched_end")
-                    self.totals[pending] -= 1
+
+    def read_ready(self):
+        """Consume exactly one frame from a socket selected as readable."""
+        require(not self.invalid, "effect_reader_closed")
+        self.invalid = True
+        packet = self._consume(self.connection.recv(_FRAME.size + 1))
+        self.invalid = False
+        return packet
 
 
-def forward_one(reader, *, endpoint, owner, stopped):
-    """Forward measured watermarks only. An unacknowledged ingest ends coverage."""
-    selected = owner()
-    packet = reader.read()
+def _forward_packet(reader, packet, *, endpoint, owner, selected, stopped):
+    """Forward one already-read watermark under its pre-read owner identity."""
     if stopped.is_set():
         return
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as conn:
@@ -168,6 +281,42 @@ def forward_one(reader, *, endpoint, owner, stopped):
         reply = _read_deadline(conn, 4, limit=1024)
         require(decode(reply, limit=1024) == {"schema": INGEST, "request_sha256": digest(packet)}
                 and owner() == selected, "effect_reader_ingest_unknown")
+
+
+def forward_one(reader, *, endpoint, owner, stopped):
+    """Forward measured watermarks only. An unacknowledged ingest ends coverage."""
+    selected = owner()
+    packet = reader.read()
+    _forward_packet(reader, packet, endpoint=endpoint, owner=owner, selected=selected, stopped=stopped)
+
+
+def _drain_streams(streams, *, endpoint, owner, stopped, ready=select, clock=monotonic):
+    """Fairly drain one ready frame per enrolled peer with independent deadlines."""
+    readers = tuple(streams.values())
+    deadlines = {reader: clock() + 4 for reader in readers}
+    owners = {}
+    while not stopped.is_set():
+        now = clock()
+        require(all(now < deadline for deadline in deadlines.values()), 'effect_reader_timeout')
+        timeout = min(deadlines.values()) - now
+        readable, _, _ = ready([reader.connection for reader in readers], [], [], timeout)
+        if not readable:
+            continue
+        # Every ready peer gets at most one frame per turn.  A Native backlog
+        # therefore cannot monopolise service while Probe is ready.
+        for reader in readers:
+            if reader.connection not in readable:
+                continue
+            selected = owners.get(reader)
+            if selected is None:
+                selected = owner()
+                owners[reader] = selected
+            packet = reader.read_ready()
+            deadlines[reader] = clock() + 4
+            if packet is not None:
+                del owners[reader]
+                _forward_packet(reader, packet, endpoint=endpoint, owner=owner,
+                                selected=selected, stopped=stopped)
 
 
 def read_stream_profile(reference):
@@ -254,16 +403,11 @@ def serve_feed(reference, listener, stopped):
             require(read_stream_profile(reference) == row and identities["feed"]().pid == os.getpid(),
                     "effect_stream_enrollment_changed")
             return identities["accounting"]()
-        while not stopped.is_set():
-            for reader in streams.values():
-                if stopped.is_set():
-                    return
-                try:
-                    forward_one(reader, endpoint=endpoint, owner=accounting, stopped=stopped)
-                except (Hold, OSError):
-                    if not stopped.is_set():
-                        raise
-                    return
+        try:
+            _drain_streams(streams, endpoint=endpoint, owner=accounting, stopped=stopped)
+        except (Hold, OSError):
+            if not stopped.is_set():
+                raise
     finally:
         for reader in streams.values():
             reader.connection.close()

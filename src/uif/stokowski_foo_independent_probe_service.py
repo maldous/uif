@@ -3,8 +3,10 @@ from contextvars import ContextVar
 from dataclasses import asdict, dataclass
 import os
 from pathlib import Path
+import re
 import socket
 from subprocess import SubprocessError
+import sys
 from typing import Callable
 
 from .effect_authority import pinned_sha
@@ -43,6 +45,12 @@ class ProbeServiceCallbacks:
     observe_effect_trace: Callable
     observe_canonical: Callable
     observe_current_claim: Callable
+    held_read: Callable | None = None
+    writer_barrier: object | None = None
+    # v3 enrolls a bootstrap reader independently of the delivery installer.
+    # Store its unit, not an arbitrary identity callback, so dispatch binds and
+    # rechecks the manager identity for each held request itself.
+    held_reader_unit: str | None = None
 
 
 @dataclass(frozen=True)
@@ -153,6 +161,11 @@ def bind_foo_probe_service(*, profile_path, profile_sha256, callbacks, check_onl
             and all(callable(getattr(callbacks, k)) for k in ("observe_status",
                 "observe_installed_source", "observe_listener", "observe_effect_trace",
                 "observe_canonical", "observe_current_claim")), "foo_probe_service_callbacks")
+    require((callbacks.held_read is None) == (callbacks.held_reader_unit is None)
+            and (callbacks.held_read is None or callable(callbacks.held_read))
+            and (callbacks.held_reader_unit is None or
+                 (type(callbacks.held_reader_unit) is str
+                  and callbacks.held_reader_unit.endswith('.service'))), "foo_probe_service_callbacks")
     require(all(type(row[k]) is int and 0 < row[k] < 2**32-1 for k in ("peer_uid", "peer_gid"))
             and row["peer_unit"] != row["owner_unit"], "foo_probe_service_peer")
     trigger = _trigger_enrollment(row)
@@ -242,17 +255,64 @@ def bind_foo_probe_service(*, profile_path, profile_sha256, callbacks, check_onl
         require(_ACTIVE.get() is None, "foo_probe_service_busy")
         token = _ACTIVE.set(locator)
         try:
-            return publish(locator)
+            if callbacks.writer_barrier is None:
+                return publish(locator)
+            from .stokowski_foo_writer_barrier import guard_send
+            from .stokowski_foo_writer_barrier import DeferredSuccessor, WriterBarrier
+            require(type(callbacks.writer_barrier) in (WriterBarrier, DeferredSuccessor),
+                    'foo_probe_service_writer_barrier')
+            if type(callbacks.writer_barrier) is DeferredSuccessor:
+                with callbacks.writer_barrier.sending():
+                    return publish(locator)
+            with guard_send(callbacks.writer_barrier):
+                return publish(locator)
         finally:
             _ACTIVE.reset(token)
 
     live_installer = bind_control_systemd_identity(trigger["installer_unit"]) if trigger else None
+    held_reader = (bind_control_systemd_identity(callbacks.held_reader_unit)
+                   if callbacks.held_reader_unit is not None else None)
+
+    def held_refusal(error):
+        """Emit a bounded diagnostic without disclosing a request or response."""
+        kind = ({Hold: 'Hold', OSError: 'OSError', SubprocessError: 'SubprocessError',
+                 TimeoutError: 'TimeoutError', ValueError: 'ValueError'}.get(type(error), 'Exception'))
+        code = 'none'
+        if type(error) is Hold and re.fullmatch(r'[a-z0-9_]{1,96}', str(error)):
+            code = str(error)
+        print('foo_probe_held_read_refused type=' + kind + ' code=' + code,
+              file=sys.stderr, flush=True)
 
     def dispatch(connection, request):
         message = decode(request, limit=_LIMIT)
         if type(message) is dict and message.get("schema") == "uif.foo-independent-probe-lookup/1":
             return lookup(connection, request)
         require(trigger is not None, "foo_probe_trigger_disabled")
+        if type(message) is dict and message.get("schema") == "uif.foo-held-probe-read/1":
+            try:
+                selected = owner()
+                # Preserve the legacy peer refusal order where a profile has
+                # no held-reader enrollment at all.  A real held callback,
+                # however, can only proceed with the explicit reader unit.
+                reader_identity = held_reader if held_reader is not None else live_installer
+                reader_peer = reader_identity()
+                require(type(reader_peer) is ControlProcessIdentity and reader_peer.pid != selected.pid
+                        and connection.family == socket.AF_UNIX and connection.type == socket.SOCK_STREAM,
+                        "foo_probe_held_read_peer")
+                _peer_equals(connection, 0, reader_peer.pid)
+                require(_trigger_enrollment(row) == trigger and callable(callbacks.held_read)
+                        and held_reader is not None and owner() == selected,
+                        "foo_probe_held_read_enrollment")
+                result = callbacks.held_read(connection, request)
+                require(type(result) is bytes and 0 < len(result) <= 65536
+                        and connection.family == socket.AF_UNIX and connection.type == socket.SOCK_STREAM
+                        and owner() == selected and held_reader() == reader_peer
+                        and _trigger_enrollment(row) == trigger,
+                        "foo_probe_held_read_changed")
+                return result
+            except Exception as error:
+                held_refusal(error)
+                raise
         selected, installer_peer = owner(), live_installer()
         require(type(installer_peer) is ControlProcessIdentity and installer_peer.pid != selected.pid
                 and connection.family == socket.AF_UNIX and connection.type == socket.SOCK_STREAM,

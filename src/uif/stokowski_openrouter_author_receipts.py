@@ -169,7 +169,8 @@ class AuthorGenerationJournal:
         if len(encoded) > _MAX_WIRE_BYTES:
             raise Unavailable("Author request exceeds its protected relay bound")
         digest = sha256(encoded).hexdigest()
-        with self._locked():
+        from .stokowski_foo_writer_barrier import guard_send
+        with guard_send(), self._locked():
             data = self._read()
             requests = data["requests"]
             if data["closed"] or any(row["request_sha256"] == digest for row in requests):

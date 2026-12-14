@@ -1,5 +1,6 @@
 import { continueNormalDelivery, readNormalDelivery, readNormalCurrent, readNormalOriginal, readNormalInitialOriginal,
-  normalDeliverySelected, isStoppedAuthorRoute, stoppedAuthorAction } from './normal-delivery.mjs';
+  normalDeliverySelected, isStoppedAuthorRoute, stoppedAuthorAction,
+  isStoppedAuthorRelease, stoppedAuthorReleaseAction } from './normal-delivery.mjs';
 import { deriveFreshAssessmentCommentFromVerifiedOriginal, deriveInvestigationCommentFromVerifiedOriginal } from './fresh-assessment-report.mjs';
 import {
   need,
@@ -937,6 +938,8 @@ export class Authority {
     this.live(peer);
     // Recovery may only observe an existing installation. Never initialize one.
     if (isStoppedAuthorRoute(path)) return stoppedAuthorAction(this, path, body, peer, { readOnly });
+    if (isStoppedAuthorRelease(path))
+      return stoppedAuthorReleaseAction(this, path, body, peer, {readOnly});
     if (path === '/v1/dispatch/enter' || path === '/v1/dispatch/observe')
       return this.assessmentDispatch(path, body, peer);
     if (path === '/v1/publication/fence/read') {
@@ -2531,7 +2534,7 @@ export class Authority {
     const row = this.checkpoint(account);
     return row && row.receipt_sha === receipt.receipt_sha256 && sha(row.checkpoint_sha) && sha(row.opening_sha);
   }
-  async transition(path, body, peer, dispatchPermit) {
+  async transition(path, body, peer, dispatchPermit, verifyRelease = null) {
     only(peer, ...peerRoles);
     const c = this.c,
       observe = path === '/v1/claim/observe';
@@ -2597,6 +2600,8 @@ export class Authority {
         ...(recover ? ['recovery'] : []),
       );
     else fields(body, 'request_id', 'completion');
+    need(verifyRelease === null || (action === 'release' && typeof verifyRelease === 'function'),
+      'invalid_release_verifier');
     const hash = await digest({ kind, request: typed });
     if (observe) {
       const prev = this.row(
@@ -2635,6 +2640,7 @@ export class Authority {
     const fact = handoffFact || completionFact,
       factId = fact && (await digest(fact));
     return this.receipt(peer, body.request_id, path, body, () => {
+      if (verifyRelease !== null) verifyRelease();
       const t = this.clock(),
         ctl = this.control(),
         result = { request_kind: kind, request_id: body.request_id, request_sha256: hash };
@@ -2794,7 +2800,7 @@ export class Authority {
       need(previous.project === scopeSource(c, lease.fence.scope, lease.fence.source).project &&
         previous.attempt_id === body.attempt_id && row.attempt === body.attempt_id &&
         equal(lease, previous.lease), 'renewal_receipt_not_current');
-    } : null);
+    } : verifyRelease);
   }
   recordDestination(op, result) {
     return this.store.transactionSync(() => {

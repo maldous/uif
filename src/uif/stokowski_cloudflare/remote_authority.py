@@ -49,6 +49,7 @@ class HistoricalClaimRequired(Hold):
 _ABSENT = {'/v1/source/receipt': 'original_source_write_absent', '/v1/claim/read': 'claim_absent', '/v1/claim/observe': 'original_claim_not_found',
            '/v1/reclaim/observe': 'original_reclaim_absent', '/v1/linear/receipt': 'original_absent', '/v1/completion/read': 'original_completion_absent',
            '/v1/transition/original': 'original_transition_absent',
+           '/v1/ordinary/delivery/stopped-author/release-original': 'original_transition_absent',
            '/v1/completion/historical/read': 'original_historical_completion_absent'}
 
 
@@ -298,7 +299,8 @@ class AccessTransport:
 
     def _request(self, path, data=None, *, timeout=4, allow_absent=False, provider=False):
         if (type(self) is UnixAuthorityTransport and data is not None
-                and path not in _ADVISORY_READ_PATHS and not path.endswith('/read')):
+                and path not in _ADVISORY_READ_PATHS and not path.endswith('/read')
+                and path != '/v1/ordinary/delivery/stopped-author/release-original'):
             from ..stokowski_foo_effect_feed import observe_attempt
             with observe_attempt():
                 return self._perform_request(path, data, timeout=timeout, allow_absent=allow_absent, provider=provider)
@@ -311,7 +313,9 @@ class AccessTransport:
                     '/v1/completion/author-only/register', '/v1/completion/author-only/attest',
                     '/v1/ordinary/delivery/initial-original',
                     '/v1/ordinary/delivery/stopped-author/read',
-                    '/v1/ordinary/delivery/stopped-author/attest'))
+                    '/v1/ordinary/delivery/stopped-author/attest',
+                    '/v1/ordinary/delivery/stopped-author/release',
+                    '/v1/ordinary/delivery/stopped-author/release-original'))
                 or re.fullmatch(r'/v1/[a-z/]+', path),
                 'authority_route')
         headers = self._auth_headers()

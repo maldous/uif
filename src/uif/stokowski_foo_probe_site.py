@@ -1,5 +1,5 @@
 """Enrolled read-only Native status and independent probe service composition."""
-from dataclasses import asdict
+from dataclasses import asdict, replace
 import os
 from pathlib import Path
 import socket
@@ -96,7 +96,30 @@ def native_listener(endpoint, unit):
     return observe
 
 
-def bind_probe_site(profile_path, profile_sha256, enrollment_path):
+def _held_destination(binding, ordinary):
+    """Only the isolated reader uses the commissioned startup selection.
+
+    The delivery marker belongs to a completed publication and can be absent
+    before the first one. Never redirect the ordinary publication observer.
+    """
+    selected = binding.destination
+    if binding.row['schema'] not in ('uif.foo-isolated-readers/2', 'uif.foo-isolated-readers/3'):
+        return selected == ordinary
+    require(selected.selection_path != ordinary.selection_path
+            and selected == replace(ordinary, selection_path=selected.selection_path),
+            'foo_held_probe_destination')
+    record = protected_record(selected.selection_path)
+    require(digest(record) == binding.row['selection_sha256']
+            and record.get('schema') == 'uif.stokowski-commissioned-normal/1'
+            and record.get('mode') == 'normal' and record.get('unit') == selected.unit
+            and record.get('release_sha256') == binding.row['release_sha256']
+            and record.get('stage') == str(selected.entry_path.parent)
+            and selected.entry_path.name == 'launch.py', 'foo_held_probe_selection')
+    pinned_sha(record.get('launcher_sha256'))
+    return True
+
+
+def bind_probe_site(profile_path, profile_sha256, enrollment_path, *, held_binding=None, successor_writer=None):
     """Bind the protected probe profile to authenticated readers, without a trigger."""
     from .stokowski_foo_effect_feed import read_stream_profile
     from .stokowski_foo_normal_owner_configuration import read_foo_normal_owner_configuration
@@ -177,6 +200,41 @@ def bind_probe_site(profile_path, profile_sha256, enrollment_path):
                 and attest(proof).claim(proof) == proof.claim)
         return observer(destination)
 
+    require((held_binding is None) == (config.writer_barrier is None), 'foo_held_probe_barrier')
+    require(successor_writer is None or held_binding is not None, 'foo_held_probe_successor')
+    held_read = None
+    held_reader_unit = None
+    if held_binding is not None:
+        from .stokowski_foo_held_transport import HeldReadBinding, bind_held_probe_read
+        require(type(held_binding) is HeldReadBinding and _held_destination(held_binding, destination)
+                and held_binding.barrier == config.writer_barrier
+                and held_binding.row['installation_sha256'] == config.installation_sha256
+                and held_binding.matches_delivery(destination.unit, profile['owner_unit'],
+                    trigger['installer_unit'], config.control_unit)
+                and held_binding.uids[0] == active.uid
+                and held_binding.endpoints == (active.path, _path(profile['socket']))
+                and held_binding.accounting == accounting_path
+                and held_binding.row['accounting_sha256'] == registration['accounting_sha256'],
+                'foo_held_probe_roles')
+        held_reader_unit = held_binding.units[2]
+        # v3's delivery installer is only the publication trigger; its held
+        # reader must be the separately enrolled bootstrap owner.  Legacy
+        # enrollments retain their one-installer identity.
+        require((held_binding.row['schema'] == 'uif.foo-isolated-readers/3'
+                 and held_reader_unit != trigger['installer_unit'])
+                or (held_binding.row['schema'] != 'uif.foo-isolated-readers/3'
+                    and held_reader_unit == trigger['installer_unit']),
+                'foo_held_probe_reader')
+        from .stokowski_foo_writer_barrier import selected_owner_release
+        require(selected_owner_release(held_binding, config) == held_binding.row['release_sha256'],
+                'foo_held_selected_release')
+        if successor_writer is not None:
+            from .stokowski_foo_writer_barrier import DeferredSuccessor
+            require(type(successor_writer) is DeferredSuccessor, 'foo_held_probe_successor')
+            successor_writer.check_scope(held_binding, config)
+        held_read = bind_held_probe_read(held_binding)
     return ProbeServiceCallbacks(pin, authority, status, installed, native_listener(active, destination.unit),
         trace, lambda proof, op: attest(proof, op).canonical(proof, op),
-        lambda proof: attest(proof).claim(proof))
+        lambda proof: attest(proof).claim(proof), held_read=held_read,
+        held_reader_unit=held_reader_unit,
+        writer_barrier=successor_writer or (held_binding.barrier if held_binding is not None else None))

@@ -261,3 +261,38 @@ def get_inputs(*, assembly, stop, composition=None, observe_delivery_candidate=N
     else:
         require('review_pool' not in config, 'ordinary_foo_native_site_review_pool')
     return inputs
+
+
+def bind_stopped_author_owner(*, assembly, material, composition, observe_disposition):
+    """Mount the negative-release readback under the selected Native owner.
+
+    The fixed owner supplies the protected disposition reader. No RPC client
+    passes a Completion, and this function does not dispatch a successor.
+    """
+    import os
+
+    from .native_composition import NativeComposition
+    from .ordinary_role_assembly import EnrolledAssembly
+    from ..stokowski_native_stopped_author_release import bind_native_stopped_author_release
+
+    def verify_owner():
+        require(type(assembly) is EnrolledAssembly and type(material) is FooNativeMaterial
+                and type(composition) is NativeComposition and assembly.role == 'native'
+                and os.getuid() == os.geteuid() == assembly.uid == material.native_uid
+                and os.getegid() == assembly.gid
+                and (assembly.release_sha256, assembly.installation_sha256) ==
+                    (material.release_binding_sha256, material.installation_sha256),
+                'foo_stopped_author_native_owner')
+        composition.installation()
+
+    verify_owner()
+    release = bind_native_stopped_author_release(
+        transport=composition.remote.transport, identity=composition.remote.identity,
+        journal_root=material.journal_root, installation_sha256=material.installation_sha256,
+        observe_disposition=observe_disposition)
+
+    def process():
+        verify_owner()
+        return release()
+
+    return process

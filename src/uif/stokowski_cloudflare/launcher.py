@@ -106,9 +106,20 @@ def _guard_native_effect(operation, *, held=None, wait=False):
     return guarded
 
 
+# The authenticated Native owner changes only the manager pause flag before
+# successor admission. Its synchronous, single-use check cannot admit a tick,
+# a toggle, a dispatch, or any other writer under the retirement lock.
+_isolated_resume_check = ContextVar('isolated_resume_check', default=None)
+
+
 def _guard_native_resume(operation, *, toggle=False):
     @wraps(operation)
     def guarded(manager, project, *args, **kwargs):
+        check = _isolated_resume_check.get()
+        if check is not None and not toggle and project == 'UIF' and not args and not kwargs:
+            if check(manager, guarded) is not True:
+                raise Hold('foo_isolation_resume_transition')
+            return operation(manager, project)
         with _native_retirement_admission() as admitted:
             if admitted:
                 return operation(manager, project, *args, **kwargs)

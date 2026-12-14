@@ -116,7 +116,8 @@ def _observe(stage, turn, route, identity, expected_attempt, grant, claim, place
 
 
 def _publish(root, stage, turn, placement, raw):
-    with _protected_directory(root, 0) as fd:
+    from .stokowski_foo_writer_barrier import guard_send
+    with guard_send(), _protected_directory(root, 0) as fd:
         require(_directory_identity(stage.workspace) == placement.workspace_directory,
                 "author_native_prepared_workspace")
         _publish_at(fd, turn.invocation + ".json", raw, 0)

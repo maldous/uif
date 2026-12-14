@@ -343,6 +343,27 @@ to write the dedicated approval directory. The selected pointer is only written
 by the normal source owner; stop the legacy source writers at the coordinated
 switch. A build or paused startup does not prove live automatic refill.
 
+### Handoff and restart matrix
+
+Use this matrix to review an exact release, not as a new production condition.
+For each row exercise the exact original, missing input, wrong owner or
+generation, changed source/evidence, and interrupted or lost reply where
+applicable. Resolve the original before trying a new one. Keep source
+qualification, installed wiring and live lifecycle evidence distinct. The
+[machine-readable inventory](native-handoff-coverage.json) maps each boundary
+to exact and failure tests and records unresolved live dependencies. The
+[executable model](native-handoff-model.md) states what is proved and what
+still requires an installed implementation witness.
+
+| Boundary | Verify on the happy path | Verify on refusal or interruption |
+| --- | --- | --- |
+| Source → plan → intake | Current canonical source, approved scope and genuine workspace-bound grant match before pickup. | Stale source, absent plans and revoked eligibility do not allocate a slot. Source maintenance and ordinary release do not cross their fence. |
+| Assess → Author | Preserve the stage decision and exact issue; the writable Author grant and provider route are independent of an assessment result. | No qualified provider means no send; a lost response remains the same original, not a second send. |
+| Author → Review | Seal the candidate once; independent Review observes that original and matching source. | Stopped before Author, a sent request with unknown outcome, and a retained candidate are separate recovery cases; none can be passed as another. |
+| Failed Author → disposition → Native release | Enrolled Native and independent workspace observations are verified by Control and Authority, then Native reads and releases that exact stopped original. | A matching log or expired lease does not itself grant release. Check the complete runtime composition, not just Control and Authority fixture contracts. |
+| Review → Publish → verified deployment | Independent acceptance, exact merge, owner deployment and probe agree on the same candidate. | Changed revision, absent observer, or a lost reply after an effect remain held for same-original readback. |
+| Publication completion → release → refill | Native records the exact completion and original release before a distinct eligible issue is picked up. | A lost notice cannot repeat the release; a stale waiting plan must be derived after the first publication. Publication-only settlement does not prove Linear Done. |
+
 ### Reproducing the joined qualification
 
 From the UIF checkout on Foo, run the following with the project's Python
