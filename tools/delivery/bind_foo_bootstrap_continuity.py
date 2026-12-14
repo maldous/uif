@@ -20,19 +20,38 @@ from uif.stokowski_foo_isolation_stop_owner import _processes,_safe_policy
 
 def bind_bootstrap_continuity(*, intent, manifest, original, operation_directory, barrier,
                               native_unit, initial, authorities, observe_authorities,
-                              verify_exclusion, read_pre_stop, read_unit=_read_unit):
+                              verify_exclusion, read_pre_stop, read_unit=_read_unit,
+                              initial_sockets=None):
     """Return pre-stop and participant_coverage for the paired holder bridge.
 
     initial contains all eight enrolled services and Native, including the
-    failed feed. Each pre-stop measurement separately authenticates the
-    senders, inboxes, custody and full activity census. During replacement
-    the old processes must disappear before new identities can take over.
+    failed feed. initial_sockets optionally supplies each role's enrolled
+    socket units in exact service-record order. Each pre-stop measurement
+    separately authenticates the senders, inboxes, custody and full activity
+    census. During replacement the old identities must disappear before new
+    service or socket identities can take over.
     """
-    require(set(initial)==set(_ROLES)|{'native'}
-            and all(type(value) is ServiceState for value in initial.values())
+    require(initial_sockets is None or type(initial_sockets) is dict,
+            'foo_continuity_socket_binding')
+    sockets = {role:() for role in _ROLES} if initial_sockets is None else dict(initial_sockets)
+    require(set(initial)==set(_ROLES)|{'native'} and set(sockets)==set(_ROLES)
+            and all(type(value) is ServiceState and value.job in ('','0')
+                    for value in initial.values())
+            and all(value.invocation for value in initial.values())
+            and all(type(values) is tuple and all(type(value) is ServiceState for value in values)
+                    for values in sockets.values())
             and initial['native'].unit==native_unit
             and initial['native'].invocation==intent.predecessor_invocation
-            and len({x.unit for x in initial.values()})==len(initial)
+            and all(value.unit.endswith('.socket') and value.invocation
+                    and value.job in ('','0') and value.active=='active'
+                    and value.sub in ('listening','running') and not value.pid and not value.processes
+                    for values in sockets.values() for value in values)
+            and len({x.unit for x in initial.values()} | {
+                value.unit for values in sockets.values() for value in values})
+                == len(initial)+sum(map(len,sockets.values()))
+            and len({x.invocation for x in initial.values()} | {
+                value.invocation for values in sockets.values() for value in values})
+                == len(initial)+sum(map(len,sockets.values()))
             and set(authorities)=={'candidate','standby'}
             and all(type(x) is ControlProcessIdentity for x in authorities.values())
             and len({x.pid for x in authorities.values()})==2
@@ -41,7 +60,8 @@ def bind_bootstrap_continuity(*, intent, manifest, original, operation_directory
             and original['writer_barrier_sha256']==barrier.pin,'foo_continuity_binding')
     identities = dict(authorities)
     start = dict(initial)
-    samples,seen,forward,parked = {},{},{},set()
+    socket_start = {role:tuple(values) for role,values in sockets.items()}
+    samples,seen,forward,forward_sockets,parked = {},{},{},{},set()
     lock = RLock()
 
     def guard():
@@ -74,7 +94,8 @@ def bind_bootstrap_continuity(*, intent, manifest, original, operation_directory
     def saved_state(value):
         require(type(value) is dict and set(value)=={
                     'unit','invocation','active','sub','pid','group','processes','job','part_of'}
-                and type(value['processes']) is list and type(value['part_of']) is list,
+                and type(value['processes']) is list and type(value['part_of']) is list
+                and value['job'] in ('','0'),
                 'foo_continuity_service_state')
         return ServiceState(**dict(value,processes=tuple(value['processes']),
                                    part_of=tuple(value['part_of'])))
@@ -110,7 +131,7 @@ def bind_bootstrap_continuity(*, intent, manifest, original, operation_directory
                     schema='uif.foo-isolation-native-stopped/1',
                     action_sha256=digest(action),receipt=receipt), 'foo_continuity_stopped')
 
-    def validate_service_stop(value, prior, stop, switch, direction):
+    def validate_service_stop(value, prior, prior_sockets, stop, switch, direction):
         require(type(value) is dict and set(value)=={
                     'schema','operation_sha256','enrollment_sha256','manifest_sha256','direction',
                     'switch_intent_sha256','prior_stop_sha256','states'}
@@ -125,10 +146,12 @@ def bind_bootstrap_continuity(*, intent, manifest, original, operation_directory
         result = {}
         for role in _ROLES:
             rows = value['states'][role]
-            require(type(rows) is list and len(rows)==1, 'foo_continuity_group')
-            saved = saved_state(rows[0])
-            previous = prior[role]
-            require(saved==previous or native_unit in previous.part_of and is_parked(saved,previous),
+            previous = (prior[role],*prior_sockets[role])
+            require(type(rows) is list and len(rows)==len(previous), 'foo_continuity_group')
+            saved = tuple(saved_state(row) for row in rows)
+            require(tuple(value.unit for value in saved)==tuple(value.unit for value in previous)
+                    and all(current==old or native_unit in old.part_of and is_parked(current,old)
+                            for current,old in zip(saved,previous,strict=True)),
                     'foo_continuity_group')
             result[role] = saved
         return result
@@ -140,7 +163,7 @@ def bind_bootstrap_continuity(*, intent, manifest, original, operation_directory
                     stop_sha256=digest(stopped),enrollment_sha256=stopped['enrollment_sha256']),
                 'foo_continuity_group')
 
-    def validate_services_started(value, action):
+    def validate_services_started(value, action, prior_sockets):
         receipt = dict(operation_sha256=intent.operation_sha256,started=True,
                        action_sha256=digest(action))
         require(type(value) is dict and set(value)=={'schema','action_sha256','states','receipt'}
@@ -149,10 +172,18 @@ def bind_bootstrap_continuity(*, intent, manifest, original, operation_directory
                 and type(value['states']) is dict and set(value['states'])==set(_ROLES),
                 'foo_continuity_group')
         result = {}
+        invocations,pids = [],[]
         for role in _ROLES:
             rows = value['states'][role]
-            require(type(rows) is list and len(rows)==1, 'foo_continuity_group')
-            result[role] = saved_state(rows[0])
+            expected = (start[role].unit,*(value.unit for value in prior_sockets[role]))
+            require(type(rows) is list and len(rows)==len(expected), 'foo_continuity_group')
+            saved = tuple(saved_state(row) for row in rows)
+            require(tuple(value.unit for value in saved)==expected, 'foo_continuity_group')
+            result[role] = saved
+            invocations.extend(value.invocation for value in saved)
+            pids.append(saved[0].pid)
+        require(all(invocations) and len(invocations)==len(set(invocations))
+                and all(pids) and len(pids)==len(set(pids)), 'foo_continuity_group')
         return result
 
     def validate_switch(value, stop, stopped, previous, direction):
@@ -209,13 +240,16 @@ def bind_bootstrap_continuity(*, intent, manifest, original, operation_directory
         require(current.unit==previous.unit and current.job in ('','0')
                 and current.part_of==previous.part_of,'foo_continuity_unit')
         native = role=='native'
+        socket = previous.unit.endswith('.socket')
         identity = current.pid,current.invocation
-        key = direction,role
+        key = direction,role,previous.unit
         if identity==(previous.pid,previous.invocation) and current.active==previous.active:
             require(current.sub==previous.sub and current.group==previous.group
                     and key not in seen and key not in parked and not terminal
-                    and (not launched or not previous.pid)
-                    and (previous.pid in current.processes if previous.pid else not current.processes), 'foo_continuity_prior')
+                    and (not launched or (previous.active in ('inactive','failed')
+                                          if socket else not previous.pid))
+                    and (not current.processes if socket or not previous.pid
+                         else previous.pid in current.processes), 'foo_continuity_prior')
             return
         require(stopping and (native or replacing or native_unit in previous.part_of),
                 'foo_continuity_unplanned')
@@ -226,11 +260,19 @@ def bind_bootstrap_continuity(*, intent, manifest, original, operation_directory
                     and (not previous.group or not _processes(previous.group)), 'foo_continuity_parked')
             parked.add(key)
             return
-        require(launched and current.active=='active' and current.sub=='running'
-                and current.pid in current.processes and current.invocation
-                and current.invocation!=previous.invocation
-                and current.group==(previous.group or '/system.slice/'+previous.unit)
-                and seen.setdefault(key,identity)==identity,'foo_continuity_replacement')
+        if socket:
+            require(launched and current.active=='active' and current.sub in ('listening','running')
+                    and not current.pid and not current.processes and current.invocation
+                    and current.invocation!=previous.invocation
+                    and (current.group in ('',previous.group)
+                         or not previous.group and current.group.startswith('/'))
+                    and seen.setdefault(key,identity)==identity,'foo_continuity_replacement')
+        else:
+            require(launched and current.active=='active' and current.sub=='running'
+                    and current.pid in current.processes and current.invocation
+                    and current.invocation!=previous.invocation
+                    and current.group==(previous.group or '/system.slice/'+previous.unit)
+                    and seen.setdefault(key,identity)==identity,'foo_continuity_replacement')
         if terminal:
             if native:
                 saved = terminal['process']
@@ -249,7 +291,9 @@ def bind_bootstrap_continuity(*, intent, manifest, original, operation_directory
             inverse = 'rollback' in samples
             direction = 'rollback' if inverse else 'forward'
             prior = forward if inverse else start
-            require(set(prior)==set(start), 'foo_continuity_history')
+            prior_sockets = forward_sockets if inverse else socket_start
+            require(set(prior)==set(start) and set(prior_sockets)==set(socket_start),
+                    'foo_continuity_history')
             stop = record('native-stop-'+direction)
             stopped = record('native-stopped-'+direction)
             replacing = record('service-group-stop-'+direction)
@@ -270,31 +314,40 @@ def bind_bootstrap_continuity(*, intent, manifest, original, operation_directory
                 validate_switch(switch,stop,stopped,prior['native'],direction)
             if replacing:
                 require(stopped and switch, 'foo_continuity_group')
-                validate_service_stop(replacing,prior,stop,switch,direction)
+                validate_service_stop(replacing,prior,prior_sockets,stop,switch,direction)
             if launched:
                 require(replacing, 'foo_continuity_group')
                 validate_service_start(launched,replacing,direction)
             terminal_states = None
             if services:
                 require(launched, 'foo_continuity_group')
-                terminal_states = validate_services_started(services,launched)
+                terminal_states = validate_services_started(services,launched,prior_sockets)
             if boot:
                 require(services and switch, 'foo_continuity_start')
                 validate_start_action(boot,switch,stop,stopped,prior['native'],direction)
             if ready:
                 require(boot, 'foo_continuity_start')
                 validate_started(ready,boot,switch)
-            observed = {}
+            observed,observed_sockets = {},{}
             for role,previous in prior.items():
                 current = read_unit(previous.unit)
                 check_role(role,previous,current,bool(stop),bool(replacing),
                            bool(boot if role=='native' else launched),
-                           ready if role=='native' else terminal_states and terminal_states[role],direction)
+                           ready if role=='native' else terminal_states and terminal_states[role][0],direction)
                 if role=='native' and stopped and not boot:
                     require(not current.pid and current.active=='inactive','foo_continuity_native')
                 observed[role] = current
+                if role != 'native':
+                    values = []
+                    for index,old in enumerate(prior_sockets[role],1):
+                        socket = read_unit(old.unit)
+                        check_role(role,old,socket,bool(stop),bool(replacing),bool(launched),
+                                   terminal_states and terminal_states[role][index],direction)
+                        values.append(socket)
+                    observed_sockets[role] = tuple(values)
             if ready and not inverse and not forward:
                 forward.update(observed)
+                forward_sockets.update(observed_sockets)
             guard()
             return True
     return sample,covered

@@ -28,6 +28,11 @@ class ContinuityTests(TestCase):
             self.live[r] = ServiceState(unit,'a'*32 if r=='native' else str(i)*32,
                 'active','running',i,'/system.slice/'+unit,(i,),'',('native.service',) if r=='feed' else ())
         self.live['feed'] = replace(self.live['feed'],active='failed',sub='failed',pid=0,group='',processes=())
+        self.sockets = {role:() for role in _ROLES}
+        self.sockets['custody'] = (ServiceState('custody.socket','b'*32,'active','running',0,
+            '/system.slice/custody.socket',(),'',()),)
+        self.sockets['publisher'] = (ServiceState('publisher.socket','c'*32,'active','running',0,
+            '/system.slice/publisher.socket',(),'',()),)
         self.authorities = {'candidate':M.ControlProcessIdentity(42,'c'*32),
                             'standby':M.ControlProcessIdentity(43,'d'*32)}
         self.enterContext(patch.object(M.os.path,'lexists',side_effect=lambda path:path.stem in self.records))
@@ -36,9 +41,20 @@ class ContinuityTests(TestCase):
         self.owned = True
         self.sample,self.cover = M.bind_bootstrap_continuity(intent=self.intent,manifest=self.manifest,
             original=self.original,operation_directory=Path('/secured/op'),barrier=self.barrier,
-            native_unit='native.service',initial=self.live,authorities=self.authorities,
+            native_unit='native.service',initial=self.live,initial_sockets=self.sockets,
+            authorities=self.authorities,
             observe_authorities=lambda:self.authorities,verify_exclusion=lambda:self.owned,
-            read_pre_stop=lambda direction:self.value,read_unit=lambda unit:self.live[unit.split('.')[0]])
+            read_pre_stop=lambda direction:self.value,read_unit=self.read_unit)
+
+    def read_unit(self,unit):
+        for value in self.live.values():
+            if value.unit == unit:
+                return value
+        for values in self.sockets.values():
+            for value in values:
+                if value.unit == unit:
+                    return value
+        raise KeyError(unit)
 
     def entry(self,phase='apply'):
         return dict(schema='uif.foo-isolation-intent/1',direction=phase,manifest_sha256=self.manifest,
@@ -72,6 +88,17 @@ class ContinuityTests(TestCase):
         with self.assertRaises(Hold):
             self.verify()
 
+    def test_active_socket_job_refuses_at_binding(self):
+        sockets = dict(self.sockets)
+        sockets['custody'] = (replace(sockets['custody'][0],job='91'),)
+        with self.assertRaisesRegex(Hold,'binding'):
+            M.bind_bootstrap_continuity(intent=self.intent,manifest=self.manifest,
+                original=self.original,operation_directory=Path('/secured/op'),barrier=self.barrier,
+                native_unit='native.service',initial=self.live,initial_sockets=sockets,
+                authorities=self.authorities,observe_authorities=lambda:self.authorities,
+                verify_exclusion=lambda:True,read_pre_stop=lambda direction:self.value,
+                read_unit=self.read_unit)
+
     def park(self,r):
         self.live[r] = replace(self.live[r],active='inactive',sub='dead',pid=0,group='',processes=(),invocation='')
 
@@ -79,14 +106,24 @@ class ContinuityTests(TestCase):
         self.live[r] = replace(self.live[r],active='active',sub='running',pid=i,processes=(i,),
                                 invocation=f'{i:032x}',group='/system.slice/'+r+'.service')
 
-    def state(self,r):
-        value = asdict(self.live[r])
+    def park_sockets(self,r):
+        self.sockets[r] = tuple(replace(value,active='inactive',sub='dead',invocation='',group='')
+                                for value in self.sockets[r])
+
+    def launch_sockets(self,r,i):
+        self.sockets[r] = tuple(replace(value,active='active',sub='running',
+            invocation=f'{i+index:032x}',group='/system.slice/'+value.unit)
+            for index,value in enumerate(self.sockets[r]))
+
+    def state(self,value):
+        value = asdict(value)
         value['processes'] = list(value['processes'])
         value['part_of'] = list(value['part_of'])
         return value
 
     def service_states(self):
-        return {r:[self.state(r)] for r in _ROLES}
+        return {r:[self.state(self.live[r]),*(self.state(value) for value in self.sockets[r])]
+                for r in _ROLES}
 
     def stop(self,direction='forward',phase='apply'):
         self.sample(direction)
@@ -129,11 +166,13 @@ class ContinuityTests(TestCase):
             prior_stop_sha256=action['entry_sha256'],states=self.service_states())
         for r in _ROLES:
             self.park(r)
+            self.park_sockets(r)
         self.verify(phase)
         start = self.records['service-group-start-'+direction] = dict(
             schema='uif.foo-isolation-service-start/1',**context,stop_sha256=digest(stop),
             enrollment_sha256=stop['enrollment_sha256'])
         for i,r in enumerate(_ROLES,1):
+            self.launch_sockets(r,pid+500+i*10)
             self.launch(r,pid+i)
         self.verify(phase)
         self.records['service-group-started-'+direction] = dict(
@@ -213,4 +252,37 @@ class ContinuityTests(TestCase):
         self.switch('forward','apply',100)
         self.records['native-started-forward']['receipt']['selection_sha256'] = '9'*64
         with self.assertRaisesRegex(Hold,'start'):
+            self.verify()
+
+    def test_socket_job_and_invocation_drift_refuse(self):
+        self.switch('forward','apply',100)
+        current = self.sockets['custody'][0]
+        self.sockets['custody'] = (replace(current,job='77'),)
+        with self.assertRaisesRegex(Hold,'unit'):
+            self.verify()
+        self.sockets['custody'] = (replace(current,invocation='d'*32),)
+        with self.assertRaisesRegex(Hold,'replacement'):
+            self.verify()
+
+    def test_inverse_socket_job_refuses(self):
+        self.switch('forward','apply',100)
+        self.value = replace(self.value,accounting_epoch='f'*64,accounting_baseline='c'*64,
+            accounting_gap_sha256=None,release_sha256='3'*64,
+            predecessor_invocation=self.live['native'].invocation)
+        self.switch('rollback','rollback',200)
+        current = self.sockets['publisher'][0]
+        self.sockets['publisher'] = (replace(current,job='88'),)
+        with self.assertRaisesRegex(Hold,'unit'):
+            self.verify('rollback')
+
+    def test_socket_enrollment_order_and_terminal_schema_refuse(self):
+        self.switch('forward','apply',100)
+        terminal = self.records['service-group-started-forward']
+        custody,publisher = terminal['states']['custody'],terminal['states']['publisher']
+        custody[1],publisher[1] = publisher[1],custody[1]
+        with self.assertRaisesRegex(Hold,'group'):
+            self.verify()
+        custody[1],publisher[1] = publisher[1],custody[1]
+        terminal['schema'] = 'uif.foo-isolation-service-started/0'
+        with self.assertRaisesRegex(Hold,'group'):
             self.verify()
