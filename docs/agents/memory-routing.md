@@ -1,6 +1,7 @@
 # Memory and evidence routing
 
-Policy 2.0.0 uses existing canonical stores. The namespaces in
+The [operating policy](uif-worker-policy.md) uses existing canonical stores.
+The namespaces in
 [environment-profiles.json](environment-profiles.json) are routing labels for
 approved environment memory, not new databases, queues or proof that any memory
 service is installed. If no approved memory surface exists, keep references in

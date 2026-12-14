@@ -3,12 +3,14 @@ import argparse
 import hashlib
 import json
 from pathlib import Path
+import posixpath
 import re
 import subprocess
 
 UIF = Path(__file__).resolve().parents[3]
 CONFIG = 'docs/agents/catalog.json'
 MAP = 'docs/agents/index.md'
+POLICY = 'docs/agents/uif-worker-policy.json'
 
 
 def git(root, *args):
@@ -49,6 +51,29 @@ def collect(root):
             and repo in roles[role]['repository_binding'], 'repository mismatch')
     require(cfg['schema'] == 1 and cfg['policy'] == manifest['version'], 'version mismatch')
     paths = set(git(root, 'ls-files', '-z').strip('\0').split('\0'))
+    if POLICY in paths:
+        require((root / POLICY).resolve() == root / POLICY, 'indirect policy reference')
+        reference = load(root / POLICY)
+        if role == 'uif':
+            source = root / manifest['policy_path']
+            require(reference == manifest and manifest['policy_path'] in paths and
+                    source.resolve() == source and hashlib.sha256(source.read_bytes()).hexdigest()
+                    == manifest['sha256'], 'checkout policy drift')
+        else:
+            require(reference.get('schema') == 'uif-worker-policy-reference-v1' and
+                    reference.get('required_policy_version') == cfg['policy'] and
+                    reference.get('repository') == repo and
+                    reference.get('environment_profile') == role and
+                    reference.get('policy_id') == manifest['policy_id'], 'project policy drift')
+            path = manifest['policy_path']
+            if path in cfg['guides'].values():
+                source = root / path
+                require(path in paths and source.resolve() == source, 'indirect policy guide')
+                versions = re.findall(r'UIF operating policy\s+(?:\*\*|`)?(\d+\.\d+\.\d+)\b',
+                                      source.read_text(), re.I)
+                require(set(versions) == {cfg['policy']}, 'project policy guide drift')
+    elif manifest['policy_path'] in cfg['guides'].values():
+        raise ValueError('missing tracked policy manifest')
     rows = []
     seen = set()
 
@@ -89,12 +114,19 @@ def collect(root):
             if match[1] not in selected:
                 continue
             body = (root / path).read_text()
-            match_status = re.search(
+            header = re.split(r'^##\s', body, maxsplit=1, flags=re.M)[0]
+            statuses = re.findall(
                 r'^(?:- )?(?:Status:|Proposed for )[^\n]*(?:\n(?![-#]|\s*$)[^\n]+)*',
-                body, re.I | re.M)
-            line = ' '.join(match_status[0].split()) if match_status else 'Status unresolved'
+                header, re.I | re.M)
+            require(not re.search(r'^(?:- )?(?:superseded|replaced) by:\s*\S', header, re.I | re.M)
+                    and len(statuses) == 1 and
+                    len(re.findall(r'^(?:- )?Status:', body, re.I | re.M)) == 1,
+                    'missing or ambiguous decision status ' + path)
+            line = ' '.join(statuses[0].split())
             require(re.match(r'^(?:- )?Status: (accepted|adopted|current|active)\b', line, re.I)
-                    and not re.search(r'\b(superseded|proposed|candidate|withdrawn|deprecated|rejected)\b', line, re.I),
+                    and not re.search(r'\b(superseded|proposed|candidate|withdrawn|deprecated|rejected|'
+                                      r'retired|obsolete|revoked|rescinded|draft|pending|archived)\b',
+                                      line, re.I),
                     'decision needs current status ' + path)
             add('adr-' + match[1], path, 'decision', line.removeprefix('- '))
     require(not set(selected) - found, 'missing current decision')
@@ -102,7 +134,17 @@ def collect(root):
     return cfg, rows
 
 
-def render(cfg, rows):
+def render(cfg, rows, prefix='../../'):
+    def status_link(match):
+        target = match[1]
+        if re.match(r'^[a-zA-Z][\w+.-]*:', target):
+            return match[0]
+        path, sep, fragment = target.partition('#')
+        path = posixpath.normpath(posixpath.join(posixpath.dirname(row['path']), path)
+                                  if path else row['path'])
+        require(not path.startswith(('/', '../')) and path != '..', 'invalid status link')
+        return '](' + prefix + path + sep + fragment + ')'
+
     lines = ['# Instruction and decision index', '',
              f"Scope **{cfg['repository']}** · {cfg['role']} · UIF {cfg['policy']} when selected.",
              '', cfg['boundary'], '',
@@ -114,7 +156,8 @@ def render(cfg, rows):
         if row['kind'] == 'decision' and '## Current decisions' not in lines:
             lines.extend(['', '## Current decisions', ''])
         title = row['title'].replace('[', '(').replace(']', ')')
-        lines.append(f"- [{title}](../../{row['path']}) — {row['status']}")
+        status = re.sub(r'\]\(([^)]+)\)', status_link, row['status'])
+        lines.append(f"- [{title}]({prefix}{row['path']}) — {status}")
     return '\n'.join(lines) + '\n'
 
 
@@ -137,7 +180,10 @@ def main():
     require(not git(root, 'status', '--porcelain', '--untracked-files=normal'),
             'commit or reconcile changes before export')
     revision = git(root, 'rev-parse', 'HEAD')
-    for path in [CONFIG, MAP] + [r['path'] for r in rows]:
+    bound = [CONFIG, MAP] + [r['path'] for r in rows]
+    if (root / POLICY).exists():
+        bound.append(POLICY)
+    for path in bound:
         require(git(root, 'rev-parse', revision + ':' + path) ==
                 git(root, 'hash-object', '--', path), 'unbound source ' + path)
     manifest, _ = policy()
@@ -150,7 +196,7 @@ def main():
         print('Use the selected environment bundle. Verify policy SHA-256', manifest['sha256'])
         print('Preserve original operations, uncertain outcomes, project holds and control state.')
         print('If a required source is unavailable, report the gap before dependent work.')
-        print(content.replace('](../../', f"](https://github.com/{cfg['repository']}/blob/{revision}/"))
+        print(render(cfg, rows, f"https://github.com/{cfg['repository']}/blob/{revision}/"))
 
 
 if __name__ == '__main__':

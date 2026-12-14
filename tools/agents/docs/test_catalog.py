@@ -73,3 +73,60 @@ class CatalogTest(unittest.TestCase):
         self.assertNotEqual(self.run_cli('export').returncode, 0)
         self.put('README.md', '# New overview')
         self.assertNotEqual(self.run_cli('check').returncode, 0)
+
+    def test_project_policy_must_match_overlay(self):
+        reference = dict(schema='uif-worker-policy-reference-v1',
+                         required_policy_version='2.0.1', policy_id='uif-worker-policy',
+                         environment_profile='offmenu', repository='maldous/offmenu')
+        self.put(catalog.POLICY, json.dumps(reference))
+        catalog.collect(self.root)
+        for change in (dict(required_policy_version='2.0.0'), dict(repository='maldous/uif'),
+                       dict(environment_profile='cix'), dict(policy_id='other')):
+            self.put(catalog.POLICY, json.dumps({**reference, **change}))
+            with self.assertRaisesRegex(ValueError, 'project policy drift'):
+                catalog.collect(self.root)
+
+    def test_status_must_be_unambiguous_and_current(self):
+        self.put(catalog.CONFIG, json.dumps(dict(self.cfg, current_decisions=['0014'])))
+        for body in ('## Example\nStatus: accepted',
+                     'Status: accepted\n\nStatus: withdrawn',
+                     '- Status: accepted\n- Superseded by: ADR 0015',
+                     'Status: active but retired', 'Status: accepted, now revoked'):
+            self.put('docs/adr/0014-policy.md', '# Policy\n\n' + body)
+            with self.subTest(body=body), self.assertRaises(ValueError):
+                catalog.collect(self.root)
+
+    def test_brief_binds_decision_links_to_source_revision(self):
+        self.put(catalog.CONFIG, json.dumps(dict(self.cfg, current_decisions=['0014'])))
+        self.put('docs/qualification.md', '# Qualification')
+        self.put('docs/adr/0014-policy.md',
+                 '# Policy\nStatus: accepted. See [scope](../qualification.md), '
+                 '[limits](#limits) and [source](https://example.org/).\n\n## Limits')
+        self.assertEqual(self.run_cli('write').returncode, 0)
+        self.assertIn('](../../docs/qualification.md)', (self.root / catalog.MAP).read_text())
+        catalog.git(self.root, 'add', catalog.MAP)
+        catalog.git(self.root, '-c', 'user.name=Test', '-c', 'user.email=test@example.invalid',
+                    'commit', '-qm', 'fixture')
+        revision = catalog.git(self.root, 'rev-parse', 'HEAD')
+        brief = self.run_cli('brief')
+        self.assertEqual(brief.returncode, 0, brief.stderr)
+        base = 'https://github.com/maldous/offmenu/blob/' + revision
+        self.assertIn('[scope](' + base + '/docs/qualification.md)', brief.stdout)
+        self.assertIn('[limits](' + base + '/docs/adr/0014-policy.md#limits)', brief.stdout)
+        self.assertIn('[source](https://example.org/)', brief.stdout)
+        self.assertNotIn('](../', brief.stdout)
+
+    def test_policy_guide_tracks_project_reference(self):
+        guide = 'docs/agents/uif-worker-policy.md'
+        self.put(catalog.CONFIG, json.dumps(dict(self.cfg, guides={'policy': guide})))
+        self.put(guide, 'UIF operating policy **2.0.0**')
+        with self.assertRaisesRegex(ValueError, 'missing tracked policy manifest'):
+            catalog.collect(self.root)
+        self.put(catalog.POLICY, json.dumps(dict(
+            schema='uif-worker-policy-reference-v1', required_policy_version='2.0.1',
+            policy_id='uif-worker-policy', environment_profile='offmenu',
+            repository='maldous/offmenu')))
+        with self.assertRaisesRegex(ValueError, 'project policy guide drift'):
+            catalog.collect(self.root)
+        self.put(guide, 'UIF operating policy **2.0.1**')
+        catalog.collect(self.root)

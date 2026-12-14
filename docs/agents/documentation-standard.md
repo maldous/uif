@@ -39,8 +39,16 @@ and a guides object mapping stable lowercase IDs to tracked Markdown paths.
 Review changes to scope with the owner. Stable record IDs use repository/ID.
 New decisions use docs/adr/NNNN-slug.md and the [MADR template](decision-template.md).
 Use current_decisions only for explicit four-digit IDs with an accepted,
-adopted, active or current status. Omission selects no decisions. Preserve IDs. Record partial replacements explicitly. A review candidate cannot
-change a hold. Implementation and runtime receipts need separate evidence.
+adopted, active or current status. Omission selects no decisions. Preserve IDs. Put exactly
+one status in the header before any section. Remove a superseded decision
+from the active selection and record which clauses its replacement governs.
+A review candidate cannot change a hold. Implementation and runtime receipts need separate evidence.
+
+When the project carries a policy reference, match its repository, role and
+required version to the overlay. In an indexed reference guide, identify the
+version as `UIF operating policy X.Y.Z`. Link other guides to that reference
+so they cannot drift independently. Use source-relative Markdown links in ADR
+status lines. The brief resolves them at the selected commit.
 
 Run these commands from a reviewed UIF checkout with the target directory in
 PROJECT. Stage new source guides before generation. Review generated changes.
