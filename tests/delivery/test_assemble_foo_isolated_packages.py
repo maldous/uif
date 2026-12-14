@@ -32,7 +32,10 @@ class AssembleIsolatedPackagesTests(TestCase):
             b'    _restore_retained_startup = bind_retained_startup("/opt/prior", "' + b'a' * 64 + b'")\n'
             b'    _restore_retained_startup(owner)\n'
             b'if __name__ == "__main__":\n'
-            b'    for _Name, _Pin in (("native_composition", "' + prior[M.COMPOSITION][1].encode() + b'"),):\n'
+            b'    if _GuardedHash.sha256(_GuardedPath(_GuardedAdmission.__file__).read_bytes()).hexdigest() != "'
+            + prior[M.ADMISSION][1].encode() + b'": raise SystemExit(78)\n'
+            b'    for _Name, _Pin in (("native_composition", "' + prior[M.COMPOSITION][1].encode()
+            + b'"), ("launcher", "' + prior[M.ADMISSION][1].encode() + b'")):\n'
             b'        pass\n'
             b'    _StartupSys.path.insert(0, str(_Site))\n'
         )
@@ -141,6 +144,15 @@ class AssembleIsolatedPackagesTests(TestCase):
                              {M.WRITABLE: (b'pass', '0'*64)})):
             with self.subTest(name=name), self.assertRaises(ValueError):
                 M.assemble(**(self.options | {name: value}))
+
+    def test_both_admission_guards_must_match_the_supplied_inverse(self):
+        raw, _ = self.options['forward']
+        prior = self.options['inverse_bootstrap'][M.ADMISSION][1].encode()
+        self.assertEqual(raw.count(prior), 2)
+        for bad in (raw.replace(prior, b'a'*64, 1), raw.replace(b'"launcher"', b'"another"'),
+                    raw + b'other = "' + prior + b'"\n'):
+            with self.assertRaises(ValueError):
+                M.assemble(**(self.options | {'forward': pinned(bad)}))
 
     def test_rejects_unpinned_closure_and_invalid_operation_identity(self):
         with self.assertRaises(ValueError):

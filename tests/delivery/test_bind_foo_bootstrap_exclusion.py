@@ -8,6 +8,7 @@ from unittest import TestCase
 from unittest.mock import patch
 
 from uif.handoff_store import Hold, digest
+from uif.stokowski_foo_writer_barrier import ImmutableSealEvidence
 from tools.delivery import bind_foo_bootstrap_exclusion as M
 
 
@@ -25,7 +26,9 @@ class BootstrapExclusionTests(TestCase):
         self.value = M.IsolationStopEvidence('8'*64,'5'*64,'a'*32,42,('UIF',),None,None,'b'*64,'c'*64,0,0,'2'*64)
         self.records = {self.op/'intent.json':self.original}
         self.covered = True
-        self.seal = self.enterContext(patch.object(M.WriterBarrier,'sealed',return_value=False))
+        self.enterContext(patch.object(M.WriterBarrier,'sealed',side_effect=AssertionError('lock reentry')))
+        self.seal = self.enterContext(patch.object(M.WriterBarrier,'read_immutable_seal_evidence',
+            return_value=ImmutableSealEvidence(self.barrier.pin,op,self.manifest,'8'*64)))
         def read(path):
             if path not in self.records:
                 raise FileNotFoundError(path)
@@ -52,12 +55,16 @@ class BootstrapExclusionTests(TestCase):
                 predecessor_invocation='d'*32)
             with self.q(self.intent,direction,value) as check:
                 self.assertTrue(check())
-                self.seal.return_value = True
                 self.records[self.op/('held-'+phase+'.json')] = self.entry
                 self.assertTrue(check())
             self.assertTrue(self.v(self.intent,self.manifest,digest(self.entry)))
             with self.assertRaisesRegex(Hold,'replay'), self.q(self.intent,direction,value):
                 self.fail('repeated entry')
+
+    def test_wrong_seal_under_successor_lock_is_never_accepted(self):
+        with self.assertRaisesRegex(Hold,'changed'),self.q(self.intent,'forward',self.value):
+            self.records[self.op/'held-apply.json'] = self.entry
+            self.seal.return_value = replace(self.seal.return_value,manifest_sha256='d'*64)
 
     def test_missing_holder_coverage_or_restarted_holder_refuses(self):
         with patch.object(M,'_write_flock',return_value=False),self.assertRaisesRegex(Hold,'holder'), \

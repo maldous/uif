@@ -28,7 +28,7 @@ class ControlTests(TestCase):
             isolated_direction='forward',release_sha256='3'*64,selection_sha256=digest(selected),
             accounting_path='/account',accounting_sha256='7'*64,continuation_sha256='8'*64,
             deployment_sha256='9'*64,native_uid=1000,probe_unit='probe.service',destination={})
-        self.binding = SimpleNamespace(row=b,pin=digest(b),units=('native.service','probe.service','install.service'),
+        self.binding = SimpleNamespace(barrier=SimpleNamespace(directory=self.base,successor_leaf='admitted'),row=b,pin=digest(b),units=('native.service','probe.service','install.service'),
             uids=(1000,0,0), endpoints=(Path('/run/held/native.sock'),Path('/run/held/probe.sock')),
             destination=SimpleNamespace(selection_path=Path('/selection')))
         self.row = dict(schema='uif.foo-isolated-successor-control/1',installation_sha256='1'*64,
@@ -82,6 +82,20 @@ class ControlTests(TestCase):
         (self.roots['native']/'unknown').write_bytes(b'unmatched')
         with self.assertRaisesRegex(Hold,'unclassified'):
             owner.read_successor()
+
+    def test_admitted_read_uses_authenticated_native_ingress_instead_of_loop(self):
+        owner = self.bind()
+        (self.base/'admitted').touch()
+        self.records[self.base/'intent.json'] = dict(manifest='9'*64,successor_control_sha256=self.pin)
+        self.paused = self.projects
+        with patch.object(control, 'bind_isolation_resume_client') as bind:
+            read = bind.return_value.read_paused_projects
+            read.return_value = self.projects[:-1]
+            self.assertEqual(owner.read_successor().paused_projects,self.projects[:-1])
+            self.assertEqual(read.call_count,2)
+            read.side_effect = TimeoutError
+            with self.assertRaises(TimeoutError):
+                owner.read_successor()
 
     def test_rebinding_the_inventory_is_not_an_authenticated_addition(self):
         owner = self.bind()

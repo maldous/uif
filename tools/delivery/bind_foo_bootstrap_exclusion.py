@@ -216,7 +216,11 @@ def bind_foo_bootstrap_exclusion(*, intent, manifest_sha256, original_sha256,
         validate_isolation_entry(entry,intent=intent,manifest=manifest,original=prior,barrier=barrier,phase=phase)
         for _ in range(2):
             covered(entry)
-            require(barrier.sealed(intent,manifest) and original() == prior and protected_record(path) == entry,
+            # activate_successor already owns the exclusive writer lock. Read
+            # the exact immutable seal without recursively taking a shared lock.
+            seal = barrier.read_immutable_seal_evidence(intent,manifest)
+            require(seal.barrier_sha256 == barrier.pin and seal.operation_sha256 == intent.operation_sha256
+                    and seal.manifest_sha256 == manifest and original() == prior and protected_record(path) == entry,
                     'foo_bootstrap_exclusion_changed')
         holder()
         return True

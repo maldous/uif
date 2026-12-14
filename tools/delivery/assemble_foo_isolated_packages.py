@@ -20,7 +20,8 @@ ROOT = Path(__file__).resolve().parents[2]
 # their independent protected enrollment and control over effect execution.
 COMPOSITION = 'uif/stokowski_cloudflare/native_composition.py'
 WRITABLE = 'uif/stokowski_writable_author_runtime.py'
-BOOTSTRAP = (COMPOSITION, WRITABLE)
+ADMISSION = 'uif/stokowski_cloudflare/launcher.py'
+BOOTSTRAP = (COMPOSITION, WRITABLE, ADMISSION)
 OWNER_MEMBERS = (
     'src/uif/stokowski_foo_isolation_file_switch.py',
     'src/uif/stokowski_foo_isolation_service_owner.py',
@@ -166,27 +167,40 @@ def _pair(direction, profile_raw, profile_ref, checkpoint_raw, checkpoint_ref, c
 
 
 def _bootstrap(launcher, preimage, selected):
-    """Bind the two cooperating writable entry modules before any site imports."""
+    """Bind the cooperating admission and writable entry modules before any site imports."""
     for name in BOOTSTRAP:
         pair = selected[name]
         if (type(pair) is not tuple or len(pair) != 2 or _pin(pair[0]) != pair[1]
                 or not 0 < len(pair[0]) <= 4 * 1024 * 1024):
             raise ValueError('Unverified bootstrap module')
         compile(pair[0], name, 'exec', dont_inherit=True)
-    loops = [n for n in ast.walk(ast.parse(launcher)) if isinstance(n, ast.For)
+    nodes = tuple(ast.walk(ast.parse(launcher)))
+    loops = [n for n in nodes if isinstance(n, ast.For)
              and ast.unparse(n.target) == '(_Name, _Pin)' and isinstance(n.iter, ast.Tuple)]
-    entries = [item for loop in loops for item in loop.iter.elts
-               if isinstance(item, ast.Tuple) and len(item.elts) == 2
-               and isinstance(item.elts[0], ast.Constant) and item.elts[0].value == 'native_composition']
-    if (len(entries) != 1 or not isinstance(entries[0].elts[1], ast.Constant)
-            or entries[0].elts[1].value != preimage[COMPOSITION][1]):
-        raise ValueError('Native composition predecessor differs')
-    pin = entries[0].elts[1]
-    if pin.lineno != pin.end_lineno:
-        raise ValueError('Invalid native composition pin')
+    replacements = []
+    for label, name in (('native_composition', COMPOSITION), ('launcher', ADMISSION)):
+        entries = [item.elts[1] for loop in loops for item in loop.iter.elts
+                   if isinstance(item, ast.Tuple) and len(item.elts) == 2
+                   and isinstance(item.elts[0], ast.Constant) and item.elts[0].value == label]
+        if (len(entries) != 1 or not isinstance(entries[0], ast.Constant)
+                or entries[0].value != preimage[name][1]):
+            raise ValueError('Native module predecessor differs: ' + label)
+        replacements.append((entries[0], name))
+    admission = [node.comparators[0] for node in nodes if isinstance(node, ast.Compare)
+                 and len(node.ops) == 1 and isinstance(node.ops[0], ast.NotEq)
+                 and ast.unparse(node.left) ==
+                 '_GuardedHash.sha256(_GuardedPath(_GuardedAdmission.__file__).read_bytes()).hexdigest()']
+    if (len(admission) != 1 or not isinstance(admission[0], ast.Constant)
+            or admission[0].value != preimage[ADMISSION][1]
+            or sum(isinstance(n, ast.Constant) and n.value == preimage[ADMISSION][1] for n in nodes) != 2):
+        raise ValueError('Native admission predecessor differs')
+    replacements.append((admission[0], ADMISSION))
     lines = launcher.splitlines(keepends=True)
-    line = lines[pin.lineno - 1]
-    lines[pin.lineno - 1] = line[:pin.col_offset] + repr(selected[COMPOSITION][1]).encode() + line[pin.end_col_offset:]
+    for pin, name in sorted(replacements, key=lambda pair: (pair[0].lineno, pair[0].col_offset), reverse=True):
+        if pin.lineno != pin.end_lineno:
+            raise ValueError('Invalid native bootstrap pin')
+        line = lines[pin.lineno - 1]
+        lines[pin.lineno - 1] = line[:pin.col_offset] + repr(selected[name][1]).encode() + line[pin.end_col_offset:]
     anchor = b'    _StartupSys.path.insert(0, str(_Site))\n'
     if lines.count(anchor) != 1:
         raise ValueError('Ambiguous bootstrap boundary')

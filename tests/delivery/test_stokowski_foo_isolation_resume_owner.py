@@ -39,7 +39,7 @@ class NativeResumeOwnerTests(IsolatedAsyncioTestCase):
         test = self
         class Manager:
             orchestrators = dict.fromkeys(test.projects)
-            pool = type('Pool',(),{'is_paused':lambda _,name:name in test.paused})()
+            pool = type('Pool',(),{'paused':test.paused,'is_paused':lambda _,name:name in test.paused})()
             def resume(self,project):
                 test.assertIs(asyncio.get_running_loop(),test.loop)
                 test.resume_calls.append(project)
@@ -95,6 +95,65 @@ class NativeResumeOwnerTests(IsolatedAsyncioTestCase):
             return json.loads(data)['value']
         finally:
             client.close();server.close()
+
+    async def test_guarded_resume_before_admission_is_local_and_one_use(self):
+        from uif.stokowski_cloudflare import launcher
+        from uif import stokowski_foo_retirement_fence as fence
+        from uif import stokowski_foo_writer_barrier as writers
+        cls = type(self.manager)
+        cls.resume = launcher._guard_native_resume(cls.resume)
+        self.receiver = self.bind()
+        with patch.object(writers, 'guard_send', side_effect=Hold('foo_writer_successor_missing')) as guard:
+            with self.assertRaisesRegex(Hold, 'successor_missing'):
+                self.manager.resume('UIF')
+            await self.invoke('resume',lose_reply=True)
+            self.assertEqual(guard.call_count, 1)
+            self.assertIsNone(launcher._isolated_resume_check.get())
+            with self.assertRaisesRegex(Hold, 'successor_missing'), fence.shared_retirement_fence():
+                self.fail('writer admitted')
+            with self.assertRaisesRegex(Hold, 'successor_missing'):
+                self.manager.resume('UIF')
+            await self.invoke('observe')
+            with self.assertRaisesRegex(Hold, 'replay'):
+                await self.invoke('resume')
+            self.assertEqual(self.resume_calls, ['UIF'])
+
+    async def test_guarded_transition_never_authorizes_another_manager_or_toggle(self):
+        from uif.stokowski_cloudflare import launcher
+        from uif import stokowski_foo_writer_barrier as writers
+        cls = type(self.manager)
+        original = cls.resume
+        toggle = launcher._guard_native_resume(original, toggle=True)
+        def inside(manager, project):
+            with self.assertRaisesRegex(Hold, 'transition'):
+                cls().resume(project)
+            with self.assertRaisesRegex(Hold, 'transition'):
+                manager.resume(project)
+            with self.assertRaisesRegex(Hold, 'successor_missing'):
+                toggle(manager,project)
+            with self.assertRaisesRegex(Hold, 'successor_missing'):
+                manager.resume('Other')
+            return original(manager,project)
+        cls.resume = launcher._guard_native_resume(inside)
+        self.receiver = self.bind()
+        with patch.object(writers,'guard_send',side_effect=Hold('foo_writer_successor_missing')):
+            await self.invoke('resume')
+        self.assertEqual(self.resume_calls,['UIF'])
+        self.assertIsNone(launcher._isolated_resume_check.get())
+
+    async def test_pause_read_does_not_call_waiting_loop_or_replay_resume(self):
+        await self.invoke('resume')
+        with patch.object(resume.asyncio,'run_coroutine_threadsafe',side_effect=AssertionError('loop reentry')):
+            self.assertEqual(await self.invoke('pauses'),
+                             dict(invocation=self.native.invocation,paused_projects=list(self.projects[:-1])))
+            self.paused.add('UIF')
+            with self.assertRaisesRegex(Hold,'pause_changed'):
+                await self.invoke('pauses')
+            self.paused.remove('UIF')
+            next(self.journal.glob('native-isolation-resumed-*')).unlink()
+            with self.assertRaises(FileNotFoundError):
+                await self.invoke('pauses')
+        self.assertEqual(self.resume_calls,['UIF'])
 
     async def test_actual_manager_resume_on_native_loop_once_and_reconstructed_observation(self):
         receipt = await self.invoke('resume')

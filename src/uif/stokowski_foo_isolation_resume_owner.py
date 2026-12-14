@@ -58,6 +58,7 @@ class NativeResumeClient:
     resume_uif: object
     observe_resume: object
     read_accounted_activity: object
+    read_paused_projects: object
 
 
 def _activity(value):
@@ -135,6 +136,7 @@ def bind_native_isolation_resume_owner(*, manager, loop, enrollment_path, enroll
     directory = Path(profile['journal_directory'])
     projects = tuple(profile['projects'])
     thread = threading.get_ident()
+    from .stokowski_cloudflare.launcher import _isolated_resume_check
     resume_method = manager.resume
     require(_port_identity(resume_method) not in {_port_identity(port) for port in (
         read_activity_on_loop,read_user_stop_on_loop,verify_scope_on_loop,native,installer,clock,
@@ -220,7 +222,31 @@ def bind_native_isolation_resume_owner(*, manager, loop, enrollment_path, enroll
                 _publish_private_original(fd,leaf,wire(expected),prefix='.native-resume-',before_publish=final_check)
                 final_check()
                 _remaining(effect_deadline,monotonic_clock)
-                result = manager.resume('UIF')
+                # The manager's normal retirement guard needs an *already*
+                # admitted successor. This one local state change precedes that
+                # admission. Authenticate the exact guarded method at use and
+                # keep the independent effect/tick fences in place.
+                task = asyncio.current_task()
+                used = False
+
+                def authorize(target, method):
+                    nonlocal used
+                    on_loop()
+                    require(not used and target is manager and asyncio.current_task() is task
+                            and method is getattr(resume_method, '__func__', None)
+                            and manager.pool.is_paused('UIF')
+                            and read(fd,leaf) == expected and installer() == caller
+                            and user_state().user_stop is False, 'foo_isolation_resume_transition')
+                    _remaining(effect_deadline,monotonic_clock)
+                    used = True
+                    return True
+
+                require(_isolated_resume_check.get() is None, 'foo_isolation_resume_transition')
+                token = _isolated_resume_check.set(authorize)
+                try:
+                    result = manager.resume('UIF')
+                finally:
+                    _isolated_resume_check.reset(token)
                 if inspect.isawaitable(result):
                     if asyncio.iscoroutine(result):
                         result.close()
@@ -243,6 +269,34 @@ def bind_native_isolation_resume_owner(*, manager, loop, enrollment_path, enroll
             require(read(fd,result_leaf) == terminal and installer() == caller,'foo_isolation_resume_changed')
             return receipt
 
+    def read_pauses(request, selected):
+        # An admitted send can be waiting synchronously on the Native event
+        # loop. Sample Core's actual pause set in the read-only ingress thread.
+        # No coroutine, callback to the installer or new action is allowed here.
+        entry = _entry(request['entry'],request['entry_sha256'],profile,intent)
+        action = dict(schema='uif.foo-native-resume-action/1',enrollment_sha256=enrollment_sha256,
+            operation_sha256=intent.operation_sha256,entry_sha256=request['entry_sha256'],entry=entry,
+            user_stop_generation=profile['user_stop_generation'])
+        receipt = dict(operation_sha256=intent.operation_sha256,entry_sha256=request['entry_sha256'],
+            invocation=selected.invocation,project='UIF',selection_sha256=profile['selection_sha256'],
+            accounting_epoch=entry['retained']['accounting_epoch'],user_stop=False)
+        terminal = dict(schema='uif.foo-native-resumed/1',action_sha256=digest(action),receipt=receipt)
+        pool = manager.pool
+
+        def sample():
+            require(loop.is_running() and not loop.is_closed() and manager.pool is pool
+                    and manager.resume == resume_method and tuple(sorted(manager.orchestrators)) == projects
+                    and type(pool.paused) is set and selected.invocation == entry['retained']['invocation'],
+                    'foo_isolation_pause_owner')
+            return tuple(sorted(pool.paused.copy()))
+
+        paused = sample()
+        with _handoff_directory(directory) as fd:
+            require(read(fd,leaf) == action and read(fd,result_leaf) == terminal
+                    and paused == sample() == tuple(p for p in projects if p != 'UIF'),
+                    'foo_isolation_pause_changed')
+        return dict(invocation=selected.invocation,paused_projects=list(paused))
+
     def receive(peer,raw,record):
         if type(record) is not dict or record.get('schema') != SCHEMA:
             return False
@@ -251,7 +305,7 @@ def bind_native_isolation_resume_owner(*, manager, loop, enrollment_path, enroll
                     and peer.family == socket.AF_UNIX and peer.type == socket.SOCK_STREAM
                     and set(record) == {'schema','action','operation_sha256','manifest_sha256','entry_sha256',
                         'entry','challenge','deadline_ns'}
-                    and record['action'] in ('resume','observe','activity') and raw == wire(record)
+                    and record['action'] in ('resume','observe','activity','pauses') and raw == wire(record)
                     and record['operation_sha256'] == intent.operation_sha256
                     and record['manifest_sha256'] == profile['manifest_sha256']
                     and type(record['deadline_ns']) is int and 0 < record['deadline_ns'] < 2**63,
@@ -269,10 +323,13 @@ def bind_native_isolation_resume_owner(*, manager, loop, enrollment_path, enroll
             work_deadline = min(started + _WORK_BUDGET, caller_deadline - _REPLY_BUDGET)
             effect_deadline = work_deadline - _POST_EFFECT_RESERVE
             _remaining(work_deadline,monotonic_clock)
-            pending = asyncio.run_coroutine_threadsafe(
-                handle(record,caller,work_deadline,effect_deadline),loop)
-            # Do not resubmit or cancel an unknown mutation on timeout.
-            value = pending.result(timeout=_remaining(work_deadline,monotonic_clock))
+            if record['action'] == 'pauses':
+                value = read_pauses(record, selected)
+            else:
+                pending = asyncio.run_coroutine_threadsafe(
+                    handle(record,caller,work_deadline,effect_deadline),loop)
+                # Do not resubmit or cancel an unknown mutation on timeout.
+                value = pending.result(timeout=_remaining(work_deadline,monotonic_clock))
             require(owner() == selected and _peer(peer,0,installer) == caller,'foo_isolation_resume_changed')
             reply_deadline = work_deadline + _REPLY_BUDGET
             peer.settimeout(_remaining(reply_deadline,monotonic_clock))
@@ -321,6 +378,13 @@ def bind_isolation_resume_client(*, enrollment_path,enrollment_sha256,intent,man
                 and raw == wire(reply) and reply['schema'] == SCHEMA
                 and reply['request_sha256'] == digest(request),'foo_isolation_resume_reply')
         value = reply['value']
+        if action == 'pauses':
+            paused = tuple(p for p in profile['projects'] if p != 'UIF')
+            require(selected.invocation == entry['retained']['invocation']
+                    and value == dict(invocation=selected.invocation,paused_projects=list(paused))
+                    and _enrollment(enrollment_path,enrollment_sha256,intent,manifest_sha256) == profile,
+                    'foo_isolation_pause_changed')
+            return paused
         if action == 'activity':
             row = _activity(value)
             projects = tuple(profile['projects'])
@@ -356,4 +420,4 @@ def bind_isolation_resume_client(*, enrollment_path,enrollment_sha256,intent,man
         return exchange('observe',entry_pin)
     def read_activity():
         return exchange('activity')
-    return NativeResumeClient(resume,observe,read_activity)
+    return NativeResumeClient(resume,observe,read_activity,lambda:exchange('pauses'))

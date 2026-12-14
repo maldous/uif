@@ -225,12 +225,23 @@ def bind_foo_successor_control(*, enrollment_path, enrollment_sha256, binding, i
             enrollment_sha256=digest(expected), intent=intent, manifest_sha256=manifest_sha256,
             operation_directory=operation_directory,endpoint=OwnerEndpoint(binding.endpoints[0],binding.uids[0]))
 
+    def pauses():
+        # The pre-admission dashboard runs on Native's event loop. Once the
+        # successor exists, that same loop may be the waiting sender. Never
+        # fall back from an unavailable authenticated ingress to cached state.
+        barrier = binding.barrier
+        try:
+            (barrier.directory/barrier.successor_leaf).lstat()
+        except FileNotFoundError:
+            return read_paused_projects()
+        return client().read_paused_projects()
+
     def current():
         verify(intent,manifest_sha256,selection,enrollment_sha256)
         identity, argv, launcher = observe(binding.destination)
-        paused = read_paused_projects()
+        paused = pauses()
         cohort, _ = read_successor_reservations()
-        require(paused == tuple(k for k in projects if k != 'UIF') and paused == read_paused_projects()
+        require(paused == tuple(k for k in projects if k != 'UIF') and paused == pauses()
                 and digest(dict(projects=projects,reservations=[asdict(r) for r in cohort])) == intent.custody_sha256
                 and observe(binding.destination) == (identity, argv, launcher)
                 and verify(intent,manifest_sha256,selection,enrollment_sha256),
