@@ -117,10 +117,11 @@ class CoupledImagesTests(TestCase):
         second = dict(schema='uif.operator-preimage-config/1',code_index_sha256=digest(first),files={})
         for role, row in bindings['roles'].items():
             state = dict(ExecStart=row['launcher'], FragmentPath=row['service'], DropInPaths='',
-                         NeedDaemonReload='no',LoadState='loaded')
+                         NeedDaemonReload='no',LoadState='loaded',TriggeredBy='')
             row['sockets'] = []
             managers[role+'.service'] = state
-            bindings['units'][role] = dict(unit=role+'.service', execstart_sha256=digest(state), socket_units=[])
+            from uif.stokowski_foo_isolation_effective import _unit_digest
+            bindings['units'][role] = dict(unit=role+'.service', execstart_sha256=_unit_digest(state), socket_units=[])
         doc = dict(schema='uif.foo-effective-predecessor/1',installation_sha256='1'*64,
                    operation_sha256='4'*64,measurement_sha256=digest(bindings),effective=bindings,
                    in_place=sorted(private),archives=[dict(path='/archive',index_sha256=digest(first)),
@@ -144,6 +145,10 @@ class CoupledImagesTests(TestCase):
                 with patch.dict(stores,{path:b'changed'}), self.assertRaises(Hold):
                     load()
             managers['native.service']['ExecStart'] = '/other'
+            with self.assertRaisesRegex(Hold,'unit'):
+                load()
+            managers['native.service']['ExecStart'] = bindings['roles']['native']['launcher']
+            managers['native.service']['TriggeredBy'] = 'unmeasured.socket'
             with self.assertRaisesRegex(Hold,'unit'):
                 load()
 

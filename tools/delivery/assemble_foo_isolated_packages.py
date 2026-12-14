@@ -22,6 +22,13 @@ COMPOSITION = 'uif/stokowski_cloudflare/native_composition.py'
 WRITABLE = 'uif/stokowski_writable_author_runtime.py'
 BOOTSTRAP = (COMPOSITION, WRITABLE)
 OWNER_MEMBERS = (
+    'src/uif/stokowski_foo_isolation_file_switch.py',
+    'src/uif/stokowski_foo_isolation_service_owner.py',
+    'src/uif/stokowski_foo_isolation_start_owner.py',
+    'src/uif/stokowski_foo_isolation_listener.py',
+    'src/uif/stokowski_foo_isolation_resume_owner.py',
+    'src/uif/stokowski_foo_successor_reservations.py',
+    'src/uif/stokowski_foo_isolation_switch.py',
     'src/uif/stokowski_foo_isolation_site.py',
     'src/uif/stokowski_foo_bootstrap_inventory.py',
     'src/uif/stokowski_foo_bootstrap_journal.py',

@@ -12,18 +12,18 @@ from uif.stokowski_foo_normal_owner_configuration import read_foo_normal_owner_c
 
 
 def bind_bootstrap_owner(*, reservation_path, reservation_sha256, stop_enrollment_path=None,
-                         stop_enrollment_sha256=None, **bindings):
+                         stop_enrollment_sha256=None, switch_enrollment_path=None,
+                         switch_enrollment_sha256=None, lifetime=None, **bindings):
     """Use the reviewed direct bootstrap measurement for this operation only."""
     from uif.handoff_store import require
     from uif.stokowski_foo_bootstrap_inventory import bootstrap_reservation_ports
-    require(not {'authority', 'stop', 'observe_stop', 'controller'} & bindings.keys(),
+    require(not {'authority', 'stop', 'observe_stop', 'controller', 'bootstrap',
+                 'switch', 'restore', 'observe_start'} & bindings.keys(),
             'foo_install_bootstrap_override')
     if bindings.get('resume_recovery_original_sha256') is None:
         from uif.effect_authority import pinned_sha
         from uif.stokowski_cloudflare.remote_authority import protected_record
         from uif.handoff_store import digest
-        from uif.stokowski_foo_coupled_isolation import bind_installer_reservations
-        from uif.stokowski_foo_isolation_stop_owner import bind_foo_isolation_stop_owner
         require(stop_enrollment_path is not None, 'foo_install_bootstrap_stop')
         profile = protected_record(stop_enrollment_path)
         require(digest(profile) == pinned_sha(stop_enrollment_sha256)
@@ -31,28 +31,26 @@ def bind_bootstrap_owner(*, reservation_path, reservation_sha256, stop_enrollmen
                 and profile['native_unit'] == bindings['forward_owners'].binding.units[0]
                     == bindings['rollback_owners'].binding.units[0]
                 and tuple(profile['projects']) == bindings['projects'], 'foo_install_bootstrap_stop')
+        require(switch_enrollment_path is not None and lifetime is not None
+                and pinned_sha(switch_enrollment_sha256), 'foo_install_bootstrap_switch')
     else:
-        require(stop_enrollment_path is stop_enrollment_sha256 is None, 'foo_install_bootstrap_stop')
+        require(stop_enrollment_path is stop_enrollment_sha256 is switch_enrollment_path
+                is switch_enrollment_sha256 is lifetime is None, 'foo_install_bootstrap_stop')
     intent = bindings['intent']
     ports = bootstrap_reservation_ports(enrollment_path=reservation_path,
         enrollment_sha256=reservation_sha256, installation_sha256=intent.installation_sha256,
         operation_sha256=intent.operation_sha256,
         verify_installer_exclusion=bindings['verify_installer_exclusion'])
     if stop_enrollment_path is not None:
-        reservations = bind_installer_reservations(installation_sha256=intent.installation_sha256,
-            verify_installer_exclusion=bindings['verify_installer_exclusion'], **ports)
-        controller = bind_foo_isolation_stop_owner(enrollment_path=stop_enrollment_path,
-            enrollment_sha256=stop_enrollment_sha256, read_reservations=reservations,
-            barrier=bindings['forward_owners'].binding.barrier, **{name: bindings[name] for name in (
-                'intent', 'manifest_sha256', 'operation_directory', 'verify_installer_exclusion',
-                'verify_persistent_exclusion', 'observe_start')})
-        bindings.update(stop=controller.stop, observe_stop=controller.observe_stop)
+        bindings['bootstrap'] = dict(enrollment_path=switch_enrollment_path,
+            enrollment_sha256=switch_enrollment_sha256, stop_enrollment_path=stop_enrollment_path,
+            stop_enrollment_sha256=stop_enrollment_sha256, lifetime=lifetime)
     return bind_coupled_owner(authority=ports, **bindings)
 
 
 def bind_coupled_owner(*, manifest_path, review_path, review_sha256, installer_enrollment_sha256,
                        installer_enrollment_path, effective_plan_path, effective_plan_sha256,
-                       authority, resume_recovery_original_sha256=None, **bindings):
+                       authority, resume_recovery_original_sha256=None, bootstrap=None, **bindings):
     """Commission directly from protected installer pins, outside the delivery inbox.
 
     A lost Control reply uses a separate recovery-only binding. Its constructor
@@ -87,6 +85,16 @@ def bind_coupled_owner(*, manifest_path, review_path, review_sha256, installer_e
     if resume_recovery_original_sha256 is not None:
         return bind_coupled_isolation_resume(artifacts=artifacts, read_reservations=reservations,
             expected_original_sha256=resume_recovery_original_sha256, **bindings)
+    if bootstrap is not None:
+        from uif.stokowski_foo_isolation_switch import bind_foo_isolation_switch
+        require(not {'switch', 'restore', 'stop', 'observe_stop', 'observe_start'} & bindings.keys(),
+                'foo_install_bootstrap_override')
+        bindings.update(bind_foo_isolation_switch(**bootstrap, artifacts=artifacts,
+            read_reservations=reservations, manifest_path=manifest_path, effective_plan_path=effective_plan_path,
+            effective_plan_sha256=effective_plan_sha256, serve_coupled_owner=serve_coupled_owner,
+            **{name: bindings[name] for name in ('intent', 'manifest_sha256', 'operation_directory',
+                'forward_owners', 'rollback_owners', 'verify_installer_exclusion',
+                'verify_persistent_exclusion', 'successor_control', 'projects')}))
     return bind_coupled_isolation(artifacts=artifacts, read_reservations=reservations, **bindings)
 
 

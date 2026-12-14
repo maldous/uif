@@ -21,7 +21,7 @@ from .stokowski_foo_accounting_owner import _bind_identity_batch
 from .stokowski_foo_held_activity import NativeHeldActivity, bind_foo_held_activity_readback
 from .stokowski_foo_held_checkpoint import HeldNativeFailedCheckpoint
 from .stokowski_foo_held_cutover import HeldReadback
-from .stokowski_foo_held_loop import HeldNativeLoop
+from .stokowski_foo_held_loop import HeldNativeLoop, NativeResumeHandoff
 from .stokowski_foo_isolated_hold import InertUnavailableHold, encode_inert_hold, parse_inert_original
 from .stokowski_foo_writer_barrier import WriterBarrier
 from .stokowski_foo_independent_observers import bind_foo_accounted_read_trace
@@ -49,11 +49,13 @@ class HeldReadBinding:
         self.path, self.pin = _path(str(path)), pinned_sha(sha256)
         self.verify = verify_exclusion
         row = protected_record(self.path)
-        split = type(row) is dict and row.get('schema') == 'uif.foo-isolated-readers/2'
+        separate = type(row) is dict and row.get('schema') == 'uif.foo-isolated-readers/3'
+        split = separate or type(row) is dict and row.get('schema') == 'uif.foo-isolated-readers/2'
         isolated = split or type(row) is dict and row.get('schema') == 'uif.foo-isolated-readers/1'
         pins = (*_PINS, 'owner_release_binding_sha256') if split else _PINS
         require(type(row) is dict and digest(row) == self.pin and callable(self.verify)
-                and set(row) == ({'isolated_direction'} if isolated else set()) | {'schema', *pins, 'native_uid', 'native_socket', 'probe_socket',
+                and set(row) == ({'delivery_installer_unit'} if separate else set()) | (
+                                 {'isolated_direction'} if isolated else set()) | {'schema', *pins, 'native_uid', 'native_socket', 'probe_socket',
                                  'probe_unit', 'installer_unit', 'destination', 'accounting_path',
                                  'writer_directory', 'writer_device', 'writer_inode'}
                 and (row['isolated_direction'] in ('forward', 'rollback') if isolated
@@ -70,6 +72,11 @@ class HeldReadBinding:
         self.destination = FooSelectedDestination(**{k: v if k in ('repository','unit') else _path(v)
                                                      for k, v in dest.items()})
         self.units = (dest['unit'], row['probe_unit'], row['installer_unit'])
+        if separate:
+            from .stokowski_foo_admission_publication_transport import bind_control_systemd_identity
+            bind_control_systemd_identity(row['delivery_installer_unit'])
+            require(row['delivery_installer_unit'] not in self.units,
+                    'foo_held_transport_delivery_installer')
         self.observe = _bind_identity_batch(self.units, 3)
         self.uids = (row['native_uid'], 0, 0)
         self.endpoints = tuple(_path(row[k]) for k in ('native_socket','probe_socket'))
@@ -78,6 +85,13 @@ class HeldReadBinding:
         self.barrier = WriterBarrier(_path(row['writer_directory']), row['writer_device'],
             row['writer_inode'], row['installation_sha256'], row['operation_sha256'])
         self.row = row
+
+    def matches_delivery(self, native_unit, probe_unit, installer_unit, control_unit):
+        # Bootstrap verification must survive replacement of the ordinary
+        # installer. Both identities are independently pinned by the owners.
+        return (self.units[:2] == (native_unit, probe_unit)
+                and self.row.get('delivery_installer_unit', self.units[2]) == installer_unit
+                and control_unit not in (*self.units, installer_unit))
 
     def current(self, role):
         require(digest(self.row) == self.pin and digest(protected_record(self.path)) == self.pin
@@ -159,17 +173,44 @@ def _capture(row, direction=None):
 
 
 class HeldNativePort:
-    def __init__(self, binding, *, read_custody):
+    def __init__(self, binding, *, read_custody, resume_handoff=None):
         require(type(binding) is HeldReadBinding, 'foo_held_native_binding')
         self.binding = binding
+        self.resume_handoff = resume_handoff
+        if resume_handoff is not None:
+            self._resume_enrolled()
         self.bridge = HeldNativeLoop(destination=binding.destination,
             installation_sha256=binding.row['installation_sha256'], operation_sha256=binding.row['operation_sha256'],
             selection_sha256=binding.row['selection_sha256'], verify_exclusion=binding.verify,
-            read_custody=read_custody, isolated_direction=binding.row.get('isolated_direction'))
+            read_custody=read_custody, isolated_direction=binding.row.get('isolated_direction'),
+            resume_handoff=resume_handoff)
+
+    def _resume_enrolled(self):
+        from .stokowski_foo_isolation_resume_owner import _enrollment
+        b, handoff = self.binding, self.resume_handoff
+        require(type(handoff) is NativeResumeHandoff
+                and b.row.get('schema') == 'uif.foo-isolated-readers/3'
+                and b.row.get('isolated_direction') == 'forward'
+                and b.pin == handoff.binding_sha256 == digest(b.row)
+                and digest(protected_record(b.path)) == b.pin
+                and b.row['operation_sha256'] == handoff.intent.operation_sha256
+                and b.row['installation_sha256'] == handoff.intent.installation_sha256
+                and b.row['release_sha256'] == handoff.intent.successor_release_sha256,
+                'foo_held_resume_enrollment')
+        profile = _enrollment(handoff.enrollment_path,handoff.enrollment_sha256,
+                              handoff.intent,handoff.manifest_sha256)
+        require(profile['native_uid'] == b.uids[0] and profile['native_unit'] == b.units[0]
+                and profile['installer_unit'] == b.units[2]
+                and b.row['delivery_installer_unit'] != profile['installer_unit']
+                and profile['selection_sha256'] == b.row['selection_sha256']
+                and tuple(profile['projects']) == handoff.projects,
+                'foo_held_resume_enrollment')
+        return profile
 
     def check_roles(self, *, config, native_unit, probe_unit, installer_unit):
         b = self.binding
-        require(b.barrier == config.writer_barrier and b.units == (native_unit, probe_unit, installer_unit)
+        require(b.barrier == config.writer_barrier and b.matches_delivery(
+                    native_unit, probe_unit, installer_unit, config.control_unit)
                 and b.row['installation_sha256'] == config.installation_sha256
                 and b.endpoints[0] == config.native_workspace_endpoint.path
                 and b.uids[0] == config.native_workspace_endpoint.uid, 'foo_held_native_roles')
@@ -178,6 +219,10 @@ class HeldNativePort:
         self.bridge.install(manager_type)
 
     def ingress(self, peer, raw, record):
+        if (self.resume_handoff is not None and type(record) is dict
+                and record.get('schema') == 'uif.foo-isolation-native-resume/1'):
+            self._resume_enrolled()
+            return self.bridge.resume_ingress(peer,raw,record)
         if type(record) is not dict or record.get('schema') != _NATIVE:
             return False
 

@@ -82,3 +82,29 @@ class RenderFooIsolationReadersTests(TestCase):
         ):
             with self.subTest(change=change), self.assertRaises(Hold):
                 self.render(**change)
+
+    def test_bootstrap_identity_survives_ordinary_listener_replacement(self):
+        from unittest.mock import patch
+        from uif import stokowski_foo_held_transport as held
+        from uif.stokowski_foo_writer_barrier import selected_owner_release
+        for direction in ('forward', 'rollback'):
+            row = self.render(direction=direction, bootstrap_unit='bootstrap.service')
+            with patch.object(held, 'protected_record', return_value=row), \
+                    patch.object(held, '_bind_identity_batch', return_value=lambda: ()):
+                binding = HeldReadBinding(path='/protected/readers.json', sha256=digest(row),
+                                          verify_exclusion=lambda: True)
+                self.assertEqual(binding.units, ('native.service', 'probe.service', 'bootstrap.service'))
+                self.assertTrue(binding.matches_delivery('native.service', 'probe.service',
+                                                         'installer.service', 'control.service'))
+                self.assertFalse(binding.matches_delivery('native.service', 'probe.service',
+                                                          'bootstrap.service', 'control.service'))
+                self.assertFalse(binding.matches_delivery('native.service', 'probe.service',
+                                                          'installer.service', 'bootstrap.service'))
+                self.assertEqual(selected_owner_release(binding, self.config), '4'*64)
+                row['delivery_installer_unit'] = 'bootstrap.service'
+                with self.assertRaisesRegex(Hold, 'delivery_installer'):
+                    HeldReadBinding(path='/protected/readers.json', sha256=digest(row),
+                                    verify_exclusion=lambda: True)
+        for unit in ('installer.service', 'native.service', 'probe.service', 'control.service'):
+            with self.subTest(unit=unit), self.assertRaises(Hold):
+                self.render(bootstrap_unit=unit)

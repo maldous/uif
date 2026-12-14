@@ -2,13 +2,14 @@
 
 The bridge is installed by the enrolled launcher.  It captures an existing
 ``MultiOrchestrator`` instance and its running event loop, then offers a
-read-only foreign-thread observation.  It never dispatches, pauses, resumes,
-or edits a Core object.
+read-only foreign-thread observation.  Its ordinary held path never dispatches or changes Core. A separately enrolled
+forward bootstrap handoff can install the authenticated one-use resume owner.
 """
 
 import asyncio
 from concurrent.futures import TimeoutError as FutureTimeout
-from dataclasses import asdict, replace
+from dataclasses import asdict, dataclass, replace
+from collections.abc import Callable
 from functools import wraps
 from hashlib import sha256
 import os
@@ -41,12 +42,59 @@ def _settlement_pins(owner, attempt):
                     workspace_sha256=digest(dict(path=str(workspace), device=info.st_dev, inode=info.st_ino)))
 
 
+@dataclass(frozen=True)
+class NativeResumeHandoff:
+    """Protected launch-time capability for the forward bootstrap reader only.
+
+    The activity factory must provide an actual owner-loop accounted reader
+    supporting both all-paused and UIF-only resumed states. The ordinary held
+    sample is deliberately not reused because it requires every lane paused.
+    """
+    enrollment_path: Path
+    enrollment_sha256: str
+    intent: object
+    manifest_sha256: str
+    binding_sha256: str
+    projects: tuple[str, ...]
+    bind_activity_on_loop: Callable
+    read_user_stop_on_loop: Callable
+    verify_scope_on_loop: Callable
+
+    def __post_init__(self):
+        from .effect_authority import pinned_sha
+        from .stokowski_foo_held_cutover import HeldOverlayIntent
+        require(isinstance(self.enrollment_path,Path) and self.enrollment_path.is_absolute()
+                and type(self.intent) is HeldOverlayIntent
+                and type(self.projects) is tuple and len(self.projects) == 6
+                and self.projects == tuple(sorted(set(self.projects))) and 'UIF' in self.projects
+                and all(callable(port) for port in (self.bind_activity_on_loop,
+                    self.read_user_stop_on_loop,self.verify_scope_on_loop)), 'foo_held_resume_handoff')
+        for pin in (self.enrollment_sha256,self.manifest_sha256,self.binding_sha256):
+            pinned_sha(pin)
+
+    def bind(self,manager,loop,verify_lifecycle):
+        from .stokowski_foo_held_installer import _port_identity
+        require(callable(verify_lifecycle)
+                and _port_identity(manager.resume) not in {_port_identity(port) for port in (
+                    self.bind_activity_on_loop,self.read_user_stop_on_loop,self.verify_scope_on_loop)},
+                'foo_held_resume_ports')
+        from .stokowski_foo_isolation_resume_owner import bind_native_isolation_resume_owner
+        activity = self.bind_activity_on_loop(manager,loop)
+        require(callable(activity),'foo_held_resume_activity')
+        return bind_native_isolation_resume_owner(manager=manager,loop=loop,
+            enrollment_path=self.enrollment_path,enrollment_sha256=self.enrollment_sha256,
+            intent=self.intent,manifest_sha256=self.manifest_sha256,
+            read_activity_on_loop=activity,read_user_stop_on_loop=self.read_user_stop_on_loop,
+            verify_scope_on_loop=lambda entry: verify_lifecycle() is True
+                and self.verify_scope_on_loop(entry) is True and verify_lifecycle() is True)
+
+
 class HeldNativeLoop:
     """Read one stable held Native projection through its owning event loop."""
 
     def __init__(self, *, destination, installation_sha256, operation_sha256,
                  selection_sha256, verify_exclusion, read_custody,
-                 isolated_direction=None):
+                 isolated_direction=None, resume_handoff=None):
         from .effect_authority import pinned_sha
 
         self.destination = destination
@@ -57,6 +105,10 @@ class HeldNativeLoop:
                 and callable(verify_exclusion) and callable(read_custody),
                 'foo_held_loop_binding')
         self.verify_exclusion, self.read_custody = verify_exclusion, read_custody
+        require(resume_handoff is None or type(resume_handoff) is NativeResumeHandoff
+                and isolated_direction == 'forward', 'foo_held_resume_direction')
+        self.resume_handoff = resume_handoff
+        self.resume_receiver = None
         self.isolated_direction = isolated_direction
         self.manager_type = self.manager = self.loop = self.sample = self.start = None
         self.thread_id = None
@@ -100,11 +152,24 @@ class HeldNativeLoop:
                 installation_sha256=self.installation_sha256, operation_sha256=self.operation_sha256,
                 selection_sha256=self.selection_sha256, verify_exclusion=self.verify_exclusion,
                 isolated_direction=self.isolated_direction)
+            if self.resume_handoff is not None:
+                self.resume_receiver = self.resume_handoff.bind(manager,loop,lambda:
+                    self.manager is manager and self.loop is loop
+                    and self.thread_id == threading.get_ident()
+                    and getattr(self.manager_type,'_uif_held_native_loop',None) is self)
+
+    def resume_ingress(self,peer,raw,record):
+        if self.resume_handoff is None:
+            return False
+        with self.lock:
+            receiver = self.resume_receiver
+        require(callable(receiver),'foo_held_resume_unavailable')
+        return receiver(peer,raw,record)
 
     def _close(self, manager, loop):
         with self.lock:
             if self.manager is manager and self.loop is loop:
-                self.manager = self.loop = self.sample = self.thread_id = None
+                self.manager = self.loop = self.sample = self.thread_id = self.resume_receiver = None
 
     @staticmethod
     def _retry_rows(owner):

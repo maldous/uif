@@ -77,10 +77,19 @@ class IsolatedRoleLaunch:
 
         return DeferredSuccessor(b.barrier, intent, self.manifest_sha256, selection, self.projects, readers)
 
-    def native(self, *, profile_path, profile_sha256, read_custody):
+    def native(self, *, profile_path, profile_sha256, read_custody, resume_handoff=None):
         from .stokowski_foo_configured_normal_launcher import bind_configured_normal_launcher
+        if resume_handoff is not None:
+            from .stokowski_foo_held_loop import NativeResumeHandoff
+            require(type(resume_handoff) is NativeResumeHandoff and self._check() == 'forward'
+                    and self.binding.row.get('schema') == 'uif.foo-isolated-readers/3'
+                    and resume_handoff.intent == self.intent
+                    and resume_handoff.manifest_sha256 == self.manifest_sha256
+                    and resume_handoff.projects == self.projects
+                    and resume_handoff.binding_sha256 == self.binding.pin,
+                    'foo_isolation_role_resume')
         return bind_configured_normal_launcher(profile_path=profile_path, profile_sha256=profile_sha256,
-            held_native=HeldNativePort(self.binding, read_custody=read_custody),
+            held_native=HeldNativePort(self.binding, read_custody=read_custody, resume_handoff=resume_handoff),
             successor_writer=self._deferred())
 
     def probe(self, entry):

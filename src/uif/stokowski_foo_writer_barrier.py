@@ -25,7 +25,7 @@ def selected_owner_release(binding, config):
     """Require both sides of the enrolled mapping, including for inverse startup."""
     row = binding.row
     physical = getattr(config, 'physical_release_sha256', None)
-    split = row.get('schema') == 'uif.foo-isolated-readers/2'
+    split = row.get('schema') in ('uif.foo-isolated-readers/2', 'uif.foo-isolated-readers/3')
     require(split == (physical is not None)
             and split == ('owner_release_binding_sha256' in row), 'foo_writer_release_mapping')
     if not split:

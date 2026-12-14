@@ -103,7 +103,7 @@ def _held_destination(binding, ordinary):
     before the first one. Never redirect the ordinary publication observer.
     """
     selected = binding.destination
-    if binding.row['schema'] != 'uif.foo-isolated-readers/2':
+    if binding.row['schema'] not in ('uif.foo-isolated-readers/2', 'uif.foo-isolated-readers/3'):
         return selected == ordinary
     require(selected.selection_path != ordinary.selection_path
             and selected == replace(ordinary, selection_path=selected.selection_path),
@@ -208,7 +208,8 @@ def bind_probe_site(profile_path, profile_sha256, enrollment_path, *, held_bindi
         require(type(held_binding) is HeldReadBinding and _held_destination(held_binding, destination)
                 and held_binding.barrier == config.writer_barrier
                 and held_binding.row['installation_sha256'] == config.installation_sha256
-                and held_binding.units == (destination.unit, profile['owner_unit'], trigger['installer_unit'])
+                and held_binding.matches_delivery(destination.unit, profile['owner_unit'],
+                    trigger['installer_unit'], config.control_unit)
                 and held_binding.uids[0] == active.uid
                 and held_binding.endpoints == (active.path, _path(profile['socket']))
                 and held_binding.accounting == accounting_path

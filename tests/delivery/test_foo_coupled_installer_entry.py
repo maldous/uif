@@ -56,3 +56,20 @@ class CoupledEntryTests(TestCase):
                 bind_coupled_owner(**dict(self.args, **change))
         for port in self.ports.values():
             port.assert_not_called()
+
+    def test_surviving_owner_supplies_every_switch_and_observation_port(self):
+        expected = {name:object() for name in ('stop','observe_stop','observe_start','switch','restore')}
+        args = dict(self.args, bootstrap={'lifetime':object()}, operation_directory='/original',
+                    forward_owners=object(), rollback_owners=object(), projects=('UIF',),
+                    verify_persistent_exclusion=lambda:True)
+        with patch('uif.stokowski_foo_isolation_switch.bind_foo_isolation_switch',return_value=expected) as bind:
+            for key in expected:
+                with self.assertRaisesRegex(Hold,'override'):
+                    bind_coupled_owner(**args, **{key:object()})
+            bind.assert_not_called()
+            bind_coupled_owner(**args)
+        actual = self.ports['bind_coupled_isolation'].call_args.kwargs
+        for key,value in expected.items():
+            self.assertIs(actual[key],value)
+        for key in ('read_reservations','artifacts','intent','forward_owners','rollback_owners'):
+            self.assertIs(bind.call_args.kwargs[key],actual[key])

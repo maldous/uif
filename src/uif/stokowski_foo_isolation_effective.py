@@ -19,7 +19,8 @@ from .stokowski_foo_isolation_artifacts import (
 
 
 _PLAN_SCHEMA = 'uif.foo-isolation-effective-plan/1'
-_UNIT_PROPERTIES = ('LoadState', 'NeedDaemonReload', 'FragmentPath', 'DropInPaths', 'ExecStart')
+_UNIT_PROPERTIES = ('LoadState', 'NeedDaemonReload', 'FragmentPath', 'DropInPaths', 'ExecStart',
+                    'TriggeredBy')
 
 
 def _pin(value):
@@ -38,7 +39,8 @@ def _unit(unit):
 def _default_read_unit(unit):
     """Read stable manager properties only.  There is no manager mutation here."""
     _unit(unit)
-    properties = (*_UNIT_PROPERTIES[:-1], 'Listen') if unit.endswith('.socket') else _UNIT_PROPERTIES
+    properties = (('LoadState', 'NeedDaemonReload', 'FragmentPath', 'DropInPaths', 'Listen')
+                  if unit.endswith('.socket') else _UNIT_PROPERTIES)
     raw = subprocess.check_output(
         ('/usr/bin/systemctl', 'show', unit,
          '--property=' + ','.join(properties), '--no-pager', '--all'),
@@ -50,7 +52,9 @@ def _default_read_unit(unit):
         require(separator == '=' and key in properties and key not in rows,
                 'foo_isolation_effective_manager')
         rows[key] = value
-    require(set(rows) == set(properties) and rows[properties[-1]] and rows['LoadState'] == 'loaded'
+    require(set(rows) == set(properties)
+            and (rows['Listen'] if unit.endswith('.socket') else rows['ExecStart'])
+            and rows['LoadState'] == 'loaded'
             and rows['NeedDaemonReload'] == 'no' and rows['FragmentPath'].startswith('/')
             and all(path.startswith('/') for path in rows['DropInPaths'].split() if path),
             'foo_isolation_effective_manager')
@@ -59,9 +63,15 @@ def _default_read_unit(unit):
 
 def _unit_digest(rows):
     """Pin manager state after removing its documented execution-instance fields."""
-    require(type(rows) is dict and set(rows) in (set(_UNIT_PROPERTIES), set(_UNIT_PROPERTIES[:-1]) | {'Listen'}),
+    service = {'LoadState', 'NeedDaemonReload', 'FragmentPath', 'DropInPaths', 'ExecStart'}
+    socket = {'LoadState', 'NeedDaemonReload', 'FragmentPath', 'DropInPaths', 'Listen'}
+    require(type(rows) is dict and (service <= set(rows) or socket <= set(rows)),
             'foo_isolation_effective_manager')
     normalized = dict(rows)
+    # TriggeredBy is separately exact-validated as the socket inventory. It
+    # never belonged to the established effective-command pin, preserving the
+    # prior archive and renderer manager-shape contract.
+    normalized.pop('TriggeredBy', None)
     if 'ExecStart' in rows:
         # Only remove the suffix of a single systemd command. An argument
         # containing "pid=" or "status=" is part of the selected command.
@@ -69,6 +79,17 @@ def _unit_digest(rows):
             r'(ignore_errors=(?:no|yes))\s*; start_time=[^;]*; stop_time=[^;]*; pid=\d+ ; code=[^;]*; status=[^{};]*\}$',
             r'\1 }', rows['ExecStart'])
     return sha256(wire(normalized)).hexdigest()
+
+
+def _triggered_by(rows):
+    """Return the exact socket inventory published by a service manager readback."""
+    require(type(rows) is dict and 'TriggeredBy' in rows and type(rows['TriggeredBy']) is str,
+            'foo_isolation_effective_triggered_by')
+    sockets = tuple(rows['TriggeredBy'].split())
+    require(len(sockets) == len(set(sockets))
+            and all(_unit(socket).endswith('.socket') for socket in sockets),
+            'foo_isolation_effective_triggered_by')
+    return sockets
 
 
 def _exact_token(text, token):
@@ -223,7 +244,8 @@ def bind_foo_isolation_effective_observer(*, plan_path, plan_sha256, clock=time,
             require(first == second and first['FragmentPath'] == binding['service']
                     and _dropins(first, before)
                     and _exact_token(first['ExecStart'], binding['launcher'])
-                    and _unit_digest(first) == unit['execstart_sha256'],
+                    and _unit_digest(first) == unit['execstart_sha256']
+                    and set(_triggered_by(first)) == {socket['unit'] for socket in unit['socket_units']},
                     'foo_isolation_effective_manager')
             for socket in unit['socket_units']:
                 socket_first = read_unit(socket['unit'])

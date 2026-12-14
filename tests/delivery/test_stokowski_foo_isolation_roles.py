@@ -69,3 +69,19 @@ class RoleTests(TestCase):
         self.assertIsNone(replace(self.entry)._deferred())
         with self.assertRaises(Hold):
             replace(self.entry,projects=('UIF',))
+
+    def test_native_resume_handoff_only_enters_forward_v3_launcher(self):
+        from uif.stokowski_foo_held_loop import NativeResumeHandoff
+        self.b.row.update(schema='uif.foo-isolated-readers/3',delivery_installer_unit='delivery.service')
+        self.b.pin = digest(self.b.row)
+        handoff = NativeResumeHandoff(Path('/resume'), '0'*64,self.intent,'8'*64,self.b.pin,
+            self.projects,Mock(),Mock(),Mock())
+        with patch.object(roles,'HeldNativePort') as port, patch(
+            'uif.stokowski_foo_configured_normal_launcher.bind_configured_normal_launcher',return_value='native'):
+            self.assertEqual(self.entry.native(profile_path=Path('/profile'),profile_sha256='0'*64,
+                                               read_custody=Mock(),resume_handoff=handoff),'native')
+            self.assertIs(port.call_args.kwargs['resume_handoff'],handoff)
+        self.b.row['schema'] = 'uif.foo-isolated-readers/2';self.b.pin=digest(self.b.row)
+        with self.assertRaisesRegex(Hold,'role_resume'):
+            self.entry.native(profile_path=Path('/profile'),profile_sha256='0'*64,
+                              read_custody=Mock(),resume_handoff=replace(handoff,binding_sha256=self.b.pin))

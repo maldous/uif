@@ -10,7 +10,7 @@ from uif.effect_authority import pinned_sha
 from uif.handoff_store import decode, digest, require
 from uif.stokowski_foo_isolation_artifacts import LIMIT, ROLES, _path, _read
 from uif.stokowski_foo_isolation_effective import (
-    _default_read_unit, _exact_token, _unit_digest, _verified_absence,
+    _default_read_unit, _exact_token, _triggered_by, _unit_digest, _verified_absence,
 )
 from tools.delivery.assemble_foo_coupled_images import inventory_sha256
 
@@ -67,6 +67,7 @@ def read_predecessor(*, path, pin, installation_sha256, operation_sha256, predec
                     and state['FragmentPath'] == role_paths['service']
                     and _exact_token(state['ExecStart'], role_paths['launcher'])
                     and set(state['DropInPaths'].split()) <= row['members'].keys()
+                    and set(_triggered_by(state)) == {socket['unit'] for socket in unit['socket_units']}
                     and sorted(role_paths['sockets']) == sorted(
                         s['fragment'] for s in unit['socket_units']), 'foo_predecessor_unit')
             for socket in unit['socket_units']:

@@ -8,7 +8,7 @@ from unittest.mock import patch
 from uif.handoff_store import Hold, require, wire
 from uif.stokowski_foo_isolation_artifacts import DIRECTIONS, ROLES
 from uif.stokowski_foo_isolation_effective import (
-    _UNIT_PROPERTIES, bind_foo_isolation_effective_observer,
+    _UNIT_PROPERTIES, _unit_digest, bind_foo_isolation_effective_observer,
 )
 
 
@@ -34,10 +34,10 @@ class EffectiveObserverTests(TestCase):
                     targets[kind] = target
                 roles[role] = dict(**targets, startup=None, readers=[], sockets=[])
                 state = dict((name, value) for name, value in zip(_UNIT_PROPERTIES,
-                    ('loaded', 'no', targets['service'], '', targets['launcher'])))
+                    ('loaded', 'no', targets['service'], '', targets['launcher'], '')))
                 unit = f'uif-{direction}-{role}.service'
                 self.units[unit] = state
-                units[role] = dict(unit=unit, execstart_sha256=sha256(wire(state)).hexdigest(), socket_units=[])
+                units[role] = dict(unit=unit, execstart_sha256=_unit_digest(state), socket_units=[])
             selector = f'/observed/{direction}/selector'
             configuration = f'/observed/{direction}/configuration'
             for target in (selector, configuration):
@@ -100,6 +100,18 @@ class EffectiveObserverTests(TestCase):
             row = _default_read_unit('example.socket')
         self.assertNotEqual(_unit_digest(row), _unit_digest(dict(row, Listen='/different')))
 
+    def test_triggered_by_inventory_must_match_enrolled_socket_units(self):
+        unit = self.plan['directions']['forward']['units']['native']['unit']
+        original = _unit_digest(self.units[unit])
+        self.units[unit]['TriggeredBy'] = 'unexpected.socket'
+        self.assertEqual(original, _unit_digest(self.units[unit]))
+        self.plan['directions']['forward']['units']['native']['execstart_sha256'] = _unit_digest(self.units[unit])
+        self.plan_raw = wire(self.plan)
+        self.files[str(self.plan_path)] = self.plan_raw
+        self.pin = sha256(self.plan_raw).hexdigest()
+        with self.assertRaisesRegex(Hold, 'manager'):
+            self.observer()('forward')
+
     def test_rejects_manager_launcher_or_fragment_drift(self):
         unit = self.plan['directions']['forward']['units']['native']['unit']
         self.units[unit]['ExecStart'] = '/wrong/path'
@@ -109,8 +121,7 @@ class EffectiveObserverTests(TestCase):
     def test_rejects_unmeasured_manager_dropin(self):
         unit = self.plan['directions']['forward']['units']['native']['unit']
         self.units[unit]['DropInPaths'] = '/etc/unmeasured.conf'
-        self.plan['directions']['forward']['units']['native']['execstart_sha256'] = sha256(
-            wire(self.units[unit])).hexdigest()
+        self.plan['directions']['forward']['units']['native']['execstart_sha256'] = _unit_digest(self.units[unit])
         self.plan_raw = wire(self.plan)
         self.files[str(self.plan_path)] = self.plan_raw
         self.pin = sha256(self.plan_raw).hexdigest()

@@ -104,8 +104,6 @@ class BootstrapInventoryTests(TestCase):
     def test_stop_and_rollback_use_the_enrolled_native_and_real_reader(self):
         from types import SimpleNamespace
         from tools.delivery import run_foo_install_owner as entry
-        from uif import stokowski_foo_coupled_isolation as coupled
-        from uif import stokowski_foo_isolation_stop_owner as controller
         from uif.stokowski_cloudflare import remote_authority
         profile = dict(native_unit='native.service', directions={'forward': {}, 'rollback': {}},
                        projects=['UIF'])
@@ -115,18 +113,20 @@ class BootstrapInventoryTests(TestCase):
             intent=SimpleNamespace(installation_sha256='2'*64, operation_sha256='3'*64),
             manifest_sha256='4'*64, operation_directory=Path('/original'),
             forward_owners=role, rollback_owners=role, projects=('UIF',),
-            observe_start=lambda: None, verify_installer_exclusion=lambda: True,
+            lifetime=object(), switch_enrollment_path=Path('/owner/switch'),
+            switch_enrollment_sha256='8'*64, verify_installer_exclusion=lambda: True,
             verify_persistent_exclusion=lambda: True)
         with patch.object(remote_authority, 'protected_record', return_value=profile), \
                 patch.object(inventory, 'bootstrap_reservation_ports', return_value={}), \
-                patch.object(coupled, 'bind_installer_reservations') as reservations, \
-                patch.object(controller, 'bind_foo_isolation_stop_owner') as stop, \
                 patch.object(entry, 'bind_coupled_owner') as owner:
             entry.bind_bootstrap_owner(**args)
-            self.assertIs(stop.call_args.kwargs['read_reservations'], reservations.return_value)
-            self.assertIs(owner.call_args.kwargs['stop'], stop.return_value.stop)
-            self.assertIs(owner.call_args.kwargs['observe_stop'], stop.return_value.observe_stop)
-            for key in ('stop', 'observe_stop', 'controller'):
+            self.assertEqual(owner.call_args.kwargs['bootstrap'], dict(
+                enrollment_path=args['switch_enrollment_path'], enrollment_sha256='8'*64,
+                stop_enrollment_path=args['stop_enrollment_path'], stop_enrollment_sha256=digest(profile),
+                lifetime=args['lifetime']))
+            with self.assertRaisesRegex(Hold, 'bootstrap_switch'):
+                entry.bind_bootstrap_owner(**dict(args, lifetime=None))
+            for key in ('stop', 'observe_stop', 'controller', 'bootstrap', 'observe_start', 'switch', 'restore'):
                 with self.assertRaisesRegex(Hold, 'override'):
                     entry.bind_bootstrap_owner(**args, **{key: lambda: None})
             del profile['directions']['rollback']

@@ -1,0 +1,191 @@
+"""Offline Native-loop resume tests, with socket pairs and mocked credentials."""
+import asyncio
+from dataclasses import asdict,replace
+from hashlib import sha256
+import json
+import os
+from pathlib import Path
+import socket
+from tempfile import TemporaryDirectory
+import threading
+from unittest import IsolatedAsyncioTestCase
+from unittest.mock import Mock,patch
+
+from uif import stokowski_foo_isolation_resume_owner as resume
+from uif.handoff_store import Hold,digest,wire
+from uif.stokowski_foo_admission_publication_transport import ControlProcessIdentity
+from uif.stokowski_foo_held_cutover import HeldOverlayIntent,HeldReadback,HeldReservation,custody_sha256
+from uif.stokowski_cloudflare.ordinary_owner_transport import OwnerEndpoint
+
+
+class NativeResumeOwnerTests(IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        self.root = Path(self.enterContext(TemporaryDirectory()))
+        self.operation = self.root/'operation';self.operation.mkdir(mode=0o700)
+        self.journal = self.root/'native-journal';self.journal.mkdir(mode=0o700)
+        self.projects = ('ANQR','CIX','CQ','Cloud','OffMenu','UIF')
+        self.paused = set(self.projects)
+        self.native = ControlProcessIdentity(os.getpid(),'a'*32)
+        self.caller = ControlProcessIdentity(os.getpid()+100,'b'*32)
+        self.loop = asyncio.get_running_loop()
+        self.resume_calls = []
+        self.raise_after_effect = False
+        self.stopped = resume.NativeUserStop(4,False)
+        self.scope = True
+        self.row = HeldReadback('1'*64,'3'*64,'a'*32,100,self.projects,0,0,
+            (HeldReservation('4'*64,'5'*64,'6'*64,'7'*64),),'8'*64,'9'*64,0,0,'c'*64,'d'*64)
+        self.intent = HeldOverlayIntent('1'*64,'2'*64,'3'*64,'f'*32,
+            sha256(b'operation').hexdigest(),custody_sha256(self.row),'e'*64)
+        test = self
+        class Manager:
+            orchestrators = dict.fromkeys(test.projects)
+            pool = type('Pool',(),{'is_paused':lambda _,name:name in test.paused})()
+            def resume(self,project):
+                test.assertIs(asyncio.get_running_loop(),test.loop)
+                test.resume_calls.append(project)
+                test.paused.remove(project)
+                if test.raise_after_effect:
+                    raise TimeoutError
+        self.manager = Manager()
+        self.profile = dict(schema='uif.foo-isolation-native-resume-owner/1',installation_sha256='1'*64,
+            operation_sha256=self.intent.operation_sha256,intent_sha256=digest(asdict(self.intent)),
+            manifest_sha256='0'*64,original_sha256='1'*64,selection_sha256='2'*64,control_sha256='3'*64,
+            projects=list(self.projects),native_uid=1000,native_unit='native.service',installer_unit='installer.service',
+            journal_directory=str(self.journal),user_stop_generation=4)
+        self.path = self.root/'resume-owner.json';self.path.write_bytes(wire(self.profile))
+        self.entry = dict(schema='uif.foo-isolated-resume/1',operation_sha256=self.intent.operation_sha256,
+            original_sha256='1'*64,manifest_sha256='0'*64,control_sha256='3'*64,selection_sha256='2'*64,
+            stop_entry_sha256='4'*64,switch_entry_sha256='5'*64,custody_sha256=self.intent.custody_sha256,
+            retained=dict(invocation='a'*32,accounting_epoch='8'*64,accounting_baseline='9'*64,
+                retained_projection_sha256='c'*64,settlements_sha256='d'*64,
+                reservations_sha256=digest([asdict(r) for r in self.row.reservations])))
+        (self.operation/'held-resume.json').write_bytes(wire(self.entry));(self.operation/'held-resume.json').chmod(0o600)
+        self.enterContext(patch.object(resume,'protected_record',side_effect=lambda p:json.loads(p.read_bytes())))
+        self.enterContext(patch.object(resume.os,'getresuid',return_value=(1000,1000,1000)))
+        self.auth = self.enterContext(patch.object(resume,'_peer',side_effect=lambda peer,uid,observe:observe()))
+        self.receiver = self.bind()
+
+    def bind(self,**overrides):
+        args = dict(manager=self.manager,loop=self.loop,enrollment_path=self.path,enrollment_sha256=digest(self.profile),
+            intent=self.intent,manifest_sha256='0'*64,
+            read_activity_on_loop=lambda:replace(self.row,paused_projects=tuple(sorted(self.paused))),
+            read_user_stop_on_loop=lambda:self.stopped,verify_scope_on_loop=lambda entry:self.scope,
+            observe_native=lambda:self.native,observe_installer=lambda:self.caller,clock=lambda:101)
+        return resume.bind_native_isolation_resume_owner(**(args|overrides))
+
+    async def invoke(self,action,entry=None,lose_reply=False):
+        entry = self.entry if entry is None else entry
+        request = dict(schema=resume.SCHEMA,action=action,operation_sha256=self.intent.operation_sha256,
+            manifest_sha256='0'*64,entry_sha256=digest(entry),entry=entry,challenge='6'*64)
+        client,server = socket.socketpair()
+        client.settimeout(3)
+        try:
+            if lose_reply:
+                client.close()
+            task = asyncio.create_task(asyncio.to_thread(self.receiver,server,wire(request),request))
+            if lose_reply:
+                with self.assertRaises(BrokenPipeError):
+                    await task
+                return None
+            # On a rejected request the receiver closes its socket and the
+            # client sees EOF; the actual Hold is delivered by the handler task.
+            data = await asyncio.to_thread(client.recv,16384)
+            await task
+            return json.loads(data)['value']
+        finally:
+            client.close();server.close()
+
+    async def test_actual_manager_resume_on_native_loop_once_and_reconstructed_observation(self):
+        receipt = await self.invoke('resume')
+        self.assertEqual(self.resume_calls,['UIF'])
+        self.assertEqual(tuple(sorted(self.paused)),tuple(p for p in self.projects if p!='UIF'))
+        self.assertEqual(receipt['entry_sha256'],digest(self.entry))
+        self.receiver = self.bind()
+        self.assertEqual(await self.invoke('observe'),receipt)
+        with self.assertRaisesRegex(Hold,'replay'):
+            await self.invoke('resume')
+        self.assertEqual(self.resume_calls,['UIF'])
+        self.assertTrue(all(call.args[1]==0 for call in self.auth.call_args_list))
+
+    async def test_lost_reply_observes_original_without_another_resume(self):
+        await self.invoke('resume',lose_reply=True)
+        self.receiver = self.bind()
+        self.assertEqual((await self.invoke('observe'))['invocation'],'a'*32)
+        self.assertEqual(self.resume_calls,['UIF'])
+
+    async def test_user_stop_after_lost_reply_never_re_resumes(self):
+        await self.invoke('resume',lose_reply=True)
+        self.stopped = resume.NativeUserStop(5,True);self.paused.add('UIF')
+        self.receiver = self.bind()
+        with self.assertRaisesRegex(Hold,'user_stop'):
+            await self.invoke('observe')
+        with self.assertRaisesRegex(Hold,'replay'):
+            await self.invoke('resume')
+        self.assertEqual(self.resume_calls,['UIF'])
+        self.assertIn('UIF',self.paused)
+
+    async def test_lost_internal_effect_reply_leaves_intent_for_readback_only(self):
+        self.raise_after_effect = True
+        with self.assertRaises(TimeoutError):
+            await self.invoke('resume')
+        self.assertTrue(list(self.journal.glob('native-isolation-resume-*')))
+        self.assertFalse(list(self.journal.glob('native-isolation-resumed-*')))
+        self.assertEqual((await self.invoke('observe'))['accounting_epoch'],'8'*64)
+        self.assertEqual(self.resume_calls,['UIF'])
+
+    async def test_user_stop_bad_epoch_and_unauthenticated_caller_refuse_before_effect(self):
+        self.stopped = resume.NativeUserStop(4,True)
+        with self.assertRaisesRegex(Hold,'user_stop'):
+            await self.invoke('resume')
+        self.stopped = resume.NativeUserStop(4,False)
+        wrong = dict(self.entry,retained=dict(self.entry['retained'],accounting_epoch='0'*64))
+        with self.assertRaisesRegex(Hold,'state'):
+            await self.invoke('resume',wrong)
+        self.auth.side_effect = Hold('peer_denied')
+        with self.assertRaisesRegex(Hold,'peer_denied'):
+            await self.invoke('resume')
+        self.assertFalse(self.resume_calls)
+        self.assertFalse(list(self.journal.iterdir()))
+
+    async def test_resume_alias_as_scope_reader_refused_before_effect(self):
+        with self.assertRaisesRegex(Hold,'ports'):
+            self.bind(verify_scope_on_loop=self.manager.resume)
+        self.assertFalse(self.resume_calls)
+
+    async def test_client_ports_use_exact_root_original_and_never_retry(self):
+        captured = {}
+        peer = Mock()
+        peer.__enter__ = Mock(return_value=peer);peer.__exit__ = Mock(return_value=False)
+        peer.sendall.side_effect = lambda raw:captured.update(request=json.loads(raw))
+        receipt = dict(operation_sha256=self.intent.operation_sha256,entry_sha256=digest(self.entry),
+            invocation='a'*32,project='UIF',selection_sha256='2'*64,accounting_epoch='8'*64,user_stop=False)
+        with patch.object(resume.socket,'socket',return_value=peer), \
+             patch.object(resume.os,'getresuid',return_value=(0,0,0)), \
+             patch.object(resume,'_read_deadline',side_effect=lambda *a,**k:wire(dict(schema=resume.SCHEMA,
+                request_sha256=digest(captured['request']),value=receipt))):
+            client = resume.bind_isolation_resume_client(enrollment_path=self.path,enrollment_sha256=digest(self.profile),
+                intent=self.intent,manifest_sha256='0'*64,operation_directory=self.operation,
+                endpoint=OwnerEndpoint(self.root/'native.sock',1000),
+                observe_native=lambda:self.native,observe_installer=lambda:ControlProcessIdentity(os.getpid(),'b'*32))
+            self.assertEqual(client.resume_uif(self.intent,'0'*64,digest(self.entry)),receipt)
+            self.assertEqual(captured['request']['action'],'resume')
+            self.assertEqual(client.observe_resume(self.intent.operation_sha256,digest(self.entry)),receipt)
+            self.assertEqual(captured['request']['action'],'observe')
+            peer.connect.side_effect = TimeoutError
+            with self.assertRaises(TimeoutError):
+                client.resume_uif(self.intent,'0'*64,digest(self.entry))
+            self.assertEqual(peer.connect.call_count,3)
+
+    async def test_user_stop_after_internal_lost_reply_preserves_unknown_original(self):
+        self.raise_after_effect = True
+        with self.assertRaises(TimeoutError):
+            await self.invoke('resume')
+        self.stopped = resume.NativeUserStop(5,True);self.paused.add('UIF')
+        self.receiver = self.bind()
+        with self.assertRaisesRegex(Hold,'user_stop'):
+            await self.invoke('observe')
+        with self.assertRaisesRegex(Hold,'replay'):
+            await self.invoke('resume')
+        self.assertFalse(list(self.journal.glob('native-isolation-resumed-*')))
+        self.assertEqual(self.resume_calls,['UIF'])
+        self.assertIn('UIF',self.paused)

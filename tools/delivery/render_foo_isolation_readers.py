@@ -43,8 +43,9 @@ class FooIsolationProbeReader:
 
 def render_isolated_readers(*, direction, operation_sha256, selector_path, selector,
                             destination, native_configuration, probe, installer_unit,
-                            continuation_sha256, deployment_sha256):
-    """Return one ``uif.foo-isolated-readers/2`` record for a reviewed direction.
+                            continuation_sha256, deployment_sha256, bootstrap_unit=None):
+    """Return the reviewed directional readers. Version 3 pins an additional
+    bootstrap process for observation across ordinary installer replacement.
 
     ``native_configuration`` is the decoded protected Native owner
     configuration. ``destination`` is the commissioned Native destination and
@@ -109,8 +110,18 @@ def render_isolated_readers(*, direction, operation_sha256, selector_path, selec
             and probe.accounting_path not in (probe.socket, config.native_workspace_endpoint.path)
             and config.native_workspace_endpoint.uid > 0,
             'foo_isolation_reader_join')
+    separate = {}
+    if bootstrap_unit is not None:
+        from uif.stokowski_foo_admission_publication_transport import bind_control_systemd_identity
+        for unit in (bootstrap_unit, installer_unit):
+            bind_control_systemd_identity(unit)
+        require(bootstrap_unit not in (installer_unit, config.control_unit, destination.unit, probe.unit),
+                'foo_isolation_reader_bootstrap')
+        separate['delivery_installer_unit'] = installer_unit
+        installer_unit = bootstrap_unit
     return dict(
-        schema='uif.foo-isolated-readers/2',
+        schema='uif.foo-isolated-readers/3' if separate else 'uif.foo-isolated-readers/2',
+        **separate,
         isolated_direction=direction,
         installation_sha256=config.installation_sha256,
         operation_sha256=operation,
