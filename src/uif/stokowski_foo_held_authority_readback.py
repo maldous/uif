@@ -213,7 +213,12 @@ def _claim_pins(db, installation, epoch):
     return tuple(sorted(pins.items()))
 
 
-def bind_foo_held_authority_readback(*, enrollment_path, enrollment_sha256,
+def bind_foo_held_authority_readback(**options):
+    """Return the enrolled, read-only Authority inventory under installer exclusion."""
+    return _bind_snapshot(project_rows=None, **options)
+
+
+def _bind_snapshot(*, project_rows, enrollment_path, enrollment_sha256,
                                      observe_authority, verify_installer_exclusion,
                                      installation_sha256=None):
     """Read the full active Authority inventory under installer exclusion.
@@ -261,12 +266,73 @@ def bind_foo_held_authority_readback(*, enrollment_path, enrollment_sha256,
                 db.set_progress_handler(operation_budget, 1000)
                 db.execute('BEGIN')
                 result = _claim_pins(db, expected['installation_sha256'], expected['epoch'])
+                if project_rows is not None:
+                    result = project_rows(db, result)
                 require(_files(path) == before and observe_authority(expected['authority_unit']) == owner
                         and verify_installer_exclusion() is True and wire(enrollment()) == wire(expected),
                         'foo_held_authority_changed')
             return result
         except Hold:
             raise
-        except (OSError, sqlite3.Error, ValueError, TypeError, KeyError) as exc:
+        except (OSError, sqlite3.Error, ValueError, TypeError, KeyError, IndexError) as exc:
             raise Hold('foo_held_authority_readback_unavailable') from exc
     return observe
+
+
+def bind_foo_successor_claims(*, original_claims, project_id, repository_id,
+                              **options):
+    """Project additions from the very transaction that pinned the entire cohort."""
+    from .stokowski_foo_successor_declarations import ExactAuthorityClaim
+    require(type(original_claims) is tuple and original_claims
+            and all(type(row) is tuple and len(row) == 2 for row in original_claims),
+            'foo_successor_claims_original')
+    frozen = {pinned_sha(fence): pinned_sha(claim) for fence, claim in original_claims}
+    require(len(frozen) == len(original_claims), 'foo_successor_claims_original')
+    for value in (project_id, repository_id):
+        token(value)
+
+    def project(db, rows):
+        pins = dict(rows)
+        require(frozen.items() <= pins.items(), 'foo_successor_claims_predecessor_changed')
+        retained = db.execute("SELECT lease FROM claims WHERE state!='released'").fetchall()
+        scopes = [_fence(doc['fence']).scope for (raw,) in retained
+                  if digest((doc := _canonical(raw))['fence']) in frozen]
+        workspaces = {s.key.workspace_id for s in scopes
+                      if (s.key.project_id, s.repository_id) == (project_id, repository_id)}
+        require(len(workspaces) == 1, 'foo_successor_claims_realm')
+        workspace_id, = workspaces
+        results = []
+        for issue, attempt, raw, state in db.execute(
+                "SELECT issue,attempt,lease,state FROM claims WHERE state!='released' ORDER BY issue"):
+            lease = _canonical(raw)
+            fence_pin = digest(lease['fence'])
+            if fence_pin in frozen:
+                continue
+            fence = _fence(lease['fence'])
+            key = fence.scope.key
+            require(state == 'active' and key.project_id == project_id and key.workspace_id == workspace_id
+                    and fence.scope.repository_id == repository_id and issue == workspace_id + ':' + key.issue_id,
+                    'foo_successor_claims_scope')
+            row = db.execute('SELECT record FROM claim_generations WHERE issue=? AND generation=?',
+                             (issue, fence.generation)).fetchone()
+            grant = _canonical(row[0])['grant']
+            current = db.execute('SELECT body FROM grants WHERE issue=?', (issue,)).fetchall()
+            require(len(current) == 1 and len(grant['attempt_ids']) == 1
+                    and grant['attempt_ids'] == [attempt], 'foo_successor_claims_grant')
+            active = _canonical(current[0][0])
+            if active != grant:
+                # The sole normal extension retains the initial grant and adds
+                # the independently authorized review and publication attempts.
+                continued = db.execute('SELECT body FROM normal_deliveries WHERE issue=?', (issue,)).fetchall()
+                require(len(continued) == 1, 'foo_successor_claims_grant')
+                body = _canonical(continued[0][0])
+                require(body['grant'] == active and body['previous_sha256'] == digest(grant)
+                        and body['expected_attempt_id'] == attempt and active['attempt_ids'][0] == attempt
+                        and active['scope'] == grant['scope'] and active['source'] == grant['source'],
+                        'foo_successor_claims_grant')
+            results.append(ExactAuthorityClaim('UIF', key.issue_id, attempt, fence_pin,
+                                               pins[fence_pin], digest(grant)))
+        require(len(results) == len(pins) - len(frozen), 'foo_successor_claims_changed')
+        return tuple(sorted(results, key=lambda item: item.fence_sha256))
+
+    return _bind_snapshot(project_rows=project, **options)

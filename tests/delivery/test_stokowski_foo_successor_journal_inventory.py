@@ -102,3 +102,13 @@ class SuccessorJournalInventoryTests(TestCase):
                             first.location,first.relative_root))
         with self.assertRaisesRegex(Hold,'overlap'):
             read()
+
+    def test_single_published_file_never_admits_an_unrelated_sibling(self):
+        read = self.bind()
+        root = self.roots['publisher']
+        (root / 'op.request').write_bytes(b'one')
+        self.additions = (AuthenticatedSuccessorJournalRoot('UIF','op',pin(2),'publisher','op.request'),)
+        self.assertEqual(len(read()),2)
+        (root / 'different.published').write_bytes(b'two')
+        with self.assertRaisesRegex(Hold,'unclassified'):
+            read()

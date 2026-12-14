@@ -8,7 +8,9 @@ from unittest.mock import patch
 import test_stokowski_control_stopped_author as stopped
 from uif.handoff_store import Hold, digest, wire
 from uif.stokowski_foo_admission_publication_transport import ControlProcessIdentity
-from uif.stokowski_foo_held_authority_readback import bind_foo_held_authority_readback
+from uif.stokowski_foo_held_authority_readback import (
+    bind_foo_held_authority_readback, bind_foo_successor_claims,
+)
 
 
 class HeldAuthorityTests(TestCase):
@@ -169,3 +171,56 @@ class HeldAuthorityTests(TestCase):
             db.execute('UPDATE control SET epoch=?', (self.epoch + 1,))
         with self.assertRaisesRegex(Hold, 'foo_held_authority_realm'):
             self.observe()
+
+    def test_successor_reader_excludes_the_exact_frozen_predecessor(self):
+        frozen = self.observe()
+        scope = self.lease['fence']['scope']
+        with patch('uif.stokowski_foo_held_authority_readback.protected_record',
+                   return_value=self.manifest), patch(
+                   'uif.stokowski_foo_held_authority_readback._files',
+                   side_effect=lambda path: (path.stat().st_ino, path.stat().st_mode)):
+            read = bind_foo_successor_claims(
+                enrollment_path=self.path.with_suffix('.json'), enrollment_sha256=digest(self.manifest),
+                observe_authority=lambda _: self.owner, verify_installer_exclusion=lambda: True,
+                original_claims=frozen, project_id=scope['key']['project_id'],
+                repository_id=scope['repository_id'])
+            self.assertEqual(read(), ())
+
+    def test_active_same_scope_new_grant_requires_generation_and_live_authority(self):
+        from copy import deepcopy
+        frozen = self.observe()
+        another = deepcopy(self.original)
+        grant = another['grant']
+        key = grant['scope']['key']
+        key['issue_id'] = '00000000-0000-4000-8000-000000000033'
+        fence = another['lease']['fence']
+        fence['scope']['key'] = key
+        another['request_id'] = '6'*64
+        grant['attempt_ids'] = ['new-attempt']
+        issue = key['workspace_id'] + ':' + key['issue_id']
+        with sqlite3.connect(self.path) as db:
+            db.execute('INSERT INTO claims VALUES (?,?,?,?)', (issue, 'new-attempt',
+                       wire(another['lease']).decode(), 'active'))
+            db.execute('INSERT INTO claim_generations VALUES (?,?,?)',
+                       (issue, fence['generation'], wire(another).decode()))
+            db.execute('INSERT INTO grants VALUES (?,?)', (issue, wire(grant).decode()))
+        with patch('uif.stokowski_foo_held_authority_readback.protected_record',
+                   return_value=self.manifest), patch(
+                   'uif.stokowski_foo_held_authority_readback._files',
+                   side_effect=lambda path: (path.stat().st_ino, path.stat().st_mode)):
+            read = bind_foo_successor_claims(enrollment_path=self.path.with_suffix('.json'),
+                enrollment_sha256=digest(self.manifest), observe_authority=lambda _:self.owner,
+                verify_installer_exclusion=lambda:True, original_claims=frozen,
+                project_id=key['project_id'], repository_id=grant['scope']['repository_id'])
+            row, = read()
+            self.assertEqual((row.project,row.issue_id,row.operation_id),('UIF',key['issue_id'],'new-attempt'))
+            self.assertEqual(row.grant_sha256,digest(grant))
+            self.assertEqual(row.fence_sha256,digest(fence))
+            with sqlite3.connect(self.path) as db:
+                db.execute('UPDATE grants SET body=?', ('{}',))
+            with self.assertRaisesRegex(Hold,'claims_grant'):
+                read()
+            with sqlite3.connect(self.path) as db:
+                db.execute('UPDATE claims SET state=? WHERE issue=?', ('released',self.issue))
+            with self.assertRaisesRegex(Hold,'predecessor_changed'):
+                read()

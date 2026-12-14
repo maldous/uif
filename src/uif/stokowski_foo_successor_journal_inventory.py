@@ -43,7 +43,8 @@ class AuthenticatedSuccessorJournalRoot:
                 and not self.relative_root.startswith('/'),
                 'foo_successor_journal_root')
         parts = Path(self.relative_root).parts
-        require(parts and all(part not in ('', '.', '..') for part in parts),
+        require(parts and str(Path(self.relative_root)) == self.relative_root
+                and all(part not in ('', '.', '..') for part in parts),
                 'foo_successor_journal_root')
         if self.location == _WORKSPACE:
             require(len(parts) >= 3 and re.fullmatch(r'UIF-[0-9]+', parts[0])
@@ -61,6 +62,16 @@ def _entry(info, relative, fd):
         content = hashlib.file_digest(stream, 'sha256').hexdigest()
     return ('file', *common, info.st_nlink, info.st_size, info.st_ctime_ns,
             info.st_mtime_ns, content)
+
+
+def _declared_tree(path):
+    # Heads, policy documents, Publisher pairs and admissions are individual
+    # immutable files. Never include their unrelated siblings in a new claim.
+    if stat.S_ISDIR(path.lstat().st_mode):
+        return _tree(path)
+    with bootstrap._root(path.parent) as (parent, _):
+        with bootstrap._member(parent, path.name, False) as (fd, info):
+            return (_entry(info, Path('.'), fd),)
 
 
 def _tree(path):
@@ -199,7 +210,7 @@ def bind_foo_successor_journal_inventory(*, project, roots, workspace_root,
             for root in group:
                 source = workspace_root if root.location == _WORKSPACE else roots[root.location]
                 target = source / root.relative_root
-                root_rows.append((root.location, root.relative_root, _tree(target)))
+                root_rows.append((root.location, root.relative_root, _declared_tree(target)))
             operation = group[0].operation_id
             journal = digest(dict(schema='uif.foo-successor-journal/1', project=project,
                 operation_id=operation, fence_sha256=fence, roots=sorted(root_rows)))

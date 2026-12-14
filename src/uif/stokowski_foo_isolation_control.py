@@ -156,8 +156,8 @@ def bind_role_resume(*, launch, role, folder, read_custody, read_resume):
 
 def bind_foo_successor_control(*, enrollment_path, enrollment_sha256, binding, intent, manifest_sha256,
         operation_directory, folder, projects, read_paused_projects, read_authority,
-        read_original_reservations, read_inventory_roots, read_authenticated_roots, read_authenticated_successors,
-        verify_installer_exclusion):
+        read_original_reservations, read_inventory_roots, verify_installer_exclusion,
+        read_authenticated_roots=None, read_authenticated_successors=None, declarations=None):
     """Keep steady-state send checks independent of the Native event loop.
 
     Control supplies current pause state. The enrolled Authority and journal
@@ -182,6 +182,15 @@ def bind_foo_successor_control(*, enrollment_path, enrollment_sha256, binding, i
                 and verify_installer_exclusion() is True)
 
     shared = dict(project='UIF', verify_installer_exclusion=excluded)
+    if declarations is not None:
+        from .stokowski_foo_successor_declarations import SuccessorDeclarations
+        require(type(declarations) is SuccessorDeclarations and read_authenticated_roots is None
+                and read_authenticated_successors is None, 'foo_isolation_control_declarations')
+        read_authenticated_roots = declarations.roots
+
+        def read_authenticated_successors():
+            return declarations.reservations(journals())
+
     journals = bind_foo_successor_journal_inventory(**shared, roots=roots, workspace_root=workspace_root,
         read_original_inventory=original_inventory, read_authenticated_roots=read_authenticated_roots)
     read_successor_reservations = bind_foo_successor_reservation_reader(**shared,

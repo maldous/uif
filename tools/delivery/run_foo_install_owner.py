@@ -74,6 +74,8 @@ def bind_bootstrap_owner(*, reservation_path, reservation_sha256, stop_enrollmen
                 'foo_install_bootstrap_override')
         inventory = _bind_inventory_roots(reservation_path, reservation_sha256, intent,
                                          bindings['verify_installer_exclusion'])
+        require(not {'read_authenticated_roots', 'read_authenticated_successors',
+                     'declarations'} & supplied.keys(), 'foo_install_bootstrap_override')
         bindings['successor_enrollment'] = dict(supplied, read_inventory_roots=inventory)
     if stop_enrollment_path is not None:
         bindings['bootstrap'] = dict(enrollment_path=switch_enrollment_path,
@@ -118,7 +120,27 @@ def bind_coupled_owner(*, manifest_path, review_path, review_sha256, installer_e
             installation_sha256=bindings['intent'].installation_sha256,
             verify_installer_exclusion=bindings['verify_installer_exclusion'])
         from uif.stokowski_foo_isolation_control import bind_foo_successor_control
-        bindings['successor_control'] = bind_foo_successor_control(**bindings.pop('successor_enrollment'),
+        scope = dict(bindings.pop('successor_enrollment'))
+        if 'control_material_path' in scope:
+            from uif.stokowski_foo_successor_declarations import bind_foo_successor_declarations
+            from uif.stokowski_foo_held_authority_readback import bind_foo_successor_claims
+            from uif.stokowski_foo_writable_policy import _PROJECT, _REPOSITORY
+            require(not {'read_authenticated_roots', 'read_authenticated_successors',
+                         'declarations'} & scope.keys(), 'foo_install_bootstrap_override')
+            retained = tuple((row.fence_sha256, row.claim_sha256) for row in reservations())
+            require(retained == read_authority(), 'foo_install_bootstrap_claims_changed')
+            claims = bind_foo_successor_claims(enrollment_path=authority['authority_path'],
+                enrollment_sha256=authority['authority_sha256'], observe_authority=authority['observe_authority'],
+                installation_sha256=bindings['intent'].installation_sha256,
+                verify_installer_exclusion=bindings['verify_installer_exclusion'],
+                original_claims=retained, project_id=_PROJECT, repository_id=_REPOSITORY)
+            scope['declarations'] = bind_foo_successor_declarations(
+                read_exact_claims=claims, read_inventory_roots=scope['read_inventory_roots'],
+                control_material_path=scope.pop('control_material_path'),
+                control_material_sha256=scope.pop('control_material_sha256'),
+                installation_sha256=bindings['intent'].installation_sha256,
+                verify_owner_exclusion=bindings['verify_installer_exclusion'])
+        bindings['successor_control'] = bind_foo_successor_control(**scope,
             read_original_reservations=reservations, read_authority=read_authority,
             binding=bindings['forward_owners'].binding, **{name: bindings[name] for name in (
                 'intent','manifest_sha256','operation_directory','projects','verify_installer_exclusion')})
