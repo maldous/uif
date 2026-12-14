@@ -236,11 +236,9 @@ settlement proof. The retained receipt binds this observation to the exact
 operation and response digest. A missing or contradictory generation leaves the
 original pending; it does not permit another send.
 
-The 29 November Foo and Windmill metadata receipts verified authentication,
-a zero cap and 1,000 remaining free requests. They did not establish minute
-coverage, whole-account liabilities, actual tool behavior, or a settlement
-verifier. The existing owner route must bind those inputs and authorize the
-native sender before considering a live call.
+Verify minute coverage, account-wide liabilities, tool behaviour and
+independent settlement evidence through the enrolled owner. Authentication
+and remaining request counts cannot authorise a live call.
 
 For the first OffMenu commissioning, integrate the exact reviewed authority
 and native changes against refreshed `develop`. The protected Worker

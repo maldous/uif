@@ -3,15 +3,10 @@
 UIF-140 owns this shared source-binding repair. It does not create a second
 issue queue or replace CIX's product, review or publication controls.
 
-Read-only live evidence on 16 November 2026 found the native CIX workflow's
-repository/origin correctly selected `cix-project/cix`, but `delivery.base`
-selected `main` and its creation hook cloned the default branch without an
-explicit branch. Retained native issue workspaces therefore contained the old
-main scaffold rather than the accepted develop product source. The actual
-hook SHA256 was
-`9c6ba100a43720ba16d6e586ed2ddf3d82bd14b3f8fb0d436227e0e89fe5597c`.
-These observations do not invalidate or rewrite retained reviews of that old
-source. Current accepted CIX develop must be independently observed by its owner.
+Verify the repository identity, actual source hook, configured delivery
+base and accepted `develop` head with the CIX owner. A default-branch clone
+cannot establish the selected product revision. Preserve all current holds
+and existing review evidence. This guide makes no control-state assertion.
 
 ## Exact migration boundary
 
@@ -66,7 +61,7 @@ Verify a fresh isolated clone selects the intended current develop commit as the
 ordinary repository owner, without starting a native issue or repeating accepted
 product suites. Record source review, helper dry-run/application, effective
 configuration and future-source selection as distinct receipts in UIF-140.
-Any old issue needing a new source disposition retains its original evidence
+Any issue needing a new source disposition retains its original evidence
 and requires that specific owner's reconciliation; this is not bulk redispatch.
 
 ## Synthetic qualification

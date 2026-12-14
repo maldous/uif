@@ -1,23 +1,19 @@
-# White-room validation and transition reuse
+# White Room validation
 
 This is executable, read-only **preflight comparison**, not a new scheduler,
-lease manager, auto-installer, or service recovery mechanism. It implements a
-bounded first part of UIF-247 without waiting for portfolio reconciliation.
+lease manager, auto-installer, or service recovery mechanism.
 It does not claim complete dependency discovery or deployed failover.
 The root AGENTS.md remains authoritative, with the preserved detailed
 [startup/recovery contract](startup-and-recovery.md). Native Linear is the live
-intake; historical ledgers remain provenance and custody evidence.
+intake; retained ledgers remain provenance and custody evidence.
 Use the [repository and setup verification checklist](repositories-and-setup.md)
 for actual project mounts/baselines, shared storage boundaries, caller-local
 plugins/skills and completed task setup. Saved configurations and submitted
 restarts do not establish those facts; the existing inventory/comparator does
 not automatically discover or enforce them.
 
-The [14 November reuse checkpoint](recovery-reuse-20261114.md) maps accepted
-comparison/reconstruction source, retained persistence/original-effect recovery
-and allowance evidence to the current quota-transition integration. Credit
-accepted work and resume only unaccepted stages; a lane change is not a reason
-to replay completed effects.
+Credit accepted work and resume only unaccepted stages; a lane change is not a
+reason to replay completed effects.
 
 ## Language and tooling
 
@@ -27,7 +23,7 @@ Git is needed only for optional local inventory and its isolated fixture test.
 No credentials are accepted, saved or forwarded. No CI workflow, scheduler or
 service unit is added. Run on each executor independently, using its own files.
 
-```
+```sh
 python3 -m unittest discover -s tests/white_room -v
 python3 tools/white_room/inventory.py /absolute/checkout
 python3 tools/white_room/check.py --contract config/white-room.json \
@@ -114,7 +110,7 @@ from runtime enforcement or full product compliance.
    the selected commit in the evidence. Verify dirtiness, repository identity and
    remote acceptance through their own observations. Carry gaps to the current owner.
    Only the existing harness may admit or resume after its own authoritative
-   ownership and effect reconciliation. Do not resume historical workers here.
+   ownership and effect reconciliation. Do not resume prior workers here.
 
 ## First run on Foo
 
@@ -159,7 +155,7 @@ boundary. It binds current source/issue/owner/generation and verifies the latest
 registered checkpoint, compatible metadata/wire version and no unresolved pending
 writes. Origin-bound checkpoints retain their original evidence; successor resume
 requires an explicit reconciled origin-to-successor handoff, never rewritten
-historical ownership. The integrating authority independently fences claims and
+prior ownership. The integrating authority independently fences claims and
 effects; neither this comparison nor a JSON report grants admission.
 
 Current source adds quota-handoff ownership/fencing and recovery adapters with
@@ -167,6 +163,5 @@ synthetic tests. Still requiring actual integration/qualification: authenticated
 readers and receipt observers, complete managed dependency declarations/effective
 bindings, installed native dispatch/publisher hooks, provider observations,
 coordinator continuity and actual Foo/cloud handoffs. Source and focused tests do
-not establish deployment or BAU. The [rollout checkpoint](../operations/policy-2.0-rollout-qualification-20261114.md)
-records the inspected existing service separately; no disruptive service experiment
-is performed by these tools.
+not establish deployment or BAU. This guide performs no disruptive service
+experiment.

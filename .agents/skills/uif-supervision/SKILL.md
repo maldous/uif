@@ -30,14 +30,13 @@ paid providers, capacity increases, publication or private data disclosure.
 
 ## Selected policy and durable lifecycle
 
-This managed source follows UIF policy 2.0.0. Load the selected environment's
+This managed source follows UIF policy 2.0.1. Load the selected environment's
 policy/manifest digest, role profile, project instructions and white-room contract.
 [Canonical policy](https://github.com/maldous/uif/blob/develop/docs/agents/uif-worker-policy.md)
 is a maintenance pointer, not proof of installed bytes or working automation.
 Distinguish normative requirements, test source, installed bindings and observed
-useful BAU. The off-Foo authority adapter and independent scheduling/session-control
-integration remain unimplemented/unqualified until actual source/deployment evidence
-establishes them; never claim them from prose or a checker.
+useful BAU. Verify the off-Foo authority adapter and independent scheduling/session-control
+integration against deployed evidence before claiming either capability.
 
 The normal contract requires a control authority and durable scheduling/event
 trigger independent of Foo/MCP and this conversation. The lifecycle atomically
@@ -100,7 +99,7 @@ and recovery with this conversation absent before declaring the outcome complete
 
 ## Establish the target and evidence
 
-Read [references/service-interfaces.md](references/service-interfaces.md) before a service operation or an operational report. Revalidate its documented interfaces against the current authoritative deployment and operations documentation; historical paths and revisions are evidence pointers, not permanent truth.
+Read [references/service-interfaces.md](references/service-interfaces.md) before a service operation or an operational report. Revalidate its documented interfaces against the current authoritative deployment and operations documentation; verify paths and revisions against the selected installation.
 
 - Resolve the service instance, environment, project scope, and current owner from verified records. Do not guess a task identity, service unit, endpoint, command, project ID, or repository.
 - Treat UIF as a multi-project service. Separate service-wide state from UIF-platform, OffMenu, and CircularQuay delivery. Resolve aliases such as Circular Key through actual project records. A shared infrastructure workspace name does not make every job OffMenu work.
@@ -154,6 +153,6 @@ proof, durable local completion, exact release and future eligible pickup.
 
 For an enabled project that polls but never starts a fresh issue, use the
 [ordinary pickup directions](../../../docs/agents/ordinary-issue-pickup.md)
-and their linked transition catalogue. Verify the mounted workflow, exact
+and the transition catalogue there. Verify the mounted workflow, exact
 current grant and protected assignment separately; source fixtures do not
 prove ordinary publication or a recurring hosted wake.

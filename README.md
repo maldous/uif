@@ -1,23 +1,19 @@
 # UIF
 
-UIF provides shared physical and virtual infrastructure and cross-project build, maintenance and delivery capabilities.
+UIF provides shared infrastructure, build, maintenance and delivery services.
+Product teams own their source, requirements and acceptance.
 
-## Work management
+## Start here
 
-[Linear](https://linear.app/maldous) is the authoritative source for work, scope, ownership, dependencies and acceptance. Stokowski selects and processes eligible Linear issues across the configured projects.
+- Read [agent instructions](AGENTS.md) and the [instruction index](docs/agents/index.md).
+- Use [Linear](https://linear.app/maldous) for live scope, owners, dependencies and acceptance.
+- Find the relevant procedure in the [documentation map](docs/documentation-map.md).
+- Use the [documentation standard](docs/agents/documentation-standard.md) when changing a guide.
 
-Original scope mappings and migration provenance are retained in [UIF-116](https://linear.app/maldous/issue/UIF-116) and Git history.
+## Operating boundaries
 
-## Repository guidance
-
-Read [AGENTS.md](AGENTS.md) for repository working instructions.
-
-Use the [documentation and source-interface map](docs/documentation-map.md) for
-canonical guides, the frozen inventory and explicit source/runtime limits.
-
-## Operating policy
-
-The [versioned policy](docs/agents/uif-worker-policy.md),
-[operating procedure](docs/operating-procedure.md) and
-[white-room recovery](docs/white-room/README.md) describe the selected execution
-model and source qualification limits. Publication does not activate a service.
+The [operating policy](docs/agents/uif-worker-policy.md) and
+[environment profiles](docs/agents/environment-profiles.json) define responsibilities.
+Confirm the selected environment, current owner and original operation before acting.
+Use the [recovery contract](docs/white-room/startup-and-recovery.md) for transitions.
+Source publication alone cannot establish service activation or readiness.

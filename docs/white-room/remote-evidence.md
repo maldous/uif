@@ -1,12 +1,10 @@
 # Bounded remote reconstruction adapter
 
-`tools/white_room/remote_evidence.py` adds bounded remote reconstruction to the
-read-only comparison foundation. Accepted source e6ecba5 retains a default
-scope of **one isolated UIF cloud worker**. Current source adds an explicit
-reviewed `ProjectScope` for a selected project/executor; it does not discover a
-generic executor, dispatch work or introduce another intake queue. Native Linear
-is current intake and historical ledger identities remain provenance. See the
-[reuse checkpoint](recovery-reuse-20261114.md) for accepted-versus-candidate scope.
+`tools/white_room/remote_evidence.py` provides bounded remote reconstruction to
+the read-only comparison foundation. A reviewed `ProjectScope` selects the
+project and executor. The adapter does not discover a generic executor, dispatch
+work, or introduce another intake queue. Native Linear remains the sole current
+intake. Retained ledger identities are provenance only.
 
 ## Interface and trust boundary
 
@@ -24,9 +22,10 @@ is always false.
 The caller supplies `Target`: the exact reviewed declaration digest, selected
 immutable commit, UIF issue, expected Linear team/project identities and the
 specific PR establishing source integration. Without `ProjectScope`, repository
-`maldous/uif`, ref `develop`, project `uif` and profile `cloud` remain fixed.
-That legacy target permits an explicitly expected null Linear project; it is
-not an omitted field. Issue assignee is metadata, never an execution owner/lease.
+`maldous/uif`, ref `develop`, project `uif`, and profile `cloud` remain fixed.
+An explicitly expected null Linear project is part of the selected target,
+never an omitted field. Issue assignee is metadata, never an execution owner or
+lease.
 
 The current source `ProjectScope` must come from reviewed owner configuration.
 It binds repository/ref/project, `foo` or `cloud` profile, canonical Linear
@@ -137,7 +136,7 @@ reconstruction, not proof of installed autonomous outage recovery.
 
 ## Verification
 
-```
+```sh
 python3 -m unittest discover -s tests/white_room -v
 ```
 

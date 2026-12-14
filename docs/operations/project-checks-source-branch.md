@@ -50,7 +50,7 @@ For `status`, omit `source_branch`, target and setup arguments.
 
 ## UIF targets and acceptance limits
 
-The deployed catalog inspected on 16 November 2026 exposes:
+Verify the current catalog before selecting one of these targets.
 
 | Target | Declared work |
 | --- | --- |

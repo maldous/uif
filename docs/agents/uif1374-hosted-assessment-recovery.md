@@ -1,15 +1,12 @@
-# UIF-1374 hosted assessment recovery
+# UIF-1374 hosted assessment hold
 
-UIF-1374 run 6 remains held in Core as `report-unknown`. Its original provider
-operation is `80974647567642778e4dfa6ff4739b53`. Foo has no terminal provider
-result, session, expected report body, or controller disposition for it. The
-current `_resume_settlement` branch requires the exact frozen report and an
-authenticated Linear readback. The run cannot pass that branch.
+Preserve the unresolved run 6 provider operation
+`80974647567642778e4dfa6ff4739b53` as `report-unknown`. Verify current
+ownership and status in [Linear](https://linear.app/maldous/issue/UIF-1374).
+The original remains non-replayable. Require the exact report and authenticated
+readback before settlement. Keep report and claim mutations fenced.
 
-The existing assessment was read-only. A future Core recovery must preserve
-the unknown outcome and fence report and claim writes from that original before
-it can admit another assessment. The exact operation belongs in the current
-native owner lifecycle rather than a second scheduler.
+## Recovery requirements
 
 1. Reconcile the original and verify no accepted report, source selection,
    writable author, or publication intent exists for run 6. An unavailable
@@ -32,8 +29,8 @@ a different scope or digest, a late old writer, a duplicate reconciliation,
 and a crash before and after retirement. The successor must have the sole owner
 and a different invocation, and the retained bytes must survive both paths.
 
-No such quarantine-to-successor operation was found in the installed Core.
-This recovery design performs no transition and supplies no receipt for run 6.
+Require independent proof of an installed recovery path. These conditions do
+not authorise a transition, a reviewer registration or a new invocation.
 
 ## Protected readback preparation
 
@@ -43,17 +40,7 @@ the status callback first. Keep the recovery callback unmounted for readback
 qualification. A successful status read confirms the current owner readback
 only. It does not release the original or admit a successor.
 
-The previously enrolled independent reviewer is `uif-review` (UID 883).
-The reviewer maintainer supplies the independently pinned, root-protected profile
-and verifies the hosted account principal, credential epoch, no-write runtime,
-and included-only entitlement under that actual role. Use the existing enrolled
-Python environment and protected profile configuration for:
-
-```text
-python -I -B -m uif.stokowski_cloudflare.review_profile_bootstrap register --config <protected-profile-json> --config-sha256 <independent-canonical-digest>
-python -I -B -m uif.stokowski_cloudflare.review_profile_bootstrap verify --config <protected-profile-json> --config-sha256 <independent-canonical-digest>
-```
-
-The existing maintainer owns the exact protection and account authentication
-handoff. A personal CLI session under UID 1000, a quota read alone, or the
-historical reviewer's current profile cannot supply the new hosted observer.
+The enrolled reviewer maintainer must verify the independent protected
+profile, account principal, credential epoch, no-write runtime and included
+entitlement under the applicable role. A personal session or quota read
+cannot establish those conditions.

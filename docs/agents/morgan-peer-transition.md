@@ -50,7 +50,6 @@ Cloudflare's daily reset and an empty adaptive analytics result can support the
 usage history. For Workers AI admission, verify the account-wide bound, the
 exact Free route and its sender in the active deployment. Record any alternate
 route whose reader or sender is unmounted. [Provider discovery and selection](../operations/provider-pool-selection.md)
-· [Workers AI readiness](../operations/stokowski-provider-readiness.md)
 
 ## Transition decisions
 
@@ -79,13 +78,13 @@ redeploy per project. Do not infer that the interface or a binding is live
 from source tests. Preserve the existing OffMenu scope and unrelated holds;
 an OffMenu grant cannot authorize work in UIF.
 
-In the unshipped UIF-1330 source, the Control mutation is
+For a receiver supporting project enrolment, the Control mutation is
 `POST /v1/project/enroll` with the original request ID, expected coordinator
 epoch, exact binding and evidence digest.
 The authenticated `POST /v1/project/read` returns the binding and
 its evidence digest. A repeated observation does not submit a new enrollment.
 An already-bound identity is not editable through first enrollment. The
-existing legacy binding may have no enrollment evidence digest. Before
+existing binding may have no enrollment evidence digest. Before
 relying on either endpoint, verify the actual deployed receiver and client;
 a receiver-only readback is not end-to-end proof.
 
@@ -140,10 +139,9 @@ originals held and preserve the successful turn; do not restart the model
 or widen the grant to obtain a comment.
 
 Use a no-write completion only when the installed authority and native
-runtime support it for the exact issue, grant, attempt and result. In the
-unshipped UIF-1336 source, `POST /v1/claim/no-write` checks the current holder,
+runtime support it for the exact issue, grant, attempt and result. Where supported, `POST /v1/claim/no-write` checks the current holder,
 exact fence and attempt. It returns no-write only when the existing grant
-denies both comments and uploads. Historical receipts do not substitute for
+denies both comments and uploads. Retained receipts do not substitute for
 this current-fence check. Verify
 the retained result, the independent disposition where required, the
 authenticated absence of the report effect when applicable, and the
@@ -277,14 +275,12 @@ remains in its original stage.
 ## Locate and continue the normal Foo release
 
 1. Start from the last **installation** receipt and the current service
-   selection recorded against the active release issue. For Stokowski, use
-   [UIF-1313](https://linear.app/maldous/issue/UIF-1313). Trace that original to
+   selection recorded against the active release issue. Trace that original to
    the retained archive, complete canonical
    manifest, artifact digest, source revision and evidence for those exact
    bytes. For a first normal install, use the exact source, tree, and private
    archive locator in the active release handoff. Reconcile its recorded digest
-   and the owner's canonical selection original before use. The guarded-idle
-   start receipt identifies the earlier trial. Use the
+   and the owner's canonical selection original before use. Use the
    approved in-place comparison to verify reusable components against the
    independently retained manifest. Keep the archive, manifest, verification
    and original receipt together at a stable locator the installer can read.
@@ -320,7 +316,7 @@ receipt and remaining dependency without credentials. Report a missing mounted
 scheduler or authenticated transition input as missing; do not claim installed
 failover or unattended refill from this playbook.
 
-## Historical no-write settlement
+## No-write settlement
 
 When the original read-only result survives but its grant is no longer current,
 apply [SET-H01](historical-settlement.md). A restored Settling entry does not

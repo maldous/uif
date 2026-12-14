@@ -1,37 +1,24 @@
-# White Room evidence, recovery and source-migration machines
+# White Room source contracts
 
-This is one bounded source-documentation contribution to
-[UIF-249](https://linear.app/maldous/issue/UIF-249) and
-[UIF-260](https://linear.app/maldous/issue/UIF-260), not an exhaustive UIF
-inventory or an execution receipt. It describes current code, including its
-limits, without changing a machine, configuration, claim, checkpoint or service.
-The [existing identification account](../architecture/state-machines/README.md)
-and its source-coverage ledger retain their original editions and custody.
+This guide describes the current source contracts for evidence comparison,
+remote reconstruction, checkpoint compatibility, recovery composition, and
+future-clone configuration replacement. It does not change a configuration,
+claim, checkpoint, service, or authority. Read each selected source file and
+its tests at the selected commit. Source presence and tests do not establish
+installation, qualified connectors, or runtime readiness.
 
-## Bound source and coverage
+## Current source boundaries
 
-All source and test assertions below refer to **maldous/uif** commit
-`43fa5e645e1cdb91ec75136a7509b8c88c085ab9`, tree
-`3e527ec703921bb8efe9e8087b16e5fdcfdcfbae`. The four allocated modules and seven
-matching test files received a complete bounded semantic read. Their 2,101
-physical lines are an accounting aid, not proof of behavioral completeness.
-Only UIF repository bytes were inspected for this contribution. Profile names
-referring to other projects describe existing UIF configuration code; no sibling
-source, real configuration, installed native source or external data was acquired.
+| Source file | Stable contract |
+| --- | --- |
+| [check.py](../../tools/white_room/check.py) | `UIF-WR-COMPARE`: evaluator and CLI |
+| [remote_evidence.py](../../tools/white_room/remote_evidence.py) | `UIF-WR-REMOTE`: scope, identity, response validation, read sequence, and error projection |
+| [transition.py](../../tools/white_room/transition.py) | `UIF-WR-CHECKPOINT`, `UIF-WR-RECOVERY`: registrations, compatibility, and composition |
+| [migrate_cix_source.py](../../tools/white_room/migrate_cix_source.py) | `UIF-WR-SOURCE-MIGRATION`: profiles, exact-span rendering, guards, persistence, and CLI |
 
-| Source file | Lines | Stable machines / disposition |
-| --- | ---: | --- |
-| [check.py](https://github.com/maldous/uif/blob/43fa5e645e1cdb91ec75136a7509b8c88c085ab9/tools/white_room/check.py) | 157 | `UIF-WR-COMPARE`: all helpers, evaluator and CLI |
-| [remote_evidence.py](https://github.com/maldous/uif/blob/43fa5e645e1cdb91ec75136a7509b8c88c085ab9/tools/white_room/remote_evidence.py) | 267 | `UIF-WR-REMOTE`: scope/identity/response validation, read sequence and error projection |
-| [transition.py](https://github.com/maldous/uif/blob/43fa5e645e1cdb91ec75136a7509b8c88c085ab9/tools/white_room/transition.py) | 183 | `UIF-WR-CHECKPOINT`, `UIF-WR-RECOVERY`: registrations, compatibility and composition |
-| [migrate_cix_source.py](https://github.com/maldous/uif/blob/43fa5e645e1cdb91ec75136a7509b8c88c085ab9/tools/white_room/migrate_cix_source.py) | 395 | `UIF-WR-SOURCE-MIGRATION`: fixed profiles, exact-span rendering, guards, persistence and CLI |
-
-The seven test sources are mapped below. `inventory.py`, Windmill transport,
-the complete registry/store/coordinator lifecycle, concrete connector/saver
-adapters, installation and live host behavior remain outside this allocation.
-The selected registry callsite and fixture interactions are context, not a new
-full review of their modules. The empty package initializer adds no transition.
-No source tests or documented operational commands were executed in this pass.
+`inventory.py`, Windmill transport, registry/store/coordinator lifecycle,
+concrete connector and saver adapters, installation, and live host behavior
+remain separate source and qualification boundaries.
 
 ## `UIF-WR-COMPARE`: supplied-evidence decision product
 
@@ -53,7 +40,7 @@ reported as `not-applicable` becomes a `blocked` row.
 | Nonempty row list and every row compliant | `preflight_passed: true`, CLI exit 0 | **Both** `execution_authorized` and `runtime_readiness_verified` remain false |
 | Any noncompliant row | `preflight_passed: false`, CLI exit 1 | No admission, cancellation or rollback |
 
-Evidence: [evaluate, lines 28–136](https://github.com/maldous/uif/blob/43fa5e645e1cdb91ec75136a7509b8c88c085ab9/tools/white_room/check.py#L28-L136).
+Source: [evaluate](../../tools/white_room/check.py).
 Requirement freshness is an integer 1–86,400 seconds; recovery reconstruction and
 publication observations are at most 300 seconds old. The evaluator hashes
 canonical sorted JSON, preserving JSON type distinctions. It does not inspect a
@@ -88,8 +75,8 @@ State is per-call phase, retained response hashes and final
    observations and no partially accepted source/work/dependency projection.
    Already collected receipt hashes remain for private reconciliation.
 
-Evidence: [target and issue validation, lines 60–159](https://github.com/maldous/uif/blob/43fa5e645e1cdb91ec75136a7509b8c88c085ab9/tools/white_room/remote_evidence.py#L60-L159)
-and [read protocol, lines 161–267](https://github.com/maldous/uif/blob/43fa5e645e1cdb91ec75136a7509b8c88c085ab9/tools/white_room/remote_evidence.py#L161-L267).
+Source: [target and issue validation](../../tools/white_room/remote_evidence.py)
+and the same module's read protocol.
 Canonical decoded responses have a 256 KiB budget; the host reader must enforce
 transport deadlines and bounds **before** decoding. The adapter implements no
 network client, fallback route, pagination, credential handling, mutation or retry.
@@ -118,11 +105,11 @@ is required; an empty-string namespace is allowed by the implementation.
 | Verify `none` | Latest registered thread/namespace lookup returns no tuple and no selected checkpoint ID | Verified absence; a newer tuple invalidates an old absence claim |
 | Verify `resume` | Latest tuple exists; selected ID and metadata are present | Continue compatibility validation, otherwise hold |
 | Successor uses origin checkpoint | Explicit origin owner and integer generation precede target generation | Original or target owner/generation may bind; a different predecessor holds |
-| Bind task/source | Exact Linear UUIDs, repository/base/head/tree and allowed owner/generation | Mismatch holds; historical metadata is not rewritten |
+| Bind task/source | Exact Linear UUIDs, repository/base/head/tree and allowed owner/generation | Mismatch holds; retained metadata is not rewritten |
 | Bind format/stages | Four 64-hex pin fields, positive integer wire version, nonempty distinct completed/pending labels and original-operations list | Invalid registration holds |
 | Verify actual latest tuple | Exact config/ID/wire version, canonical metadata digest equality, `pending_writes == []` | Return resume summary or hold for incompatible/pending tuple |
 
-Evidence: [verify, lines 36–100](https://github.com/maldous/uif/blob/43fa5e645e1cdb91ec75136a7509b8c88c085ab9/tools/white_room/transition.py#L36-L100).
+Source: [checkpoint verification](../../tools/white_room/transition.py).
 The saver is read with **no old checkpoint ID selector**, so a newer tuple cannot
 be hidden by reading a stale selected ID. Metadata hashes/wire values are compared
 to owner registration; this is not proof the declared graph/code was installed or
@@ -148,11 +135,11 @@ in a **deep copy** for the successor's comparator input. The saver/original
 metadata remain untouched. Only GitHub/Linear access observations acquired by
 this call replace the supplied access rows; other dependencies are not invented.
 
-Evidence: [composition, lines 117–183](https://github.com/maldous/uif/blob/43fa5e645e1cdb91ec75136a7509b8c88c085ab9/tools/white_room/transition.py#L117-L183).
+Source: [recovery composition](../../tools/white_room/transition.py).
 Success returns report digest, matching evidence reference and checked time,
 not an execution grant. Named `RecoveryHold` reasons remain bounded; other
 backend exceptions become `recovery_evidence_unavailable` without private bodies.
-The existing registry's [selected `_recover` callsite](https://github.com/maldous/uif/blob/43fa5e645e1cdb91ec75136a7509b8c88c085ab9/src/uif/quota_handoff.py#L271-L285)
+The existing registry's [selected `_recover` callsite](../../src/uif/quota_handoff.py)
 builds the expected context and checks receipt type, binding and freshness.
 Actual ownership locking, effects, fencing, deployment and durable off-Foo
 authority are outside this verifier. Re-evaluation is not idempotent settlement
@@ -177,13 +164,11 @@ prepared replacement and the point at which `os.replace` has occurred.
 | Verified replacement | Installed bytes equal rendered output | `applied` with original/readback hashes; no runtime-adoption claim |
 | Failure after replacement | Replacement may already be durable/visible | `UncertainMigrationError`; reconcile **original operation** and installed bytes, no automatic rollback or blind retry |
 
-Evidence: [profiles/rendering, lines 32–201](https://github.com/maldous/uif/blob/43fa5e645e1cdb91ec75136a7509b8c88c085ab9/tools/white_room/migrate_cix_source.py#L32-L201),
-[state/pause/path guards, lines 204–282](https://github.com/maldous/uif/blob/43fa5e645e1cdb91ec75136a7509b8c88c085ab9/tools/white_room/migrate_cix_source.py#L204-L282)
-and [migration/CLI, lines 285–395](https://github.com/maldous/uif/blob/43fa5e645e1cdb91ec75136a7509b8c88c085ab9/tools/white_room/migrate_cix_source.py#L285-L395).
+Source: [profiles, guards, migration, and CLI](../../tools/white_room/migrate_cix_source.py).
 Maximum source configuration is 2 MiB. The default state reader is a fixed local
 native-state HTTP read with a five-second timeout, not an arbitrary endpoint
-selector. This pass did not invoke it. CLI exits are 0 for dry-run/applied, 1 for
-uncertain effect, and 2 for its listed refused input/state/file conditions.
+selector. The guide does not invoke it. CLI exits are 0 for dry-run/applied, 1
+for uncertain effect, and 2 for its listed refused input/state/file conditions.
 
 The `cix` profile changes its base `main` → `develop` plus explicit future clone
 branch. CQ/ANQR/OffMenu profiles change only their pinned future clone hook and
@@ -191,8 +176,8 @@ preserve delivery base. CIX/CQ/OffMenu require zero retries; only the ANQR
 hook-only profile permits a nonnegative **integer** retry count and requires the
 exact installed generic pause/dispatch source digest at both state checks.
 It does not execute that source or consume/reset retries. The installed bytes
-and the claimed dispatch behavior were **not** reverified in this documentation
-pass; the hash guard is not a fresh semantic proof. See
+and claimed dispatch behavior require separate qualification; the hash guard is
+not a semantic proof. See
 [CIX boundary](cix-source-selection.md) and [explicit profiles](future-clone-profiles.md).
 
 The file lock follows the original inode and relies on cooperating sole-writer
@@ -205,44 +190,15 @@ service restart, admission unpause or publication. File replacement is not
 effective service reload, future-workspace qualification or original intent
 retargeting. Private configuration/hook bodies and backups stay outside source.
 
-## Existing synthetic test-source oracles, not executed results
+## Current verification boundaries
 
-All links are to files in the bound source edition. These are reviewed assertion
-intent and fixture behavior, **not fresh passes or coverage percentages**.
+Run the matching current tests from `tests/white_room/` after a source change.
+Their fixtures exercise comparison, remote-read refusal, checkpoint binding,
+recovery composition, profile guards, private backup behavior, and uncertainty
+handling. Fixture readers, savers, pins, and effects are not installed
+connectors, distributed authority, or runtime recovery.
 
-| Matching test source | Lines / cases | Machine and meaningful oracles |
-| --- | --- | --- |
-| [test_check.py](../../tests/white_room/test_check.py) | 137 / 29 | Compare: profile-specific dependencies, incomplete discovery, source/owner/fence/supersession, uncertain effects, checkpoint/publication binding, type/freshness/identity errors. Its inventory test is contextual; inventory implementation is outside this pass. |
-| [test_remote_evidence.py](../../tests/white_room/test_remote_evidence.py) | 139 / 22 | Exact bounded read order, movement and partial dependencies, target/refusal before reads, no retry/fallback, secret-like extra-field/error projection, stale clocks and incomplete stock declaration |
-| [test_transition.py](../../tests/white_room/test_transition.py) | 173 / 12 | Typed provider, identity/lane/eligibility, latest absence/resume, pending writes, compatible metadata, predecessor binding with unchanged original |
-| [test_registry_transition.py](../../tests/white_room/test_registry_transition.py) | 153 / 3 | Synthetic composition: origin survives acknowledgement/first effect; successor save is explicit fixture producer event; obsolete claim/failed recovery/pending writes hold without changing original owner |
-| [test_migrate_cix_source.py](../../tests/white_room/test_migrate_cix_source.py) | 270 / 18 | Exact spans/Unicode, source/state/preimage/path/types, private backup/mode, preparation races, parent durability ordering, pre-effect failure and post-replace uncertainty |
-| [test_future_source_profiles.py](../../tests/white_room/test_future_source_profiles.py) | 104 / 5 | Fixed hook-only profiles, preserved publication base/unselected bytes, no arbitrary profile or source pin, selected-project checks and original backup |
-| [test_paused_retry_source.py](../../tests/white_room/test_paused_retry_source.py) | 123 / 6 | Synthetic pin substitution, preserved retries, strict other profiles, active/pause/type rejection, absent/drifted/symlink/FIFO source, final source recheck |
-
-These 95 declared test methods include parameterized loops; this is not a count
-of runtime executions. Synthetic hook/source pins are deliberately substituted
-in fixtures. Fake readers/savers and fixture registry effects are not live
-connectors, installed source, distributed authority or actual reboot recovery.
-
-## Issue impacts, unknowns and revalidation
-
-Native Linear readback during preparation found UIF-249, UIF-140 and UIF-247
-`Blocked`; UIF-260 and UIF-130 `Backlog`. This is a dated scope snapshot, not a
-status transition, execution claim, dependency edge or a second intake queue.
-
-| Existing issue | Affected machines / contribution | Still not established by this document |
-| --- | --- | --- |
-| [UIF-249](https://linear.app/maldous/issue/UIF-249) | Five explicit stable IDs, allocated-file accounting and transition/failure/test-source maps | Exhaustive UIF/module/installed-edition inventory, complete issue impacts and independent whole-inventory verification |
-| [UIF-260](https://linear.app/maldous/issue/UIF-260) | Source-grounded White Room reference linked to retained contracts | Whole documentation acceptance, automatic skill installation/discovery or global capability readiness |
-| [UIF-140](https://linear.app/maldous/issue/UIF-140) | Future-source migration guards, original preimage/backup and uncertain-effect disposition | New host application, source custody release, old-workspace reconciliation or runtime adoption |
-| [UIF-247](https://linear.app/maldous/issue/UIF-247) | Distinction between comparator evidence and owner-bound recovery receipt | Qualified concrete readers/savers, complete task declarations, installed dispatch/publisher hooks or off-Foo authority |
-| [UIF-130](https://linear.app/maldous/issue/UIF-130) | Source-level recovery/failure boundaries for later handover evidence | Planned/unplanned live interruption, actual receiver fencing, installed continuity or recovery of an original operation |
-
-Revalidate affected assertions when code/test blobs, profile/source pins,
-declarations, saver/reader mappings or consuming registry semantics change.
-Preserve earlier accepted receipts at their original source/operation; do not
-rerun them for documentation bookkeeping. Missing installed/private evidence is
-an explicit gap, not a reason to reconstruct a body from prose or bypass denial.
-The future integrator may add a shared index/coverage reference after owner
-review; this isolated contribution intentionally changes **only this new file**.
+Revalidate this guide whenever selected code, tests, profile declarations,
+reader/saver mappings, or consuming registry semantics change. Native Linear is
+the only source for current issue state. This guide creates no status transition,
+execution claim, dependency edge, or second intake queue.

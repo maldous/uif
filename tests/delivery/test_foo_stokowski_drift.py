@@ -12,7 +12,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "tools/delivery/check_foo_stokowski_drift.py"
-REPORT = ROOT / "docs/operations/foo-stokowski-drift.json"
+REPORT = ROOT / "docs/archive/operations/foo-stokowski-drift.json"
 SPEC = importlib.util.spec_from_file_location("foo_drift", SCRIPT)
 drift = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(drift)

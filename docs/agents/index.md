@@ -6,17 +6,20 @@ Use the environment-owned policy. Installation, acknowledgement and execution re
 
 Read the root instructions and applicable nested instructions before acting.
 Current owners, holds and project checks remain in force. Use native Linear for live UIF work.
-Decision excerpts are for discovery only. Read the full record for scope, exceptions and adoption.
+Use the linked sources for scope, exceptions and approval requirements.
 
 ## Start here
 
 - [UIF agent instructions](../../AGENTS.md) — read first
 - [UIF](../../README.md) — orientation
+- [UIF documentation map](../../docs/documentation-map.md) — consult for scope
 - [UIF shared worker policy](../../docs/agents/uif-worker-policy.md) — consult for scope
 - [Skills, plugins and execution capabilities](../../docs/agents/skills-and-plugins.md) — consult for scope
 - [Maintaining the instruction index](../../docs/agents/documentation-standard.md) — consult for scope
 - [UIF startup and recovery contract](../../docs/white-room/startup-and-recovery.md) — consult for scope
+- [Operating procedure](../../docs/operating-procedure.md) — consult for scope
+- [Ordinary issue pickup and refill](../../docs/agents/ordinary-issue-pickup.md) — consult for scope
 
-## Decision history
+## Current decisions
 
-- [ADR 0001: Separate UIF foundation repository](../../docs/adr/0001-foundation-repository.md) — Status: current scoped foundation decision, clarified 12 November 2026 against UIF source 8fa48aa56ab1383f7b4df267fbd1da47f7996071.
+- [ADR 0001: Separate UIF foundation repository](../../docs/adr/0001-foundation-repository.md) — Status: current

@@ -38,7 +38,7 @@ def collect(root):
     manifest, roles = policy()
     require((root / CONFIG).resolve() == root / CONFIG, 'indirect overlay')
     cfg = load(root / CONFIG)
-    require(set(cfg) == {'schema', 'repository', 'role', 'policy', 'boundary', 'guides'},
+    require(set(cfg) - {'current_decisions'} == {'schema', 'repository', 'role', 'policy', 'boundary', 'guides'},
             'unknown or missing overlay fields')
     require(isinstance(cfg['boundary'], str) and cfg['boundary'].strip()
             and '\n' not in cfg['boundary'], 'invalid boundary')
@@ -67,9 +67,16 @@ def collect(root):
     add('overview', 'README.md', 'reference', 'orientation')
     for key, path in cfg['guides'].items():
         require(path.startswith('docs/') and path.endswith('.md') and
-                not path.startswith(('docs/adr/', 'docs/agents/history/'))
+                not path.startswith('docs/adr/') and
+                not {'archive', 'archives', 'history', 'snapshots', 'examples', 'ledger'}
+                .intersection(Path(path.lower()).parts)
                 and path != MAP, 'invalid guide')
         add(key, path, 'reference', 'consult for scope')
+    selected = cfg.get('current_decisions', [])
+    require(isinstance(selected, list) and all(isinstance(i, str) and
+            re.fullmatch(r'[0-9]{4}', i) for i in selected) and
+            len(set(selected)) == len(selected), 'invalid current decision IDs')
+    found = set()
     for path in sorted(paths):
         if re.fullmatch(r'docs/adr/[^/]+\.md', path):
             require((root / path).resolve() == root / path, 'indirect ADR')
@@ -77,12 +84,20 @@ def collect(root):
             if not match:
                 require(path == 'docs/adr/README.md', 'unrecognised ADR ' + path)
                 continue
+            require(match[1] not in found, 'duplicate decision ' + match[1])
+            found.add(match[1])
+            if match[1] not in selected:
+                continue
             body = (root / path).read_text()
             match_status = re.search(
                 r'^(?:- )?(?:Status:|Proposed for )[^\n]*(?:\n(?![-#]|\s*$)[^\n]+)*',
                 body, re.I | re.M)
             line = ' '.join(match_status[0].split()) if match_status else 'Status unresolved'
+            require(re.match(r'^(?:- )?Status: (accepted|adopted|current|active)\b', line, re.I)
+                    and not re.search(r'\b(superseded|proposed|candidate|withdrawn|deprecated|rejected)\b', line, re.I),
+                    'decision needs current status ' + path)
             add('adr-' + match[1], path, 'decision', line.removeprefix('- '))
+    require(not set(selected) - found, 'missing current decision')
     require(len({row['path'] for row in rows}) == len(rows), 'duplicate path')
     return cfg, rows
 
@@ -93,11 +108,11 @@ def render(cfg, rows):
              '', cfg['boundary'], '',
              'Read the root instructions and applicable nested instructions before acting.',
              'Current owners, holds and project checks remain in force. Use native Linear for live UIF work.',
-             'Decision excerpts are for discovery only. Read the full record for scope, exceptions and adoption.',
+             'Use the linked sources for scope, exceptions and approval requirements.',
              '', '## Start here', '']
     for row in rows:
-        if row['kind'] == 'decision' and '## Decision history' not in lines:
-            lines.extend(['', '## Decision history', ''])
+        if row['kind'] == 'decision' and '## Current decisions' not in lines:
+            lines.extend(['', '## Current decisions', ''])
         title = row['title'].replace('[', '(').replace(']', ')')
         lines.append(f"- [{title}](../../{row['path']}) — {row['status']}")
     return '\n'.join(lines) + '\n'

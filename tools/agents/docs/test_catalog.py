@@ -35,8 +35,25 @@ class CatalogTest(unittest.TestCase):
 
     def test_priority(self):
         cfg, rows = catalog.collect(self.root)
-        self.assertEqual([r['kind'] for r in rows], ['instructions', 'reference', 'decision'])
-        self.assertIn('review candidate', catalog.render(cfg, rows))
+        self.assertEqual([r['kind'] for r in rows], ['instructions', 'reference'])
+        self.assertNotIn('review candidate', catalog.render(cfg, rows))
+        self.put(catalog.CONFIG, json.dumps(dict(self.cfg, current_decisions=['0014'])))
+        with self.assertRaises(ValueError):
+            catalog.collect(self.root)
+        self.put('docs/adr/0014-policy.md', '# Policy\nStatus: accepted')
+        self.assertEqual(catalog.collect(self.root)[1][-1]['kind'], 'decision')
+        for state in ('superseded', 'accepted but withdrawn', 'proposed', 'unresolved'):
+            self.put('docs/adr/0014-policy.md', '# Policy\nStatus: ' + state)
+            with self.assertRaises(ValueError):
+                catalog.collect(self.root)
+
+    def test_archive_and_missing_decision(self):
+        self.put('docs/archive/old.md', '# Old')
+        for options in (dict(guides={'old': 'docs/archive/old.md'}),
+                        dict(current_decisions=['9999'])):
+            self.put(catalog.CONFIG, json.dumps({**self.cfg, **options}))
+            with self.assertRaises(ValueError):
+                catalog.collect(self.root)
 
     def test_wrong_repository_or_version(self):
         for change in [dict(role='cix'), dict(policy='2.0.0'), dict(guides={'x': '../a.md'}),
@@ -54,5 +71,5 @@ class CatalogTest(unittest.TestCase):
         self.assertEqual(self.run_cli('write').returncode, 0)
         self.assertEqual(self.run_cli('check').returncode, 0)
         self.assertNotEqual(self.run_cli('export').returncode, 0)
-        self.put('docs/adr/0014-policy.md', '# Policy\nStatus: withdrawn')
+        self.put('README.md', '# New overview')
         self.assertNotEqual(self.run_cli('check').returncode, 0)

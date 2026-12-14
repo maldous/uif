@@ -5,9 +5,15 @@
   "policy": "2.0.1",
   "boundary": "Use the environment-owned policy. Installation, acknowledgement and execution require separate evidence.",
   "guides": {
+    "documentation-map": "docs/documentation-map.md",
     "uif-worker-policy": "docs/agents/uif-worker-policy.md",
     "skills-and-plugins": "docs/agents/skills-and-plugins.md",
     "documentation-standard": "docs/agents/documentation-standard.md",
-    "startup-and-recovery": "docs/white-room/startup-and-recovery.md"
-  }
+    "startup-and-recovery": "docs/white-room/startup-and-recovery.md",
+    "operating-procedure": "docs/operating-procedure.md",
+    "pickup": "docs/agents/ordinary-issue-pickup.md"
+  },
+  "current_decisions": [
+    "0001"
+  ]
 }

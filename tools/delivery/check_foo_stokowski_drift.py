@@ -1,6 +1,7 @@
 """Offline configuration comparison; never discovers or changes a host.
 
 CLI: python tools/delivery/check_foo_stokowski_drift.py INPUT.json
+The retained example is docs/archive/operations/foo-stokowski-drift.json.
 Exit codes: 0 supplied values match, 1 drift, 2 refused input, 3 unknowns.
 Matching values are not live-state, service-health or admission attestations.
 """

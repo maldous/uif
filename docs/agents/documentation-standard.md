@@ -8,11 +8,28 @@ A project using a different executor keeps its own toolchain.
 ## Discovery
 
 Read the applicable environment instructions and project AGENTS.md first.
-The generated index lists orientation material and decision history separately.
+The index presents required instructions, scoped references and active decisions.
 It intentionally excludes examples, snapshots, private work logs and general
 corpus files by default. Consult mandatory historical contracts through the
 project entrypoint. For wider searches use repository-docs-review with explicit
 tracked scopes and an immutable revision. Never combine private indexes.
+
+## Current guidance and archive
+
+Use one descriptive title per guide. Open with the task and its scope, then
+state the owner, relevant preconditions, steps, observable result and response
+to failure. Link to the canonical procedure instead of copying it. State the
+effective rule in the present tense. Verify names, links and commands against
+the selected source. Treat deployment, permissions and acceptance as distinct
+observations. Avoid dates, issue transcripts and incident narratives in normal
+guidance. An unresolved hold remains active until its owner resolves it.
+
+Keep one archive gateway per project. Place superseded guides and dated
+observations under docs/archive or the project's existing equivalent. Retain
+the source identity and approval boundaries. Keep immutable, legally required,
+generated and path-bound material intact. Exclude it from routine retrieval.
+Check links and preserve stable targets when moving files. Test archive
+exclusion and confirm the current entrypoint is first in fresh searches.
 
 ## Updating an overlay
 
@@ -21,7 +38,8 @@ and policy version from the environment profile, a short boundary statement
 and a guides object mapping stable lowercase IDs to tracked Markdown paths.
 Review changes to scope with the owner. Stable record IDs use repository/ID.
 New decisions use docs/adr/NNNN-slug.md and the [MADR template](decision-template.md).
-Keep old IDs. Record partial replacements explicitly. A review candidate cannot
+Use current_decisions only for explicit four-digit IDs with an accepted,
+adopted, active or current status. Omission selects no decisions. Preserve IDs. Record partial replacements explicitly. A review candidate cannot
 change a hold. Implementation and runtime receipts need separate evidence.
 
 Run these commands from a reviewed UIF checkout with the target directory in

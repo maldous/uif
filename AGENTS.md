@@ -22,9 +22,6 @@ actual policy digest, task/source, owned paths, executor and original operation
 identities to children; verify their acknowledgements. Project and nested
 instructions retain product, toolchain, privacy, review and publication authority.
 
-Read the [dated cloud-owner process checkpoint](docs/agents/cloud-owner-process-exercise-2026-11-16.md)
-for bounded verified examples; it does not replace the policy or prove BAU.
-
 In Morgan MCP mode, existing project agents reason in their own Cloud sessions,
 use their Cloud workspaces first and call supported deterministic MCP where work
 requires it. Zero Foo quota is not a prerequisite; Foo-local Codex is not
@@ -97,9 +94,8 @@ commands should run as root. Never bypass denied access through another route.
 
 Use the [managed supervision skill](.agents/skills/uif-supervision/SKILL.md) for
 service reports and supported controls. Keep project-specific skill/plugin
-capabilities and [memory routing](docs/agents/memory-routing.md) scoped. Load
-historical adoption/source records only for their applicable evidence, preserving
-current holds and accepted work. Publishing documentation is not runtime
+capabilities and [memory routing](docs/agents/memory-routing.md) scoped. Preserve
+current holds, accepted work and original operation identities. Publishing documentation is not runtime
 installation or successful delivery. Complete the authorized integration,
 qualification and supported controlled start without a separate approval
 checkpoint for that same outcome; report actual installed/readback evidence and

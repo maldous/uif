@@ -1,4 +1,4 @@
-# Historical settlement of a retained no-write result
+# Resolve retained no-write results
 
 Apply SET-H01 when a read-only Codex turn succeeded, native restored the
 unfinished settlement, and the grant is no longer current. The dashboard's
@@ -39,42 +39,14 @@ authorized publication path. When historical completion is unavailable, record
 the missing action and the exact evidence that will reopen it; a repeated
 same-epoch read of an unchanged journal is not a recovery.
 
-## Report-unknown originals after the 3 December Foo cutover
+## Unknown reports
 
-The current native workspaces retain eight run-1 `report-unknown`
-settlements for UIF-1314, UIF-1317, UIF-1326, UIF-1327, UIF-1337, UIF-1341,
-UIF-1349 and UIF-1357. Their settlement records lack both the frozen report
-body and the controller's post disposition. Keep those records and their
-session identities. Reconcile each against its exact original report and
-decision in the existing custody before retrying any effect. A current
-Settling row alone does not establish that either record exists.
-
-## Review recovery while the predecessor is selected
-
-The Foo recovery archive entry `foo_historical_review_entry.py` can serve the
-one sealed UIF-1349 original on dedicated sockets while the ordinary roles
-keep their existing listeners. Use the independently pinned role inputs in
-`/etc/uif/ordinary-uif1348/recovery` and the enrolled Native (1000), review
-controller (879), reviewer (883), and Control (983) identities. The recovery
-binding uses the predecessor release identity and commissioned authority
-installation. The Native role uses the existing managed Codex account
-observation and the same durable Pool and exact per-original reservation.
-
-Provision the enrolled role directories below
-`/run/uif-1353-review-recovery` with only the approved peer traversal and
-socket ACLs. Verify Native and the guard controller's actual listeners
-before starting the reviewer. The reviewer reads the retained intent and
-uses the sealed first-guard proof to reserve the one start. Subsequent
-invocations read the same guard original and decision. Keep the reviewer and
-Native sockets available for the enrolled Control readback and the
-`control attest` action under the existing authority credential mount.
-Require the authenticated accepted decision and the matching Native result
-before attesting the exact historical completion. Verify the original native
-settlement and release from the selected runtime.
-
-This action is scoped to the one sealed packet. Keep unresolved originals
-in their existing custody. An unavailable peer, absent intent, unknown
-review outcome, or refusal leaves the corresponding issue held.
+Keep the original session, frozen report and controller disposition together.
+If any input is missing, hold the original and recover the exact evidence from
+its custodian. Do not infer a missing effect from a settlement row, release
+the claim, restart a model or issue a substitute report. A reviewer needs
+the exact intent, independent verdict, proof of one authorised start and
+a matching Native result. Preserve unavailable or conflicting evidence.
 
 ## Qualification cases
 

@@ -2,8 +2,8 @@
 
 The trusted Foo host owner uses this ceremony for `stokowski-foo.service`
 and stage `uif1313-idle-a22fbb2` only. It ends with the original
-`confirmation.json` and `admission.json`. The [idle upgrade procedure](stokowski-provider-readiness.md)
-covers the separate selection and activation decisions.
+`confirmation.json` and `admission.json`. Current provider readiness requires
+the selected owner's evidence for the exact route.
 
 Before running the tool, the Foo host owner must identify the existing
 authorized operator and verify their existing public signing key fingerprint

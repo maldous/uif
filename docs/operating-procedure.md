@@ -9,6 +9,11 @@ separate from installation and useful operating proof; continue the authorized
 integration, controlled start and qualification without another approval checkpoint
 for that same outcome.
 
+Use the [active operations index](operations/README.md) to locate the current
+contract for the selected effect boundary. The documentation map directs any
+required evidence lookup. Dated material does not establish a current route,
+owner, claim, or authorization.
+
 For the standalone UIF service on Foo, select the
 [native service edition](operations/business-as-usual.md#standalone-foo-service).
 The native scheduler retains an unavailable route's original attempt while
@@ -165,7 +170,6 @@ recorded request and evidence digest. It does not prove the referenced
 verdict or effects or revive a stopped or superseded attempt. Use the
 independently verified original evidence for settlement; do not write
 completion from a model summary or a matching fingerprint alone.
-
 
 For fresh OffMenu assessments, advance from assessment to investigation only
 when all four observations agree on the same original:
