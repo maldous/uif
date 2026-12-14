@@ -159,21 +159,36 @@ def bind_owner_repair(*, folder, approval_sha256, terminal_sha256, operation_dir
             and terminal['approval_sha256']==approval_sha256 and terminal['group_start_sha256']==group_pin
             and set(terminal['processes'])==set(ORDER), 'foo_repair_terminal')
     prior = protected_record(operation_directory/'service-group-stop-forward.json')['states']
-    for role in ORDER:
-        state = _read_unit(prior[role][0]['unit'])
-        require([state.pid,state.invocation] == terminal['processes'][role]
-                and state.active == 'active' and state.sub == 'running'
-                and state.pid in state.processes and not state.job, 'foo_repair_identity')
+    correction=None
+    if 'correction_sha256' in terminal:
+        _, prior, receipts, existing, _, rows = _correction_context(
+            folder,operation_directory,manifest_path,manifest_sha256,approval_sha256)
+        correction=protected_record(folder/'installer-correction.json')
+        require(digest(correction)==terminal['correction_sha256']
+                and all(terminal['processes'][k]==v for k,v in existing.items())
+                and not os.path.lexists(folder/'started-installer.json'),'foo_repair_installer_scope')
+        corrected_action=_correction_action(correction,prior,rows,receipts,approval_sha256)
 
     def verify():
         require(verify_exclusion() is True and approval==protected_record(folder/'approval.json')
                 and terminal==protected_record(folder/'terminal.json')
                 and approval['originals']==_scope(operation_directory), 'foo_repair_drift')
+        if correction is not None:
+            require(protected_record(folder/'installer-correction.json')==correction
+                    and all(digest(protected_record(folder/(k+'.json')))==v for k,v in receipts.items())
+                    and not os.path.lexists(folder/'started-installer.json'),'foo_repair_drift')
         for role,row in rows.items():
+            state = _read_unit(prior[role][0]['unit'])
+            require([state.pid,state.invocation] == terminal['processes'][role]
+                    and state.active == 'active' and state.sub == 'running'
+                    and state.pid in state.processes and not state.job, 'foo_repair_identity')
             _read(row['target'],row['after'],row['custody'])
             action = dict(approval_sha256=approval_sha256,role=role,unit=prior[role][0]['unit'],
                           prior=approval['parked'][role],launcher_sha256=row['after'])
-            pid, invocation = terminal['processes'][role]
+            if role=='installer' and correction is not None:
+                action=corrected_action
+                role='corrected-installer'
+            pid, invocation = terminal['processes'][action['role']]
             require(action==protected_record(folder/('start-'+role+'.json'))
                     and protected_record(folder/('started-'+role+'.json'))==dict(
                         action_sha256=digest(action),pid=pid,invocation=invocation)
@@ -192,3 +207,141 @@ def bind_owner_repair(*, folder, approval_sha256, terminal_sha256, operation_dir
 
     verify()
     return OwnerRepair(group_pin,terminal_sha256,verify,project)
+
+
+def installer_correction(payload):
+    """Keep the real site constructor and all peer checks. Park until its peer exists."""
+    marker = b'    site = bind_foo_install_site(config=config, profile_path=args.profile,'
+    require(payload.count(marker) == 1 and b'waiting for enrolled Native' not in payload,
+            'foo_repair_installer_preimage')
+    addition = b"""    if not args.check:
+        import os, time
+        from uif.handoff_store import Hold, digest, require
+        from uif.stokowski_cloudflare.remote_authority import protected_record
+        from uif.stokowski_foo_admission_publication_transport import bind_control_systemd_identity
+        bind_foo_install_site(config=config, profile_path=args.profile,
+            profile_sha256=args.profile_sha256, check_only=True)
+        profile = protected_record(args.profile)
+        require(digest(profile) == args.profile_sha256, 'foo_install_site_profile')
+        probe = protected_record(Path(profile['probe_profile_path']))
+        require(digest(probe) == profile['probe_profile_sha256'], 'foo_install_site_probe_agreement')
+        installer = bind_control_systemd_identity(profile['installer_unit'])
+        peer = bind_control_systemd_identity(profile['native_unit'])
+        independent = bind_control_systemd_identity(probe['owner_unit'])
+        principal, observer = installer(), independent()
+        require(principal.pid == os.getpid() and principal.pid != observer.pid
+                and os.getresuid() == (0,0,0), 'foo_install_site_changed')
+        print('waiting for enrolled Native', flush=True)
+        # This hint avoids spawning systemctl children in an otherwise parked
+        # service group. Only the authenticated manager read authorizes entry.
+        group = Path('/sys/fs/cgroup/system.slice') / profile['native_unit'] / 'cgroup.procs'
+        while True:
+            if group.is_file():
+                try:
+                    peer()
+                    break
+                except Hold as error:
+                    if str(error) != 'foo_admission_control_process':
+                        raise
+            time.sleep(0.35)
+        require(installer() == principal and independent() == observer
+                and protected_record(args.profile) == profile, 'foo_install_site_changed')
+"""
+    result = payload.replace(marker, addition+marker)
+    compile(result,'installer.py','exec',dont_inherit=True)
+    return result
+
+
+def _correction_context(folder, operation_directory, manifest_path, manifest_sha256, approval_sha256):
+    rows, payloads = package(manifest_path,manifest_sha256,operation_directory)
+    approval = protected_record(folder/'approval.json')
+    require(digest(approval)==pinned_sha(approval_sha256) and approval['launchers']==rows
+            and approval['manifest_sha256']==manifest_sha256 and approval['order']==list(ORDER)
+            and approval['schema']=='uif.foo-owner-repair/1'
+            and approval['operation_sha256']==sha256(operation_directory.name.encode()).hexdigest()
+            and approval['originals']==_scope(operation_directory),'foo_repair_scope')
+    prior = protected_record(operation_directory/'service-group-stop-forward.json')['states']
+    receipts, existing = {'approval':approval_sha256}, {}
+    for role in ORDER:
+        action = dict(approval_sha256=approval_sha256,role=role,unit=prior[role][0]['unit'],
+                      prior=approval['parked'][role],launcher_sha256=rows[role]['after'])
+        require(protected_record(folder/('start-'+role+'.json'))==action,'foo_repair_identity')
+        receipts['start-'+role]=digest(action)
+        if role!='installer':
+            record=protected_record(folder/('started-'+role+'.json'))
+            require(record['action_sha256']==digest(action) and record['invocation']!=action['prior'],
+                    'foo_repair_identity')
+            receipts['started-'+role]=digest(record)
+            existing[role]=[record['pid'],record['invocation']]
+    payload=installer_correction(payloads['installer'])
+    updated=dict(rows['installer'],after=sha256(payload).hexdigest())
+    return approval, prior, receipts, existing, payload, dict(rows,installer=updated)
+
+
+def _correction_action(correction, prior, rows, receipts, approval_sha256):
+    failure=correction['failure']
+    require(correction['schema']=='uif.foo-installer-correction/1'
+            and correction['approval_sha256']==approval_sha256
+            and correction['receipts']==receipts and correction['launcher']==rows['installer']
+            and failure['unit']==prior['installer'][0]['unit']
+            and failure['action_sha256']==receipts['start-installer']
+            and failure['pid']>0 and failure['status']==1
+            and failure['reason']=='foo_admission_control_process'
+            and failure['invocation'] and correction['authorization'],
+            'foo_repair_installer_scope')
+    return dict(correction_sha256=digest(correction),role='installer',unit=failure['unit'],
+                prior=failure['invocation'],launcher_sha256=rows['installer']['after'])
+
+
+def finish_installer(*, folder, operation_directory, manifest_path, manifest_sha256, approval_sha256,
+                     correction, correction_sha256, check_exclusion, read_failure, qualify,
+                     read_unit=_read_unit, start=_start):
+    """Complete only a proved pre-listen installer failure. Never retry a missing acknowledgement."""
+    approval,prior,receipts,existing,payload,rows = _correction_context(
+        folder,operation_directory,manifest_path,manifest_sha256,approval_sha256)
+    require(digest(correction)==pinned_sha(correction_sha256),'foo_repair_installer_scope')
+    action=_correction_action(correction,prior,rows,receipts,approval_sha256)
+    unit=action['unit']
+    old=read_unit(unit)
+    _inactive('installer',old)
+    require(old.invocation==action['prior']!=approval['parked']['installer'],'foo_repair_incarnation')
+    placed=False
+    def guard():
+        require(check_exclusion() is True and _scope(operation_directory)==approval['originals']
+                and set(os.listdir(operation_directory))=={n+'.json' for n in ORIGINALS}
+                and all(digest(protected_record(folder/(k+'.json')))==v for k,v in receipts.items()),
+                'foo_repair_scope')
+        for role,row in rows.items():
+            _read(row['target'],row['after'] if placed else approval['launchers'][role]['after'],row['custody'])
+            state=read_unit(prior[role][0]['unit'])
+            if role in existing:
+                require([state.pid,state.invocation]==existing[role] and state.active=='active'
+                        and state.sub=='running' and state.pid in state.processes and not state.job,
+                        'foo_repair_changed')
+            else:
+                require(state==old and read_failure()==correction['failure'],'foo_repair_failed_identity')
+    guard()
+    require(set(os.listdir(folder))=={n+'.json' for n in receipts},'foo_repair_replay')
+    _put(folder,'installer-correction',correction,guard)
+    receipts=dict(receipts,**{'installer-correction':correction_sha256})
+    guard()
+    row=rows['installer']
+    _write(Path(row['target']),payload,row['custody'])
+    placed=True
+    guard()
+    require(qualify(row) is True,'foo_repair_qualification')
+    _put(folder,'start-corrected-installer',action,guard)
+    receipts['start-corrected-installer']=digest(action)
+    guard()
+    start(unit)
+    current=read_unit(unit)
+    _live(current,old)
+    existing['installer']=[current.pid,current.invocation]
+    guard()
+    success=dict(action_sha256=digest(action),pid=current.pid,invocation=current.invocation)
+    _put(folder,'started-corrected-installer',success,guard)
+    receipts['started-corrected-installer']=digest(success)
+    terminal=dict(approval_sha256=approval_sha256,correction_sha256=correction_sha256,
+                  group_start_sha256=approval['originals']['service-group-start-forward'],processes=existing)
+    _put(folder,'terminal',terminal,guard)
+    return terminal

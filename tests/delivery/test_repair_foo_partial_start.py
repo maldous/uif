@@ -92,3 +92,65 @@ class PartialRepairTests(TestCase):
         with self.assertRaises(Hold):
             m.place_and_start(**self.options)
         self.write.assert_not_called()
+
+    def partial(self):
+        def failure(unit):
+            if unit!='installer.service':
+                return self.start(unit)
+            self.live[unit]=replace(self.live[unit],invocation='f'*32)
+            raise RuntimeError('cold refusal')
+        with self.assertRaises(RuntimeError):
+            m.place_and_start(**dict(self.options,start=failure))
+        self.enterContext(patch.object(m,'installer_correction',return_value=b'corrected'))
+        _,_,receipts,_,_,rows=m._correction_context(**self.scope)
+        failed=dict(unit='installer.service',pid=200,invocation='f'*32,status=1,
+                    reason='foo_admission_control_process',action_sha256=receipts['start-installer'])
+        correction=dict(schema='uif.foo-installer-correction/1',approval_sha256=self.scope['approval_sha256'],
+            receipts=receipts,launcher=rows['installer'],failure=failed,authorization='test')
+        return dict(**self.scope,correction=correction,correction_sha256=digest(correction),
+            read_failure=lambda:failed,check_exclusion=lambda:True,read_unit=self.live.__getitem__,
+            start=self.start,qualify=lambda row:True)
+
+    def test_correction_joins_originals_and_rechecks_live_identity(self):
+        options=self.partial()
+        terminal=m.finish_installer(**options)
+        self.assertEqual(self.calls,[role+'.service' for role in m.ORDER])
+        self.assertEqual(self.write.call_count,6)
+        self.assertFalse((self.folder/'started-installer.json').exists())
+        reader=m.bind_owner_repair(**self.scope,terminal_sha256=digest(terminal),verify_exclusion=lambda:True)
+        self.assertTrue(reader.verify())
+        before={'/opt/'+r:dict(sha256='b'*64,custody={}) for r in m.ORDER}
+        self.assertEqual(reader.project(before)['/opt/installer']['sha256'],m.sha256(b'corrected').hexdigest())
+        with self.assertRaises(Hold):
+            m.finish_installer(**options)
+        unit='probe.service'
+        saved=self.live[unit]
+        self.live[unit]=replace(saved,invocation='e'*32)
+        with self.assertRaises(Hold):
+            reader.verify()
+        self.live[unit]=saved
+        (self.folder/'start-installer.json').write_text('{}')
+        with self.assertRaises(Hold):
+            reader.verify()
+
+    def test_correction_requires_proved_failure_and_refuses_uncertain_start(self):
+        options=self.partial()
+        with self.assertRaises(Hold):
+            m.finish_installer(**dict(options,read_failure=lambda:None))
+        self.assertEqual(self.write.call_count,5)
+        start=Mock(side_effect=TimeoutError)
+        with self.assertRaises(TimeoutError):
+            m.finish_installer(**dict(options,start=start))
+        with self.assertRaises(Hold):
+            m.finish_installer(**dict(options,start=start))
+        start.assert_called_once_with('installer.service')
+        self.assertFalse((self.folder/'terminal.json').exists())
+
+    def test_installer_gate_preserves_actual_site_constructor(self):
+        marker=b'    site = bind_foo_install_site(config=config, profile_path=args.profile,\n        profile_sha256=args.profile_sha256, check_only=args.check)\n'
+        corrected=m.installer_correction(b'def main():\n'+marker)
+        self.assertTrue(corrected.endswith(marker))
+        self.assertIn(b'peer()',corrected)
+        for invalid in (b'', corrected, marker+marker):
+            with self.assertRaises(Hold):
+                m.installer_correction(invalid)
