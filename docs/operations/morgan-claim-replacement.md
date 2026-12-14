@@ -95,7 +95,6 @@ receipt must bind the enrolled owner, epoch and generation. This exercises
 the composition across process and workspace loss. Production storage
 survivability, intake activation and live claim transport remain unverified.
 
-
 The authority integration test additionally uses actual authority code,
 SQLite, and independent Python processes with discarded workspaces. Run:
 
