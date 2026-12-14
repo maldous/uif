@@ -13,7 +13,7 @@ import traceback
 from uif.handoff_store import Hold, digest, require
 from uif.stokowski_cloudflare.remote_authority import protected_record
 from uif.stokowski_foo_admission_publication_transport import bind_control_systemd_identity
-from uif.stokowski_foo_isolation_service_owner import _read_unit,_start
+from uif.stokowski_foo_isolation_service_owner import _read_unit,_start,read_service_group
 from uif.stokowski_foo_isolation_stop_owner import _stop_native_unit
 from uif.stokowski_foo_production_readbacks import bind_foo_live_destination_observer
 from uif.stokowski_foo_held_installer import bind_foo_isolated_startup_reads
@@ -55,6 +55,7 @@ class ColdRecovery:
         self.native=bind_control_systemd_identity(approval['native_unit'])
         self.parked={}
         self.correction=None
+        self.accounting_correction=None
         self.exit_reader=read_exit
         require(probe_correction is None or (registered_pin is not None and type(probe_correction) is dict
                 and set(probe_correction)=={'folder','approval_pin','terminal_pin','manifest_path','manifest_sha256'}),
@@ -92,6 +93,11 @@ class ColdRecovery:
         if self.parked:
             require(self.correction is not None and self.phase=='native' and self.passed,
                     'foo_cold_patch_scope')
+            if 'accounting' in self.parked:
+                require(self.accounting_correction is not None and self.accounting_correction.verify()
+                        and 'stop' in self.accounting_correction.receipts,'foo_cold_patch_scope')
+                return self._records() and self.group.verify(self.phase,self.live,self.parked,
+                    accounting_repair=True) and self.scope() is True
             return self._records() and self.group.verify(self.phase,self.live,self.parked) and self.scope() is True
         return self._records() and self.group.verify(self.phase,self.live) and self.scope() is True
 
@@ -113,20 +119,42 @@ class ColdRecovery:
         return (state.active=='inactive' and state.sub=='dead' and not state.pid and not state.processes
                 and not state.job and state.invocation in ('',old[1]))
 
+    def _linked_owners(self):
+        # Post-repair reads must still describe the live owners. Do not reuse
+        # the terminal as an observation or require the retired startup lock.
+        units=self.group.units
+        states=read_service_group(tuple(units[k] for k in ORDER))
+        for role in ORDER:
+            unit=units[role]
+            state=states[unit]
+            require(state.unit==unit and [state.pid,state.invocation]==self.live[role]
+                    and state.active=='active' and state.sub=='running' and not state.job
+                    and state.group=='/system.slice/'+unit and state.pid in state.processes
+                    and (role=='native' or units['native'] in state.part_of),'foo_cold_linked_owner')
+        return True
+
     def bind(self,repair):
         require(repair.terminal_sha256==self.approval['repair_sha256']
                 and repair.group_start_sha256==self.originals['service-group-start-forward'],
                 'foo_cold_repair')
         def verify():
-            return repair.verify() and (self.correction is None or self.correction.verify())
+            linked=self.accounting_correction
+            return (repair.verify() and (self.correction is None or self.correction.verify())
+                    and (linked is None or (self.correction is not None and linked.verify()
+                         and ('terminal' not in linked.receipts or self._linked_owners()))))
         def project(members):
             result=repair.project(members)
-            return self.correction.project(result) if self.correction is not None else result
+            if self.correction is not None:
+                result=self.correction.project(result)
+            if self.accounting_correction is not None:
+                require(self.correction is not None,'foo_cold_patch_scope')
+                result=self.accounting_correction.project(result)
+            return result
         self.verify=verify
         self.project=project
         self.group_start_sha256=repair.group_start_sha256
-        self.terminal_sha256=(repair.terminal_sha256 if self.correction is None else
-                              self.correction.receipts['terminal'])
+        latest=self.accounting_correction or self.correction
+        self.terminal_sha256=repair.terminal_sha256 if latest is None else latest.receipts['terminal']
         return self
 
     def prepare(self,attach):
@@ -266,7 +294,8 @@ class ColdRecovery:
         return selected.invocation
 
     def qualify(self,state):
-        require((self.correction is None or self.correction.receipts.get('terminal')==self.terminal_sha256)
+        latest=self.accounting_correction or self.correction
+        require((latest is None or latest.receipts.get('terminal')==self.terminal_sha256)
                 and not self.qualified and state.invocation==self.descendant(self.old['receipt'])
                 and state.accounting_epoch and state.accounting_baseline and not state.active_workers
                 and not state.active_writes and not state.epoch_model_calls and not state.epoch_live_effects,

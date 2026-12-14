@@ -40,9 +40,10 @@ def bind_cold_group(*, operation_directory, group_terminal_sha256,
             sleep(.04)
         require(False,'foo_cold_group_children')
 
-    def verify(phase,live,parked=None):
+    def verify(phase,live,parked=None,*,accounting_repair=False):
         if parked is not None:
-            require(phase=='native' and type(parked) is dict and set(parked) in ({'feed','probe'},{'probe'})
+            allowed=(set(ORDER[:-1]),) if accounting_repair is True else ({'feed','probe'},{'probe'})
+            require(phase=='native' and type(parked) is dict and set(parked) in allowed
                     and all(live[k]==v for k,v in parked.items()),'foo_cold_parked_scope')
         require(phase in ('initial','stopped',*ORDER) and type(live) is dict,'foo_cold_group_phase')
         count=ORDER.index(phase)+1 if phase in ORDER else 0

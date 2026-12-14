@@ -59,6 +59,14 @@ class ColdGroup(TestCase):
         for wrong in ({'native':live['native']},{'probe':live['feed']},{}):
             with self.assertRaises(Hold):
                 self.reader.verify('native',live,wrong)
+        trio={k:live[k] for k in m.ORDER[:-1]}
+        u='accounting.service'
+        self.state[u]=replace(observed[u],active='inactive',sub='dead',pid=0,processes=(),group='')
+        with self.assertRaises(Hold):
+            self.reader.verify('native',live,trio)
+        self.assertTrue(self.reader.verify('native',live,trio,accounting_repair=True))
+        with self.assertRaises(Hold):
+            self.reader.verify('native',live,live,accounting_repair=True)
         self.state.update(observed)
         with self.assertRaises(Hold):
             self.reader.verify('native',live,parked)

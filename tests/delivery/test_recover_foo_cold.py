@@ -158,3 +158,20 @@ class ColdRecoveryTests(TestCase):
         self.assertEqual(self.c.project([]),['original','probe'])
         self.assertTrue(self.c.verify())
         self.assertEqual(repair.terminal_sha256,prior)
+
+        self.c.accounting_correction=NS(receipts={'terminal':'c'*64},verify=lambda:True,
+                                        project=lambda members:members+['accounting'])
+        self.assertEqual(self.c.project([]),['original','probe','accounting'])
+        self.c.live={k:[i,'d'*32] for i,k in enumerate(m.ORDER,100)}
+        units={k:k+'.service' for k in m.ORDER}
+        self.c.group.units=units
+        states={u:NS(unit=u,invocation=inv,pid=pid,processes=(pid,),active='active',
+                     sub='running',job='',part_of=(units['native'],),group='/system.slice/'+u)
+                for k,u in units.items() for pid,inv in [self.c.live[k]]}
+        with patch.object(m,'read_service_group',return_value=states):
+            self.assertTrue(self.c.verify())
+            states['feed.service'].invocation='e'*32
+            with self.assertRaisesRegex(Hold,'foo_cold_linked_owner'):
+                self.c.verify()
+        with self.assertRaisesRegex(Hold,'foo_cold_qualification'):
+            self.c.qualify(None)
