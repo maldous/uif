@@ -104,3 +104,8 @@ installation or successful delivery. Complete the authorized integration,
 qualification and supported controlled start without a separate approval
 checkpoint for that same outcome; report actual installed/readback evidence and
 remaining gaps. Preserve applicable platform requirements and specific holds.
+
+## Documentation lookup
+
+Use the [instruction and decision index](docs/agents/index.md) for scoped references.
+All applicable project requirements and holds remain in force.

@@ -1,0 +1,13 @@
+{
+  "schema": 1,
+  "repository": "maldous/uif",
+  "role": "uif",
+  "policy": "2.0.1",
+  "boundary": "Use the environment-owned policy. Installation, acknowledgement and execution require separate evidence.",
+  "guides": {
+    "uif-worker-policy": "docs/agents/uif-worker-policy.md",
+    "skills-and-plugins": "docs/agents/skills-and-plugins.md",
+    "documentation-standard": "docs/agents/documentation-standard.md",
+    "startup-and-recovery": "docs/white-room/startup-and-recovery.md"
+  }
+}

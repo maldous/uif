@@ -95,6 +95,8 @@ jobs:
       - name: Validate environment policy and conformance tests
         run: |
           python tools/agents/check_policy.py --bundle .
+          python tools/agents/docs/catalog.py . check
+          python -m unittest discover -s tools/agents/docs -v
           python -m unittest discover -s tests/agents -v
       - name: Run source-only handoff and drift tests
         run: |
