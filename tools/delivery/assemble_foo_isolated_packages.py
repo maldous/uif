@@ -23,6 +23,9 @@ WRITABLE = 'uif/stokowski_writable_author_runtime.py'
 BOOTSTRAP = (COMPOSITION, WRITABLE)
 OWNER_MEMBERS = (
     'src/uif/stokowski_foo_isolation_site.py',
+    'src/uif/stokowski_foo_bootstrap_inventory.py',
+    'src/uif/stokowski_foo_bootstrap_journal.py',
+    'src/uif/stokowski_foo_isolation_stop_owner.py',
     'src/uif/stokowski_foo_isolation_observer.py',
     'src/uif/stokowski_foo_isolation_transaction.py',
     'src/uif/stokowski_foo_isolation_artifacts.py',

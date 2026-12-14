@@ -1,5 +1,5 @@
 """Enrolled read-only Native status and independent probe service composition."""
-from dataclasses import asdict
+from dataclasses import asdict, replace
 import os
 from pathlib import Path
 import socket
@@ -96,6 +96,29 @@ def native_listener(endpoint, unit):
     return observe
 
 
+def _held_destination(binding, ordinary):
+    """Only the isolated reader uses the commissioned startup selection.
+
+    The delivery marker belongs to a completed publication and can be absent
+    before the first one. Never redirect the ordinary publication observer.
+    """
+    selected = binding.destination
+    if binding.row['schema'] != 'uif.foo-isolated-readers/2':
+        return selected == ordinary
+    require(selected.selection_path != ordinary.selection_path
+            and selected == replace(ordinary, selection_path=selected.selection_path),
+            'foo_held_probe_destination')
+    record = protected_record(selected.selection_path)
+    require(digest(record) == binding.row['selection_sha256']
+            and record.get('schema') == 'uif.stokowski-commissioned-normal/1'
+            and record.get('mode') == 'normal' and record.get('unit') == selected.unit
+            and record.get('release_sha256') == binding.row['release_sha256']
+            and record.get('stage') == str(selected.entry_path.parent)
+            and selected.entry_path.name == 'launch.py', 'foo_held_probe_selection')
+    pinned_sha(record.get('launcher_sha256'))
+    return True
+
+
 def bind_probe_site(profile_path, profile_sha256, enrollment_path, *, held_binding=None, successor_writer=None):
     """Bind the protected probe profile to authenticated readers, without a trigger."""
     from .stokowski_foo_effect_feed import read_stream_profile
@@ -182,7 +205,7 @@ def bind_probe_site(profile_path, profile_sha256, enrollment_path, *, held_bindi
     held_read = None
     if held_binding is not None:
         from .stokowski_foo_held_transport import HeldReadBinding, bind_held_probe_read
-        require(type(held_binding) is HeldReadBinding and held_binding.destination == destination
+        require(type(held_binding) is HeldReadBinding and _held_destination(held_binding, destination)
                 and held_binding.barrier == config.writer_barrier
                 and held_binding.row['installation_sha256'] == config.installation_sha256
                 and held_binding.units == (destination.unit, profile['owner_unit'], trigger['installer_unit'])

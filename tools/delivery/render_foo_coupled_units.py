@@ -1,0 +1,217 @@
+"""Render one exact systemd override for a reviewed Foo coupled release.
+
+This is a pure renderer.  The caller supplies a pinned ``systemctl show``
+readback from the predecessor.  It accepts one plain ExecStart command and
+changes only the enrolled launcher and explicitly paired approved path pins.  Service control,
+filesystem writes, shell execution, and systemd escaping are intentionally out
+of scope.
+"""
+from dataclasses import dataclass
+from hashlib import sha256
+from pathlib import PurePosixPath
+import re
+
+from uif.handoff_store import Hold, require, wire
+from uif.stokowski_foo_isolation_effective import _unit_digest
+
+
+_SAFE_TOKEN = re.compile(r'^[A-Za-z0-9_./:=+@%,-]+$')
+_PROFILE = re.compile(r'^[A-Za-z0-9_.-]{1,128}$')
+_UNIT = re.compile(r'^[A-Za-z0-9_.@-]+\.service$')
+_DIRECTIONS = {'forward', 'inverse'}
+_FLAGS = {'--configuration', '--profile', '--custody-profile', '--manifest', '--site',
+          '--publisher-profile', '--stream', '--enrollment', '--feed'}
+_MANAGER = {'LoadState', 'NeedDaemonReload', 'FragmentPath', 'DropInPaths', 'ExecStart'}
+_VOLATILE = {'start_time', 'stop_time', 'pid', 'code', 'status'}
+
+
+def _pin(value):
+    require(type(value) is str and re.fullmatch(r'[0-9a-f]{64}', value) is not None,
+            'foo_coupled_unit_pin')
+    return value
+
+
+def _token(value, reason):
+    require(type(value) is str and _SAFE_TOKEN.fullmatch(value) is not None,
+            reason)
+    return value
+
+
+def _show(raw):
+    require(type(raw) is bytes and 0 < len(raw) <= 65536, 'foo_coupled_unit_show')
+    try:
+        text = raw.decode('utf-8', 'strict')
+    except UnicodeError:
+        raise Hold('foo_coupled_unit_show') from None
+    rows = {}
+    for line in text.splitlines():
+        key, separator, value = line.partition('=')
+        require(separator == '=' and key in _MANAGER and key not in rows,
+                'foo_coupled_unit_show')
+        rows[key] = value
+    require(set(rows) in ({'ExecStart', 'DropInPaths'}, _MANAGER), 'foo_coupled_unit_show')
+    return rows
+
+
+def parse_effective_command(exec_start):
+    """Decode a single systemd show command and discard only volatile fields."""
+    require(type(exec_start) is str and len(exec_start) <= 32768, 'foo_coupled_unit_execstart')
+    match = re.fullmatch(r'\{\s*path=([^;{}\s]+)\s*;\s*argv\[\]=([^;{}]+)\s*;\s*'
+                         r'ignore_errors=(yes|no)(?:\s*;\s*(.*?))?\s*\}', exec_start)
+    require(match is not None, 'foo_coupled_unit_execstart')
+    path, argv_text, ignore_errors, suffix = match.groups()
+    argv = tuple(argv_text.split())
+    require(argv and argv[0] == path and all(_SAFE_TOKEN.fullmatch(arg) for arg in argv),
+            'foo_coupled_unit_execstart')
+    if suffix:
+        for field in suffix.split(';'):
+            key, separator, value = field.strip().partition('=')
+            require(separator == '=' and key in _VOLATILE and value, 'foo_coupled_unit_execstart')
+    return dict(path=path, argv=argv, ignore_errors=(ignore_errors == 'yes'))
+
+
+def effective_command_sha256(exec_start):
+    """Stable pin for systemd's exact path, argv and error policy."""
+    return sha256(wire(parse_effective_command(exec_start))).hexdigest()
+
+
+@dataclass(frozen=True)
+class CoupledUnitOverride:
+    unit: str
+    direction: str
+    predecessor_show_sha256: str
+    predecessor_dropins: tuple[str, ...]
+    effective_command_sha256: str
+    content: bytes
+    sha256: str
+    effective_unit_sha256: str | None
+    effective_manager_fields: dict | None
+    effective_dropins: tuple[str, ...]
+
+
+def render_coupled_unit_override(*, unit, direction, predecessor_show, predecessor_show_sha256,
+                                 predecessor_dropins, measured_launcher, replacement_launcher,
+                                 measured_profile=None, approved_profile=None,
+                                 argument_replacements=None, replacement_dropin=None):
+    """Render exact approved token changes; never accept replacement argv.
+
+    argument_replacements maps only known path flags to {measured_path,
+    replacement_path, measured_sha256, replacement_sha256}. The two digests are
+    required when FLAG-sha256 exists in the measured command, otherwise both
+    must be None. Paired path/digest options are replaced together, each exactly
+    once. Legacy measured_profile/approved_profile supports only unpaired
+    profile labels. Omitted profile arguments leave measured profile unchanged,
+    including a Native launcher-only command with no profile.
+
+    Full five-property manager readback plus replacement_dropin yields the
+    effective_unit_sha256 expected by the independent observer's _unit_digest.
+    The new /etc/systemd/system/UNIT.d/*.conf must sort after existing drop-ins;
+    no unobserved later override is assumed away. Legacy two-property input
+    retains command-only pinning and reports the manager pin as unavailable.
+    """
+    require(type(unit) is str and _UNIT.fullmatch(unit) is not None, 'foo_coupled_unit_name')
+    require(direction in _DIRECTIONS, 'foo_coupled_unit_direction')
+    _pin(predecessor_show_sha256)
+    require(sha256(predecessor_show).hexdigest() == predecessor_show_sha256,
+            'foo_coupled_unit_show_pin')
+    rows = _show(predecessor_show)
+    require(type(predecessor_dropins) is tuple
+            and all(type(path) is str and path.startswith('/') and '\n' not in path
+                    and '\r' not in path for path in predecessor_dropins)
+            and tuple(rows['DropInPaths'].split()) == predecessor_dropins,
+            'foo_coupled_unit_dropins')
+    measured_launcher = _token(measured_launcher, 'foo_coupled_unit_launcher')
+    replacement_launcher = _token(replacement_launcher, 'foo_coupled_unit_launcher')
+    require(all(value.startswith('/') and str(PurePosixPath(value)) == value
+                and '..' not in PurePosixPath(value).parts and '%' not in value
+                for value in (measured_launcher, replacement_launcher)), 'foo_coupled_unit_launcher')
+    command = parse_effective_command(rows['ExecStart'])
+    argv = list(command['argv'])
+    require(argv.count(measured_launcher) == 1, 'foo_coupled_unit_launcher')
+    launcher_index = argv.index(measured_launcher)
+    replacements = {} if argument_replacements is None else argument_replacements
+    require(type(replacements) is dict and set(replacements) <= _FLAGS,
+            'foo_coupled_unit_options')
+    require((measured_profile is None) == (approved_profile is None), 'foo_coupled_unit_profile')
+    if measured_profile is not None:
+        require('--profile' not in replacements
+                and type(measured_profile) is str and _PROFILE.fullmatch(measured_profile) is not None
+                and type(approved_profile) is str and _PROFILE.fullmatch(approved_profile) is not None
+                and '--profile-sha256' not in argv, 'foo_coupled_unit_profile')
+        replacements = dict(replacements, **{'--profile': dict(measured_path=measured_profile,
+            replacement_path=approved_profile, measured_sha256=None, replacement_sha256=None)})
+
+    def path(value):
+        _token(value, 'foo_coupled_unit_option_path')
+        require(value.startswith('/') and str(PurePosixPath(value)) == value
+                and '..' not in PurePosixPath(value).parts and '%' not in value,
+                'foo_coupled_unit_option_path')
+        return value
+
+    for flag, selected in replacements.items():
+        require(type(selected) is dict and set(selected) == {'measured_path', 'replacement_path',
+                    'measured_sha256', 'replacement_sha256'}, 'foo_coupled_unit_option_pair')
+        legacy = flag == '--profile' and measured_profile is not None
+        if not legacy:
+            path(selected['measured_path'])
+            path(selected['replacement_path'])
+        positions = [i for i, token in enumerate(argv[:-1]) if token == flag]
+        require(len(positions) == 1 and argv.count(flag) == 1
+                and argv[positions[0]+1] == selected['measured_path'],
+                'foo_coupled_unit_profile' if legacy else 'foo_coupled_unit_option_predecessor')
+        pin_flag = flag + '-sha256'
+        if pin_flag in argv:
+            pins = [i for i, token in enumerate(argv[:-1]) if token == pin_flag]
+            require(len(pins) == 1 and argv.count(pin_flag) == 1,
+                    'foo_coupled_unit_option_pair')
+            _pin(selected['measured_sha256'])
+            _pin(selected['replacement_sha256'])
+            require(argv[pins[0]+1] == selected['measured_sha256'],
+                    'foo_coupled_unit_option_predecessor')
+            argv[pins[0]+1] = selected['replacement_sha256']
+        else:
+            require(selected['measured_sha256'] is selected['replacement_sha256'] is None,
+                    'foo_coupled_unit_option_pair')
+        require(positions[0]+1 != launcher_index, 'foo_coupled_unit_launcher')
+        argv[positions[0]+1] = selected['replacement_path']
+    argv[launcher_index] = replacement_launcher
+    require(all(_SAFE_TOKEN.fullmatch(arg) for arg in argv), 'foo_coupled_unit_command')
+    executable = replacement_launcher if launcher_index == 0 else command['path']
+    require(argv[0] == executable, 'foo_coupled_unit_command')
+    rendered = ('[Service]\nExecStart=\nExecStart=' + ('-' if command['ignore_errors'] else '')
+                + ' '.join(argv) + '\n').encode('ascii')
+    effective = dict(path=executable, argv=tuple(argv), ignore_errors=command['ignore_errors'])
+    effective_pin = sha256(wire(effective)).hexdigest()
+    effective_dropins = predecessor_dropins
+    manager_fields = None
+    manager_pin = None
+    if replacement_dropin is not None:
+        path(replacement_dropin)
+        dropin = PurePosixPath(replacement_dropin)
+        require(dropin.parent == PurePosixPath('/etc/systemd/system') / (unit + '.d')
+                and dropin.suffix == '.conf' and replacement_dropin not in predecessor_dropins
+                and all(dropin.name > PurePosixPath(old).name for old in predecessor_dropins),
+                'foo_coupled_unit_dropin_order')
+        effective_dropins = (*predecessor_dropins, replacement_dropin)
+    if set(rows) == _MANAGER:
+        require(replacement_dropin is not None and rows['LoadState'] == 'loaded'
+                and rows['NeedDaemonReload'] == 'no', 'foo_coupled_unit_manager')
+        path(rows['FragmentPath'])
+        manager_fields = dict(rows, DropInPaths=' '.join(effective_dropins))
+        # Preserve measured manager formatting and its volatile suffix exactly;
+        # _unit_digest alone defines the supported instance normalization.
+        start = rows['ExecStart'].index('argv[]=') + len('argv[]=')
+        end = rows['ExecStart'].index(';', start)
+        trailing = rows['ExecStart'][start:end][len(rows['ExecStart'][start:end].rstrip()):]
+        selected_exec = rows['ExecStart'][:start] + ' '.join(argv) + trailing + rows['ExecStart'][end:]
+        if launcher_index == 0:
+            selected_exec = selected_exec.replace('path=' + command['path'], 'path=' + executable, 1)
+        manager_fields['ExecStart'] = selected_exec
+        manager_pin = _unit_digest(manager_fields)
+    elif replacement_dropin is not None:
+        require(False, 'foo_coupled_unit_manager')
+    return CoupledUnitOverride(unit=unit, direction=direction,
+        predecessor_show_sha256=predecessor_show_sha256, predecessor_dropins=predecessor_dropins,
+        effective_command_sha256=effective_pin, content=rendered,
+        sha256=sha256(rendered).hexdigest(), effective_unit_sha256=manager_pin,
+        effective_manager_fields=manager_fields, effective_dropins=effective_dropins)

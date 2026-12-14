@@ -11,6 +11,19 @@ from uif.stokowski_foo_install_site import bind_foo_install_site
 from uif.stokowski_foo_normal_owner_configuration import read_foo_normal_owner_configuration
 
 
+def bind_bootstrap_owner(*, reservation_path, reservation_sha256, **bindings):
+    """Use the reviewed direct bootstrap measurement for this operation only."""
+    from uif.handoff_store import require
+    from uif.stokowski_foo_bootstrap_inventory import bootstrap_reservation_ports
+    require('authority' not in bindings, 'foo_install_bootstrap_override')
+    intent = bindings['intent']
+    ports = bootstrap_reservation_ports(enrollment_path=reservation_path,
+        enrollment_sha256=reservation_sha256, installation_sha256=intent.installation_sha256,
+        operation_sha256=intent.operation_sha256,
+        verify_installer_exclusion=bindings['verify_installer_exclusion'])
+    return bind_coupled_owner(authority=ports, **bindings)
+
+
 def bind_coupled_owner(*, manifest_path, review_path, review_sha256, installer_enrollment_sha256,
                        installer_enrollment_path, effective_plan_path, effective_plan_sha256,
                        authority, resume_recovery_original_sha256=None, **bindings):

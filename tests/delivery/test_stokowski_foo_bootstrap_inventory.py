@@ -1,0 +1,99 @@
+import os
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest import TestCase
+from unittest.mock import patch
+
+from uif.handoff_store import Hold, digest, wire
+from uif import stokowski_foo_bootstrap_inventory as inventory
+
+
+class BootstrapInventoryTests(TestCase):
+    def setUp(self):
+        folder = TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        base = Path(folder.name)
+        self.roots = {k: base / k for k in inventory._ROOTS}
+        for path in self.roots.values():
+            path.mkdir()
+        self.workspace = base / 'workspace'
+        self.markers = self.workspace / 'UIF-1/.git/uif-original-effects'
+        self.markers.mkdir(parents=True)
+        self.fences = ('1'*64, '2'*64)
+        self.file = self.markers / 'original'
+        self.file.write_bytes(wire({'fence': self.fences[0]}))
+
+    def read(self):
+        return inventory.measure_inventory(self.roots, self.workspace, self.fences)
+
+    def test_all_fences_are_retained_and_marker_drift_is_visible(self):
+        before = self.read()
+        self.assertEqual(self.read(), before)
+        self.assertEqual(tuple(dict(before[1])), self.fences)
+        self.file.unlink()
+        after = self.read()
+        self.assertEqual(before[0], after[0])
+        self.assertNotEqual(before[1], after[1])
+        (self.roots['publisher'] / 'intent').write_bytes(b'original')
+        self.assertNotEqual(after[0], self.read()[0])
+
+    def test_links_missing_roots_and_duplicate_marker_locations_fail(self):
+        link = self.roots['native'] / 'substitution'
+        link.symlink_to(self.file)
+        with self.assertRaises(Hold):
+            self.read()
+        link.unlink()
+        os.link(self.file, link)
+        with self.assertRaises(Hold):
+            self.read()
+        link.unlink()
+        second = self.workspace / 'UIF-2/.git/uif-original-effects'
+        second.mkdir(parents=True)
+        (second / 'other').write_bytes(self.file.read_bytes())
+        with self.assertRaisesRegex(Hold, 'duplicate'):
+            self.read()
+        del self.roots['native']
+        with self.assertRaisesRegex(Hold, 'scope'):
+            self.read()
+
+    def test_bound_reader_rechecks_real_roster_and_exclusion(self):
+        doc = dict(schema='uif.foo-bootstrap-inventory/1', installation_sha256='4'*64,
+                   operation_sha256='5'*64, roots={k: str(v) for k, v in self.roots.items()},
+                   workspace_root=str(self.workspace))
+        claims = tuple((f, '3'*64) for f in self.fences)
+        with patch.object(inventory.os, 'getresuid', return_value=(0, 0, 0)), \
+                patch.object(inventory, 'protected_record', return_value=doc):
+            observations = iter([claims, claims, claims, claims[:1]])
+            observe = inventory.bind_bootstrap_inventory(path=Path('/enrolled'), pin=digest(doc),
+                installation_sha256='4'*64, operation_sha256='5'*64,
+                read_authority=lambda: next(observations), verify_installer_exclusion=lambda: True)
+            self.assertEqual(observe(), self.read())
+            with self.assertRaisesRegex(Hold, 'changed'):
+                observe()
+
+    def test_bootstrap_owner_uses_only_the_pinned_operation_ports(self):
+        from types import SimpleNamespace
+        from tools.delivery import run_foo_install_owner as entry
+        args = dict(reservation_path=Path('/owner/bootstrap.json'), reservation_sha256='a'*64,
+                    intent=SimpleNamespace(installation_sha256='1'*64, operation_sha256='2'*64),
+                    verify_installer_exclusion=lambda: True)
+        with patch.object(inventory, 'bootstrap_reservation_ports') as ports, \
+                patch.object(entry, 'bind_coupled_owner') as owner:
+            with self.assertRaisesRegex(Hold, 'override'):
+                entry.bind_bootstrap_owner(**args, authority={})
+            ports.assert_not_called()
+            self.assertIs(entry.bind_bootstrap_owner(**args), owner.return_value)
+            self.assertEqual(ports.call_args.kwargs['operation_sha256'], '2'*64)
+            self.assertIs(owner.call_args.kwargs['authority'], ports.return_value)
+
+    def test_cross_directory_or_reused_inputs_fail_before_observation(self):
+        for path in ('/owner/reservations.json', '/outside/authority.json'):
+            doc = dict(schema='uif.foo-bootstrap-reservations/1', installation_sha256='4'*64,
+                operation_sha256='5'*64, authority={'path': path, 'sha256': '6'*64},
+                inventory={}, journal={}, custody={})
+            with patch.object(inventory.os, 'getresuid', return_value=(0, 0, 0)), \
+                    patch.object(inventory, 'protected_record', return_value=doc), \
+                    self.assertRaisesRegex(Hold, 'port_path'):
+                inventory.bootstrap_reservation_ports(enrollment_path=Path('/owner/reservations.json'),
+                    enrollment_sha256=digest(doc), installation_sha256='4'*64,
+                    operation_sha256='5'*64, verify_installer_exclusion=lambda: True)
