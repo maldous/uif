@@ -3,9 +3,12 @@
 No pause, restart, selection or other role control is exposed. Persistent
 exclusion must attest already sealed writers independently of stop observation.
 An entered manager request is never retried, including after a transport loss.
+Mixed mode requires the main PID to be the sole original-cgroup process. Both
+modes retain their measured manager policy through verified exit.
 """
 from collections.abc import Callable
 from dataclasses import asdict, dataclass
+from decimal import Decimal
 from hashlib import sha256
 import os
 from pathlib import Path
@@ -34,6 +37,10 @@ class NativeUnitState:
     control_group: str
     processes: tuple[int, ...]
     kill_mode: str
+    send_sigkill: bool
+    restart: str
+    timeout_stop_usec: int
+    job: str
 
     def __post_init__(self):
         require(type(self.unit) is str and re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.@-]*[.]service',self.unit)
@@ -42,7 +49,10 @@ class NativeUnitState:
                 and all(type(pid) is int and pid >= 0 for pid in (self.main_pid,self.control_pid))
                 and type(self.processes) is tuple and all(type(pid) is int and pid > 0 for pid in self.processes)
                 and self.processes == tuple(sorted(set(self.processes)))
-                and self.kill_mode == 'control-group', 'foo_isolation_native_state')
+                and self.kill_mode in ('control-group','mixed')
+                and type(self.send_sigkill) is bool and type(self.restart) is str
+                and type(self.timeout_stop_usec) is int and self.timeout_stop_usec > 0
+                and type(self.job) is str, 'foo_isolation_native_state')
 
 
 def _group(value):
@@ -62,7 +72,9 @@ def _processes(group):
                 and root.parent.is_dir(), 'foo_isolation_native_cgroup_unavailable')
         return ()
     pids = set()
-    for path, dirs, _ in os.walk(root, followlinks=False):
+    def unavailable(error):
+        raise error
+    for path, dirs, _ in os.walk(root, followlinks=False, onerror=unavailable):
         require(not Path(path).is_symlink() and all(not (Path(path)/name).is_symlink() for name in dirs),
                 'foo_isolation_native_cgroup')
         for pid in (Path(path)/'cgroup.procs').read_text().split():
@@ -71,9 +83,34 @@ def _processes(group):
     return tuple(sorted(pids))
 
 
+def _timeout_usec(value):
+    require(type(value) is str and value and value != 'infinity', 'foo_isolation_native_timeout')
+    scales = {'us':1,'ms':1000,'s':1000000,'min':60000000,'h':3600000000,'d':86400000000}
+    total = Decimal(0)
+    for token in value.split():
+        matched = re.fullmatch(r'([0-9]+(?:[.][0-9]+)?)(us|ms|s|min|h|d)',token)
+        require(matched is not None, 'foo_isolation_native_timeout')
+        total += Decimal(matched[1]) * scales[matched[2]]
+    require(total == int(total) and total > 0, 'foo_isolation_native_timeout')
+    return int(total)
+
+
+def _manager_policy(state):
+    return dict(kill_mode=state.kill_mode,send_sigkill=state.send_sigkill,
+                restart=state.restart,timeout_stop_usec=state.timeout_stop_usec)
+
+
+def _safe_policy(policy):
+    require(type(policy) is dict and set(policy) == {
+        'kill_mode','send_sigkill','restart','timeout_stop_usec'}
+        and policy['kill_mode'] in ('control-group','mixed') and policy['send_sigkill'] is True
+        and policy['restart'] == 'no' and type(policy['timeout_stop_usec']) is int
+        and 0 < policy['timeout_stop_usec'] <= 90000000, 'foo_isolation_native_manager_policy')
+
+
 def _read_native_unit(unit, group):
     fields = ('Id','LoadState','ActiveState','SubState','MainPID','ControlPID','InvocationID',
-              'ControlGroup','KillMode','Job')
+              'ControlGroup','KillMode','SendSIGKILL','Restart','TimeoutStopUSec','Job')
     raw = subprocess.check_output(('/usr/bin/systemctl','show',unit,
         '--property='+','.join(fields),'--no-pager','--all'), text=True,
         stdin=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=5,
@@ -86,15 +123,19 @@ def _read_native_unit(unit, group):
         rows[key] = value
     require(set(rows) == set(fields) and rows['Id'] == unit and rows['LoadState'] == 'loaded'
             and rows['Job'] in ('','0') and rows['ControlGroup'] in ('',group)
-            and rows['MainPID'].isdecimal() and rows['ControlPID'].isdecimal(),
+            and rows['MainPID'].isdecimal() and rows['ControlPID'].isdecimal()
+            and rows['SendSIGKILL'] in ('yes','no'),
             'foo_isolation_native_manager')
     return NativeUnitState(unit,rows['InvocationID'],rows['ActiveState'],rows['SubState'],
-        int(rows['MainPID']),int(rows['ControlPID']),rows['ControlGroup'],_processes(group),rows['KillMode'])
+        int(rows['MainPID']),int(rows['ControlPID']),rows['ControlGroup'],_processes(group),rows['KillMode'],
+        rows['SendSIGKILL'] == 'yes',rows['Restart'],_timeout_usec(rows['TimeoutStopUSec']),rows['Job'])
 
 
 def _stop_native_unit(unit):
+    # Qualified manager timeouts are at most 90s. Allow transport/manager margin
+    # while preserving one request even if this client eventually times out.
     subprocess.run(('/usr/bin/systemctl','stop','--job-mode=fail',unit), check=True,
-                   stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=30,
+                   stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=120,
                    env={'PATH':'/usr/bin:/bin','LANG':'C','LC_ALL':'C'})
 
 
@@ -231,17 +272,30 @@ def bind_foo_isolation_stop_owner(*, enrollment_path, enrollment_sha256, intent,
         fenced(entry_pin)
         return row,invocation
 
-    def marker(direction,entry_pin,invocation):
-        return dict(schema='uif.foo-isolation-native-stop-action/1',operation_sha256=intent.operation_sha256,
+    def marker(direction,entry_pin,invocation,manager_state):
+        return dict(schema='uif.foo-isolation-native-stop-action/2',operation_sha256=intent.operation_sha256,
             direction=direction,entry_sha256=entry_pin,invocation=invocation,
-            enrollment_sha256=enrollment_sha256,unit=profile['native_unit'],control_group=group)
+            enrollment_sha256=enrollment_sha256,unit=profile['native_unit'],control_group=group,
+            manager=manager_state)
 
     def observe(operation,direction,entry_pin):
         require(operation == intent.operation_sha256,'foo_isolation_native_operation')
         with _handoff_directory(operation_directory) as fd:
             row,invocation = held(fd,direction,entry_pin)
-            expected = marker(direction,entry_pin,invocation)
-            require(read(fd,'native-stop-'+direction+'.json') == expected,'foo_isolation_native_original')
+            action = read(fd,'native-stop-'+direction+'.json')
+            require(type(action.get('manager')) is dict and set(action['manager']) == {'policy','main_pid','processes'},
+                    'foo_isolation_native_original')
+            saved = action['manager']
+            _safe_policy(saved['policy'])
+            require(type(saved['main_pid']) is int and saved['main_pid'] > 0
+                    and type(saved['processes']) is list and saved['processes']
+                    and all(type(pid) is int and pid > 0 for pid in saved['processes'])
+                    and saved['processes'] == sorted(set(saved['processes']))
+                    and saved['main_pid'] in saved['processes']
+                    and (saved['policy']['kill_mode'] != 'mixed' or saved['processes'] == [saved['main_pid']]),
+                    'foo_isolation_native_original')
+            expected = marker(direction,entry_pin,invocation,saved)
+            require(action == expected,'foo_isolation_native_original')
             receipt = dict(operation_sha256=intent.operation_sha256,direction=direction,
                 entry_sha256=entry_pin,stopped=True,custody_sha256=intent.custody_sha256,
                 predecessor_invocation=invocation)
@@ -257,7 +311,9 @@ def bind_foo_isolation_stop_owner(*, enrollment_path, enrollment_sha256, intent,
                 require(type(state) is NativeUnitState and state.unit == profile['native_unit']
                         and state.invocation in ('',invocation)
                         and state.active_state == 'inactive' and state.sub_state == 'dead'
-                        and state.main_pid == state.control_pid == 0 and not state.processes,
+                        and state.main_pid == state.control_pid == 0 and not state.processes
+                        and state.control_group in ('',group) and state.job in ('','0')
+                        and _manager_policy(state) == saved['policy'],
                         'foo_isolation_native_not_stopped')
             stopped()
             def final_check():
@@ -272,7 +328,6 @@ def bind_foo_isolation_stop_owner(*, enrollment_path, enrollment_sha256, intent,
         require(actual_intent == intent and actual_manifest == manifest,'foo_isolation_native_operation')
         with _handoff_directory(operation_directory) as fd:
             row,invocation = held(fd,direction,entry_pin)
-            expected = marker(direction,entry_pin,invocation)
             require('native-stop-'+direction+'.json' not in os.listdir(fd),'foo_isolation_native_replay')
             claims = fenced(entry_pin)
             def ready():
@@ -282,11 +337,20 @@ def bind_foo_isolation_stop_owner(*, enrollment_path, enrollment_sha256, intent,
                         and state.invocation == invocation and state.active_state == 'active'
                         and state.sub_state == 'running' and state.main_pid > 0
                         and state.control_pid == 0 and state.control_group == group
-                        and state.main_pid in state.processes,'foo_isolation_native_invocation')
-            ready()
+                        and state.job in ('','0') and state.main_pid in state.processes,
+                        'foo_isolation_native_invocation')
+                _safe_policy(_manager_policy(state))
+                require(state.kill_mode != 'mixed' or state.processes == (state.main_pid,),
+                        'foo_isolation_native_mixed_descendants')
+                return state
+            before = ready()
+            expected = marker(direction,entry_pin,invocation,dict(policy=_manager_policy(before),
+                main_pid=before.main_pid,processes=list(before.processes)))
+            def unchanged():
+                require(ready() == before,'foo_isolation_native_manager_changed')
             _publish_private_original(fd,'native-stop-'+direction+'.json',wire(expected),
-                                      prefix='.native-stop-',before_publish=ready)
-            ready()
+                                      prefix='.native-stop-',before_publish=unchanged)
+            unchanged()
             manager.stop_unit(profile['native_unit'])
             fenced(entry_pin)
         return observe(intent.operation_sha256,direction,entry_pin)

@@ -65,6 +65,24 @@ class CoupledImagesTests(TestCase):
         args.update(overrides)
         return M.assemble(**args)
 
+    def unchanged_anchor(self, role, *, shared_launcher=None):
+        """Make one real predecessor role wholly inherited in both directions."""
+        predecessor = deepcopy(self.directions['predecessor']['roles'][role])
+        config = predecessor['configuration']
+        self.inventory['members'][config]['image'] = self.image(wire(dict(role=role)))
+        if shared_launcher is not None:
+            predecessor['launcher'] = shared_launcher
+        for direction in DIRECTIONS:
+            self.directions[direction]['roles'][role] = deepcopy(predecessor)
+        owned = {target for target, row in self.inventory['members'].items() if row['role'] == role}
+        targets = {target for target in owned if self.inventory['members'][target]['image'] is not None}
+        if shared_launcher is not None:
+            targets.add(shared_launcher)
+        for direction in ('forward', 'inverse'):
+            for target in owned | targets:
+                self.replacements[direction].pop(target, None)
+        return dict(members=sorted(targets), service_plan_sha256='b'*64)
+
     def test_receiver_original_never_enters_detached_payloads(self):
         path = '/installed/authority/receiver.json'
         self.inventory['members'][path] = dict(role='authority',kind='configuration',
@@ -273,3 +291,35 @@ class CoupledImagesTests(TestCase):
         del self.directions['inverse']['roles']['authority']
         with self.assertRaisesRegex(M.ImageSchemaMismatch, 'eleven'):
             self.assemble()
+
+    def test_measured_unchanged_anchors_stay_in_place_without_synthetic_readers(self):
+        shared = '/installed/shared/effect-launcher'
+        self.inventory['members'][shared] = dict(role='shared', kind='code', image=self.image(b'observer'))
+        anchors = {
+            'authority': self.unchanged_anchor('authority'),
+            'standby': self.unchanged_anchor('standby'),
+            'accounting': self.unchanged_anchor('accounting', shared_launcher=shared),
+            'feed': self.unchanged_anchor('feed', shared_launcher=shared),
+        }
+        payloads, manifest = self.assemble(unchanged_anchors=anchors)
+        self.assertEqual(set(manifest['unchanged_anchors']), set(anchors))
+        for role, anchor in anchors.items():
+            self.assertIsNone(manifest['directions']['forward']['roles'][role]['startup'])
+            self.assertEqual(manifest['directions']['inverse']['roles'][role]['readers'], [])
+            for target in anchor['members']:
+                selected = manifest['members'][target]
+                self.assertNotEqual(selected['forward']['artifact']['path'], target)
+                self.assertEqual(selected['predecessor']['artifact']['sha256'],
+                                 selected['forward']['artifact']['sha256'])
+                self.assertEqual(selected['forward']['custody'], selected['inverse']['custody'])
+
+    def test_anchor_replacement_or_changed_binding_refuses(self):
+        anchors = {'authority': self.unchanged_anchor('authority')}
+        target = anchors['authority']['members'][0]
+        self.replacements['forward'][target] = self.image(b'replacement')
+        with self.assertRaisesRegex(Hold, 'anchor_replacement'):
+            self.assemble(unchanged_anchors=anchors)
+        self.replacements['forward'].pop(target)
+        self.directions['forward']['roles']['authority']['readers'] = ['/installed/authority/code']
+        with self.assertRaisesRegex(M.ImageSchemaMismatch, 'authority'):
+            self.assemble(unchanged_anchors=anchors)

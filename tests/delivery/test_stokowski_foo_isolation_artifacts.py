@@ -111,13 +111,42 @@ class IsolationArtifactsTests(TestCase):
 
     def observe(self, direction):
         selected = self.manifest['directions'][self.live_direction]
-        return dict(installation_sha256='1'*64, manifest_sha256=self.pin,
+        result = dict(installation_sha256='1'*64, manifest_sha256=self.pin,
             direction=self.live_direction, release_sha256=selected['release_sha256'],
             roles=selected['roles'], selector=selected['selector'], configuration=selected['configuration'],
             members={target: None if member[self.live_direction] is None else dict(
                 sha256=member[self.live_direction]['artifact']['sha256'],
                 custody=member[self.live_direction]['custody']) for target, member in self.members.items()},
             observed_at=100)
+        if self.manifest.get('unchanged_anchors'):
+            result['unchanged_anchor_service_plans'] = {
+                role: anchor['service_plan_sha256']
+                for role, anchor in self.manifest['unchanged_anchors'].items()}
+        return result
+
+    def unchanged_anchor(self, role):
+        binding = deepcopy(self.directions['predecessor']['roles'][role])
+        config = binding['configuration']
+        raw = wire(dict(role=role))
+        for direction in DIRECTIONS:
+            self.add(direction, role, 'configuration', raw)
+            self.directions[direction]['roles'][role] = deepcopy(binding)
+        for target in [target for target, row in self.members.items()
+                       if row['role'] == role and row['predecessor'] is None]:
+            del self.members[target]
+        targets = [target for target, row in self.members.items()
+                   if row['role'] == role and row['predecessor'] is not None]
+        for target in targets:
+            row = self.members[target]
+            raw = self.files[row['predecessor']['artifact']['path']]
+            for direction in DIRECTIONS:
+                artifact = '/protected/anchored-' + direction + '-' + sha256(target.encode()).hexdigest()
+                self.files[artifact] = raw
+                self.file_metadata[artifact] = deepcopy(self.metadata)
+                row[direction] = dict(artifact=dict(path=artifact, sha256=sha256(raw).hexdigest()),
+                                      custody=deepcopy(self.metadata))
+        self.manifest['unchanged_anchors'] = {role: dict(members=sorted(targets),
+                                                          service_plan_sha256='b'*64)}
 
     def test_successor_control_is_bound_to_reviewed_forward_reader(self):
         ports = self.bind()
@@ -126,6 +155,20 @@ class IsolationArtifactsTests(TestCase):
         self.original['successor_control_sha256'] = '1'*64
         with self.assertRaisesRegex(Hold, 'control_enrollment'):
             ports.verify_reviewed_packages(self.intent, self.original)
+
+    def test_measured_unchanged_anchor_stays_in_place_and_rejects_release_field(self):
+        self.unchanged_anchor('authority')
+        self.assertTrue(self.bind().verify_reviewed_packages(self.intent, self.original))
+        config = self.directions['predecessor']['roles']['authority']['configuration']
+        raw = wire(dict(role='authority', release_sha256='3'*64))
+        for direction in DIRECTIONS:
+            artifact = self.members[config][direction]['artifact']['path']
+            self.files[artifact] = raw
+            self.file_metadata[artifact] = deepcopy(self.metadata)
+            self.members[config][direction] = dict(artifact=dict(path=artifact,
+                sha256=sha256(raw).hexdigest()), custody=deepcopy(self.metadata))
+        with self.assertRaisesRegex(Hold, 'anchor_configuration'):
+            self.bind().verify_reviewed_packages(self.intent, self.original)
 
     def test_pair_binds_same_legacy_owner_and_distinct_physical_releases(self):
         base = dict(schema='uif.foo-normal-owner-configuration/1',

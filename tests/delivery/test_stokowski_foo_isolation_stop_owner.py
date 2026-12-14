@@ -30,7 +30,7 @@ class NativeStopOwnerTests(TestCase):
         path.write_bytes(wire(original))
         self.unit = 'enrolled-native.service'
         self.group = '/system.slice/enrolled-native.service'
-        self.state = NativeUnitState(self.unit,'a'*32,'active','running',100,0,self.group,(100,101),'control-group')
+        self.state = NativeUnitState(self.unit,'a'*32,'active','running',100,0,self.group,(100,101),'control-group',True,'no',90000000,'')
         self.profile = dict(schema='uif.foo-isolation-native-stop/1',role='native',
             installation_sha256=self.intent.installation_sha256,operation_sha256=self.intent.operation_sha256,
             intent_sha256=digest(asdict(self.intent)),original_sha256=digest(original),manifest_sha256='6'*64,
@@ -157,7 +157,8 @@ class NativeStopOwnerTests(TestCase):
 
     def test_default_controller_uses_fixed_manager_commands_only(self):
         fields = dict(Id=self.unit,LoadState='loaded',ActiveState='active',SubState='running',
-            MainPID='100',ControlPID='0',InvocationID='a'*32,ControlGroup=self.group,KillMode='control-group',Job='')
+            MainPID='100',ControlPID='0',InvocationID='a'*32,ControlGroup=self.group,KillMode='control-group',
+            SendSIGKILL='yes',Restart='no',TimeoutStopUSec='1min 30s',Job='')
         with patch('uif.stokowski_foo_isolation_stop_owner.subprocess.check_output',
                    return_value='\n'.join(k+'='+v for k,v in fields.items())) as show, \
              patch('uif.stokowski_foo_isolation_stop_owner._processes',return_value=(100,101)), \
@@ -183,3 +184,72 @@ class NativeStopOwnerTests(TestCase):
         with self.assertRaisesRegex(Hold,'ports'):
             self.bind_owner(controller=NativeStopController(partial(self.manager_stop),self.manager_stop))
         self.assertFalse(self.controller_calls)
+
+    def test_mixed_mode_only_main_pid_stops_and_pins_manager_policy(self):
+        self.state = replace(self.state,kill_mode='mixed',processes=(100,))
+        receipt = self.issuer().apply()
+        self.assertTrue(receipt['stopped'])
+        action = json.loads((self.directory/'native-stop-forward.json').read_bytes())
+        self.assertEqual(action['schema'],'uif.foo-isolation-native-stop-action/2')
+        self.assertEqual(action['manager']['policy'],dict(kill_mode='mixed',send_sigkill=True,
+                                                         restart='no',timeout_stop_usec=90000000))
+        self.assertEqual(action['manager']['processes'],[100])
+        self.assertEqual(self.controller_calls,[self.unit])
+
+    def test_mixed_descendant_or_control_job_refuses_before_action(self):
+        initial = self.state
+        for changed in (dict(kill_mode='mixed'),dict(kill_mode='mixed',processes=(100,),control_pid=101),
+                        dict(kill_mode='mixed',processes=(100,),job='42'),
+                        dict(send_sigkill=False),dict(restart='always'),dict(timeout_stop_usec=91000000)):
+            with self.subTest(changed=changed):
+                self.state = replace(initial,**changed)
+                with self.assertRaises(Hold):
+                    if not (self.directory/'held-apply.json').exists():
+                        self.issuer().apply()
+                    else:
+                        # Reuse the already entered held original, without
+                        # creating another operation after pre-effect refusal.
+                        held = json.loads((self.directory/'held-apply.json').read_bytes())
+                        self.owner.stop(self.intent,'6'*64,'forward',digest(held))
+                self.assertFalse((self.directory/'native-stop-forward.json').exists())
+                self.assertFalse(self.controller_calls)
+
+    def test_manager_or_invocation_drift_before_send_refuses(self):
+        initial = self.state
+        for changed in (replace(initial,kill_mode='mixed',processes=(100,)),
+                        replace(initial,invocation='c'*32)):
+            reads = 0
+            def read(unit,group):
+                nonlocal reads
+                reads += 1
+                return initial if reads == 1 else changed
+            self.owner = self.bind_owner(controller=NativeStopController(read,self.manager_stop))
+            if not (self.directory/'held-apply.json').exists():
+                with self.assertRaises(Hold):
+                    self.issuer().apply()
+            else:
+                held = json.loads((self.directory/'held-apply.json').read_bytes())
+                with self.assertRaises(Hold):
+                    self.owner.stop(self.intent,'6'*64,'forward',digest(held))
+            self.assertFalse((self.directory/'native-stop-forward.json').exists())
+            self.assertFalse(self.controller_calls)
+
+    def test_changed_policy_after_stop_does_not_create_receipt(self):
+        self.state = replace(self.state,kill_mode='mixed',processes=(100,))
+        def drift(unit):
+            self.manager_stop(unit)
+            self.state = replace(self.state,kill_mode='control-group')
+        self.owner = self.bind_owner(controller=NativeStopController(lambda u,g:self.state,drift))
+        with self.assertRaisesRegex(Hold,'not_stopped'):
+            self.issuer().apply()
+        self.assertTrue((self.directory/'native-stop-forward.json').exists())
+        self.assertFalse((self.directory/'native-stopped-forward.json').exists())
+        self.assertEqual(self.controller_calls,[self.unit])
+
+    def test_stop_client_covers_ninety_second_manager_window_without_retry(self):
+        with patch('uif.stokowski_foo_isolation_stop_owner.subprocess.run',
+                   side_effect=TimeoutError) as effect:
+            with self.assertRaises(TimeoutError):
+                _stop_native_unit(self.unit)
+            effect.assert_called_once()
+            self.assertEqual(effect.call_args.kwargs['timeout'],120)

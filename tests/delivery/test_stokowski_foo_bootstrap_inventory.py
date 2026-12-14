@@ -82,7 +82,10 @@ class BootstrapInventoryTests(TestCase):
             with self.assertRaisesRegex(Hold, 'override'):
                 entry.bind_bootstrap_owner(**args, authority={})
             ports.assert_not_called()
-            self.assertIs(entry.bind_bootstrap_owner(**args), owner.return_value)
+            with self.assertRaisesRegex(Hold, 'bootstrap_stop'):
+                entry.bind_bootstrap_owner(**args)
+            self.assertIs(entry.bind_bootstrap_owner(**args, resume_recovery_original_sha256='b'*64),
+                          owner.return_value)
             self.assertEqual(ports.call_args.kwargs['operation_sha256'], '2'*64)
             self.assertIs(owner.call_args.kwargs['authority'], ports.return_value)
 
@@ -97,3 +100,35 @@ class BootstrapInventoryTests(TestCase):
                 inventory.bootstrap_reservation_ports(enrollment_path=Path('/owner/reservations.json'),
                     enrollment_sha256=digest(doc), installation_sha256='4'*64,
                     operation_sha256='5'*64, verify_installer_exclusion=lambda: True)
+
+    def test_stop_and_rollback_use_the_enrolled_native_and_real_reader(self):
+        from types import SimpleNamespace
+        from tools.delivery import run_foo_install_owner as entry
+        from uif import stokowski_foo_coupled_isolation as coupled
+        from uif import stokowski_foo_isolation_stop_owner as controller
+        from uif.stokowski_cloudflare import remote_authority
+        profile = dict(native_unit='native.service', directions={'forward': {}, 'rollback': {}},
+                       projects=['UIF'])
+        role = SimpleNamespace(binding=SimpleNamespace(units=('native.service',), barrier=object()))
+        args = dict(reservation_path=Path('/owner/reservations'), reservation_sha256='1'*64,
+            stop_enrollment_path=Path('/owner/stop'), stop_enrollment_sha256=digest(profile),
+            intent=SimpleNamespace(installation_sha256='2'*64, operation_sha256='3'*64),
+            manifest_sha256='4'*64, operation_directory=Path('/original'),
+            forward_owners=role, rollback_owners=role, projects=('UIF',),
+            observe_start=lambda: None, verify_installer_exclusion=lambda: True,
+            verify_persistent_exclusion=lambda: True)
+        with patch.object(remote_authority, 'protected_record', return_value=profile), \
+                patch.object(inventory, 'bootstrap_reservation_ports', return_value={}), \
+                patch.object(coupled, 'bind_installer_reservations') as reservations, \
+                patch.object(controller, 'bind_foo_isolation_stop_owner') as stop, \
+                patch.object(entry, 'bind_coupled_owner') as owner:
+            entry.bind_bootstrap_owner(**args)
+            self.assertIs(stop.call_args.kwargs['read_reservations'], reservations.return_value)
+            self.assertIs(owner.call_args.kwargs['stop'], stop.return_value.stop)
+            self.assertIs(owner.call_args.kwargs['observe_stop'], stop.return_value.observe_stop)
+            for key in ('stop', 'observe_stop', 'controller'):
+                with self.assertRaisesRegex(Hold, 'override'):
+                    entry.bind_bootstrap_owner(**args, **{key: lambda: None})
+            del profile['directions']['rollback']
+            with self.assertRaisesRegex(Hold, 'bootstrap_stop'):
+                entry.bind_bootstrap_owner(**dict(args, stop_enrollment_sha256=digest(profile)))

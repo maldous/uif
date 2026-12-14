@@ -107,12 +107,19 @@ def _verified_absence(path):
 
 def _plan(raw):
     plan = decode(raw, limit=16 * 1024 * 1024)
-    require(set(plan) == {'schema', 'installation_sha256', 'manifest_sha256', 'directions'}
+    require(set(plan) in ({'schema', 'installation_sha256', 'manifest_sha256', 'directions'},
+                           {'schema', 'installation_sha256', 'manifest_sha256', 'directions',
+                            'unchanged_anchors'})
             and plan['schema'] == _PLAN_SCHEMA, 'foo_isolation_effective_plan')
     _pin(plan['installation_sha256'])
     _pin(plan['manifest_sha256'])
     require(type(plan['directions']) is dict and set(plan['directions']) == set(DIRECTIONS),
             'foo_isolation_effective_plan')
+    anchors = plan.get('unchanged_anchors', {})
+    require(type(anchors) is dict and set(anchors) <= {'authority', 'standby', 'accounting', 'feed'},
+            'foo_isolation_effective_anchor')
+    for role, pin in anchors.items():
+        _pin(pin)
     for direction, row in plan['directions'].items():
         require(type(row) is dict and set(row) == {
             'release_sha256', 'roles', 'selector', 'configuration', 'members', 'units'},
@@ -172,6 +179,9 @@ def _plan(raw):
             require(socket_fragments == set(binding['sockets']), 'foo_isolation_effective_socket')
         require(len(all_units) == len(ROLES) + sum(len(unit['socket_units']) for unit in row['units'].values()),
                 'foo_isolation_effective_unit')
+    for role, pin in anchors.items():
+        require(all(plan['directions'][direction]['units'][role]['execstart_sha256'] == pin
+                    for direction in DIRECTIONS), 'foo_isolation_effective_anchor')
     return plan
 
 
@@ -228,10 +238,13 @@ def bind_foo_isolation_effective_observer(*, plan_path, plan_sha256, clock=time,
                 'foo_isolation_effective_changed')
         # Manager data is intentionally consumed only for verification.  The
         # coupled verifier needs the plan-shaped projection below.
-        return dict(installation_sha256=plan['installation_sha256'],
+        result = dict(installation_sha256=plan['installation_sha256'],
                     manifest_sha256=plan['manifest_sha256'], direction=direction,
                     release_sha256=selected['release_sha256'], roles=selected['roles'],
                     selector=selected['selector'], configuration=selected['configuration'],
                     members=after, observed_at=int(clock()))
+        if plan.get('unchanged_anchors'):
+            result['unchanged_anchor_service_plans'] = plan['unchanged_anchors']
+        return result
 
     return observe

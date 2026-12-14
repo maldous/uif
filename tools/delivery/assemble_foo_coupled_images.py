@@ -14,7 +14,7 @@ from uif.effect_authority import pinned_sha
 from uif.handoff_store import Hold, decode, digest, require
 from uif.stokowski_foo_held_cutover import HeldOverlayIntent
 from uif.stokowski_foo_isolation_artifacts import (
-    DIRECTIONS, KINDS, LIMIT, ROLES, _binding, _metadata, _path,
+    DIRECTIONS, KINDS, LIMIT, ROLES, _binding, _metadata, _path, validate_unchanged_anchors,
 )
 
 
@@ -65,7 +65,7 @@ def inventory_sha256(predecessor_inventory):
     return digest(_inventory(predecessor_inventory))
 
 
-def _check_bindings(*, directions, members, images, intent):
+def _check_bindings(*, directions, members, images, intent, anchors):
     """Report existing schema restrictions without rewriting real supplied bytes."""
     problems = []
     releases = dict(predecessor=intent.predecessor_release_sha256,
@@ -127,6 +127,7 @@ def _check_bindings(*, directions, members, images, intent):
             prior_shared = shared
         configuration(shared, 'shared-configuration')
         for role, binding in selected['roles'].items():
+            anchored = role in anchors
             if (type(binding) is not dict or set(binding) != {
                     'launcher', 'configuration', 'service', 'startup', 'readers', 'sockets'}
                     or type(binding['readers']) is not list or type(binding['sockets']) is not list
@@ -137,13 +138,15 @@ def _check_bindings(*, directions, members, images, intent):
                 continue
             launcher = content(binding['launcher'], role, {'code'}, role + '-launcher')
             content(binding['service'], role, {'service'}, role + '-service')
-            if direction != 'predecessor' or binding['startup'] is not None:
+            if (direction != 'predecessor' or binding['startup'] is not None) and not anchored:
                 content(binding['startup'], role, {'startup', 'configuration', 'code'}, role + '-startup')
             row = configuration(content(binding['configuration'], role, {'configuration'}, role + '-configuration'),
-                                role + '-configuration')
+                                role + '-configuration') if not anchored else record(
+                                    content(binding['configuration'], role, {'configuration'},
+                                            role + '-configuration'), role + '-configuration')
             if row is not None and 'role' in row and row['role'] != role:
                 problem(direction, role, 'configuration role identity differs')
-            if direction != 'predecessor' and not binding['readers']:
+            if direction != 'predecessor' and not binding['readers'] and not anchored:
                 problem(direction, role, 'verifier requires a startup reader even for unchanged owner image')
             if direction != 'predecessor' and role == 'publisher' and not binding['sockets']:
                 problem(direction, role, 'verifier requires publisher socket artifact')
@@ -166,7 +169,7 @@ def _check_bindings(*, directions, members, images, intent):
 
 
 def assemble(*, intent, predecessor_inventory, predecessor_inventory_sha256,
-             replacements, directions, artifact_root):
+             replacements, directions, artifact_root, unchanged_anchors=None):
     """Return (payloads, manifest), without reading or writing any filesystem.
 
     Inventory envelope: schema uif.foo-measured-predecessor/1, complete:true,
@@ -208,12 +211,20 @@ def assemble(*, intent, predecessor_inventory, predecessor_inventory_sha256,
             _image(image)
         images[direction] = {target: replacements[direction].get(target, row['image'])
                              for target, row in targets.items()}
+    anchors = {} if unchanged_anchors is None else unchanged_anchors
+    require(type(anchors) is dict, 'foo_coupled_anchors')
+    anchor_targets = {target for anchor in anchors.values()
+                      for target in anchor.get('members', ())} if anchors else set()
+    require(anchor_targets <= set(targets), 'foo_coupled_anchor_targets')
+    require(all(target not in replacements[d] for target in anchor_targets for d in replacements),
+            'foo_coupled_anchor_replacement')
     in_place = {target for target, row in targets.items()
                 if row['role'] in ('authority', 'standby') and row['kind'] == 'configuration'
                 and Path(target).name == 'receiver.json' and row['image'] is not None}
     require(all(target not in replacements[d] for target in in_place for d in replacements),
             'foo_coupled_receiver_replacement')
-    _check_bindings(directions=directions, members=targets, images=images, intent=intent)
+    _check_bindings(directions=directions, members=targets, images=images, intent=intent,
+                    anchors=anchors)
     payloads, members = {}, {}
     for target, row in sorted(targets.items()):
         member = dict(role=row['role'], kind=row['kind'])
@@ -240,4 +251,7 @@ def assemble(*, intent, predecessor_inventory, predecessor_inventory_sha256,
         installation_sha256=intent.installation_sha256, operation_sha256=intent.operation_sha256,
         held_intent_sha256=digest(asdict(intent)), custody_sha256=intent.custody_sha256,
         members=members, directions=deepcopy(directions))
+    anchors = validate_unchanged_anchors(members, manifest['directions'], anchors)
+    if anchors:
+        manifest['unchanged_anchors'] = anchors
     return payloads, manifest

@@ -23,6 +23,7 @@ ROLES = ('accounting', 'authority', 'control', 'custody', 'feed', 'installer',
 DIRECTIONS = ('predecessor', 'forward', 'inverse')
 KINDS = {'code', 'configuration', 'service', 'socket', 'selector', 'startup', 'reader'}
 LIMIT = 16 * 1024 * 1024
+UNCHANGED_ANCHOR_ROLES = frozenset({'authority', 'standby', 'accounting', 'feed'})
 
 
 def _path(value):
@@ -127,6 +128,52 @@ def _binding(raw, intent, release, predecessor=None):
                     if key in row), 'foo_isolation_artifact_release_binding')
 
 
+def validate_unchanged_anchors(members, directions, anchors):
+    """Validate roles that deliberately retain their measured predecessor image.
+
+    Every owned member and its custody remains identical in predecessor,
+    forward and inverse. The matching service binding remains identical too.
+    """
+    require(type(anchors) is dict and set(anchors) <= UNCHANGED_ANCHOR_ROLES,
+            'foo_isolation_artifact_anchors')
+    normal = {}
+    for role, anchor in anchors.items():
+        require(type(anchor) is dict and set(anchor) == {'members', 'service_plan_sha256'}
+                and type(anchor['members']) is list and anchor['members']
+                and len(anchor['members']) == len(set(anchor['members'])),
+                'foo_isolation_artifact_anchor')
+        pinned_sha(anchor['service_plan_sha256'])
+        bindings = [directions[direction]['roles'][role] for direction in DIRECTIONS]
+        binding = bindings[0]
+        require(all(value == binding for value in bindings[1:])
+                and binding['startup'] is None and binding['readers'] == [],
+                'foo_isolation_artifact_anchor_binding')
+        owned = {target for target, row in members.items() if row['role'] == role}
+        shared = set()
+        launcher = binding['launcher']
+        if (role in ('accounting', 'feed') and launcher in members
+                and members[launcher]['role'] == 'shared'):
+            peer = 'feed' if role == 'accounting' else 'accounting'
+            require(peer in anchors
+                    and directions['predecessor']['roles'][peer]['launcher'] == launcher
+                    and all(directions[direction]['roles'][peer]['launcher'] == launcher
+                            for direction in DIRECTIONS), 'foo_isolation_artifact_anchor_shared')
+            shared.add(launcher)
+        expected = owned | shared
+        require(set(anchor['members']) == expected, 'foo_isolation_artifact_anchor_members')
+        for target in anchor['members']:
+            require(target in members, 'foo_isolation_artifact_anchor_members')
+            images = [members[target][direction] for direction in DIRECTIONS]
+            require(images[0] is not None and all(
+                    dict(sha256=image['artifact']['sha256'], custody=image['custody']) ==
+                    dict(sha256=images[0]['artifact']['sha256'], custody=images[0]['custody'])
+                    for image in images[1:]),
+                    'foo_isolation_artifact_anchor_image')
+        normal[role] = dict(members=sorted(anchor['members']),
+                            service_plan_sha256=anchor['service_plan_sha256'])
+    return normal
+
+
 @dataclass(frozen=True)
 class IsolationArtifacts:
     verify_reviewed_packages: object
@@ -187,8 +234,10 @@ def bind_foo_isolation_artifacts(*, manifest_path, manifest_sha256,
                 'foo_isolation_artifact_original')
         manifest = _json(_read(manifest_path, manifest_sha256))
         review = _json(_read(review_path, review_sha256))
-        require(set(manifest) == {'schema', 'installation_sha256', 'operation_sha256',
-                    'held_intent_sha256', 'custody_sha256', 'members', 'directions'}
+        require(set(manifest) in ({'schema', 'installation_sha256', 'operation_sha256',
+                    'held_intent_sha256', 'custody_sha256', 'members', 'directions'},
+                    {'schema', 'installation_sha256', 'operation_sha256',
+                    'held_intent_sha256', 'custody_sha256', 'members', 'directions', 'unchanged_anchors'})
                 and manifest['schema'] == 'uif.foo-isolation-coupled-artifacts/1'
                 and manifest['installation_sha256'] == intent.installation_sha256
                 and manifest['operation_sha256'] == intent.operation_sha256
@@ -238,9 +287,10 @@ def bind_foo_isolation_artifacts(*, manifest_path, manifest_sha256,
                 artifact = _path(image['artifact']['path'])
                 require(artifact not in (manifest_path, review_path), 'foo_isolation_artifact_cycle')
                 if str(artifact) in members:
-                    require(str(artifact) == target and artifact.name == 'receiver.json'
+                    require(str(artifact) == target and (
+                            artifact.name == 'receiver.json'
                             and member['role'] in ('authority', 'standby')
-                            and member['kind'] == 'configuration'
+                            and member['kind'] == 'configuration')
                             and all(member[d] == image for d in DIRECTIONS),
                             'foo_isolation_artifact_live_alias')
                 payloads[direction, target] = _read(artifact, image['artifact']['sha256'], image['custody'])
@@ -267,10 +317,11 @@ def bind_foo_isolation_artifacts(*, manifest_path, manifest_sha256,
             else:
                 _binding(shared, intent, release, prior_shared)
             for role, binding in selected['roles'].items():
+                anchored = role in manifest.get('unchanged_anchors', {})
                 require(type(binding) is dict and set(binding) == {
                     'launcher', 'configuration', 'service', 'startup', 'readers', 'sockets'}
                     and type(binding['readers']) is list
-                    and (direction == 'predecessor' or bool(binding['readers']))
+                    and (direction == 'predecessor' or bool(binding['readers']) or anchored)
                     and type(binding['sockets']) is list
                     and all(type(t) is str for t in binding['readers'] + binding['sockets'])
                     and len(binding['readers']) == len(set(binding['readers']))
@@ -283,11 +334,11 @@ def bind_foo_isolation_artifacts(*, manifest_path, manifest_sha256,
                         launcher_owner = 'shared'
                 launcher = member_for(binding['launcher'], launcher_owner, {'code'})
                 member_for(binding['service'], role, {'service'})
-                if direction != 'predecessor' or binding['startup'] is not None:
+                if (direction != 'predecessor' or binding['startup'] is not None) and not anchored:
                     member_for(binding['startup'], role, {'startup', 'configuration', 'code'})
                 config = (shared if binding['configuration'] == selected['configuration']
                           else member_for(binding['configuration'], role, {'configuration'}))
-                if direction != 'predecessor':
+                if direction != 'predecessor' and not anchored:
                     _binding(config, intent, release, prior_shared)
                 # Legacy preimages may intentionally bind a base configuration
                 # release beneath the selected overlay. Their reviewed byte and
@@ -305,6 +356,14 @@ def bind_foo_isolation_artifacts(*, manifest_path, manifest_sha256,
                     if 'stage' in selector:
                         require(str(_path(selector['stage']) / 'launch.py') == binding['launcher'],
                                 'foo_isolation_artifact_selector')
+        anchors = validate_unchanged_anchors(members, directions,
+            manifest.get('unchanged_anchors', {}))
+        for role in anchors:
+            config = directions['predecessor']['roles'][role]['configuration']
+            anchor_config = member_for(config, role, {'configuration'})
+            row = _json(anchor_config)
+            require(not {'physical_release_sha256', 'release_sha256', 'release_binding_sha256'}
+                    .intersection(row), 'foo_isolation_artifact_anchor_configuration')
         if 'successor_control_sha256' in original:
             control_pin = pinned_sha(original['successor_control_sha256'])
             readers = directions['forward']['roles']['control']['readers']
@@ -334,6 +393,10 @@ def bind_foo_isolation_artifacts(*, manifest_path, manifest_sha256,
             members={target: None if row[direction] is None else dict(
                 sha256=row[direction]['artifact']['sha256'], custody=row[direction]['custody'])
                 for target, row in manifest['members'].items()})
+        if manifest.get('unchanged_anchors'):
+            expected['unchanged_anchor_service_plans'] = {
+                role: anchor['service_plan_sha256']
+                for role, anchor in manifest['unchanged_anchors'].items()}
         observed = observe_effective(direction)
         require(type(observed) is dict and type(observed.get('observed_at')) is int
                 and 0 <= clock() - observed['observed_at'] <= 5

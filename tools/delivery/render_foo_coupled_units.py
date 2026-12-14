@@ -15,7 +15,7 @@ from uif.handoff_store import Hold, require, wire
 from uif.stokowski_foo_isolation_effective import _unit_digest
 
 
-_SAFE_TOKEN = re.compile(r'^[A-Za-z0-9_./:=+@%,-]+$')
+_SAFE_TOKEN = re.compile(r'^[A-Za-z0-9_./:=+@,-]+$')
 _PROFILE = re.compile(r'^[A-Za-z0-9_.-]{1,128}$')
 _UNIT = re.compile(r'^[A-Za-z0-9_.@-]+\.service$')
 _DIRECTIONS = {'forward', 'inverse'}

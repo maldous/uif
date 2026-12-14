@@ -146,3 +146,13 @@ class EffectiveObserverTests(TestCase):
         self.reader.side_effect = changing
         with self.assertRaisesRegex(Hold, 'changed|effective_plan'):
             observer('forward')
+
+    def test_unchanged_anchor_requires_the_same_measured_service_pin_in_each_direction(self):
+        from uif.stokowski_foo_isolation_effective import _plan
+        for direction in DIRECTIONS:
+            self.plan['directions'][direction]['units']['authority']['execstart_sha256'] = 'b'*64
+        self.plan['unchanged_anchors'] = {'authority': 'b'*64}
+        self.assertEqual(_plan(wire(self.plan))['unchanged_anchors'], {'authority': 'b'*64})
+        self.plan['directions']['inverse']['units']['authority']['execstart_sha256'] = 'c'*64
+        with self.assertRaisesRegex(Hold, 'anchor'):
+            _plan(wire(self.plan))
