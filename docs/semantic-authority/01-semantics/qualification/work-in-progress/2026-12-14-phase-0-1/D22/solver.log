@@ -1,0 +1,4 @@
+C41 definitions sat
+C41 counterexample unsat
+4096/4096 five-way comparisons agree with Z3 {'admission': 512, 'profile': 64, 'joined': 8, 'access': 1024, 'positive': 2}
+8 projections matched. 3 SAT and 5 UNSAT. No static source facts inferred from this family.

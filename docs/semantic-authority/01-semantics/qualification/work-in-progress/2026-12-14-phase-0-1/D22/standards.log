@@ -1,0 +1,231 @@
+Replay directory <scratch>
+check_affine_arithmetic.py f3d1e428d1741e553e37fa48e92f2d7a3d00ccbe07e13642d568e2cfc376eb6b
+check_closure.py e73f6b70a2b79c02e49e221b2659885d132a9ea3b4a987e7a9108b370a81b739
+check_domain_tags.py 4339fd2227d3f445bdfa374e3ba850fa586a468685a29a74b73849affb577d0d
+check_exact_arithmetic.py 94248d72b2fe74757b6b4a2a6fd25205cee42f2829f6e442c9f527c434627715
+check_field_determination.py 796312ef72378e8149557dbc63c1c291920748f931bf100f6dc22a35ff5766ff
+check_finite_quantifiers.py 0f3244c35e41a13c29a739a6fb78174364aaa0d4e888b0653e08c0735a508458
+check_integrated_correspondence.py 7f1dc6b242007dbc2e442f58f9f43d49bf9c16884053a8c365429a5e9641bd0c
+check_named_lowering.py 5e81036fef676c11963692beacba5c25d7b3dbde21942a6903faca1f156297a6
+check_named_parameters.py 980f99642460da02fd3cef4d035fe05d675ab25451e0096c6028668309acfe02
+check_policy.py 3356a94bb44dc4b5ed5ca2a21c1877d0d2a4bad1c8d8bfda2a7ebb174af2ffe6
+check_quantifier_population.py c5bdc5469108cb8dcc1515db7403b16df886efbbfb9d997562c4247a0c086678
+check_recursive_domain.py bf79046722859145ad50ceea01d840fd3ff2b51e6eb1b27d3b22e5b2428f39c9
+check_relation_population.py fb08c8fed5e266cab0dab47cf06fc8d07d787eb2ba98481c3e55859326662c1b
+check_remaining_operators.py 07db4e3f73a3a08d87e8d594ec379b8bf3a8930704fc4922d5ebc5a9dcc50ba5
+check_revocation_fold.py 62cbdc2dc3c72e851470fbea06efa8f551cc0a84e6ac4244fbb6a93c0656e7d8
+check_selection.py 4d8a2d467927d54b738fd8830933f7c08332d667391afff0b2ff17fc45113aeb
+check_temporal_lineage.py 0256cd46a66ca945c9db72830bd971884577ff166acbd158058366bc4860f745
+check_typed_scalar.py 8c23275edf2e6445033313de8af6597c91c685f02ae72acac5a129030c1eaa59
+Governance 11 11
+Smoke 1 1
+DeterminationSelection 17 17
+DisclosureDenotation 12 12
+E67BooleanLowering 6 6
+E67Policy 14 14
+ValueInference 19 19
+FeatureContracts 16 16
+Foundation 13 13
+OrganisationalRelations 13 13
+RequirementWarrants 9 9
+SemanticCorrespondence 15 15
+Bounds 4 4
+Correlation 5 5
+GovernanceMappings 6 6
+Nary 4 4
+GovernanceReview 13 13
+DeterminationFieldPopulation 7 7
+DisclosureInformation 8 8
+E67TemporalLineage 16 16
+Business 4 4
+E67TypedScalar 12 12
+LogicalWarrant 16 16
+OrganisationalCoverage 12 12
+RecursiveValueMeaning 19 19
+SupportFixedPoint 12 12
+Four 16 16
+FoundationReview 7 7
+E67Correspondence 5 5
+E67RevocationFold 18 18
+E67RootEvidence 9 9
+E67CapabilityDenotation 8 8
+E67ExactArithmetic 17 17
+E67ReferenceDenotation 9 9
+E67ScalarClosure 10 10
+E67ScalarStatusCorrespondence 4 4
+QualifiedValueProjection 14 14
+GroundRuleDenotation 18 18
+Integration 12 12
+E67Enumeration 4 4
+E67PolicyPopulation 7 7
+E67RootBinding 7 7
+E67AffineArithmetic 15 15
+E67RelationPopulation 13 13
+Reduction 12 12
+E67NamedParameters 9 9
+E67FiniteQuantifiers 14 14
+E67FieldDetermination 8 8
+E67PolicyBinding 6 6
+OrganisationalRelationBridge 13 13
+Participants 20 20
+E67NamedLowering 10 10
+E67QuantifierPopulation 17 17
+E67DeterminationWitness 11 11
+OrganisationalBridgeWitness 5 5
+E67BindingProjection 6 6
+E67RangeRepresentation 9 9
+E67PropositionDenotation 10 10
+E67RangeSelection 11 11
+E67RecursiveDomain 14 14
+E67DomainExpression 7 7
+E67DomainTags 12 12
+Running fresh kernel replay on combined imports
+{
+  "revision": "21fd6de9467c75175910588e26101cc3ee13f55c",
+  "candidate": "5536de6da12f7cb0d86d8ce1dbf2e33ea11dd3e0",
+  "treeBlobs": 1145,
+  "code": {
+    "paths": 305,
+    "files": 192,
+    "by_language": {
+      "workflow": 72,
+      "lean": 53,
+      "lake": 2,
+      "toolchain": 2,
+      "javascript": 30,
+      "python": 25,
+      "smt2": 8
+    },
+    "lines": 22332,
+    "nonblank": 21106,
+    "anchors": 24029,
+    "by_kind": {
+      "workflow-key": 1640,
+      "source-line": 8042,
+      "workflow-command": 461,
+      "assumption-marker": 1534,
+      "workflow-guard": 543,
+      "import": 59,
+      "namespace": 52,
+      "inductive": 52,
+      "constructor": 237,
+      "theorem": 588,
+      "hypothesis": 393,
+      "structure": 84,
+      "member": 357,
+      "def": 366,
+      "axiom-audit": 588,
+      "build-setting": 112,
+      "function": 417,
+      "const": 1743,
+      "condition": 1054,
+      "let": 279,
+      "abbrev": 8,
+      "binding": 852,
+      "iteration": 150,
+      "check-call": 234,
+      "assert": 1503,
+      "class": 2,
+      "declare-datatypes": 151,
+      "declare-const": 145,
+      "define-fun-rec": 21,
+      "define-fun": 97,
+      "declare-sort": 156,
+      "declare-fun": 2101,
+      "define-funs-rec": 6,
+      "set-option": 2
+    }
+  },
+  "leaves": 20574,
+  "arrays": 3051,
+  "sourceGroups": {
+    "lineage": 1,
+    "mapped": 1832,
+    "review observations": 12,
+    "historical checks": 42,
+    "prior crosswalk": 1085,
+    "older discovery": 8,
+    "correction decisions, no separate new declarations counted": 49,
+    "project scopes": 7,
+    "candidate status": 1,
+    "candidate change provenance": 16
+  },
+  "inventory": 2234,
+  "byKind": {
+    "family": 97,
+    "field": 656,
+    "union": 29,
+    "reference": 367,
+    "sort": 59,
+    "invariant": 54,
+    "component": 211,
+    "literal": 410,
+    "enumeration": 82,
+    "template": 5,
+    "classifier": 5,
+    "inputs": 25,
+    "incompatible": 23,
+    "ordered": 25,
+    "rule": 11,
+    "premise": 37,
+    "operator": 35,
+    "contract": 51,
+    "requirement": 52
+  },
+  "dispositions": {
+    "Adopt": {
+      "count": 1,
+      "percent": 0.04476
+    },
+    "Profile": {
+      "count": 0,
+      "percent": 0.0
+    },
+    "Compose": {
+      "count": 0,
+      "percent": 0.0
+    },
+    "Derive": {
+      "count": 2,
+      "percent": 0.08953
+    },
+    "Extend": {
+      "count": 0,
+      "percent": 0.0
+    },
+    "Invent": {
+      "count": 0,
+      "percent": 0.0
+    },
+    "Eliminate": {
+      "count": 0,
+      "percent": 0.0
+    },
+    "Unresolved": {
+      "count": 2231,
+      "percent": 99.86571
+    }
+  },
+  "research": 128,
+  "sourceLabels": 127,
+  "explicitWarrantContracts": 20,
+  "candidateCarrierNeighbourhoods": 960,
+  "illustrativeParentCount": 1761,
+  "scenarioLinks": 1409,
+  "lean": {
+    "new": 83,
+    "prior": 587,
+    "smoke": 1
+  },
+  "legacySolver": {
+    "unsat": 607,
+    "sat": 179
+  },
+  "proofObligations": 1530,
+  "claims": 52,
+  "partial": 72,
+  "scenarios": 17,
+  "examples": 71,
+  "ndrLinked": 69
+}
+Verified 27 outputs and rejected three receipt mutations. Acceptance HOLD.
