@@ -121,6 +121,9 @@ class ResumeObservationTests(IsolatedAsyncioTestCase):
         with self.assertRaises(Hold):
             self.exchange()
         self.assertTrue(self.server_errors)
+        self.paused=self.projects;self.reservations=()
+        with self.assertRaises(Hold):
+            self.exchange()
 
     async def test_shared_helper_keeps_ordinary_all_paused_and_forward_resume_separate(self):
         from uif import stokowski_foo_held_activity as activity
@@ -134,3 +137,10 @@ class ResumeObservationTests(IsolatedAsyncioTestCase):
             self.assertEqual(bind.call_args.kwargs['isolated_direction'],'forward')
         with self.assertRaises(Hold):
             activity.bind_native_resume_sample(**arguments,projects=('UIF',))
+
+    async def test_selected_release_drift_refuses_before_contacting_probe(self):
+        self.loop=asyncio.get_running_loop()
+        self.selection['release_sha256']='0'*64
+        with self.assertRaisesRegex(Hold,'selection'):
+            self.reader()
+        self.assertFalse(self.events)
