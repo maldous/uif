@@ -55,6 +55,30 @@ class IntegratedInstallerTests(TestCase):
         self.assertEqual(self.switches,['forward','rollback'])
         self.assertEqual(tx.reconcile_rollback(),self.current)
 
+    def test_slow_postflight_reobserves_identical_live_cohort_without_starting_again(self):
+        now = [101]
+        def effective(intent, original, direction):
+            if direction == 'forward':
+                now[0] = 115
+            return True
+        self.ops.update(clock=lambda:now[0],
+            artifacts=IsolationArtifacts(lambda *args:True,effective))
+        tx = coupled.bind_coupled_isolation(**self.ops).transaction
+        tx.stop()
+        serve = Mock(side_effect=AssertionError('cold startup replay'))
+        with patch.object(coupled,'bind_foo_isolated_startup_reads',
+                          return_value=(serve,lambda:replace(self.current,observed_at=114))):
+            self.assertEqual(tx.apply(),replace(self.current,observed_at=114))
+        for changes in ({'accounting_epoch':'8'*64},{'invocation':'different'},{'observed_at':109}):
+            now[0] = 101
+            def drift():
+                return replace(self.current,**({'observed_at':114}|changes))
+            with patch.object(coupled,'bind_foo_isolated_startup_reads',return_value=(serve,drift)), \
+                    self.assertRaisesRegex(Hold,'isolation_refresh'):
+                tx.reconcile_apply()
+        self.assertEqual(self.switches,['forward'])
+        serve.assert_not_called()
+
     def test_original_can_only_be_reconciled_after_lost_reply(self):
         owner = coupled.bind_coupled_isolation(**self.ops)
         owner.transaction.stop()

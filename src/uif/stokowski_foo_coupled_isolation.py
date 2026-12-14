@@ -18,7 +18,7 @@ from .stokowski_cloudflare.native_composition import (
 from .stokowski_cloudflare.remote_authority import protected_record
 from .stokowski_foo_held_authority_readback import bind_foo_held_authority_readback
 from .stokowski_foo_held_cutover import HeldReadback, HeldReservation, custody_sha256
-from .stokowski_foo_held_installer import _port_identity, SuccessorControl
+from .stokowski_foo_held_installer import _port_identity, SuccessorControl, bind_foo_isolated_startup_reads
 from .stokowski_foo_writer_barrier import SuccessorSendReadback
 from .stokowski_foo_held_journal_owners import bind_foo_held_journal_owners
 from .stokowski_foo_isolation_artifacts import IsolationArtifacts
@@ -160,6 +160,23 @@ def bind_coupled_isolation(*, artifacts, intent, manifest_sha256, operation_dire
             effective(direction)
             require(result.reservations == preserved() and protected_record(
                     operation_directory / 'intent.json') == original, 'foo_coupled_isolation_changed')
+            # The transaction checked a fresh Probe observation before it
+            # reconciled the start owner. Full file and journal verification
+            # can outlast that observation. Take a new authenticated reading
+            # without invoking startup or changing the admitted cohort.
+            if clock() - result.observed_at > 5:
+                owners = bindings['forward_owners' if direction == 'forward' else 'rollback_owners']
+                _, observe = bind_foo_isolated_startup_reads(intent=intent, manifest_sha256=manifest_sha256,
+                    operation_directory=operation_directory, projects=projects, owners=owners,
+                    verify_installer_exclusion=verify_installer_exclusion)
+                fresh = observe()
+                require(type(fresh) is HeldReadback and fresh.observed_at >= result.observed_at
+                        and replace(fresh, observed_at=result.observed_at) == result
+                        and verify_installer_exclusion() is True
+                        and protected_record(operation_directory / 'intent.json') == original
+                        and 0 <= clock() - fresh.observed_at <= 5,
+                        'foo_coupled_isolation_refresh')
+                return fresh
             return result
         return run
 
