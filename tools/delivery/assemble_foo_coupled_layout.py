@@ -90,7 +90,8 @@ def build_layout(*, intent, predecessor_inventory, predecessor_inventory_sha256,
                  predecessor_direction, predecessor_units, role_files, role_manifest,
                  role_manifest_sha256, projected_files, projection, projection_sha256,
                  source_files, source_files_sha256, install_root, author_site_target,
-                 custodies, held_readers, additional_readers, custody_reference=None):
+                 custodies, held_readers, additional_readers, custody_reference=None, profile_commands=None,
+                 successor_control=None):
     """Return additions/replacements/directions/unchanged_anchors/service_plan.
 
     Inputs are exact measured inventory and role/profile archives with their
@@ -142,6 +143,9 @@ def build_layout(*, intent, predecessor_inventory, predecessor_inventory_sha256,
         require(not value['mode'] & 0o333, 'foo_layout_nonexecuting_custody')
     require(set(held_readers) == set(additional_readers) == {'forward','inverse'}, 'foo_layout_readers')
     prior = predecessor_inventory['members']
+    profile_commands = {} if profile_commands is None else profile_commands
+    require(type(profile_commands) is dict and set(profile_commands) <= {'custody','source'},
+            'foo_layout_profile_commands')
     native_launcher = _path(predecessor_direction['roles']['native']['launcher'])
     native_site = native_launcher.parent / _SITE
     selector_target = predecessor_direction['selector']
@@ -360,6 +364,30 @@ def build_layout(*, intent, predecessor_inventory, predecessor_inventory_sha256,
                 extra_target = put(direction,extra['target'],extra['raw'],role,'reader')
                 require(replacements[direction][extra_target]['custody'] == extra['custody'], 'foo_layout_extra_reader_custody')
                 binding['readers'].append(extra_target)
+
+        # The Probe needs its own process-owned listener. Only the selected
+        # forward group can carry the matching Control enrollment.
+        control_target = folder/'readers/successor-control.json'
+        require(str(control_target) not in replacements[direction], 'foo_layout_control_override')
+        runtime = [line for line in projected_files[direction+'/probe.conf'].decode('ascii').splitlines()
+                   if line.startswith('RuntimeDirectory')]
+        if direction == 'forward' and successor_control is not None:
+            from tools.delivery.render_foo_successor_control import render_successor_control
+            require(type(successor_control) is dict and set(successor_control) == {
+                    'prospective_control','prospective_control_sha256','projects'}, 'foo_layout_control_input')
+            roles = {r:_record(role_files['forward/roles/'+r+'.json']) for r in _WRAPPED}
+            enrollment = render_successor_control(intent=intent,forward_reader=reader_row,
+                forward_reader_sha256=reader['sha256'],role_enrollments=roles,checkpoint=checkpoint,
+                **successor_control)
+            name = 'uif-resume-'+intent.operation_sha256[:16]
+            require(_record(enrollment)['socket'] == '/run/'+name+'/observer.sock'
+                    and runtime == ['RuntimeDirectory='+name,'RuntimeDirectoryMode=0710',
+                                    'RuntimeDirectoryPreserve=no'], 'foo_layout_control_listener')
+            target = put(direction,control_target,enrollment,'control','reader')
+            bindings['control']['readers'].append(target)
+        else:
+            require(not runtime,'foo_layout_control_listener')
+
         def selected_flag(command, flag, reason):
             require(command.count(flag) == 1 and command.index(flag)+1 < len(command)
                     and not any(token.startswith(flag+'=') for token in command), reason)
@@ -376,13 +404,36 @@ def build_layout(*, intent, predecessor_inventory, predecessor_inventory_sha256,
 
         prior_owner = _record(prior[predecessor_direction['configuration']]['image']['raw'])
         selected_owner = _record(role_files[direction+'/normal-owner.json'])
+        def active_command(role, reason):
+            from tools.delivery.render_foo_coupled_units import parse_effective_command
+            from uif.stokowski_foo_isolation_effective import _unit_digest
+            row = profile_commands.get(role)
+            require(type(row) is dict and 'ExecStart' in row
+                    and _unit_digest(row) == predecessor_units[role]['execstart_sha256'],reason)
+            args = parse_effective_command(row['ExecStart'])['argv']
+            require(selected_flag(args,'--configuration-sha256',reason) == digest(prior_owner),reason)
+            return args
+
+        def selected_record(args, option, reason):
+            path = selected_flag(args,option,reason)
+            require(path in prior and prior[path]['image'] is not None,reason)
+            record = _record(prior[path]['image']['raw'])
+            require(digest(record) == selected_flag(args,option+'-sha256',reason),reason)
+            return record
+
         custody = projected_files.get(direction+'/custody-profile.json')
-        if custody_reference is not None or custody is not None:
+        command = projected_files[direction+'/custody.conf'].decode('ascii').split()
+        if ('custody' in profile_commands or custody_reference is not None or custody is not None
+                or any(arg.split('=')[0] in ('--custody-profile','--custody-profile-sha256') for arg in command)):
             from tools.delivery.render_foo_coupled_custody import render_custody_profile
             reason = 'foo_layout_custody_profile'
-            require(type(custody_reference) is dict and set(custody_reference) == {'profile_path','prior_launcher'}
-                    and custody_reference['profile_path'] in prior,reason)
-            old_profile = _record(prior[custody_reference['profile_path']]['image']['raw'])
+            active = active_command('custody',reason)
+            old_profile = selected_record(active,'--custody-profile',reason)
+            # The live writer path may have advanced since custody enrollment.
+            # Authenticate archived bytes only against the active profile's original pin.
+            require(type(custody_reference) is dict and set(custody_reference) == {'prior_launcher'}
+                    and digest(custody_reference['prior_launcher']) ==
+                    old_profile.get('writer_launcher_profile_sha256'),reason)
             target = str(folder/'custody-profile.json')
             paired_command('custody','--custody-profile',target,custody,reason)
             launcher = _record(role_files[direction+'/native-launcher.json'])
@@ -395,17 +446,21 @@ def build_layout(*, intent, predecessor_inventory, predecessor_inventory_sha256,
             bindings['custody']['readers'].append(target)
         metadata = projected_files.get(direction+'/source-metadata.json')
         command = projected_files[direction+'/source.conf'].decode('ascii').split()
-        if metadata is not None or any(arg.split('=')[0] in ('--metadata','--metadata-sha256') for arg in command):
-            from tools.delivery.render_foo_coupled_profiles import render_source_metadata
+        if ('source' in profile_commands or metadata is not None or
+                any(arg.split('=')[0] in ('--metadata','--metadata-sha256') for arg in command)):
+            from tools.delivery.render_foo_coupled_profiles import render_source_metadata, validate_source_profile
             reason = 'foo_layout_source_metadata'
-
+            active = active_command('source',reason)
+            retained = selected_record(active,'--metadata',reason)
+            profile = selected_record(active,'--profile',reason)
+            validate_source_profile(profile=profile,metadata=retained,prior_owner=prior_owner)
             target = str(folder/'source-metadata.json')
             paired_command('source','--metadata',target,metadata,reason)
-            retained = dict(_record(metadata),owner_sha256=digest(prior_owner))
-            require(any(row['image'] is not None and row['image']['sha256'] == digest(retained)
-                        for row in prior.values()) and metadata == render_source_metadata(
-                            prior_owner=prior_owner,selected_owner=selected_owner,metadata=retained,
-                            profile_sha256=selected_flag(command,'--profile-sha256',reason)), reason)
+            require(profile['source_unit'] == units['source']['unit']
+                    and all(selected_flag(command,opt,reason) == selected_flag(active,opt,reason)
+                            for opt in ('--profile','--profile-sha256'))
+                    and metadata == render_source_metadata(prior_owner=prior_owner,
+                        selected_owner=selected_owner,metadata=retained,profile_sha256=digest(profile)),reason)
             bindings['source']['readers'].append(target)
         directory_descriptor = put(direction,install_root/'control-directory.json',
             role_files['control-directory.json'],'control','reader')

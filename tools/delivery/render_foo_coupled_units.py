@@ -165,7 +165,7 @@ def render_coupled_unit_override(*, unit, direction, predecessor_show, predecess
                                  predecessor_dropins, measured_launcher, replacement_launcher,
                                  measured_profile=None, approved_profile=None,
                                  argument_replacements=None, replacement_dropin=None, source_maintenance=None,
-                                 source_metadata=None):
+                                 source_metadata=None, probe_resume_socket=None):
     """Render exact approved token changes; never accept replacement argv.
 
     argument_replacements maps only known path flags to {measured_path,
@@ -233,7 +233,7 @@ def render_coupled_unit_override(*, unit, direction, predecessor_show, predecess
     metadata_present = any(token in ('--metadata', '--metadata-sha256') or
                            token.startswith(('--metadata=', '--metadata-sha256=')) for token in argv)
     if source_metadata is not None or (metadata_present and '--configuration' in replacements):
-        from tools.delivery.render_foo_coupled_profiles import render_source_metadata
+        from tools.delivery.render_foo_coupled_profiles import render_source_metadata, validate_source_profile
         reason = 'foo_coupled_unit_source_metadata'
         require(type(source_metadata) is dict and set(source_metadata) == {
             'profile','prior_owner','selected_owner','metadata'} and set(replacements) == {'--configuration'}
@@ -255,6 +255,7 @@ def render_coupled_unit_override(*, unit, direction, predecessor_show, predecess
                 and config.get('measured_sha256') == digest(prior)
                 and config.get('replacement_sha256') == digest(owner),reason)
         path(existing('--profile'))
+        validate_source_profile(profile=profile,metadata=source_metadata['metadata'],prior_owner=prior)
         updated = render_source_metadata(prior_owner=prior,selected_owner=owner,
             metadata=source_metadata['metadata'],profile_sha256=digest(profile))
         target = PurePosixPath(path(config.get('replacement_path')))
@@ -300,6 +301,19 @@ def render_coupled_unit_override(*, unit, direction, predecessor_show, predecess
     require(argv[0] == executable, 'foo_coupled_unit_command')
     rendered = ('[Service]\nExecStart=\nExecStart=' + ('-' if command['ignore_errors'] else '')
                 + ' '.join(argv) + '\n').encode('ascii')
+    if probe_resume_socket is not None:
+        require(direction == 'forward' and unit == 'uif-normal-probe-owner.service'
+                and type(probe_resume_socket) is dict
+                and set(probe_resume_socket) == {'operation_sha256','runtime_directory','socket_path',
+                                                 'predecessor_runtime_directory','predecessor_mode','predecessor_preserve'}
+                and re.fullmatch(r'[0-9a-f]{64}', probe_resume_socket['operation_sha256'])
+                and probe_resume_socket['runtime_directory'] == 'uif-resume-'+probe_resume_socket['operation_sha256'][:16]
+                and probe_resume_socket['socket_path'] == '/run/'+probe_resume_socket['runtime_directory']+'/observer.sock'
+                and probe_resume_socket['predecessor_runtime_directory'] == 'uif-normal-probe-owner'
+                and probe_resume_socket['predecessor_mode'] == '0710'
+                and probe_resume_socket['predecessor_preserve'] == 'no', 'foo_coupled_unit_probe_resume')
+        rendered += ('RuntimeDirectory='+probe_resume_socket['runtime_directory']+'\nRuntimeDirectoryMode=0710\n'
+                     + 'RuntimeDirectoryPreserve=no\n').encode('ascii')
     effective = dict(path=executable, argv=tuple(argv), ignore_errors=command['ignore_errors'])
     effective_pin = sha256(wire(effective)).hexdigest()
     effective_dropins = predecessor_dropins

@@ -64,6 +64,19 @@ class CoupledUnitRendererTests(TestCase):
         row = self.render(predecessor_show=raw, predecessor_show_sha256=sha256(raw).hexdigest())
         self.assertIn(b'ExecStart=-/usr/bin/python3', row.content)
 
+    def test_forward_probe_resume_runtime_directory_is_bound(self):
+        operation = 'a'*64
+        value = dict(operation_sha256=operation, runtime_directory='uif-resume-'+operation[:16],
+            socket_path='/run/uif-resume-'+operation[:16]+'/observer.sock',
+            predecessor_runtime_directory='uif-normal-probe-owner', predecessor_mode='0710', predecessor_preserve='no')
+        row = self.render(unit='uif-normal-probe-owner.service', probe_resume_socket=value)
+        self.assertIn(b'RuntimeDirectory=uif-resume-aaaaaaaaaaaaaaaa\n', row.content)
+        self.assertNotIn(b'RuntimeDirectory=uif-normal-probe-owner ', row.content)
+        for changed in (dict(direction='inverse'), dict(unit='native.service'),
+                        dict(probe_resume_socket=dict(value, predecessor_mode='0755'))):
+            with self.subTest(changed=changed), self.assertRaisesRegex(Hold, 'probe_resume'):
+                self.render(**(changed | ({} if 'probe_resume_socket' in changed else {'probe_resume_socket':value})))
+
 
     def full_show(self, argv):
         return ('LoadState=loaded\nNeedDaemonReload=no\n'

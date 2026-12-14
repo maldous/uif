@@ -119,44 +119,69 @@ class CoupledLayoutTests(TestCase):
             held_readers=self.readers,additional_readers=self.additional)
         return M.build_layout(**(args|overrides))
 
+    def measured_args(self, role, owner, flags):
+        from uif.stokowski_foo_isolation_effective import _unit_digest
+        row = dict(LoadState='loaded',NeedDaemonReload='no',FragmentPath='/etc/'+role+'.service',
+            DropInPaths='',ExecStart='{ path=/bin/python ; argv[]=/bin/python /old.py --configuration '+
+            self.prior['configuration']+' --configuration-sha256 '+digest(owner)+' '+flags+' ; ignore_errors=no }')
+        self.units[role]['execstart_sha256'] = _unit_digest(row)
+        for way in ('forward','inverse'):
+            plan = M._record(self.projected[way+'/service-plan.json'])
+            plan[role]['predecessor_unit_sha256'] = self.units[role]['execstart_sha256']
+            self.projected[way+'/service-plan.json'] = wire(plan)
+        return {role:row}
+
     def test_unpaired_source_owner_or_stale_metadata_refused(self):
-        from tests.delivery.test_render_foo_coupled_profiles import source_metadata_inputs
+        from tests.delivery.test_render_foo_coupled_profiles import source_metadata_inputs, source_profile
         from tools.delivery.render_foo_coupled_profiles import render_source_metadata
         fixture = source_metadata_inputs()
         previous = fixture['prior_owner']
+        profile = source_profile()
+        fixture['profile_sha256'] = fixture['metadata']['source_profile_sha256'] = digest(profile)
         def measured(key, row):
             self.inventory['members'][key] = dict(role='shared',kind='configuration',
                 image=dict(raw=wire(row),sha256=digest(row),custody=deepcopy(self.metadata)))
         measured(self.prior['configuration'],previous)
         measured('/prior/source-metadata.json',fixture['metadata'])
-        def update(command):
-            self.projected['forward/source.conf'] = command
-            plan = M._record(self.projected['forward/service-plan.json'])
+        measured('/prior/profile.json',profile)
+        flags = ' --profile /prior/profile.json --profile-sha256 '+digest(profile)
+        states = self.measured_args('source',previous,'--metadata /prior/source-metadata.json --metadata-sha256 '+
+            digest(fixture['metadata'])+flags)
+        def update(way,command):
+            self.projected[way+'/source.conf'] = command
+            plan = M._record(self.projected[way+'/service-plan.json'])
             plan['source']['sha256'] = sha256(command).hexdigest()
-            self.projected['forward/service-plan.json'] = wire(plan)
-
+            self.projected[way+'/service-plan.json'] = wire(plan)
         for way,release in (('forward','3'*64),('inverse','6'*64)):
-            f = source_metadata_inputs(physical_release_sha256=release)
-            f['selected_owner']['writer_barrier']['operation_sha256'] = self.intent.operation_sha256
-            self.files[way+'/normal-owner.json'] = wire(f['selected_owner'])
-        selected = M._record(self.files['forward/normal-owner.json'])
-        fixture['selected_owner'] = selected
-        metadata = render_source_metadata(**fixture)
-        folder = self.install/'forward'
-        path = str(folder/'source-metadata.json')
-        command = ('[Service]\nExecStart=/source --configuration '+str(folder/'normal-owner.json')+
-            ' --configuration-sha256 '+digest(selected)+' --metadata '+path+
-            ' --metadata-sha256 '+sha256(metadata).hexdigest()+' --profile-sha256 '+fixture['profile_sha256']+'\n').encode()
-        update(command)
+            selected = fixture['selected_owner']
+            selected['physical_release_sha256'] = release
+            selected['writer_barrier']['operation_sha256'] = self.intent.operation_sha256
+            self.files[way+'/normal-owner.json'] = wire(selected)
+            metadata = render_source_metadata(**fixture)
+            folder = self.install/way
+            path = str(folder/'source-metadata.json')
+            command = ('[Service]\nExecStart=/source --configuration '+str(folder/'normal-owner.json')+
+                ' --configuration-sha256 '+digest(selected)+' --metadata '+path+
+                ' --metadata-sha256 '+sha256(metadata).hexdigest()+flags+'\n').encode()
+            update(way,command)
+            self.projected[way+'/source-metadata.json'] = metadata
+        result = self.build(profile_commands=states)
+        self.assertIn(path,result['directions'][way]['roles']['source']['readers'])
+        self.assertEqual(result['replacements'][way][path]['raw'],metadata)
         with self.assertRaisesRegex(Hold,'source_metadata'):
             self.build()
-        self.projected['forward/source-metadata.json'] = metadata
-        result = self.build()
-        self.assertIn(path,result['directions']['forward']['roles']['source']['readers'])
-        self.assertEqual(result['replacements']['forward'][path]['raw'],metadata)
-        update(command.replace(sha256(metadata).hexdigest().encode(),digest(fixture['metadata']).encode()))
+        wrong = deepcopy(states)
+        wrong['source']['ExecStart'] = wrong['source']['ExecStart'].replace('/prior/','/archive/')
         with self.assertRaisesRegex(Hold,'source_metadata'):
-            self.build()
+            self.build(profile_commands=wrong)
+        measured('/prior/unrelated.json',fixture['metadata'])
+        held = self.inventory['members'].pop('/prior/source-metadata.json')
+        with self.assertRaisesRegex(Hold,'source_metadata'):
+            self.build(profile_commands=states)
+        self.inventory['members']['/prior/source-metadata.json'] = held
+        update(way,command.replace(sha256(metadata).hexdigest().encode(),digest(fixture['metadata']).encode()))
+        with self.assertRaisesRegex(Hold,'source_metadata'):
+            self.build(profile_commands=states)
 
     def test_layout_has_physical_aliases_real_tools_and_service_plan(self):
         result = self.build()
@@ -265,7 +290,9 @@ class CoupledLayoutTests(TestCase):
                 image=dict(raw=wire(row),sha256=digest(row),custody=deepcopy(self.metadata)))
         measured(profile,fixture.profile)
         measured(self.prior['configuration'],fixture.prior)
-        ref = dict(profile_path=profile, prior_launcher=fixture.launcher)
+        ref = dict(prior_launcher=fixture.launcher)
+        states = self.measured_args('custody',fixture.prior,'--custody-profile '+profile+
+            ' --custody-profile-sha256 '+digest(fixture.profile))
         for way, release in [('forward','3'*64),('inverse','6'*64)]:
             folder = self.install/way
             current = dict(fixture.selected,physical_release_sha256=release,
@@ -284,11 +311,47 @@ class CoupledLayoutTests(TestCase):
             plan['custody']['sha256'] = sha256(cmd).hexdigest()
             self.projected[way+'/service-plan.json'] = wire(plan)
 
-        result = self.build(custody_reference=ref)
+        result = self.build(profile_commands=states,custody_reference=ref)
         for way in ('forward','inverse'):
             self.assertIn(str(self.install/way/'custody-profile.json'),
                           result['directions'][way]['roles']['custody']['readers'])
         with self.assertRaisesRegex(Hold,'custody_profile'):
             self.build()
         with self.assertRaises(Hold):
-            self.build(custody_reference=dict(ref,prior_launcher=fixture.selected_launcher))
+            self.build(profile_commands=states,custody_reference=dict(ref,prior_launcher=fixture.selected_launcher))
+        bad = deepcopy(states)
+        bad['custody']['ExecStart'] = bad['custody']['ExecStart'].replace(profile,'/elsewhere')
+        with self.assertRaisesRegex(Hold,'custody_profile'):
+            self.build(profile_commands=bad,custody_reference=ref)
+
+    def test_forward_control_is_bound_to_real_checkpoint_and_dedicated_probe_directory(self):
+        from tests.delivery.test_render_foo_successor_control import successor_control_inputs
+        f = successor_control_inputs()
+        op = self.intent.operation_sha256
+        name = 'uif-resume-'+op[:16]
+        checkpoint = dict(f['checkpoint'],operation_sha256=op,predecessor_invocation=self.intent.predecessor_invocation)
+        self.files['forward/checkpoint.json'] = wire(checkpoint)
+        for role,row in f['role_enrollments'].items():
+            self.files['forward/roles/'+role+'.json'] = wire(dict(row,operation_sha256=op,
+                handoff_path=str(self.install/'forward/handoff.json')))
+        reader = dict(f['forward_reader'],operation_sha256=op,continuation_sha256=digest(checkpoint),
+                      delivery_installer_unit='installer.service')
+        self.readers['forward'] = dict(raw=wire(reader),sha256=digest(reader))
+        prospective = dict(f['prospective_control'],operation_sha256=op,socket='/run/'+name+'/observer.sock')
+        options = dict(prospective_control=prospective,prospective_control_sha256=digest(prospective),
+                       projects=f['projects'])
+        with self.assertRaisesRegex(Hold,'control_listener'):
+            self.build(successor_control=options)
+        raw = self.projected['forward/probe.conf'] + ('RuntimeDirectory='+name+
+            '\nRuntimeDirectoryMode=0710\nRuntimeDirectoryPreserve=no\n').encode()
+        self.projected['forward/probe.conf'] = raw
+        plan = M._record(self.projected['forward/service-plan.json'])
+        plan['probe']['sha256'] = sha256(raw).hexdigest()
+        self.projected['forward/service-plan.json'] = wire(plan)
+        result = self.build(successor_control=options)
+        target = str(self.install/'forward/readers/successor-control.json')
+        self.assertIn(target,result['directions']['forward']['roles']['control']['readers'])
+        self.assertNotIn(target,result['directions']['inverse']['roles']['control']['readers'])
+        self.assertEqual(M._record(result['replacements']['forward'][target]['raw'])['binding_sha256'],digest(reader))
+        with self.assertRaisesRegex(Hold,'control_listener'):
+            self.build()

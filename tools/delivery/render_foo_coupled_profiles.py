@@ -14,6 +14,32 @@ from uif.stokowski_foo_isolation_artifacts import _binding, _path
 from tools.delivery.render_foo_normal_control_site import render as control_site
 
 
+def validate_source_profile(*, profile, metadata, prior_owner):
+    """Mirror Source's pre-start profile and disjoint metadata root checks."""
+    base = ('source_root','approval_root','publication_journal','refresh_journal')
+    extra = ('approval_root','stage_approval_root','outbox','event_root')
+    reason = 'foo_coupled_source_profile'
+    require(type(profile) is dict and set(profile) == {'schema','installation_sha256',
+            'release_sha256','socket','source_unit','native_unit','native_gid',*base}
+            and profile['schema'] == 'uif.foo-normal-source-owner-profile/1'
+            and type(prior_owner) is dict and all(profile[key] == pinned_sha(prior_owner.get(key))
+                for key in ('installation_sha256','release_sha256'))
+            and type(profile['native_gid']) is int and profile['native_gid'] > 0
+            and all(type(profile[key]) is str and re.fullmatch(r'[A-Za-z0-9_.@-]+[.]service',profile[key])
+                    for key in ('source_unit','native_unit'))
+            and profile['source_unit'] != profile['native_unit']
+            and type(metadata) is dict and set(metadata) == {'schema','owner_sha256','source_profile_sha256',*extra}
+            and metadata['schema'] == 'uif.foo-source-metadata/1'
+            and metadata['source_profile_sha256'] == digest(profile)
+            and metadata['owner_sha256'] == digest(prior_owner), reason)
+    require(_path(profile['socket']) not in {_path(prior_owner[key]['path'])
+            for key in ('native_workspace_endpoint','publisher_endpoint','control_endpoint')}, reason)
+    roots = [_path(profile[key]) for key in base] + [_path(metadata[key]) for key in extra]
+    require(all(not a.is_relative_to(b) and not b.is_relative_to(a)
+                for i,a in enumerate(roots) for b in roots[i+1:]), 'foo_coupled_source_profile_overlap')
+    return True
+
+
 def render_source_metadata(*, prior_owner, selected_owner, metadata, profile_sha256):
     """Rebind only measured Source metadata's owner pin to a v3 physical image.
 

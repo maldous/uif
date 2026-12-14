@@ -5,7 +5,7 @@ from unittest import TestCase
 
 from uif.handoff_store import Hold, decode, digest, wire
 from uif.stokowski_foo_held_cutover import HeldOverlayIntent
-from tools.delivery.render_foo_coupled_profiles import control_site, render_profiles, render_source_metadata
+from tools.delivery.render_foo_coupled_profiles import control_site, render_profiles, render_source_metadata, validate_source_profile
 
 
 class CoupledProfileTests(TestCase):
@@ -154,3 +154,30 @@ class SourceMetadataProjectionTests(TestCase):
         names = {'schema',*(field.name for field in fields(FooNormalOwnerConfiguration))}
         self.assertEqual(set(args['prior_owner']),names-{'writer_barrier','physical_release_sha256'})
         self.assertEqual(set(args['selected_owner']),names)
+
+
+def source_profile():
+    return dict(schema='uif.foo-normal-source-owner-profile/1',installation_sha256='1'*64,
+        release_sha256='2'*64,socket='/run/source.sock',source_unit='source.service',
+        native_unit='native.service',native_gid=1000,source_root='/source',approval_root='/approvals',
+        publication_journal='/journal-pub',refresh_journal='/journal-refresh')
+
+
+class CoupledSourceProfileTests(TestCase):
+    def check(self, profile, **changes):
+        f = source_metadata_inputs()
+        metadata = dict(f['metadata'], source_profile_sha256=digest(profile), **changes)
+        return validate_source_profile(profile=profile,metadata=metadata,prior_owner=f['prior_owner'])
+
+    def test_profile_pins_and_all_root_pairs(self):
+        profile = source_profile()
+        self.assertTrue(self.check(profile))
+        for key in ('source_root','approval_root','publication_journal','refresh_journal'):
+            for name in ('approval_root','stage_approval_root','outbox','event_root'):
+                with self.subTest(key=key,metadata=name),self.assertRaisesRegex(Hold,'overlap'):
+                    self.check(profile,**{name:profile[key]+'/nested'})
+        for key,value in [('schema','wrong'),('native_unit','source.service'),('native_gid',True),
+                          ('release_sha256','9'*64),('socket','/run/native/socket'),
+                          ('approval_root','/source/approvals')]:
+            with self.subTest(field=key),self.assertRaises(Hold):
+                self.check(dict(profile,**{key:value}))
