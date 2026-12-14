@@ -7,6 +7,11 @@ successor-Control enrollment.  A caller must present an explicit prospective
 operator intent and an authenticated current local Control identity.
 """
 from dataclasses import dataclass
+from hashlib import sha256
+from tools.delivery.render_foo_coupled_units import parse_effective_command
+from tools.delivery.render_foo_normal_control_site import render
+from uif.stokowski_foo_isolation_effective import _plan, _default_read_unit, _unit_digest
+from uif.stokowski_foo_isolation_artifacts import _read
 from pathlib import Path
 import os
 
@@ -73,6 +78,7 @@ def _operator_intent(value, *, control, enrollment_path, enrollment_pin, enrollm
         and value['successor_control_sha256'] == enrollment_pin
         and value['user_stop_path'] == str(_absolute(enrollment['user_stop_path'],
                                                        'foo_project_stop_path'))
+        and type(value['user_stop_generation']) is int
         and value['user_stop_generation'] == enrollment['user_stop_generation']
         and value['user_stop'] is False
         and type(value['control_identity']) is dict
@@ -136,9 +142,46 @@ def _bootstrap_original(*, operator_intent, operator_intent_sha256, enrollment_p
                 control_identity=dict(pid=identity.pid, invocation=identity.invocation))
 
 
+def verify_predecessor_control(*, effective_plan_path, effective_plan_sha256, retained_source_records,
+                               normal_owner_path, normal_owner_sha256, config, intent,
+                               enrollment_path, enrollment_sha256):
+    """Resolve the active Control site without importing it or changing the operator original."""
+    reason = 'foo_project_stop_active_control'
+    plan = _plan(_read(effective_plan_path,effective_plan_sha256))
+    prior = plan['directions']['predecessor']
+    forward = plan['directions']['forward']
+    unit = prior['units']['control']
+    require(plan['installation_sha256'] == config.installation_sha256 == intent.installation_sha256
+            and prior['release_sha256'] == intent.predecessor_release_sha256
+            and forward['release_sha256'] == intent.successor_release_sha256
+            and len([t for t in forward['roles']['control']['readers']
+                     if Path(t).name == 'successor-control.json'
+                     and forward['members'][t]['sha256'] == enrollment_sha256]) == 1
+            and _read(enrollment_path,enrollment_sha256)
+            and unit['unit'] == config.control_unit,reason)
+    before = _default_read_unit(unit['unit'])
+    require(_unit_digest(before) == unit['execstart_sha256'],reason)
+    argv = parse_effective_command(before['ExecStart'])['argv']
+    def flag(name):
+        require(argv.count(name) == 1 and argv.index(name)+1 < len(argv)
+                and not any(item.startswith(name+'=') for item in argv),reason)
+        return argv[argv.index(name)+1]
+    site, pin = flag('--site'),flag('--site-sha256')
+    image = prior['members'].get(site)
+    require(image is not None and image['sha256'] == pin,reason)
+    raw = _read(Path(site),pin,image['custody'])
+    require(sha256(raw).hexdigest() == pin and any(raw == render(
+                configuration_path=normal_owner_path,configuration_sha256=normal_owner_sha256,
+                retained_source_records=retained_source_records,publication_only=mode)
+                for mode in (True,False))
+            and _default_read_unit(unit['unit']) == before,reason)
+    return True
+
+
 def bootstrap_enroll_foo_project_stop(*, enrollment_path, enrollment_sha256, binding, intent, projects,
                                        operator_intent, operator_intent_sha256,
                                        normal_owner_path, normal_owner_sha256,
+                                       effective_plan_path, effective_plan_sha256, retained_source_records,
                                        verify_installer_exclusion, read_paused_projects):
     """Root-only emergency bootstrap for a prospective UIF enrollment.
 
@@ -166,6 +209,10 @@ def bootstrap_enroll_foo_project_stop(*, enrollment_path, enrollment_sha256, bin
         config = read_foo_normal_owner_configuration(normal_owner_path, normal_owner_sha256)
         require(current == enrollment and config.installation_sha256 == enrollment['installation_sha256'],
                 'foo_project_stop_bootstrap_configuration')
+        verify_predecessor_control(effective_plan_path=effective_plan_path,
+            effective_plan_sha256=effective_plan_sha256,retained_source_records=retained_source_records,
+            normal_owner_path=normal_owner_path,normal_owner_sha256=normal_owner_sha256,
+            config=config,intent=intent,enrollment_path=enrollment_path,enrollment_sha256=enrollment_sha256)
         identity = bind_control_systemd_identity(config.control_unit)()
         require(type(identity) is ControlProcessIdentity, 'foo_project_stop_bootstrap_control')
         return config, identity

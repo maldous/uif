@@ -47,6 +47,24 @@ class ProjectStopEnrollmentTests(TestCase):
         self.normal_owner_path = Path('/etc/uif/normal-owner.json')
         self.config = SimpleNamespace(installation_sha256='1'*64, control_unit='control.service')
         self.normal_owner_sha256 = 'd'*64
+        self.proof = dict(effective_plan_path=Path('/effective'),effective_plan_sha256='e'*64,
+                          retained_source_records=Path('/sources'))
+        self.site = M.render(configuration_path=self.normal_owner_path,
+                            configuration_sha256=self.normal_owner_sha256,
+                            retained_source_records=self.proof['retained_source_records'])
+        self.site_pin = M.sha256(self.site).hexdigest()
+        self.manager = dict(LoadState='loaded',NeedDaemonReload='no',FragmentPath='/unit',DropInPaths='',
+             ExecStart='{ path=/ctl ; argv[]=/ctl --site /site.py --site-sha256 '+self.site_pin+' ; ignore_errors=no }')
+        self.plan = dict(installation_sha256=self.config.installation_sha256,directions=dict(
+            predecessor=dict(release_sha256=self.intent.predecessor_release_sha256,units=dict(control=dict(
+                unit=self.config.control_unit,execstart_sha256=M._unit_digest(self.manager))),
+                members={'/site.py':dict(sha256=self.site_pin,custody={})}),
+            forward=dict(release_sha256=self.intent.successor_release_sha256,
+                roles=dict(control=dict(readers=[str(self.enrollment_path)])),
+                members={str(self.enrollment_path):dict(sha256=self.pin)})))
+        self.enterContext(patch.multiple(M,_plan=lambda raw:self.plan,
+            _read=lambda path,pin,*args:self.site if path==Path('/site.py') else b'protected',
+            _default_read_unit=lambda unit:self.manager))
 
         @contextmanager
         def directory(path, uid):
@@ -99,7 +117,7 @@ class ProjectStopEnrollmentTests(TestCase):
         request = self.bootstrap_request(**changes)
         pin = digest(dict(operator_intent=request, successor_control_path=str(self.enrollment_path),
                           successor_control_sha256=self.pin))
-        return M.bootstrap_enroll_foo_project_stop(enrollment_path=self.enrollment_path,
+        return M.bootstrap_enroll_foo_project_stop(**self.proof, enrollment_path=self.enrollment_path,
             enrollment_sha256=self.pin, binding=self.binding, intent=self.intent, projects=self.projects,
             operator_intent=request, operator_intent_sha256=pin,
             normal_owner_path=self.normal_owner_path, normal_owner_sha256=self.normal_owner_sha256,
@@ -179,7 +197,7 @@ class ProjectStopEnrollmentTests(TestCase):
     def test_bootstrap_rechecks_measured_control_and_rejects_operator_hash_mismatch(self):
         request = self.bootstrap_request()
         with self.assertRaisesRegex(Hold, 'bootstrap_intent'):
-            M.bootstrap_enroll_foo_project_stop(enrollment_path=self.enrollment_path,
+            M.bootstrap_enroll_foo_project_stop(**self.proof, enrollment_path=self.enrollment_path,
                 enrollment_sha256=self.pin, binding=self.binding, intent=self.intent, projects=self.projects,
                 operator_intent=request, operator_intent_sha256='e'*64,
                 normal_owner_path=self.normal_owner_path, normal_owner_sha256=self.normal_owner_sha256,
@@ -194,3 +212,14 @@ class ProjectStopEnrollmentTests(TestCase):
         with patch.object(M, 'bind_control_systemd_identity', side_effect=identity), self.assertRaisesRegex(Hold, 'changed'):
             self.bootstrap()
         self.assertFalse(self.stop.exists())
+
+    def test_same_installation_stale_owner_and_unit_are_rejected_before_creation(self):
+        old = self.normal_owner_path
+        self.normal_owner_path = Path('/other/config.json')
+        with self.assertRaisesRegex(Hold, 'active_control'):
+            self.bootstrap()
+        self.normal_owner_path = old
+        self.manager['ExecStart'] = self.manager['ExecStart'].replace('/site.py','/archive.py')
+        with self.assertRaisesRegex(Hold, 'active_control'):
+            self.bootstrap()
+        self.assertFalse(list(self.stop.parent.iterdir()))
