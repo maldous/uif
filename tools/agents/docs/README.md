@@ -12,3 +12,12 @@ policy digest, guide paths, ADR IDs and rendered output. Markdown and offline
 links cover the generated index. Agent diagnostics are advisory while reviewed.
 Run `python3 -B -m unittest discover` here to test the generator.
 See the [standard](../../../docs/agents/documentation-standard.md).
+
+## Search a reviewed revision
+
+With the repository-docs-review skill installed, run
+`python3 search.py /path/to/checkout "environment-owned"` here.
+The first record identifies the governing root instructions regardless of
+query rank. Check nested rules for the selected path. Each supporting match
+includes the source status and verified hash. Temporary search indexes are
+removed on exit. Keep results within the repository audience.
