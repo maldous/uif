@@ -203,6 +203,7 @@ def bind_probe_site(profile_path, profile_sha256, enrollment_path, *, held_bindi
     require((held_binding is None) == (config.writer_barrier is None), 'foo_held_probe_barrier')
     require(successor_writer is None or held_binding is not None, 'foo_held_probe_successor')
     held_read = None
+    held_reader_unit = None
     if held_binding is not None:
         from .stokowski_foo_held_transport import HeldReadBinding, bind_held_probe_read
         require(type(held_binding) is HeldReadBinding and _held_destination(held_binding, destination)
@@ -215,6 +216,15 @@ def bind_probe_site(profile_path, profile_sha256, enrollment_path, *, held_bindi
                 and held_binding.accounting == accounting_path
                 and held_binding.row['accounting_sha256'] == registration['accounting_sha256'],
                 'foo_held_probe_roles')
+        held_reader_unit = held_binding.units[2]
+        # v3's delivery installer is only the publication trigger; its held
+        # reader must be the separately enrolled bootstrap owner.  Legacy
+        # enrollments retain their one-installer identity.
+        require((held_binding.row['schema'] == 'uif.foo-isolated-readers/3'
+                 and held_reader_unit != trigger['installer_unit'])
+                or (held_binding.row['schema'] != 'uif.foo-isolated-readers/3'
+                    and held_reader_unit == trigger['installer_unit']),
+                'foo_held_probe_reader')
         from .stokowski_foo_writer_barrier import selected_owner_release
         require(selected_owner_release(held_binding, config) == held_binding.row['release_sha256'],
                 'foo_held_selected_release')
@@ -226,4 +236,5 @@ def bind_probe_site(profile_path, profile_sha256, enrollment_path, *, held_bindi
     return ProbeServiceCallbacks(pin, authority, status, installed, native_listener(active, destination.unit),
         trace, lambda proof, op: attest(proof, op).canonical(proof, op),
         lambda proof: attest(proof).claim(proof), held_read=held_read,
+        held_reader_unit=held_reader_unit,
         writer_barrier=successor_writer or (held_binding.barrier if held_binding is not None else None))

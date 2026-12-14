@@ -54,7 +54,26 @@ def _read_unit(unit):
     raw = subprocess.check_output(('/usr/bin/systemctl','show',unit,
         '--property='+','.join(fields),'--no-pager','--all'), text=True, timeout=5,
         stdin=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    return _observed_unit(unit,fields,raw)
+
+
+def read_service_group(units):
+    """One fresh manager read, with the same per-service kernel observations."""
+    require(type(units) is tuple and units and len(units)==len(set(units))
+            and all(re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.@-]*[.]service', u) for u in units),
+            'foo_isolation_service_manager')
+    fields=('Id','InvocationID','ActiveState','SubState','ControlGroup','Job','PartOf','MainPID')
+    raw=subprocess.check_output(('/usr/bin/systemctl','show',*units,
+        '--property='+','.join(fields),'--no-pager','--all'), text=True, timeout=5,
+        stdin=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+    blocks=raw.strip().split('\n\n')
+    require(len(blocks)==len(units),'foo_isolation_service_manager')
+    return {u:_observed_unit(u,fields,block) for u,block in zip(units,blocks,strict=True)}
+
+
+def _observed_unit(unit,fields,raw):
     rows = dict(line.split('=',1) for line in raw.splitlines() if '=' in line)
+    require(len(raw.splitlines())==len(fields),'foo_isolation_service_manager')
     require(set(rows) == set(fields) and rows['Id'] == unit
             and (unit.endswith('.socket') or rows['MainPID'].isdecimal()),
             'foo_isolation_service_manager')

@@ -25,7 +25,7 @@ TEN=(*ORIGINALS,'service-group-started-forward','native-start-forward','native-s
 
 
 class ColdRecovery:
-    def __init__(self,*,directory,folder,approval,pin,scope,stopped_pin=None,read_exit=None):
+    def __init__(self,*,directory,folder,approval,pin,scope,stopped_pin=None,read_exit=None,registered_pin=None):
         self.directory=directory
         self.folder=folder
         self.approval=approval
@@ -44,7 +44,7 @@ class ColdRecovery:
         self.originals=approval['originals']
         require(digest(approval)==pin and approval['schema']=='uif.foo-cold-recovery/1'
                 and set(self.originals)==set(TEN) and approval['operation']==directory.name
-                and folder.parent==directory.parent.parent and (stopped_pin is not None or not os.path.lexists(folder))
+                and folder.parent==directory.parent.parent and (stopped_pin is not None or registered_pin is not None or not os.path.lexists(folder))
                 and approval['linked_roles']==list(ORDER) and approval['authorization'],
                 'foo_cold_approval')
         self.group=bind_cold_group(operation_directory=directory,
@@ -52,7 +52,13 @@ class ColdRecovery:
             native_terminal_sha256=self.originals['native-started-forward'],native_unit=approval['native_unit'])
         self.old=protected_record(directory/'native-started-forward.json')
         self.native=bind_control_systemd_identity(approval['native_unit'])
+        self.parked={}
+        self.correction=None
         self.exit_reader=read_exit
+        if registered_pin is not None:
+            from tools.delivery.read_foo_cold_registration import bind_registered
+            require(stopped_pin is None and read_exit is None,'foo_cold_resume_scope')
+            bind_registered(self,registered_pin)
         if stopped_pin is not None:
             require(callable(read_exit) and set(os.listdir(folder))=={'approval.json','stop.json'}
                     and protected_record(folder/'approval.json')==approval,'foo_cold_replay')
@@ -75,15 +81,25 @@ class ColdRecovery:
     def _records(self):
         require(digest(self.approval)==self.pin and all(digest(protected_record(self.directory/(k+'.json')))==v
                 for k,v in self.originals.items()) and all(digest(protected_record(self.folder/(k+'.json')))==v
-                for k,v in self.pins.items()),'foo_cold_originals')
+                for k,v in tuple(self.pins.items())),'foo_cold_originals')
         return True
 
     def coverage(self):
+        if self.parked:
+            require(self.correction is not None and self.phase=='native' and self.passed,
+                    'foo_cold_patch_scope')
+            return self._records() and self.group.verify(self.phase,self.live,self.parked) and self.scope() is True
         return self._records() and self.group.verify(self.phase,self.live) and self.scope() is True
 
     def probe(self,state,old):
         require(tuple(old)==self.group.previous['probe'] and state.unit==self.group.units['probe']
                 and self._records(),'foo_cold_probe')
+        if 'probe' in self.parked:
+            if state.active=='active':
+                require(self.probe_started.wait(4) and 'probe' not in self.parked,'foo_cold_probe_wait')
+            else:
+                return (state.active=='inactive' and state.sub=='dead' and not state.pid and not state.processes
+                        and not state.job and state.invocation==self.parked['probe'][1])
         if state.active=='active' and self.phase=='feed' and 'start-probe' in self.pins:
             require(self.probe_started.wait(3),'foo_cold_probe_wait')
         if self.phase in ('initial','probe','native'):
@@ -97,8 +113,13 @@ class ColdRecovery:
         require(repair.terminal_sha256==self.approval['repair_sha256']
                 and repair.group_start_sha256==self.originals['service-group-start-forward'],
                 'foo_cold_repair')
-        self.verify=repair.verify
-        self.project=repair.project
+        def verify():
+            return repair.verify() and (self.correction is None or self.correction.verify())
+        def project(members):
+            result=repair.project(members)
+            return self.correction.project(result) if self.correction is not None else result
+        self.verify=verify
+        self.project=project
         self.group_start_sha256=repair.group_start_sha256
         self.terminal_sha256=repair.terminal_sha256
         return self
@@ -106,6 +127,21 @@ class ColdRecovery:
     def prepare(self,attach):
         require(self.attach is None and callable(attach),'foo_cold_binding')
         self.attach=attach
+
+    def reattach(self, *, owners, exclusion, check_claims, barrier, check_restored):
+        # This invocation may read the existing Native, never serve a second registration.
+        require(self.phase=='native' and self.passed and self.consumed and 'registered' in self.pins
+                and self.attach is not None and not hasattr(self,'observe'),'foo_cold_reattach')
+        self.exclusion,self.check_claims,self.barrier=exclusion,check_claims,barrier
+        self.destination=owners.binding.destination
+        self.observe=bind_foo_live_destination_observer(self.destination)
+        require(self._guard() and check_restored()
+                and self.descendant(self.old['receipt'])==self.live['native'][1],'foo_cold_reattach')
+        def refuse(connection):
+            raise Hold('foo_cold_replay')
+        ready=self.attach(refuse)
+        require(ready() and self._guard() and check_restored(),'foo_cold_reattach')
+        return ready
 
     def _guard(self):
         require(self.coverage() and self.exclusion() is True and self.verify() is True
@@ -225,11 +261,13 @@ class ColdRecovery:
         return selected.invocation
 
     def qualify(self,state):
-        require(not self.qualified and state.invocation==self.descendant(self.old['receipt'])
+        require((self.correction is None or self.correction.receipts.get('terminal')==self.terminal_sha256)
+                and not self.qualified and state.invocation==self.descendant(self.old['receipt'])
                 and state.accounting_epoch and state.accounting_baseline and not state.active_workers
                 and not state.active_writes and not state.epoch_model_calls and not state.epoch_live_effects,
                 'foo_cold_qualification')
         self._save('qualified',dict(registered=self.pins['registered'],readback=digest(asdict(state)),
+            repair_sha256=self.terminal_sha256,
             invocation=state.invocation,accounting_epoch=state.accounting_epoch,
             accounting_baseline=state.accounting_baseline))
         self.qualified=True

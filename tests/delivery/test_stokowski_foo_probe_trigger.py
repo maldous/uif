@@ -1,6 +1,8 @@
 """Synthetic installer-trigger IPC, using the real protected publisher recovery."""
 from contextlib import contextmanager
+from contextlib import redirect_stderr
 from dataclasses import asdict, replace
+from io import StringIO
 from pathlib import Path
 import socket
 import unittest
@@ -34,9 +36,11 @@ class ProbeTrigger(unittest.TestCase):
         self.reader.side_effect = lambda path: (self.enrollment if path == Path('/fixture/trigger.json')
                                                else self.profile)
         self.installer = Mock(return_value=ControlProcessIdentity(202, 'c'*32))
+        self.bootstrap_reader = Mock(return_value=ControlProcessIdentity(303, 'd'*32))
         self.enterContext(patch(MODULE+'bind_control_systemd_identity', side_effect={
             'probe.service': self.owner, 'verifier.service': self.peer,
-            'installer.service': self.installer}.__getitem__))
+            'installer.service': self.installer,
+            'bootstrap-reader.service': self.bootstrap_reader}.__getitem__))
         self.connection = Mock(family=socket.AF_UNIX, type=socket.SOCK_STREAM)
 
     # Base checks exercise the legacy profile separately in its own test module.
@@ -174,12 +178,41 @@ class ProbeTrigger(unittest.TestCase):
             if drifted:
                 self.profile['trigger_enrollment_sha256'] = 'f'*64
             return b'held-read-receipt'
-        self.callbacks = replace(self.callbacks, held_read=held)
+        self.callbacks = replace(self.callbacks, held_read=held, held_reader_unit='installer.service')
         _, service, _ = self.real_service()
         self.assertEqual(service.dispatch(self.connection, request), b'held-read-receipt')
         drifted = True
         with self.assertRaisesRegex(Hold, 'trigger_enrollment'):
             service.dispatch(self.connection, request)
+
+    def test_held_read_uses_enrolled_bootstrap_reader_not_delivery_installer(self):
+        request = wire({'schema': HELD_READ, 'nonce': 'x'})
+        held = Mock(return_value=b'held-read-receipt')
+        self.callbacks = replace(self.callbacks, held_read=held,
+                                 held_reader_unit='bootstrap-reader.service')
+        _, service, _ = self.real_service()
+        self.assertEqual(service.dispatch(self.connection, request), b'held-read-receipt')
+        self.peer_check.assert_called_with(self.connection, 0, 303)
+        self.assertGreaterEqual(self.bootstrap_reader.call_count, 2)
+        self.installer.assert_not_called()
+
+    def test_held_read_logs_only_bounded_refusal_when_reader_identity_drifts(self):
+        request = wire({'schema': HELD_READ, 'nonce': 'x'})
+        self.callbacks = replace(self.callbacks, held_read=lambda *_: b'held-read-receipt',
+                                 held_reader_unit='bootstrap-reader.service')
+        _, service, _ = self.real_service()
+        self.bootstrap_reader.side_effect = [ControlProcessIdentity(303, 'd'*32),
+                                             ControlProcessIdentity(304, 'e'*32)]
+        stderr = StringIO()
+        with redirect_stderr(stderr), self.assertRaisesRegex(Hold, 'held_read_changed'):
+            service.dispatch(self.connection, request)
+        self.assertEqual(stderr.getvalue(),
+                         'foo_probe_held_read_refused type=Hold code=foo_probe_held_read_changed\n')
+
+    def test_held_read_requires_an_explicit_reader_enrollment(self):
+        self.callbacks = replace(self.callbacks, held_read=lambda *_: b'held-read-receipt')
+        with self.assertRaisesRegex(Hold, 'service_callbacks'):
+            bind_foo_probe_service(**self.args())
 
 
 class ListenerRestart(unittest.TestCase):

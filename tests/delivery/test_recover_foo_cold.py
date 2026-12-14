@@ -122,3 +122,17 @@ class ColdRecoveryTests(TestCase):
         with patch.object(m,'sleep',side_effect=wait):
             self.c.run(**self.args)
         self.assertEqual(self.calls,['stop',*m.ORDER])
+
+    def test_rebound_observer_has_no_second_handshake(self):
+        self.c.run(**self.args)
+        # Simulate a fresh controller after re-reading the protected registration.
+        del self.c.observe
+        calls=[]
+        self.c.attach=lambda serve: calls.append(serve) or (lambda:True)
+        options={k:self.args[k] for k in ('owners','exclusion','check_claims','barrier','check_restored')}
+        self.assertTrue(self.c.reattach(**options)())
+        with self.assertRaises(Hold):
+            calls[0](None)
+        with self.assertRaises(Hold):
+            self.c.reattach(**options)
+        self.assertEqual(self.calls,['stop',*m.ORDER])

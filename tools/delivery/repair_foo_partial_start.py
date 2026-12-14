@@ -146,7 +146,7 @@ class OwnerRepair:
 
 
 def bind_owner_repair(*, folder, approval_sha256, terminal_sha256, operation_directory,
-                      manifest_path, manifest_sha256, verify_exclusion, cold_probe=None):
+                      manifest_path, manifest_sha256, verify_exclusion, cold_probe=None, service_group=None):
     """Bind the immutable partial-start repair to its original live processes.
 
     ``cold_probe`` is deliberately not a general reconciliation hook.  A
@@ -193,14 +193,15 @@ def bind_owner_repair(*, folder, approval_sha256, terminal_sha256, operation_dir
             require(protected_record(folder/'installer-correction.json')==correction
                     and all(digest(protected_record(folder/(k+'.json')))==v for k,v in receipts.items())
                     and not os.path.lexists(folder/'started-installer.json'),'foo_repair_drift')
+        units=tuple(prior[k][0]['unit'] for k in rows)
+        states=service_group(units) if service_group is not None else {u:_read_unit(u) for u in units}
         for role,row in rows.items():
-            state = _read_unit(prior[role][0]['unit'])
+            state = states[prior[role][0]['unit']]
             expected = expected_processes[role]
             actual = [state.pid,state.invocation]
             require(state.unit == prior[role][0]['unit'] and not state.job,'foo_repair_identity')
             if role=='probe' and cold_probe is not None and state.active=='inactive':
                 require(state.sub=='dead' and not state.processes and not state.pid
-                        and state.invocation in ('',expected[1])
                         and cold_probe(state,expected) is True,'foo_repair_cold_probe')
             else:
                 require(state.active=='active' and state.sub=='running'

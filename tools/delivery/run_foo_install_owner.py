@@ -207,7 +207,8 @@ def bind_coupled_owner(*, manifest_path, review_path, review_sha256, installer_e
             from tools.delivery.recover_foo_cold import ColdRecovery
             require(type(cold) is ColdRecovery and cold.directory == bindings['operation_directory'],
                     'foo_install_cold_recovery')
-            options=dict(options,cold_probe=cold.probe)
+            from uif.stokowski_foo_isolation_service_owner import read_service_group
+            options=dict(options,cold_probe=cold.probe,service_group=read_service_group)
         supplement['repair'] = bind_owner_repair(**options,
             operation_directory=bindings['operation_directory'],manifest_path=manifest_path,
             manifest_sha256=bindings['manifest_sha256'],verify_exclusion=bindings['verify_installer_exclusion'])

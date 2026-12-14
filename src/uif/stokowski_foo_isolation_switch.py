@@ -359,9 +359,11 @@ def bind_foo_isolation_switch(*, enrollment_path, enrollment_sha256, stop_enroll
                     **({'verify_existing': True} if placed else {}))
             if recovering:
                 require(placed and direction=='forward' and repair is not None and fenced()
-                        and repair.phase in ('initial','stopped') and repair.coverage()
+                        and repair.phase in ('initial','stopped','native') and repair.coverage()
                         and artifacts.verify_reviewed_packages(intent,issued) is True and effective('forward')
-                        and group_terminal() and (live_native() if repair.phase=='initial' else repair.stopped())
+                        and group_terminal() and (live_native() if repair.phase=='initial' else
+                            repair.stopped() if repair.phase=='stopped' else
+                            repair.descendant(repair.old['receipt'])==repair.live['native'][1])
                         and starts.observe_start(intent.operation_sha256,direction,pin)==repair.old['receipt'],
                         'foo_switch_cold_original')
                 active = lifetime.enter_context(ExitStack())

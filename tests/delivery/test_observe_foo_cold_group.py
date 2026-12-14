@@ -50,6 +50,18 @@ class ColdGroup(TestCase):
             live[k]=[i,f'{i:032x}']
             self.state[u]=replace(old[u],pid=i,processes=(i,),invocation=live[k][1])
             self.assertTrue(self.reader.verify(k,live))
+        observed=self.state.copy()
+        parked={k:live[k] for k in ('probe','feed')}
+        for k in parked:
+            u=k+'.service'
+            self.state[u]=replace(observed[u],active='inactive',sub='dead',pid=0,processes=(),group='')
+        self.assertTrue(self.reader.verify('native',live,parked))
+        for wrong in ({'native':live['native']},{'probe':live['feed']},{}):
+            with self.assertRaises(Hold):
+                self.reader.verify('native',live,wrong)
+        self.state.update(observed)
+        with self.assertRaises(Hold):
+            self.reader.verify('native',live,parked)
         self.state['custody.socket']=replace(old['custody.socket'],sub='listening')
         with self.assertRaises(Hold):
             self.reader.verify('native',live)

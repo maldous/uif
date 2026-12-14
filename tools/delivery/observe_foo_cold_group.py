@@ -40,7 +40,10 @@ def bind_cold_group(*, operation_directory, group_terminal_sha256,
             sleep(.04)
         require(False,'foo_cold_group_children')
 
-    def verify(phase,live):
+    def verify(phase,live,parked=None):
+        if parked is not None:
+            require(phase=='native' and type(parked) is dict and set(parked) in ({'feed','probe'},{'probe'})
+                    and all(live[k]==v for k,v in parked.items()),'foo_cold_parked_scope')
         require(phase in ('initial','stopped',*ORDER) and type(live) is dict,'foo_cold_group_phase')
         count=ORDER.index(phase)+1 if phase in ORDER else 0
         require(set(live)==set(ORDER[:count]) and originals()==(rows,old),'foo_cold_group_scope')
@@ -50,6 +53,14 @@ def bind_cold_group(*, operation_directory, group_terminal_sha256,
                     exact(item['unit'],item)
         for k in ORDER:
             unit=units[k]
+            if parked and k in parked:
+                value=read_unit(unit)
+                require(value.unit==unit and not value.pid and not value.processes and not value.job
+                        and value.invocation==parked[k][1] and value.group in ('','/system.slice/'+unit)
+                        and ((value.active,value.sub)==('inactive','dead') or
+                             k=='feed' and (value.active,value.sub)==('failed','failed')),
+                        'foo_cold_parked_changed')
+                continue
             if k=='native':
                 value=read_unit(unit)
                 require(value.unit==unit and not value.job and not value.part_of,'foo_cold_native')
