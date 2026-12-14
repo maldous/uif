@@ -157,7 +157,30 @@ def bind_coupled_owner(*, manifest_path, review_path, review_sha256, installer_e
                 installation_sha256=bindings['intent'].installation_sha256,
                 verify_installer_exclusion=bindings['verify_installer_exclusion'],
                 original_claims=retained, project_id=_PROJECT, repository_id=_REPOSITORY)
+            from uif.stokowski_foo_successor_baseline import bind_successor_baseline
+            from uif.stokowski_foo_held_authority_readback import bind_foo_released_successor_claims
+            from uif.stokowski_foo_bootstrap_inventory import _root
+            import os
+            require({'baseline_path','baseline_sha256'} <= scope.keys(), 'foo_install_successor_baseline')
+            roots, workspace = scope['read_inventory_roots']()
+            baseline = bind_successor_baseline(path=scope.pop('baseline_path'),
+                sha256=scope.pop('baseline_sha256'), roots=roots, workspace_root=workspace, intent=bindings['intent'])
+            first = baseline()
+
+            def new_admissions():
+                require(bindings['verify_installer_exclusion']() is True and baseline() == first
+                        and scope['read_inventory_roots']() == (roots,workspace), 'foo_install_successor_baseline')
+                with _root(roots['admissions']) as (fd, _):
+                    return tuple(sorted(name[:-5] for name in os.listdir(fd)
+                        if name.endswith('.json') and name[:-5] not in first.original_admission_issue_ids))
+
+            closed = bind_foo_released_successor_claims(enrollment_path=authority['authority_path'],
+                enrollment_sha256=authority['authority_sha256'], observe_authority=authority['observe_authority'],
+                installation_sha256=bindings['intent'].installation_sha256,
+                verify_installer_exclusion=bindings['verify_installer_exclusion'],
+                original_claims=retained, project_id=_PROJECT, repository_id=_REPOSITORY, read_issue_ids=new_admissions)
             scope['declarations'] = bind_foo_successor_declarations(
+                read_baseline=baseline, read_closed_claims=closed,
                 read_exact_claims=claims, read_inventory_roots=scope['read_inventory_roots'],
                 source_enrollment=_forward_source_enrollment(manifest_path,bindings['manifest_sha256'],
                     bindings['intent'],scope['folder']),

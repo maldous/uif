@@ -92,7 +92,7 @@ def _prefix(plan, roots, workspace, control, installation):
 
 
 def bind_pending_files(*, roots, workspace, control, metadata_path, metadata_sha256,
-                       owner_path, owner_sha256, intent):
+                       owner_path, owner_sha256, intent, original_issue_ids=None):
     """Use staged forward role inputs pinned in the coupled manifest."""
     installation = intent.installation_sha256
     release = control['release_binding_sha256']
@@ -121,8 +121,8 @@ def bind_pending_files(*, roots, workspace, control, metadata_path, metadata_sha
     # The installer binds before admission, under exact bootstrap custody.
     # Exclude pre-existing admissions entirely. Their paths remain protected
     # by the original inventory and can never authorize a pending operation.
-    frozen = frozenset(p.issue_id for p in plans()
-                       if os.path.lexists(roots['admissions']/(p.issue_id+'.json')))
+    frozen = (frozenset(original_issue_ids) if original_issue_ids is not None else
+              frozenset(p.issue_id for p in plans() if os.path.lexists(roots['admissions']/(p.issue_id+'.json'))))
 
     def read(claims):
         require(owner() == meta, 'foo_pending_owner')

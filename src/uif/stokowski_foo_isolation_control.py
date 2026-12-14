@@ -193,7 +193,9 @@ def bind_foo_successor_control(*, enrollment_path, enrollment_sha256, binding, i
 
     journals = bind_foo_successor_journal_inventory(**shared, roots=roots, workspace_root=workspace_root,
         read_original_inventory=original_inventory, read_authenticated_roots=read_authenticated_roots,
-        read_pending=None if declarations is None else declarations.pending)
+        read_pending=None if declarations is None else declarations.pending,
+        read_baseline=None if declarations is None else declarations.baseline,
+        read_closed=None if declarations is None else declarations.closed)
     read_successor_reservations = bind_foo_successor_reservation_reader(**shared,
         read_authority=read_authority, read_journal_inventory=journals,
         read_authenticated_successors=read_authenticated_successors)

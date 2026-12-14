@@ -112,3 +112,74 @@ class SuccessorJournalInventoryTests(TestCase):
         (root / 'different.published').write_bytes(b'two')
         with self.assertRaisesRegex(Hold,'unclassified'):
             read()
+
+    def test_successor_release_reconstruction_and_distinct_second_admission(self):
+        from hashlib import sha256
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        from uif.handoff_store import digest, decode
+        from uif.stokowski_foo_held_authority_readback import ClosedAuthorityClaim
+        from uif.stokowski_foo_successor_baseline import render_successor_baseline, bind_successor_baseline
+        from uif.stokowski_foo_successor_pending import PendingFiles
+        from uif.stokowski_foo_successor_plans import SuccessorPlan
+        from uif.stokowski_foo_successor_journal_inventory import snapshot_bootstrap_inventory
+
+        scope = dict(roots=self.roots, workspace_root=self.workspace)
+        intent = SimpleNamespace(installation_sha256=pin(90), operation_sha256=pin(91))
+        value = decode(render_successor_baseline(snapshot=snapshot_bootstrap_inventory(**scope),
+                                                 intent=intent, **scope))
+        self.enterContext(patch('uif.stokowski_foo_successor_baseline.protected_record',return_value=value))
+        baseline = bind_successor_baseline(path=Path('/enrolled/baseline'),sha256=digest(value),
+                                           intent=intent, **scope)
+        pending = closed = ()
+        def bind():
+            return bind_foo_successor_journal_inventory(project='UIF', **scope,
+                read_original_inventory=lambda:self.original, read_authenticated_roots=lambda:self.additions,
+                verify_installer_exclusion=lambda:self.locked, read_pending=lambda:pending,
+                read_baseline=baseline, read_closed=lambda:closed)
+        def pending_plan(index):
+            leaf = 'plan-'+str(index)
+            data = leaf.encode()
+            (self.roots['plans']/leaf).write_bytes(data)
+            files = (('plans',leaf,sha256(data).hexdigest()),)
+            plan = SuccessorPlan('issue-'+str(index),'op-'+str(index),pin(80),None,None,pin(81),pin(82),files)
+            return (PendingFiles(plan,files,None),)
+        def active(index):
+            return AuthenticatedSuccessorJournalRoot('UIF', 'op-'+str(index),pin(index),'plans','plan-'+str(index))
+        read = bind()
+        self.assertEqual(read(), self.original)
+        pending = pending_plan(2)
+        self.assertEqual(read(),self.original)
+        pending = ()
+        folder = self.workspace/'UIF-8/.git/uif-original-effects'
+        folder.mkdir(parents=True)
+        marker = folder/'finished'
+        marker.write_bytes(b'terminal')
+        members = (active(2), AuthenticatedSuccessorJournalRoot(
+            'UIF','op-2',pin(2),'workspace-markers','UIF-8/.git/uif-original-effects/finished'))
+        self.additions = members
+        self.assertEqual(len(read()),2)
+        self.additions = ()
+        with self.assertRaisesRegex(Hold,'unclassified'):
+            read()
+        claim = ClosedAuthorityClaim('UIF','issue-2','op-2',pin(2),pin(3),pin(4),pin(5),pin(6),pin(7),(),(),None)
+        closed = ((claim,members),)
+        self.assertEqual(read(),self.original)
+        restored = bind()
+        self.assertEqual(restored(),self.original)
+        extra = folder/'unclassified'
+        extra.write_bytes(b'unknown')
+        with self.assertRaisesRegex(Hold,'unclassified'):
+            bind()()
+        extra.unlink()
+        pending = pending_plan(3)
+        self.assertEqual(restored(),self.original)
+        pending = ()
+        self.additions = (active(3),)
+        self.assertEqual([r[0] for r in restored()], [pin(1),pin(3)])
+        marker.write_bytes(b'mutated')
+        with self.assertRaisesRegex(Hold,'closed_changed'):
+            restored()
+        closed = ()
+        with self.assertRaisesRegex(Hold,'unclassified'):
+            bind()()

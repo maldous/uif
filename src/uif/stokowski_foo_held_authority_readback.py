@@ -29,6 +29,10 @@ class ClosedAuthorityClaim:
     request_id: str
     receipt_sha256: str
     release_sha256: str
+    advances: tuple
+    destinations: tuple
+    candidate_binding_sha256: str | None
+    author_terminal_sha256: str | None = None
 
 
 def _canonical(value):
@@ -452,9 +456,37 @@ def bind_foo_released_successor_claims(*, original_claims, project_id, repositor
                     and grant['scope'] == lease['fence']['scope'] and grant['source'] == lease['fence']['source'],
                     'foo_released_successor_generation')
             author, = grant['attempt_ids']
+            advances = []
+            binding = terminal = None
             if attempt != author:
-                require(len(_normal_attempts(db, issue, lease, grant, attempt)) == 3,
-                        'foo_released_successor_stage')
+                stages = _normal_attempts(db, issue, lease, grant, attempt)
+                require(len(stages) == 3, 'foo_released_successor_stage')
+                delivery = _canonical(db.execute('SELECT body FROM normal_deliveries WHERE issue=?',
+                                                 (issue,)).fetchone()[0])
+                candidate = delivery['candidate']
+                require(digest(candidate) == delivery['candidate_sha256']
+                        and candidate['binding']['issue_id'] == uid
+                        and candidate['author_attempt_id'] == author, 'foo_released_successor_candidate')
+                binding = digest(candidate['binding'])
+                terminal = pinned_sha(candidate['author_terminal_sha256'])
+                require(terminal == delivery['author_terminal_sha256'], 'foo_released_successor_terminal')
+                for old, new in zip(stages, stages[1:]):
+                    identifier = digest(dict(lease=fence.lease_id, attempt=new))
+                    result = db.execute('SELECT result FROM receipts WHERE peer=? AND id=?',
+                        (installation + ':' + fence.owner_session, identifier)).fetchone()
+                    body = dict(current=_canonical(result[0])['lease'], expected_attempt_id=old,
+                                attempt_id=new, request_id=identifier)
+                    advances.append((identifier, digest(body)))
+            destinations = []
+            for op_id, raw_op, settled, result in db.execute(
+                    "SELECT e.id,e.op,e.receipt,d.result FROM effects e JOIN destination_results d ON e.id=d.id "
+                    "WHERE e.issue=? AND e.state='verified' ORDER BY e.id", (issue,)):
+                operation = _canonical(raw_op)
+                if operation['fence'] != lease['fence']:
+                    continue
+                require(operation['original_id'] == op_id and _canonical(result)['receipt_sha256'] == pinned_sha(settled),
+                        'foo_released_successor_destination')
+                destinations.append((pinned_sha(op_id), digest(operation)))
             completion_rows = db.execute('SELECT completion FROM completions WHERE fence=?',
                                          (wire(lease['fence']).decode(),)).fetchall()
             require(len(completion_rows) == 1, 'foo_released_successor_completion')
@@ -475,7 +507,8 @@ def bind_foo_released_successor_claims(*, original_claims, project_id, repositor
             claim = digest(dict(issue=issue, attempt=attempt, state='released', lease=lease,
                                 generation=original, replay_history=_history_pin(db, issue, attempt, lease, original)))
             out.append(ClosedAuthorityClaim('UIF', uid, author, pin, claim, digest(grant),
-                       pinned_sha(original['request_id']), completion.receipt_sha256, digest(asdict(receipt))))
+                       pinned_sha(original['request_id']), completion.receipt_sha256, digest(asdict(receipt)),
+                       tuple(advances), tuple(destinations), binding, terminal))
         require(read_issue_ids() == issue_ids, 'foo_released_successor_changed')
         return tuple(out)
 

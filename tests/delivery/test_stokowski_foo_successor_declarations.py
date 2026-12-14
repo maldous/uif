@@ -114,3 +114,39 @@ class DeclarationTests(TestCase):
         self.locked = False
         with self.assertRaisesRegex(Hold,'exclusion'):
             self.port.roots()
+
+    def test_closed_marker_set_requires_control_candidate_and_two_original_advances(self):
+        from hashlib import sha256
+        from uif.stokowski_foo_held_authority_readback import ClosedAuthorityClaim
+        from dataclasses import dataclass
+
+        @dataclass(frozen=True)
+        class Assignment:
+            issue: str
+
+        grant = Assignment('issue')
+        marker = {'fence': {'lease_id':'exact'}}
+        provider = {'author_workspace_receipt':'receipt'}
+        key = sha256(b'receipt').hexdigest()
+        intent = dict(schema='uif.native-normal-candidate-intent/1', key=key, fence=marker['fence'],
+                      assignment_sha256=digest(asdict(grant)), provider_sha256=digest(provider))
+        binding = dict(issue_id='issue')
+        candidate = dict(schema='uif.native-normal-candidate/1',intent=intent,provider=provider,binding=binding)
+        advances = tuple((c*64,digest({'id':c})) for c in ('1','2'))
+        closed = ClosedAuthorityClaim('UIF','issue','first','a'*64,'b'*64,'c'*64,'d'*64,
+                                      'e'*64,'f'*64,advances,(),digest(binding),key)
+        members = {closed.request_id+'.author-only-admission':marker,
+                   key+'.normal-candidate':candidate, key+'.normal-candidate.intent':intent,
+                   **{name+'.normal-delivery-attempt':{'id':name[0]} for name,_ in advances}}
+        self.private.update(members)
+        def read():
+            return D._closed_files(closed,Path('/journal'),marker,1000,grant)
+        with patch.object(D.os,'listdir',side_effect=lambda _:list(members)):
+            self.assertEqual(read(),tuple(sorted(members)))
+            members['extra'] = {}
+            with self.assertRaisesRegex(Hold,'extra'):
+                read()
+            del members['extra']
+            candidate['binding'] = {'issue_id':'other'}
+            with self.assertRaisesRegex(Hold,'candidate'):
+                read()
