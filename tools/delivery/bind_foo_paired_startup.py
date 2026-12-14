@@ -186,9 +186,15 @@ def bind_paired_startup(*, intent, manifest_path, manifest_sha256, projects,
                 'foo_paired_startup_reservations')
         return rows
 
-    def verify_inputs():
-        current = manifest()
-        before = reservations()
+    # The isolated startup owner itself measures live reservations twice in
+    # _check. The nested start-action verifier owns the staged material and
+    # independent originals only. A standalone preflight needs its own pair
+    # of live measurements. Never cache a live read between handshakes.
+    enrolled = reservations()
+    def verify_material():
+        excluded()
+        _read(manifest_path,manifest_sha256)
+        before = enrolled
         settlement_rows,original_links = read_settlements(intent.operation_sha256,intent.predecessor_invocation)
         require(type(settlement_rows) is list and type(original_links) is list, 'foo_paired_startup_settlement_reader')
         independent_settlements = wire(dict(rows=settlement_rows,originals=original_links))
@@ -196,7 +202,7 @@ def bind_paired_startup(*, intent, manifest_path, manifest_sha256, projects,
         holds,custody = {},{}
         for key in ('forward','inverse'):
             direction = 'forward' if key == 'forward' else 'rollback'
-            stage = material(current,key)
+            stage = material(initial,key)
             require(stage == stages[key], 'foo_paired_startup_material_changed')
             profile,checkpoint = stage['profile'],stage['checkpoint']
             hold = read_surviving_original(intent.operation_sha256,intent.predecessor_invocation,direction)
@@ -225,9 +231,15 @@ def bind_paired_startup(*, intent, manifest_path, manifest_sha256, projects,
                     and _pins(read_custody(hold.reservation.issue_id)) == custody[hold.reservation.issue_id],
                     'foo_paired_startup_original_changed')
         later_rows,later_originals = read_settlements(intent.operation_sha256,intent.predecessor_invocation)
-        require(reservations() == before
-                and wire(dict(rows=later_rows,originals=later_originals)) == independent_settlements
-                and manifest() == current, 'foo_paired_startup_changed')
+        require(wire(dict(rows=later_rows,originals=later_originals)) == independent_settlements,
+                'foo_paired_startup_changed')
+        _read(manifest_path,manifest_sha256)
+        excluded()
+        return True
+
+    def verify_inputs():
+        require(reservations() == enrolled and verify_material() and reservations() == enrolled,
+                'foo_paired_startup_changed')
         return True
 
     for key,stage in stages.items():
@@ -240,14 +252,14 @@ def bind_paired_startup(*, intent, manifest_path, manifest_sha256, projects,
             selected = stages[_key]
             require(start_intent == intent and manifest_pin == manifest_sha256 and start_direction == _direction
                     and binding_pin == selected['reader_pin'] and checkpoint_pin == selected['checkpoint_pin']
-                    and start_projects == projects and verify_inputs() is True,
+                    and start_projects == projects and verify_material() is True,
                     'foo_paired_startup_start_scope')
             result = verify_reviewed_start(start_intent,manifest_pin,start_direction,binding_pin,checkpoint_pin,pair,start_projects)
-            require(result is True and verify_inputs() is True, 'foo_paired_startup_start_unverified')
+            require(result is True and verify_material() is True, 'foo_paired_startup_start_unverified')
             return True
         owners[key] = IsolatedStartupOwners(stage['checkpoint_path'],stage['checkpoint_pin'],binding,
             read_surviving_original,read_custody,read_reservations,reviewed)
     require(owners['forward'].binding.barrier == owners['inverse'].binding.barrier,
             'foo_paired_startup_barrier_pair')
-    verify_inputs()
+    require(verify_material() and reservations() == enrolled, 'foo_paired_startup_changed')
     return PairedStartupOwners(owners['forward'],owners['inverse'],verify_inputs)

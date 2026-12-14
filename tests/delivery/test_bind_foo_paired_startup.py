@@ -214,3 +214,23 @@ class PairedStartupFactoryTests(TestCase):
              patch('os.replace',side_effect=AssertionError('no selection')), \
              patch('subprocess.check_output',side_effect=AssertionError('no manager probe')):
             self.assertTrue(self.bind().preflight())
+
+    def test_reviewed_action_revalidates_material_without_repeating_the_outer_live_joins(self):
+        pair = self.bind()
+        owner = pair.forward_owners
+        args = (self.intent,digest(self.manifest),'forward',owner.binding.pin,
+                owner.checkpoint_sha256,(object(),object()),self.projects)
+        self.assertEqual(self.reservation_reader.call_count,2)
+        self.assertTrue(owner.verify_reviewed_start(*args))
+        self.assertEqual(self.reservation_reader.call_count,2)
+        self.assertTrue(pair.preflight())
+        self.assertEqual(self.reservation_reader.call_count,4)
+        self.reservation_reader.side_effect = [self.reservations,self.reservations[:1]]
+        with self.assertRaisesRegex(Hold,'reservations'):
+            pair.preflight()
+        def change(*args):
+            self.rows.clear()
+            return True
+        self.start_reader.side_effect = change
+        with self.assertRaisesRegex(Hold,'settlements'):
+            owner.verify_reviewed_start(*args)
