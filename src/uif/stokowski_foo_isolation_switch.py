@@ -54,10 +54,12 @@ def _stopped(profile, invocation):
     return True
 
 
-def _before_first_start(directory, *, allow_forward_group=False):
+def _before_first_start(directory, *, allow_forward_group=False, allow_native_action=False):
     """An entered start is observation-only, even if its acknowledgement was lost."""
     names = os.listdir(directory)
     allowed = {'service-group-start-forward.json', 'service-group-started-forward.json'} if allow_forward_group else set()
+    if allow_native_action:
+        allowed.add('native-start-forward.json')
     require(not any(name not in allowed and (
                     name.lstrip('.').startswith(('service-group-start', 'service-start', 'native-start'))
                     or 'rollback' in name or 'resume' in name) for name in names),
@@ -110,6 +112,8 @@ def bind_foo_isolation_switch(*, enrollment_path, enrollment_sha256, stop_enroll
     remain usable; continuation never retries an uncertain service start. A
     separately verified repair permits only reconciliation of that exact group
     start and the first Native start, with no new group start or placement.
+    A fresh repaired owner can also reattach read-only observers for an entered
+    live Native start; that path never grants another cold startup exchange.
     """
     repair_verify = None if repair is None else getattr(repair, 'verify', None)
     repair_group_pin = None if repair is None else pinned_sha(getattr(repair, 'group_start_sha256', None))
@@ -200,6 +204,13 @@ def bind_foo_isolation_switch(*, enrollment_path, enrollment_sha256, stop_enroll
                 and ready[direction][0] == pin and ready[direction][1]() is True)
 
     def observe_start(operation, direction, entry_pin):
+        if repair is not None and direction == 'forward' and 'forward' not in ready:
+            names = os.listdir(operation_directory)
+            if 'native-start-forward.json' in names and 'native-started-forward.json' not in names:
+                require(operation == intent.operation_sha256, 'foo_switch_reattach_operation')
+                def refuse_cold(connection):
+                    require(False, 'foo_switch_reattach_cold_refused')
+                reattach_forward(intent, manifest_sha256, entry_pin, refuse_cold)
         return starts.observe_start(operation, direction, entry_pin)
 
     stops = bind_foo_isolation_stop_owner(enrollment_path=stop_enrollment_path,
@@ -208,7 +219,7 @@ def bind_foo_isolation_switch(*, enrollment_path, enrollment_sha256, stop_enroll
         enrollment_sha256=profile['native_start']['sha256'], observe_stop=stops.observe_stop,
         verify_selected=selected, verify_observer_ready=listening, **common)
 
-    def bind(direction, *, placed=False):
+    def bind(direction, *, placed=False, observing=False):
         target = 'forward' if direction == 'forward' else 'inverse'
         phase = 'apply' if direction == 'forward' else 'rollback'
         owner = owners[direction]
@@ -229,12 +240,15 @@ def bind_foo_isolation_switch(*, enrollment_path, enrollment_sha256, stop_enroll
                 'foo_switch_site_paths')
 
         def switch(request, manifest, pin, startup_server):
-            require(repair is None or direction == 'forward' and placed, 'foo_switch_repair_scope')
+            require((repair is None or direction == 'forward' and placed)
+                    and (not observing or repair is not None and direction == 'forward' and placed),
+                    'foo_switch_repair_scope')
             require(request == intent and manifest == manifest_sha256 and callable(startup_server)
                     and direction not in ready and (not placed or direction == 'forward')
                     and exclusive(), 'foo_switch_request')
             if placed:
-                _before_first_start(operation_directory, allow_forward_group=repair is not None)
+                _before_first_start(operation_directory, allow_forward_group=repair is not None,
+                                    allow_native_action=observing)
             issued = original()
             def prior():
                 value = protected_record(operation_directory/('held-'+phase+'.json'))
@@ -267,6 +281,43 @@ def bind_foo_isolation_switch(*, enrollment_path, enrollment_sha256, stop_enroll
                             == intent.custody_sha256)
             def parked():
                 return _stopped(native, stop['predecessor_invocation']) and group.reconcile_stop()['stopped'] is True
+            def live_native():
+                action = protected_record(operation_directory/'native-start-forward.json')
+                old = protected_record(operation_directory/'native-stop-forward.json')
+                require(type(old.get('manager')) is dict and type(old['manager'].get('main_pid')) is int
+                        and old['manager']['main_pid'] > 0
+                        and old.get('schema') == 'uif.foo-isolation-native-stop-action/2'
+                        and old.get('operation_sha256') == intent.operation_sha256
+                        and old.get('direction') == 'forward' and old.get('entry_sha256') == digest(stop)
+                        and old.get('invocation') == stop['predecessor_invocation']
+                        and old.get('unit') == native['native_unit']
+                        and old.get('control_group') == native['control_group']
+                        and old.get('enrollment_sha256') == stop_enrollment_sha256,
+                        'foo_switch_reattach_native_original')
+                expected = dict(schema='uif.foo-isolation-native-start-action/1',
+                    operation_sha256=intent.operation_sha256, direction='forward', entry_sha256=pin,
+                    enrollment_sha256=profile['native_start']['sha256'], stop_entry_sha256=digest(stop),
+                    stop_receipt_sha256=digest(receipt), unit=native['native_unit'],
+                    previous_pid=old['manager']['main_pid'], previous_invocation=stop['predecessor_invocation'],
+                    launcher_sha256=native['directions']['forward']['launcher_sha256'])
+                require(action == expected, 'foo_switch_reattach_native_original')
+                current = _read_native_unit(native['native_unit'], native['control_group'])
+                require(current.active_state == 'active' and current.sub_state == 'running'
+                        and type(current.main_pid) is int and current.main_pid > 0
+                        and current.main_pid != expected['previous_pid'] and current.control_pid == 0
+                        and current.main_pid in current.processes and current.control_group == native['control_group']
+                        and current.invocation and current.invocation != expected['previous_invocation']
+                        and current.job in ('', '0'), 'foo_switch_reattach_native_running')
+                return current.main_pid, current.invocation
+
+            def group_terminal():
+                value = protected_record(operation_directory/'service-group-started-forward.json')
+                require(type(value) is dict and set(value) == {'schema','action_sha256','states','receipt'}
+                        and value['schema'] == 'uif.foo-isolation-service-started/1'
+                        and value['action_sha256'] == repair_group_pin and type(value['states']) is dict
+                        and value['receipt'] == dict(operation_sha256=intent.operation_sha256,
+                            started=True, action_sha256=repair_group_pin), 'foo_switch_reattach_group_terminal')
+                return value
             files = bind_foo_isolation_file_switch(manifest_path=manifest_path, manifest_sha256=manifest,
                 entry_sha256=pin, target_roots=tuple(profile['target_roots']),
                 artifact_roots=tuple(profile['artifact_roots']), verify_exclusion=fenced, verify_stopped=parked,
@@ -276,7 +327,8 @@ def bind_foo_isolation_switch(*, enrollment_path, enrollment_sha256, stop_enroll
                 read_switch_intent=marker, read_prior_stop=prior,
                 verify_files=lambda: (verified_repair() and effective('forward') if repair is not None
                                       else files.verify_files(direction)),
-                verify_reloaded=lambda: effective(target) and _stopped(native, stop['predecessor_invocation']), **shared)
+                verify_reloaded=lambda: effective(target) and (bool(live_native()) if observing else
+                    _stopped(native, stop['predecessor_invocation'])), **shared)
             def listener(cold):
                 # Before selection the installer uses independent protected
                 # copies. Runtime roles can read only the selected twins.
@@ -305,6 +357,24 @@ def bind_foo_isolation_switch(*, enrollment_path, enrollment_sha256, stop_enroll
                     read_successor=successor_control.read_successor, verify_writer_scope=scope,
                     startup_server=cold, control_directory=tuple(control[k] for k in ('device','inode','gid')),
                     **({'verify_existing': True} if placed else {}))
+            if observing:
+                def reattach_ready():
+                    _before_first_start(operation_directory, allow_forward_group=True, allow_native_action=True)
+                    require(fenced() and artifacts.verify_reviewed_packages(intent, issued) is True
+                            and verified_repair() and effective('forward'), 'foo_switch_reattach_scope')
+                    current = live_native()
+                    terminal = group_terminal()  # Missing terminal must never invoke its publisher.
+                    require(group.reconcile_start()['started'] is True and group_terminal() == terminal
+                            and live_native() == current and fenced(), 'foo_switch_reattach_changed')
+                    _before_first_start(operation_directory, allow_forward_group=True, allow_native_action=True)
+                    return current, digest(terminal)
+
+                current = reattach_ready()
+                attached = lifetime.enter_context(ExitStack())
+                listening = attached.enter_context(listener(startup_server))
+                require(listening() is True and reattach_ready() == current, 'foo_switch_reattach_changed')
+                ready[direction] = (pin, listening, attached)
+                return
             if placed:
                 def placed_ready():
                     _before_first_start(operation_directory, allow_forward_group=repair is not None)
@@ -336,6 +406,7 @@ def bind_foo_isolation_switch(*, enrollment_path, enrollment_sha256, stop_enroll
         return switch
 
     placed_forward = bind('forward', placed=True)
+    reattach_forward = bind('forward', placed=True, observing=True) if repair is not None else None
 
     def continue_placed(intent, manifest, pin, startup_server):
         return placed_forward(intent, manifest, pin, startup_server)

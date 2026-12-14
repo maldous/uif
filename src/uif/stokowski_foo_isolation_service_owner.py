@@ -9,6 +9,7 @@ import os
 from pathlib import Path
 import re
 import subprocess
+from time import sleep
 
 from .effect_authority import pinned_sha
 from .handoff_store import decode, digest, require, wire
@@ -378,6 +379,22 @@ def bind_foo_isolation_service_owner(*, enrollment_path, enrollment_sha256, inte
 
     def validate_terminal(fd, record, saved):
         current = started_state(fd, record)
+        if type(saved) is dict and 'states' in saved:
+            expected = parsed(saved['states'])
+            for _ in range(4):
+                if current == saved['states']:
+                    break
+                live = parsed(current)
+                for key, values in live.items():
+                    old = expected[key]
+                    require(values[1:] == old[1:] and (values[0] == old[0] or (
+                        set(old[0].processes) < set(values[0].processes)
+                        and dict(asdict(values[0]),processes=old[0].processes)==asdict(old[0]))),
+                        'foo_isolation_service_original')
+                # A short-lived status helper must exit. Only a full exact
+                # readback under the same fence can validate the receipt.
+                sleep(.03)
+                current = started_state(fd, record)
         require(type(saved) is dict and saved == terminal(record, current),
                 'foo_isolation_service_original')
         return saved['receipt']

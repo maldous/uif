@@ -308,6 +308,50 @@ class ContinuityTests(TestCase):
         with self.assertRaises(Hold):
             M.bind_bootstrap_continuity(**args)
 
+    def test_active_recovery_requires_exact_action_without_native_terminal(self):
+        prior,sockets = dict(self.live),dict(self.sockets)
+        self.switch('forward','apply',100)
+        self.records['intent']=dict(self.original)
+        self.enterContext(patch.object(WriterBarrier,'sealed',return_value=True))
+        self.enterContext(patch.object(WriterBarrier,'successor_entered',return_value=False))
+        action = self.records['native-start-forward']
+        identity=M.ControlProcessIdentity(100,self.live['native'].invocation)
+        args = dict(intent=self.intent,manifest=self.manifest,original=self.original,
+            operation_directory=Path('/secured/op'),barrier=self.barrier,native_unit='native.service',
+            initial=prior,initial_sockets=sockets,authorities=self.authorities,
+            observe_authorities=lambda:self.authorities,verify_exclusion=lambda:True,
+            read_pre_stop=lambda _:self.fail('sample'),read_unit=self.read_unit,
+            recovery_entry_sha256=digest(self.records['held-apply']),
+            recovery_switch_sha256=digest(self.records['held-switch-forward']),
+            recovery_group_stop_sha256=digest(self.records['service-group-stop-forward']),
+            recovery_group_start_sha256=digest(self.records['service-group-start-forward']),
+            recovery_group_terminal_sha256=digest(self.records['service-group-started-forward']),
+            recovery_native_start_sha256=digest(action),recovery_native_identity=identity)
+        with self.assertRaises(Hold):
+            M.bind_bootstrap_continuity(**args)
+        del self.records['native-started-forward']
+        M.bind_bootstrap_continuity(**args)
+        for change in (dict(recovery_native_identity=replace(identity,pid=500)),
+                       dict(recovery_native_start_sha256='a'*64),dict(recovery_group_terminal_sha256=None),
+                       dict(recovery_group_terminal_sha256='a'*64),dict(recovery_group_start_sha256=None)):
+            with self.assertRaises(Hold):
+                M.bind_bootstrap_continuity(**dict(args,**change))
+
+    def test_transient_child_must_exit_before_accepting_terminal(self):
+        self.switch('forward','apply',100)
+        original=self.live['accounting']
+        self.live['accounting']=replace(original,processes=original.processes+(2222,))
+        with patch.object(M,'sleep'),self.assertRaises(Hold):
+            self.verify('apply')
+        def completed(_):
+            self.live['accounting']=original
+        with patch.object(M,'sleep',side_effect=completed) as sleeper:
+            self.verify('apply')
+            sleeper.assert_called_once()
+        self.live['accounting']=replace(original,invocation='f'*32)
+        with patch.object(M,'sleep',side_effect=AssertionError),self.assertRaises(Hold):
+            self.verify('apply')
+
     def test_forward_rollback_and_restarted_owner(self):
         self.switch('forward','apply',100)
         self.value = replace(self.value,accounting_epoch='f'*64,accounting_baseline='c'*64,

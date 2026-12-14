@@ -105,7 +105,7 @@ class HolderTests(TestCase):
         args = self.binding()
         args['binding'].barrier = NS(sealed=lambda *a:True,successor_entered=lambda:False)
         args['participant_coverage'] = lambda *a:True
-        entry = dict(entered=True)
+        entry = dict(entered=True,predecessor_invocation="a"*32)
         switch = dict(original_sha256=args['original_sha256'],stop_entry_sha256=m.digest(entry),
                       operation_sha256=self.plan.operation_sha256)
         group = dict(operation_sha256=self.plan.operation_sha256,switch_intent_sha256=m.digest(switch),
@@ -127,3 +127,20 @@ class HolderTests(TestCase):
             parked.pid = 45
             with self.assertRaises(Hold):
                 m.bind_commissioned_exclusion(**args)
+
+            parked.active,parked.sub='active','running'
+            parked.invocation,parked.processes='9'*32,(45,)
+            records['service-group-start-forward']=dict(entered=True)
+            args['recovery_group_start_sha256']=m.digest(records['service-group-start-forward'])
+            self.assertEqual(m.bind_commissioned_exclusion(**args)['holder_identity'],self.owner)
+            records['service-group-started-forward']=dict(started=True)
+            records['native-start-forward']=dict(operation_sha256=self.plan.operation_sha256,
+                                                 previous_invocation=entry.get('predecessor_invocation'))
+            args.update(recovery_group_terminal_sha256=m.digest(records['service-group-started-forward']),
+                recovery_native_start_sha256=m.digest(records['native-start-forward']),
+                recovery_native_identity=self.delivery,read_recovery_native_identity=lambda:self.delivery)
+            self.assertEqual(m.bind_commissioned_exclusion(**args)['holder_identity'],self.owner)
+            for change in (dict(recovery_group_terminal_sha256='d'*64),
+                           dict(read_recovery_native_identity=lambda:self.owner)):
+                with self.assertRaises(Hold):
+                    m.bind_commissioned_exclusion(**dict(args,**change))

@@ -223,7 +223,7 @@ class PlacedContinuationTests(TestCase):
             read_reservations=lambda:self.reservations,successor_control=self.control,projects=self.projects,**more)
 
     def bind_group(self,**options): self.group_options=options; return self.group
-    def bind_start(self,**options): self.start_options=options; return SimpleNamespace(start=self.native_start,observe_start=lambda *a:None)
+    def bind_start(self,**options): self.start_options=options; return SimpleNamespace(start=self.native_start,observe_start=getattr(self,'native_observer',lambda *a:None))
     def reconcile_stop(self):
         self.group_options['read_switch_intent']()
         self.group_options['read_prior_stop']()
@@ -419,3 +419,104 @@ class PlacedContinuationTests(TestCase):
         with self.assertRaisesRegex(Hold,'repair'): self.continue_placed()
         self.assertNotIn('native start',self.events)
         self.group.start.assert_not_called()
+
+    def enable_reattachment(self):
+        from unittest.mock import Mock
+        self.enable_repair()
+        native=dict(self.records[self.root/'native.json'],directions={'forward':{'launcher_sha256':'c'*64}})
+        self.save(self.root/'native.json',native)
+        self.profile['native_start']['sha256']=self.digest(native)
+        self.save(self.root/'profile.json',self.profile)
+        old=dict(schema='uif.foo-isolation-native-stop-action/2',operation_sha256=self.intent.operation_sha256,
+            direction='forward',entry_sha256=self.digest(self.stop),invocation=self.stop['predecessor_invocation'],
+            unit='native.service',control_group='/native',enrollment_sha256=self.stop_pin,manager={'main_pid':111})
+        self.save(self.operation/'native-stop-forward.json',old)
+        self.native_action=dict(schema='uif.foo-isolation-native-start-action/1',
+            operation_sha256=self.intent.operation_sha256,direction='forward',entry_sha256=self.marker_pin,
+            enrollment_sha256=self.profile['native_start']['sha256'],stop_entry_sha256=self.digest(self.stop),
+            stop_receipt_sha256=self.digest(self.stop_receipt),unit='native.service',previous_pid=111,
+            previous_invocation=self.stop['predecessor_invocation'],launcher_sha256='c'*64)
+        self.save(self.operation/'native-start-forward.json',self.native_action)
+        self.terminal=dict(schema='uif.foo-isolation-service-started/1',action_sha256=self.repair.group_start_sha256,
+            states={'active':'verified by existing group observer'},receipt=dict(
+                operation_sha256=self.intent.operation_sha256,started=True,action_sha256=self.repair.group_start_sha256))
+        self.save(self.operation/'service-group-started-forward.json',self.terminal)
+        self.live=SimpleNamespace(active_state='active',sub_state='running',main_pid=222,control_pid=0,
+            processes=(222,),control_group='/native',invocation='d'*32,job='')
+        self.enterContext(patch.object(switch,'_read_native_unit',side_effect=lambda *a:self.live))
+        self.native_observer=Mock(side_effect=lambda *a:self.events.append('native observe'))
+        self.ports=self.bind(repair=self.repair)
+
+    def observe_forward(self,**changes):
+        values=dict(operation=self.intent.operation_sha256,direction='forward',entry_pin=self.marker_pin)
+        values.update(changes)
+        return self.ports['observe_start'](**values)
+
+    def test_repaired_live_native_rebinds_only_readers_then_uses_existing_observer(self):
+        self.enable_reattachment()
+        terminal=self.records[self.operation/'service-group-started-forward.json'].copy()
+        self.observe_forward()
+        self.assertEqual(self.events.count('listen'),1)
+        self.assertEqual(self.events[-1],'native observe')
+        self.assertEqual(self.records[self.operation/'service-group-started-forward.json'],terminal)
+        self.group.start.assert_not_called(); self.group.stop.assert_not_called()
+        self.group.reconcile_stop.assert_not_called(); self.files.apply_files.assert_not_called()
+        self.files.verify_files.assert_not_called()
+        self.assertNotIn('reload',self.events); self.assertNotIn('native start',self.events)
+        with self.assertRaisesRegex(Hold,'reattach_cold_refused'): self.cold(object())
+        self.observe_forward()
+        self.assertEqual(self.events.count('listen'),1)
+        self.assertEqual(self.native_observer.call_count,2)
+
+    def test_reattach_requires_existing_group_terminal_before_reconciliation(self):
+        self.enable_reattachment()
+        del self.records[self.operation/'service-group-started-forward.json']
+        with self.assertRaises((Hold,KeyError)): self.observe_forward()
+        self.group.reconcile_start.assert_not_called()
+        self.assertNotIn('listen',self.events); self.native_observer.assert_not_called()
+
+    def test_reattach_rejects_changed_action_or_group_terminal_and_no_live_native(self):
+        self.enable_reattachment()
+        self.native_action['previous_pid']=333
+        with self.assertRaisesRegex(Hold,'native_original'): self.observe_forward()
+        self.native_action['previous_pid']=111
+        self.terminal['action_sha256']='0'*64
+        with self.assertRaisesRegex(Hold,'group_terminal'): self.observe_forward()
+        self.terminal['action_sha256']=self.repair.group_start_sha256
+        self.live.active_state='inactive'
+        with self.assertRaisesRegex(Hold,'native_running'): self.observe_forward()
+        self.assertNotIn('listen',self.events); self.native_observer.assert_not_called()
+
+    def test_reattach_refuses_wrong_operation_pin_or_later_transition(self):
+        self.enable_reattachment()
+        with self.assertRaisesRegex(Hold,'reattach_operation'): self.observe_forward(operation='0'*64)
+        with self.assertRaises(Hold): self.observe_forward(entry_pin='0'*64)
+        self.save(self.operation/'held-resume.json',{})
+        with self.assertRaisesRegex(Hold,'already_entered'): self.observe_forward()
+        self.assertNotIn('listen',self.events); self.native_observer.assert_not_called()
+
+    def test_reattach_will_not_publish_or_attach_after_repair_revocation(self):
+        self.enable_reattachment()
+        self.repair.verify.return_value=False
+        with self.assertRaisesRegex(Hold,'repair'): self.observe_forward()
+        self.assertNotIn('listen',self.events); self.native_observer.assert_not_called()
+
+    def test_reattach_refuses_native_identity_change_while_listeners_open(self):
+        self.enable_reattachment()
+        self.on_listen=lambda:setattr(self.live,'invocation','e'*32)
+        with self.assertRaisesRegex(Hold,'reattach_changed'): self.observe_forward()
+        self.native_observer.assert_not_called(); self.group.start.assert_not_called()
+
+    def test_existing_native_terminal_does_not_install_new_handlers(self):
+        self.enable_reattachment()
+        self.save(self.operation/'native-started-forward.json',{'terminal':'existing'})
+        self.observe_forward()
+        self.assertEqual(self.events,['native observe'])
+        self.group.reconcile_start.assert_not_called()
+
+    def test_ordinary_observation_never_uses_repair_reattachment(self):
+        self.enable_reattachment()
+        self.ports=self.bind()
+        self.observe_forward()
+        self.assertEqual(self.events,['native observe'])
+        self.group.reconcile_start.assert_not_called()

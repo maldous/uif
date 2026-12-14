@@ -133,7 +133,9 @@ def _observe(plan, read_installer):
 
 def bind_commissioned_exclusion(*, plan, receipt, binding, intent, manifest_sha256,
                                 original_sha256, operation_directory, participant_coverage,
-                                recovery_group_stop_sha256=None, recovery_group_start_sha256=None):
+                                recovery_group_stop_sha256=None, recovery_group_start_sha256=None,
+                                recovery_group_terminal_sha256=None, recovery_native_start_sha256=None,
+                                recovery_native_identity=None, read_recovery_native_identity=None):
     """Consume the already observed handoff in the enrolled installer MainPID."""
     require(type(plan) is BootstrapHolder and type(receipt) is ControlProcessIdentity
             and type(binding) is HeldReadBinding and binding.verify() is True
@@ -148,7 +150,9 @@ def bind_commissioned_exclusion(*, plan, receipt, binding, intent, manifest_sha2
     current = installer()
     def handoff():
         if recovery_group_stop_sha256 is None:
-            require(recovery_group_start_sha256 is None, 'foo_holder_repair')
+            require(all(value is None for value in (recovery_group_start_sha256,recovery_group_terminal_sha256,
+                                                     recovery_native_start_sha256,recovery_native_identity,
+                                                     read_recovery_native_identity)), 'foo_holder_repair')
             return observe_holder(plan)
 
         def parked_installer():
@@ -164,10 +168,27 @@ def bind_commissioned_exclusion(*, plan, receipt, binding, intent, manifest_sha2
                     and not binding.barrier.successor_entered()
                     and (not os.path.lexists(operation_directory / 'service-group-start-forward.json')
                          if recovery_group_start_sha256 is None else
-                         digest(protected_record(operation_directory / 'service-group-start-forward.json'))
-                             == pinned_sha(recovery_group_start_sha256))
+                         digest(protected_record(operation_directory / 'service-group-start-forward.json')) == pinned_sha(recovery_group_start_sha256))
                     and participant_coverage(intent, manifest_sha256, entry) is True,
                     'foo_holder_placed')
+            if recovery_group_terminal_sha256 is not None or recovery_native_start_sha256 is not None:
+                terminal = protected_record(operation_directory/'service-group-started-forward.json')
+                native = protected_record(operation_directory/'native-start-forward.json')
+                require(recovery_group_start_sha256 is not None and type(recovery_group_terminal_sha256) is str and type(recovery_native_start_sha256) is str
+                        and type(recovery_native_identity) is ControlProcessIdentity
+                        and callable(read_recovery_native_identity)
+                        and digest(terminal) == pinned_sha(recovery_group_terminal_sha256)
+                        and digest(native) == pinned_sha(recovery_native_start_sha256)
+                        and not os.path.lexists(operation_directory/'native-started-forward.json')
+                        and native.get('operation_sha256') == intent.operation_sha256
+                        and read_recovery_native_identity() == recovery_native_identity
+                        and native.get('previous_invocation') == entry.get('predecessor_invocation'),
+                        'foo_holder_recovery_native')
+            else:
+                require(recovery_native_identity is None and read_recovery_native_identity is None
+                        and not os.path.lexists(operation_directory/'native-start-forward.json')
+                        and not os.path.lexists(operation_directory/'native-started-forward.json'),
+                        'foo_holder_recovery_native')
             saved = group['states']['installer'][0]
             state = _read_unit(plan.installer_unit)
             if recovery_group_start_sha256 is not None:

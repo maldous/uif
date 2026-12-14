@@ -222,3 +222,18 @@ class IsolationServiceOwnerTests(TestCase):
         self.enrollment.write_bytes(wire(self.profile))
         with self.assertRaisesRegex(Hold, 'units'):
             self.bind()
+
+    def test_reconcile_requires_exact_process_set_after_status_child(self):
+        from dataclasses import replace
+        self.owner.stop()
+        self.owner.start()
+        before = list(self.calls)
+        saved = self.state['accounting.service']
+        self.state['accounting.service']=replace(saved,processes=saved.processes+(5000,))
+        with patch.object(service_owner,'sleep'), self.assertRaises(Hold):
+            self.owner.reconcile_start()
+        def done(_):
+            self.state['accounting.service']=saved
+        with patch.object(service_owner,'sleep',side_effect=done):
+            self.assertTrue(self.owner.reconcile_start()['started'])
+        self.assertEqual(before,self.calls)

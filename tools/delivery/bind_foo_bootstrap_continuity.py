@@ -5,7 +5,8 @@ A live sample authorizes only the original stop. After that stop, an installer
 can continue under the surviving holder by verifying the exact protected entry,
 action, seal and manager state. It cannot reissue or refresh that observation.
 """
-from dataclasses import asdict
+from dataclasses import asdict, replace
+from time import sleep
 import os
 from threading import RLock
 
@@ -23,7 +24,8 @@ def bind_bootstrap_continuity(*, intent, manifest, original, operation_directory
                               verify_exclusion, read_pre_stop, read_unit=_read_unit,
                               initial_sockets=None, recovery_entry_sha256=None,
                               recovery_switch_sha256=None, recovery_group_stop_sha256=None,
-                              recovery_group_start_sha256=None):
+                              recovery_group_start_sha256=None, recovery_group_terminal_sha256=None,
+                              recovery_native_start_sha256=None, recovery_native_identity=None):
     """Return pre-stop and participant_coverage for the paired holder bridge.
 
     initial contains all eight enrolled services and Native, including the
@@ -71,6 +73,12 @@ def bind_bootstrap_continuity(*, intent, manifest, original, operation_directory
     switch_pin = None if recovery_switch_sha256 is None else pinned_sha(recovery_switch_sha256)
     group_pin = None if recovery_group_stop_sha256 is None else pinned_sha(recovery_group_stop_sha256)
     start_pin = None if recovery_group_start_sha256 is None else pinned_sha(recovery_group_start_sha256)
+    terminal_pin = None if recovery_group_terminal_sha256 is None else pinned_sha(recovery_group_terminal_sha256)
+    native_start_pin = None if recovery_native_start_sha256 is None else pinned_sha(recovery_native_start_sha256)
+    require((terminal_pin is None) == (native_start_pin is None) == (recovery_native_identity is None),
+            'foo_continuity_recovery_rebind')
+    require(terminal_pin is None or start_pin is not None and recovery is not None
+            and type(recovery_native_identity) is ControlProcessIdentity, 'foo_continuity_recovery_rebind')
     require(start_pin is None or switch_pin is not None, 'foo_continuity_recovery_start')
     lock = RLock()
 
@@ -342,6 +350,17 @@ def bind_bootstrap_continuity(*, intent, manifest, original, operation_directory
             observed,observed_sockets = {},{}
             for role,previous in prior.items():
                 current = read_unit(previous.unit)
+                if role != 'native' and terminal_states:
+                    # A status child can briefly share the service cgroup. Never
+                    # accept a different process set, even for read-only recovery.
+                    expected = terminal_states[role][0]
+                    for _ in range(5):
+                        if (current == expected or replace(current, processes=expected.processes) != expected
+                                or not set(expected.processes) < set(current.processes)):
+                            break
+                        sleep(.03)
+                        current = read_unit(previous.unit)
+                    require(current == expected, 'foo_continuity_terminal')
                 check_role(role,previous,current,bool(stop),bool(replacing),
                            bool(boot if role=='native' else launched),
                            ready if role=='native' else terminal_states and terminal_states[role][0],direction)
@@ -376,7 +395,24 @@ def bind_bootstrap_continuity(*, intent, manifest, original, operation_directory
                     and not current.pid and not current.processes,
                     'foo_continuity_recovery_native')
 
-        stopped_scope()
+        def recovery_scope():
+            if terminal_pin is None:
+                stopped_scope()
+                return
+            guard()
+            require(record('intent') == original and barrier.sealed(intent, manifest)
+                    and not barrier.successor_entered()
+                    and all(not os.path.lexists(operation_directory/(name+'.json')) for name in (
+                        'held-rollback','held-switch-rollback','held-resume','native-started-forward')),
+                    'foo_continuity_recovery_scope')
+            current = read_unit(native_unit)
+            require(current.active == 'active' and current.sub == 'running'
+                    and current.pid in current.processes and not current.job
+                    and (current.pid, current.invocation) ==
+                        (recovery_native_identity.pid, recovery_native_identity.invocation),
+                    'foo_continuity_recovery_native')
+
+        recovery_scope()
         entry = record('held-apply')
         require(entry is not None and digest(entry) == recovery, 'foo_continuity_recovery_entry')
         validate_isolation_entry(entry, intent=intent, manifest=manifest, original=original,
@@ -424,5 +460,18 @@ def bind_bootstrap_continuity(*, intent, manifest, original, operation_directory
                 and record('native-stopped-forward') == stopped and record('held-switch-forward') == switch
                 and record('service-group-stop-forward') == group,
                 'foo_continuity_recovery_changed')
-        stopped_scope()
+        if terminal_pin is not None:
+            require(start_pin is not None, 'foo_continuity_recovery_rebind')
+            terminal, native_start = record('service-group-started-forward'), record('native-start-forward')
+            require(terminal is not None and native_start is not None and digest(terminal) == terminal_pin
+                    and digest(native_start) == native_start_pin
+                    and type(recovery_native_identity) is ControlProcessIdentity,
+                    'foo_continuity_recovery_rebind')
+            validate_services_started(terminal, started, socket_start)
+            validate_start_action(native_start, switch, action, stopped, start['native'], 'forward')
+            current = read_unit(native_unit)
+            require((current.pid, current.invocation) ==
+                    (recovery_native_identity.pid, recovery_native_identity.invocation),
+                    'foo_continuity_recovery_native')
+        recovery_scope()
     return sample,covered
