@@ -158,3 +158,16 @@ class ReadColdRegistrationTests(TestCase):
         path.write_bytes(wire(dict(self.marker,release_sha256='e'*64)))
         with self.assertRaisesRegex(Hold,'foo_cold_registered_original'):
             bind_registered(self.cold,digest(__import__('json').loads((self.folder/'registered.json').read_bytes())))
+
+    def test_completed_correction_projects_before_first_live_coverage(self):
+        expected = dict(self.registered['processes'],probe=[90,'f'*32],feed=[91,'e'*32])
+        def observe(cold, **row):
+            self.assertEqual(row,dict(terminal_pin='a'*64))
+            self.assertIsNone(cold.group.observed)
+            self.assertEqual(cold.live,self.registered['processes'])
+            self.assertTrue(cold.passed and cold.consumed)
+            cold.live.update(expected)
+            return cold
+        with patch('tools.delivery.read_foo_probe_correction.bind_probe_correction',side_effect=observe):
+            bind_registered(self.cold,digest(self.registered),probe_correction=dict(terminal_pin='a'*64))
+        self.assertEqual(self.group.observed,('native',expected))

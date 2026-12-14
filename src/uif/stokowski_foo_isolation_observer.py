@@ -1,6 +1,8 @@
 """Bounded installer observations over process-owned Unix sockets."""
 from dataclasses import asdict
+import logging
 import os
+from time import monotonic
 import secrets
 import socket
 
@@ -30,6 +32,11 @@ def bind_isolation_observer(*, endpoint, operation_sha256, binding_sha256, role,
             'foo_isolation_observer_binding')
     installer = bind_control_systemd_identity(installer_unit)
     client = bind_control_systemd_identity(role_unit)
+    if read_successor is not None:
+        # Observe both ends at every server checkpoint. No identity is shared
+        # across checkpoints or connections, even for consecutive scope reads.
+        from .stokowski_foo_accounting_owner import _bind_identity_batch
+        server_pair = _bind_identity_batch((installer_unit, role_unit), 2)
     pinned_sha(operation_sha256)
     pinned_sha(binding_sha256)
 
@@ -71,13 +78,14 @@ def bind_isolation_observer(*, endpoint, operation_sha256, binding_sha256, role,
         return value
 
     def identities(server):
-        local, peer = (installer(), client()) if server else (client(), installer())
+        local, peer = server_pair() if server else (client(), installer())
         require(os.getresuid() == ((0 if server else role_uid),)*3 and local.pid == os.getpid()
                 and local.pid != peer.pid and local.invocation != peer.invocation,
                 'foo_isolation_observer_identity')
         return local, peer
 
     def serve(connection, raw):
+        started = monotonic()
         local, peer = identities(True)
         require(connection.family == socket.AF_UNIX and connection.type == socket.SOCK_STREAM
                 and connection.getsockname() == str(endpoint.path), 'foo_isolation_observer_endpoint')
@@ -85,6 +93,11 @@ def bind_isolation_observer(*, endpoint, operation_sha256, binding_sha256, role,
         value = decode(raw, limit=4096)
         require(type(value) is dict and raw == wire(request(value.get('kind'), value.get('nonce')))
                 and identities(True) == (local, peer), 'foo_isolation_observer_request')
+        # Authenticate the peer and request before the opening scope check.
+        # A scope request returns this very observation. Check again before
+        # returning the response, including for custody and resume reads.
+        scope = verify_writer_scope()
+        require(scope is True, 'foo_isolation_observer_scope')
         kind = value['kind']
         if kind == 'successor':
             row = read_successor()
@@ -100,11 +113,14 @@ def bind_isolation_observer(*, endpoint, operation_sha256, binding_sha256, role,
         elif kind == 'custody':
             result = typed(kind, read_custody(custody_issue_id))
         else:
-            result = typed(kind, verify_writer_scope())
+            result = typed(kind, scope)
         reply = wire(dict(schema=_SCHEMA, request_sha256=digest(value), installer=asdict(local),
                           role=asdict(peer), result=result))
-        require(len(reply) <= 65536 and identities(True) == (local, peer),
+        require(len(reply) <= 65536 and verify_writer_scope() is True
+                and identities(True) == (local, peer),
                 'foo_isolation_observer_changed')
+        logging.getLogger(__name__).debug('observer role=%s kind=%s elapsed_ms=%.1f',
+                                          role, kind, 1000*(monotonic()-started))
         return reply
 
     def read(kind):

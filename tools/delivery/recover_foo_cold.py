@@ -25,7 +25,8 @@ TEN=(*ORIGINALS,'service-group-started-forward','native-start-forward','native-s
 
 
 class ColdRecovery:
-    def __init__(self,*,directory,folder,approval,pin,scope,stopped_pin=None,read_exit=None,registered_pin=None):
+    def __init__(self,*,directory,folder,approval,pin,scope,stopped_pin=None,read_exit=None,
+                 registered_pin=None,probe_correction=None):
         self.directory=directory
         self.folder=folder
         self.approval=approval
@@ -55,10 +56,13 @@ class ColdRecovery:
         self.parked={}
         self.correction=None
         self.exit_reader=read_exit
+        require(probe_correction is None or (registered_pin is not None and type(probe_correction) is dict
+                and set(probe_correction)=={'folder','approval_pin','terminal_pin','manifest_path','manifest_sha256'}),
+                'foo_cold_correction_scope')
         if registered_pin is not None:
             from tools.delivery.read_foo_cold_registration import bind_registered
             require(stopped_pin is None and read_exit is None,'foo_cold_resume_scope')
-            bind_registered(self,registered_pin)
+            bind_registered(self,registered_pin,probe_correction=probe_correction)
         if stopped_pin is not None:
             require(callable(read_exit) and set(os.listdir(folder))=={'approval.json','stop.json'}
                     and protected_record(folder/'approval.json')==approval,'foo_cold_replay')
@@ -121,7 +125,8 @@ class ColdRecovery:
         self.verify=verify
         self.project=project
         self.group_start_sha256=repair.group_start_sha256
-        self.terminal_sha256=repair.terminal_sha256
+        self.terminal_sha256=(repair.terminal_sha256 if self.correction is None else
+                              self.correction.receipts['terminal'])
         return self
 
     def prepare(self,attach):

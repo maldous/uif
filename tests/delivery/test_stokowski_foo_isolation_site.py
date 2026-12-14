@@ -22,6 +22,10 @@ from test_stokowski_foo_writer_barrier import owner_directory
 class SiteTests(TestCase):
     def setUp(self):
         self.root = Path(self.enterContext(TemporaryDirectory()))
+        def batch(units, size):
+            self.assertEqual((units,size), (('install.service','native.service'),2))
+            return lambda: (self.installer, self.native)
+        self.enterContext(patch('uif.stokowski_foo_accounting_owner._bind_identity_batch',side_effect=batch))
         self.projects = ('A','B','C','D','E','UIF')
         self.issue = '00000000-0000-4000-8000-000000000042'
         self.reservations = (HeldReservation(*[v*64 for v in 'abcd']),)
@@ -197,3 +201,26 @@ class SiteTests(TestCase):
         with self.assertRaises(Hold),site._control_listener(
                 transport.OwnerEndpoint(self.root/'test.sock',0),(1,2,3)):
             self.fail('must not serve an unprotected endpoint')
+
+    def test_server_brackets_each_authorized_read_and_refuses_scope_drift(self):
+        args = site._options(self.sites['native'],self.b)
+        conn = SimpleNamespace(family=socket.AF_UNIX,type=socket.SOCK_STREAM,
+                               getsockname=lambda:str(args['endpoint'].path))
+        events = []
+        def verify():
+            events.append('scope')
+            return events.count('scope') == 1
+        def custody(issue):
+            events.append('custody')
+            return self.pins
+        with patch.object(os,'getresuid',return_value=(0,)*3),patch.object(os,'getpid',return_value=20), \
+             patch.object(transport,'_peer_equals'):
+            serve,*_ = transport.bind_isolation_observer(**args,read_successor=lambda:self.subject,
+                read_custody=custody,verify_writer_scope=verify)
+            for kind in ('scope','custody'):
+                events.clear()
+                req = dict(schema=transport._SCHEMA,operation_sha256='4'*64,binding_sha256=self.b.pin,
+                    role='native',kind=kind,nonce='0'*64)
+                with self.assertRaisesRegex(Hold,'observer_changed'):
+                    serve(conn,wire(req))
+                self.assertEqual(events,['scope','scope'] if kind=='scope' else ['scope','custody','scope'])

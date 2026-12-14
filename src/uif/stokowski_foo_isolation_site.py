@@ -170,12 +170,8 @@ def bind_installer_observers(*, site_paths, handoff, binding, intent, manifest_s
         serve, *_ = bind_isolation_observer(**options, read_successor=read_successor,
             read_custody=read_custody, verify_writer_scope=checked,
             read_resume=read_resume if site['role'] == 'native' else None)
-        def respond(peer, raw):
-            checked()
-            reply = serve(peer, raw)
-            checked()
-            return reply
-        return options['endpoint'], respond
+        # The authenticated server brackets every observation with checked().
+        return options['endpoint'], serve
     return {role: handler(site) for role, site in sites.items()}
 
 

@@ -136,3 +136,25 @@ class ColdRecoveryTests(TestCase):
         with self.assertRaises(Hold):
             self.c.reattach(**options)
         self.assertEqual(self.calls,['stop',*m.ORDER])
+
+    def test_probe_correction_requires_a_completed_registration(self):
+        for pin in (None,'a'*64):
+            with self.assertRaisesRegex(Hold,'foo_cold_correction_scope'):
+                m.ColdRecovery(directory=self.op,folder=self.folder,approval=self.c.approval,
+                    pin=self.c.pin,scope=lambda:True,registered_pin=pin,probe_correction={})
+        self.assertFalse(self.folder.exists())
+        self.assertFalse(self.calls)
+
+    def test_probe_reconciliation_preserves_repair_and_projects_terminal(self):
+        prior='a'*64
+        terminal='b'*64
+        self.c.approval=dict(self.c.approval,repair_sha256=prior)
+        self.c.correction=NS(receipts={'terminal':terminal},verify=lambda:True,
+                             project=lambda members:members+['probe'])
+        repair=NS(terminal_sha256=prior,group_start_sha256=self.c.originals['service-group-start-forward'],
+                  verify=lambda:True,project=lambda members:members+['original'])
+        self.assertIs(self.c.bind(repair),self.c)
+        self.assertEqual(self.c.terminal_sha256,terminal)
+        self.assertEqual(self.c.project([]),['original','probe'])
+        self.assertTrue(self.c.verify())
+        self.assertEqual(repair.terminal_sha256,prior)
