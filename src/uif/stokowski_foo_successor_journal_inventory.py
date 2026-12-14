@@ -136,7 +136,7 @@ def snapshot_bootstrap_inventory(*, roots, workspace_root):
 def bind_foo_successor_journal_inventory(*, project, roots, workspace_root,
                                           read_original_inventory,
                                           read_authenticated_roots,
-                                          verify_installer_exclusion):
+                                          verify_installer_exclusion, read_pending=None):
     """Return full original-plus-successor journal rows under exclusion."""
     token(project)
     require(all(callable(port) for port in (read_original_inventory,
@@ -155,7 +155,49 @@ def bind_foo_successor_journal_inventory(*, project, roots, workspace_root,
             and snapshot_bootstrap_inventory(roots=roots, workspace_root=workspace_root) == original_files
             and verify_installer_exclusion() is True, 'foo_successor_journal_original')
 
-    def read():
+    # Keep exact file identities across the transition to a claimed operation.
+    # The reader lives in the single surviving installer. No pending file is
+    # assigned a made-up fence or added to Authority's reservation count.
+    from threading import RLock
+    lock = RLock()
+    retained = set()
+    require(read_pending is None or callable(read_pending), 'foo_successor_journal_pending')
+
+    def pending_files(rows, current, allowed, operations):
+        from .stokowski_foo_successor_pending import PendingFiles
+        from .stokowski_foo_successor_plans import SuccessorPlan
+        require(type(rows) is tuple and all(type(r) is PendingFiles and type(r.plan) is SuccessorPlan for r in rows)
+                and len(rows) == len({r.plan.operation_id for r in rows}) == len({r.plan.issue_id for r in rows})
+                and not set(operations.values()).intersection(r.plan.operation_id for r in rows),
+                'foo_successor_journal_pending')
+        entries, workspaces = set(), set()
+        for row in rows:
+            require(row.files[:len(row.plan.files)] == row.plan.files and row.plan.files,
+                    'foo_successor_journal_pending')
+            if row.workspace is not None:
+                require(row.workspace == row.plan.approved_plan.checkout.plan.issue_identifier
+                        and row.workspace not in workspaces, 'foo_successor_journal_pending')
+                workspaces.add(row.workspace)
+            for name, path, pin in row.files:
+                relative = Path(path)
+                require(name in ('plans','heads','stage','native','publisher','admissions','control-decisions')
+                        and relative.parts and str(relative) == path and not relative.is_absolute()
+                        and '..' not in relative.parts
+                        and len(relative.parts) == (2 if name in ('native','control-decisions') else 1)
+                        and not any(relative.is_relative_to(other) or other.is_relative_to(relative)
+                                    for other in allowed[name]), 'foo_successor_journal_pending')
+                files = current['roots'][name]
+                match = [e for e in files if e[:2] == ('file',path)]
+                require(len(match) == 1 and match[0][-1] == pinned_sha(pin)
+                        and (name,match[0]) not in entries, 'foo_successor_journal_pending')
+                entries.add((name,match[0]))
+                if len(relative.parts) == 2:
+                    parent = [e for e in files if e[:2] == ('dir',str(relative.parent))]
+                    require(len(parent) == 1, 'foo_successor_journal_pending')
+                    entries.add((name,parent[0]))
+        return entries,workspaces
+
+    def sample():
         require(verify_installer_exclusion() is True, 'foo_successor_journal_exclusion')
         current = snapshot_bootstrap_inventory(roots=roots, workspace_root=workspace_root)
         additions = read_authenticated_roots()
@@ -176,12 +218,16 @@ def bind_foo_successor_journal_inventory(*, project, roots, workspace_root,
             require(not any(location.is_relative_to(other) or other.is_relative_to(location)
                             for other in allowed[row.location]), 'foo_successor_journal_overlap')
             allowed[row.location].append(location)
+        pending = () if read_pending is None else read_pending()
+        present, unclaimed = pending_files(pending,current,allowed,operations)
+        require(all(item in current['roots'][name] for name,item in retained),
+                'foo_successor_journal_pending_changed')
         for name in _ROOTS:
             before, after = original_files['roots'][name], current['roots'][name]
             before, after = set(before), set(after)
             require(before <= after, 'foo_successor_journal_original_changed')
             prefix = tuple(allowed[name])
-            require(all(any(Path(item[1]).is_relative_to(root) for root in prefix)
+            require(all((name,item) in present or any(Path(item[1]).is_relative_to(root) for root in prefix)
                         for item in after if item not in before),
                     'foo_successor_journal_unclassified')
         for name, before in original_files['markers'].items():
@@ -192,7 +238,8 @@ def bind_foo_successor_journal_inventory(*, project, roots, workspace_root,
         for name, after in current['markers'].items():
             before = original_files['markers'].get(name)
             if type(after) is str:
-                require(after == before, 'foo_successor_journal_unclassified')
+                require(after == before or (before is None and name in unclaimed
+                        and after == 'no-marker-directory'), 'foo_successor_journal_unclassified')
                 continue
             if before is None:
                 require(any(root.parts[0] == name for root in allowed[_WORKSPACE]),
@@ -219,7 +266,13 @@ def bind_foo_successor_journal_inventory(*, project, roots, workspace_root,
             rows.append((fence, journal, replay))
         require(len({row[0] for row in rows}) == len(rows)
                 and read_authenticated_roots() == additions
+                and (read_pending is None or read_pending() == pending)
                 and snapshot_bootstrap_inventory(roots=roots, workspace_root=workspace_root) == current
                 and verify_installer_exclusion() is True, 'foo_successor_journal_changed')
+        retained.update(present)
         return tuple(sorted(rows))
+
+    def read():
+        with lock:
+            return sample()
     return read

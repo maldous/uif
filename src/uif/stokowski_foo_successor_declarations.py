@@ -158,6 +158,7 @@ def _writable_roots(claim, roots, workspace_root, control, installation):
 @dataclass(frozen=True)
 class SuccessorDeclarations:
     read: object
+    pending: object = None
 
     def roots(self):
         return tuple(root for _, roots in self.read() for root in roots)
@@ -173,7 +174,7 @@ class SuccessorDeclarations:
 
 def bind_foo_successor_declarations(*, read_exact_claims, read_inventory_roots,
                                     control_material_path, control_material_sha256,
-                                    installation_sha256, verify_owner_exclusion):
+                                    installation_sha256, verify_owner_exclusion, source_enrollment=None):
     """Use the immutable published originals directly. No caller chooses an issue or subtree."""
     installation = pinned_sha(installation_sha256)
     require(all(callable(reader) for reader in (read_exact_claims, read_inventory_roots,
@@ -208,4 +209,22 @@ def bind_foo_successor_declarations(*, read_exact_claims, read_inventory_roots,
         except (OSError, ValueError, KeyError, TypeError, AttributeError, IndexError) as exc:
             raise Hold('foo_successor_declaration_unavailable') from exc
 
-    return SuccessorDeclarations(read)
+    if source_enrollment is None:
+        return SuccessorDeclarations(read)
+    from .stokowski_foo_successor_pending import bind_pending_files
+    roots, workspace = read_inventory_roots()
+    control = protected_record(control_material_path)
+    require(verify_owner_exclusion() is True and digest(control) == control_material_sha256
+            and control['installation_sha256'] == installation, 'foo_successor_declaration_binding')
+    pending = bind_pending_files(roots=roots, workspace=workspace, control=control, **source_enrollment)
+
+    def read_pending():
+        require(verify_owner_exclusion() is True and read_inventory_roots() == (roots,workspace)
+                and protected_record(control_material_path) == control, 'foo_successor_declaration_changed')
+        claims = read_exact_claims()
+        result = pending(claims)
+        require(claims == read_exact_claims() and verify_owner_exclusion() is True,
+                'foo_successor_declaration_changed')
+        return result
+
+    return SuccessorDeclarations(read, read_pending)

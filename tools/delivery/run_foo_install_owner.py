@@ -11,6 +11,29 @@ from uif.stokowski_foo_install_site import bind_foo_install_site
 from uif.stokowski_foo_normal_owner_configuration import read_foo_normal_owner_configuration
 
 
+def _forward_source_enrollment(manifest_path, manifest_sha256, intent, folder):
+    """Use the exact staged Source artifacts while the predecessor is selected."""
+    from uif.handoff_store import decode, require
+    from uif.stokowski_foo_isolation_artifacts import LIMIT, _read, _path
+    manifest = decode(_read(manifest_path,manifest_sha256),limit=LIMIT)
+    require(manifest['installation_sha256'] == intent.installation_sha256
+            and manifest['operation_sha256'] == intent.operation_sha256
+            and manifest['directions']['forward']['release_sha256'] == intent.successor_release_sha256
+            and folder.name == 'forward', 'foo_install_source_scope')
+    result = dict(intent=intent)
+    for name, role, leaf in (('metadata','source','source-metadata.json'), ('owner','shared','normal-owner.json')):
+        member = manifest['members'][str(folder/leaf)]
+        image = member['forward']
+        item = image['artifact']
+        path = _path(item['path'])
+        require(member['role'] == role and path.is_relative_to(Path(manifest_path).parent),
+                'foo_install_source_artifact')
+        _read(path,item['sha256'],image['custody'])
+        result[name+'_path'] = path
+        result[name+'_sha256'] = item['sha256']
+    return result
+
+
 def _bind_inventory_roots(reservation_path, reservation_sha256, intent, verify):
     """Share the protected predecessor enrollment with the successor journal reader."""
     from uif.effect_authority import pinned_sha
@@ -136,6 +159,8 @@ def bind_coupled_owner(*, manifest_path, review_path, review_sha256, installer_e
                 original_claims=retained, project_id=_PROJECT, repository_id=_REPOSITORY)
             scope['declarations'] = bind_foo_successor_declarations(
                 read_exact_claims=claims, read_inventory_roots=scope['read_inventory_roots'],
+                source_enrollment=_forward_source_enrollment(manifest_path,bindings['manifest_sha256'],
+                    bindings['intent'],scope['folder']),
                 control_material_path=scope.pop('control_material_path'),
                 control_material_sha256=scope.pop('control_material_sha256'),
                 installation_sha256=bindings['intent'].installation_sha256,
