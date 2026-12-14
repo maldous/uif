@@ -73,3 +73,25 @@ class CoupledEntryTests(TestCase):
             self.assertIs(actual[key],value)
         for key in ('read_reservations','artifacts','intent','forward_owners','rollback_owners'):
             self.assertIs(bind.call_args.kwargs[key],actual[key])
+
+    def test_enrolled_control_uses_the_same_authority_and_originals_as_installer(self):
+        from uif import stokowski_foo_held_authority_readback as authority
+        from uif import stokowski_foo_isolation_control as control
+        options = self.args.copy()
+        expected = options.pop('successor_control')
+        options.update(successor_enrollment=dict(enrollment_path='/protected/control'),
+            authority=dict(authority_path='/protected/authority',authority_sha256='3'*64,
+                           observe_authority=object()),
+            forward_owners=SimpleNamespace(binding=object()),operation_directory='/private/operation',
+            projects=('UIF',))
+        with patch.object(authority,'bind_foo_held_authority_readback') as read, \
+                patch.object(control,'bind_foo_successor_control',return_value=expected) as bind:
+            with self.assertRaisesRegex(Hold,'isolation_control'):
+                bind_coupled_owner(**options,successor_control=expected)
+            read.assert_not_called()
+            bind_coupled_owner(**options)
+        self.assertEqual(read.call_args.kwargs['enrollment_path'],'/protected/authority')
+        self.assertIs(bind.call_args.kwargs['read_authority'],read.return_value)
+        self.assertIs(bind.call_args.kwargs['read_original_reservations'],
+                      self.ports['bind_installer_reservations'].return_value)
+        self.assertIs(self.ports['bind_coupled_isolation'].call_args.kwargs['successor_control'],expected)

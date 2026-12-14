@@ -16,7 +16,7 @@ from .stokowski_foo_admission_publication_transport import bind_control_systemd_
 from .stokowski_foo_held_transport import HeldReadBinding
 from .stokowski_foo_isolation_artifacts import _path, _read
 from .stokowski_foo_isolation_effective import _plan
-from .stokowski_foo_isolation_control import control_member, publish_resume_inputs
+from .stokowski_foo_isolation_control import verify_staged_control, publish_resume_inputs
 from .stokowski_foo_isolation_file_switch import bind_foo_isolation_file_switch
 from .stokowski_foo_isolation_issuer import validate_isolation_entry
 from .stokowski_foo_isolation_listener import serve_switch_observers
@@ -171,7 +171,8 @@ def bind_foo_isolation_switch(*, enrollment_path, enrollment_sha256, stop_enroll
         owner = owners[direction]
         layout = plan['directions'][target]
         if direction == 'forward':
-            control_member(layout, successor_control.enrollment_sha256)
+            verify_staged_control(layout=layout, manifest_path=manifest_path, manifest_sha256=manifest_sha256,
+                pin=successor_control.enrollment_sha256, binding=owner.binding, intent=intent, projects=projects)
         sites = {role: _path(layout['roles'][role]['startup']) for role in ROLES}
         folder = sites['native'].parent.parent
         checkpoint = folder / 'checkpoint.json'

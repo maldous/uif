@@ -54,7 +54,7 @@ class ControlTests(TestCase):
             binding=self.binding,intent=self.intent,manifest_sha256='9'*64,operation_directory=self.base,
             folder=self.folder,projects=self.projects,read_paused_projects=lambda:self.paused,
             read_authority=lambda:tuple((r.fence_sha256,r.claim_sha256) for r in self.held),
-            read_original_reservations=lambda:self.held,roots=self.roots,workspace_root=self.base/'workspace',
+            read_original_reservations=lambda:self.held,read_inventory_roots=lambda:(self.roots,self.base/'workspace'),
             read_authenticated_roots=lambda:(),read_authenticated_successors=lambda:(),
             verify_installer_exclusion=lambda:True)
 
@@ -83,6 +83,12 @@ class ControlTests(TestCase):
         with self.assertRaisesRegex(Hold,'unclassified'):
             owner.read_successor()
 
+    def test_rebinding_the_inventory_is_not_an_authenticated_addition(self):
+        owner = self.bind()
+        self.roots['native'] = self.roots['publisher']
+        with self.assertRaisesRegex(Hold, 'exclusion'):
+            owner.read_successor()
+
     def test_cannot_rebaseline_after_authority_drift(self):
         self.held = (HeldReservation(*[k*64 for k in 'abce']),)
         with self.assertRaisesRegex(Hold,'control_custody'):
@@ -109,3 +115,59 @@ class ControlTests(TestCase):
         self.assertFalse(native.verify_scope_on_loop({}))
         self.records[self.folder/'resume-observation.json'] = {}
         self.assertFalse(native.verify_scope_on_loop(entry))
+
+    def test_check_all_staged_socket_parents_before_placement(self):
+        from uif import stokowski_foo_isolation_artifacts as artifacts
+        from uif.handoff_store import wire
+        from uif.stokowski_foo_isolation_site import ROLES
+
+        def check(collision):
+            inputs = {self.path:self.row}
+            roles = {}
+            for role in ROLES:
+                target = self.folder/'roles'/(role+'.json')
+                roles[role] = dict(startup=str(target))
+                parent = 'observation' if role == collision else 'custody'
+                inputs[target] = {'observer_socket':f'/run/{parent}/{role}.sock'}
+            roles['control']['readers'] = [str(self.path)]
+            parent = 'observation' if collision == 'cold' else 'custody'
+            inputs[self.folder/'checkpoint.json'] = {'socket':f'/run/{parent}/held.sock'}
+            members = {str(k):dict(sha256=digest(v)) for k,v in inputs.items()}
+            manifest = dict(members={k:dict(forward=dict(artifact=dict(path=k,**v),custody={}))
+                                     for k,v in members.items()})
+            path = self.base/'manifest.json'
+            inputs[path] = manifest
+            def read(p,pin,custody=None):
+                self.assertEqual(digest(inputs[p]),pin)
+                return wire(inputs[p])
+            with patch.object(artifacts,'_read',side_effect=read):
+                control.verify_staged_control(layout=dict(roles=roles,members=members),
+                    manifest_path=path,manifest_sha256=digest(manifest),pin=self.pin,
+                    binding=self.binding,intent=self.intent,projects=self.projects)
+
+        check(None)
+        for key in (*ROLES,'cold'):
+            with self.subTest(key=key), self.assertRaisesRegex(Hold,'shared_directory'):
+                check(key)
+        self.stop['user_stop'] = True
+        with self.assertRaisesRegex(Hold,'user_stop'):
+            check(None)
+
+    def test_installer_roots_recheck_both_protected_documents(self):
+        from tools.delivery.run_foo_install_owner import _bind_inventory_roots
+        directory = self.base/'owner'
+        path = directory/'reservations.json'
+        inventory = directory/'inventory.json'
+        common = dict(installation_sha256=self.intent.installation_sha256,operation_sha256=self.intent.operation_sha256)
+        current = dict(schema='uif.foo-bootstrap-inventory/1',**common,
+                       roots={k:str(v) for k,v in self.roots.items()},workspace_root=str(self.base/'workspace'))
+        enrollment = dict(schema='uif.foo-bootstrap-reservations/1',**common,
+                          inventory=dict(path=str(inventory),sha256=digest(current)))
+        records = {path:enrollment,inventory:current}
+        with patch('uif.stokowski_cloudflare.remote_authority.protected_record',side_effect=records.__getitem__):
+            read = _bind_inventory_roots(path,digest(enrollment),self.intent,lambda:True)
+            self.assertEqual(read(),(self.roots,self.base/'workspace'))
+            with patch.dict(current,workspace_root='/changed'),self.assertRaisesRegex(Hold,'bootstrap_inventory'):
+                read()
+            with patch.dict(enrollment,inventory={}),self.assertRaisesRegex(Hold,'bootstrap_reservations'):
+                read()

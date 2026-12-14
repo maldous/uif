@@ -22,7 +22,10 @@ from .stokowski_foo_writer_barrier import SuccessorSendReadback
 
 
 def _control(path, pin, binding, intent, projects):
-    row = protected_record(path)
+    return _validate_control(protected_record(path), pin, binding, intent, projects)
+
+
+def _validate_control(row, pin, binding, intent, projects):
     b = binding.row
     require(type(row) is dict and set(row) == {
         'schema','installation_sha256','operation_sha256','binding_sha256','intent_sha256',
@@ -42,6 +45,7 @@ def _control(path, pin, binding, intent, projects):
         'foo_isolation_artifact_control_enrollment')
     socket = _path(row['socket'])
     require(socket.parent.parent == Path('/run') and socket.suffix == '.sock'
+            and len(bytes(socket)) < 108
             and all(socket.parent != endpoint.parent for endpoint in binding.endpoints)
             and not _path(row['user_stop_path']).is_relative_to(_path(row['journal_directory'])),
             'foo_isolation_control_paths')
@@ -88,6 +92,30 @@ def control_member(layout, pin):
     return path
 
 
+def verify_staged_control(*, layout, manifest_path, manifest_sha256, pin, binding, intent, projects):
+    """Refuse a shared Probe socket directory before any stop or placement."""
+    from .stokowski_foo_isolation_artifacts import _json, _read
+    from .stokowski_foo_isolation_site import ROLES
+
+    path = control_member(layout, pin)
+    manifest = _json(_read(manifest_path, manifest_sha256))
+
+    def staged(target):
+        entry = manifest['members'][str(target)]['forward']
+        artifact = entry['artifact']
+        require(artifact['sha256'] == layout['members'][str(target)]['sha256'],
+                'foo_isolation_control_preimage')
+        return _json(_read(_path(artifact['path']), artifact['sha256'], entry['custody']))
+
+    control = _validate_control(staged(path), pin, binding, intent, projects)
+    directory = _path(control['socket']).parent
+    checkpoint = staged(path.parent.parent/'checkpoint.json')
+    require(_path(checkpoint['socket']).parent != directory
+            and all(_path(staged(layout['roles'][role]['startup'])['observer_socket']).parent != directory
+                    for role in ROLES), 'foo_isolation_control_shared_directory')
+    _stop(control)
+
+
 def publish_resume_inputs(*, folder, binding, intent, manifest, original, projects, verify):
     from .stokowski_foo_isolation_listener import _publish
     row = _control(folder/'readers/successor-control.json', original['successor_control_sha256'],
@@ -128,7 +156,7 @@ def bind_role_resume(*, launch, role, folder, read_custody, read_resume):
 
 def bind_foo_successor_control(*, enrollment_path, enrollment_sha256, binding, intent, manifest_sha256,
         operation_directory, folder, projects, read_paused_projects, read_authority,
-        read_original_reservations, roots, workspace_root, read_authenticated_roots, read_authenticated_successors,
+        read_original_reservations, read_inventory_roots, read_authenticated_roots, read_authenticated_successors,
         verify_installer_exclusion):
     """Keep steady-state send checks independent of the Native event loop.
 
@@ -138,7 +166,7 @@ def bind_foo_successor_control(*, enrollment_path, enrollment_sha256, binding, i
     """
     row = _control(enrollment_path,enrollment_sha256,binding,intent,projects)
     require(all(callable(port) for port in (read_paused_projects,read_original_reservations,
-            verify_installer_exclusion)), 'foo_isolation_control_ports')
+            read_inventory_roots,verify_installer_exclusion)), 'foo_isolation_control_ports')
     _stop(row)
     def original_inventory():
         held = read_original_reservations()
@@ -146,7 +174,14 @@ def bind_foo_successor_control(*, enrollment_path, enrollment_sha256, binding, i
                 'foo_isolation_control_custody')
         return tuple((r.fence_sha256,r.journals_sha256,r.replay_fence_sha256) for r in held)
 
-    shared = dict(project='UIF', verify_installer_exclusion=verify_installer_exclusion)
+    roots, workspace_root = read_inventory_roots()
+    roots = dict(roots)
+
+    def excluded():
+        return (verify_installer_exclusion() is True and read_inventory_roots() == (roots,workspace_root)
+                and verify_installer_exclusion() is True)
+
+    shared = dict(project='UIF', verify_installer_exclusion=excluded)
     journals = bind_foo_successor_journal_inventory(**shared, roots=roots, workspace_root=workspace_root,
         read_original_inventory=original_inventory, read_authenticated_roots=read_authenticated_roots)
     read_successor_reservations = bind_foo_successor_reservation_reader(**shared,

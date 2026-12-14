@@ -11,6 +11,33 @@ from uif.stokowski_foo_install_site import bind_foo_install_site
 from uif.stokowski_foo_normal_owner_configuration import read_foo_normal_owner_configuration
 
 
+def _bind_inventory_roots(reservation_path, reservation_sha256, intent, verify):
+    """Share the protected predecessor enrollment with the successor journal reader."""
+    from uif.effect_authority import pinned_sha
+    from uif.handoff_store import digest, require
+    from uif.stokowski_cloudflare.remote_authority import protected_record
+
+    def read():
+        require(verify() is True, 'foo_install_bootstrap_exclusion')
+        selected = protected_record(reservation_path)
+        require(digest(selected) == pinned_sha(reservation_sha256)
+                and selected['schema'] == 'uif.foo-bootstrap-reservations/1',
+                'foo_install_bootstrap_reservations')
+        ref = selected['inventory']
+        path = Path(ref['path'])
+        require(path.parent == Path(reservation_path).parent and path.is_absolute()
+                and path != Path(reservation_path) and '..' not in path.parts,
+                'foo_install_bootstrap_inventory')
+        record = protected_record(path)
+        require(digest(record) == pinned_sha(ref['sha256'])
+                and record['schema'] == 'uif.foo-bootstrap-inventory/1'
+                and record['installation_sha256'] == selected['installation_sha256'] == intent.installation_sha256
+                and record['operation_sha256'] == selected['operation_sha256'] == intent.operation_sha256
+                and verify() is True, 'foo_install_bootstrap_inventory')
+        return {name: Path(value) for name,value in record['roots'].items()}, Path(record['workspace_root'])
+    return read
+
+
 def bind_bootstrap_owner(*, reservation_path, reservation_sha256, stop_enrollment_path=None,
                          stop_enrollment_sha256=None, switch_enrollment_path=None,
                          switch_enrollment_sha256=None, lifetime=None, **bindings):
@@ -41,6 +68,13 @@ def bind_bootstrap_owner(*, reservation_path, reservation_sha256, stop_enrollmen
         enrollment_sha256=reservation_sha256, installation_sha256=intent.installation_sha256,
         operation_sha256=intent.operation_sha256,
         verify_installer_exclusion=bindings['verify_installer_exclusion'])
+    if 'successor_enrollment' in bindings:
+        supplied = bindings['successor_enrollment']
+        require(type(supplied) is dict and not {'roots','workspace_root','read_inventory_roots'} & supplied.keys(),
+                'foo_install_bootstrap_override')
+        inventory = _bind_inventory_roots(reservation_path, reservation_sha256, intent,
+                                         bindings['verify_installer_exclusion'])
+        bindings['successor_enrollment'] = dict(supplied, read_inventory_roots=inventory)
     if stop_enrollment_path is not None:
         bindings['bootstrap'] = dict(enrollment_path=switch_enrollment_path,
             enrollment_sha256=switch_enrollment_sha256, stop_enrollment_path=stop_enrollment_path,
