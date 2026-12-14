@@ -78,6 +78,55 @@ class ContinuityTests(TestCase):
         with self.assertRaises(Hold):
             replace(self.value,active_workers=1)
 
+    def recovery(self):
+        prior = dict(self.live)
+        self.stop()
+        self.records['intent'] = dict(self.original)
+        self.seal = self.enterContext(patch.object(WriterBarrier,'sealed',return_value=True))
+        self.admitted = self.enterContext(patch.object(WriterBarrier,'successor_entered',return_value=False))
+        entry = self.records['held-apply']
+        return dict(intent=self.intent,manifest=self.manifest,original=self.original,
+            operation_directory=Path('/secured/op'),barrier=self.barrier,native_unit='native.service',
+            initial=prior,initial_sockets=self.sockets,authorities=self.authorities,
+            observe_authorities=lambda:self.authorities,verify_exclusion=lambda:self.owned,
+            read_pre_stop=lambda d:self.fail('unexpected sample '+d),read_unit=self.read_unit,
+            recovery_entry_sha256=digest(entry))
+
+    def test_recovery_before_and_after_stop_terminal(self):
+        args = self.recovery()
+        terminal = self.records.pop('native-stopped-forward')
+        for _ in range(2):
+            sample,cover = M.bind_bootstrap_continuity(**args)
+            with self.assertRaisesRegex(Hold,'recovery_forward'):
+                sample('forward')
+            self.assertTrue(cover(self.intent,self.manifest,self.records['held-apply']))
+            self.records['native-stopped-forward'] = terminal
+        self.owned = False
+        with self.assertRaises(Hold):
+            cover(self.intent,self.manifest,self.records['held-apply'])
+
+    def test_recovery_requires_stop_and_unchanged_scope(self):
+        args = self.recovery()
+        with self.assertRaisesRegex(Hold,'recovery_entry'):
+            M.bind_bootstrap_continuity(**dict(args,recovery_entry_sha256='0'*64))
+        for name in ('intent','held-apply','native-stop-forward'):
+            with self.subTest(name=name),patch.dict(self.records),self.assertRaises(Hold):
+                self.records.pop(name)
+                M.bind_bootstrap_continuity(**args)
+        for name in ('held-rollback','held-switch-forward','held-resume'):
+            with self.subTest(name=name),patch.dict(self.records,{name:{}}),self.assertRaises(Hold):
+                M.bind_bootstrap_continuity(**args)
+        for mock, value in ((self.seal,False),(self.admitted,True)):
+            mock.return_value = value
+            with self.assertRaisesRegex(Hold,'recovery_scope'):
+                M.bind_bootstrap_continuity(**args)
+            mock.return_value = not value
+        with patch.dict(self.live,{'native':args['initial']['native']}),self.assertRaises(Hold):
+            M.bind_bootstrap_continuity(**args)
+        self.live['publisher'] = replace(self.live['publisher'],invocation='f'*32)
+        with self.assertRaises(Hold):
+            M.bind_bootstrap_continuity(**args)
+
     def test_changed_authority_or_lock(self):
         self.sample('forward')
         self.owned = False
