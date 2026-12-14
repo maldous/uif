@@ -140,6 +140,18 @@ class StockAuthorCensusTests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaisesRegex(Hold,'notification'):
                 await self.bind()()
 
+    async def test_only_passive_workspace_routing_ready_is_allowed(self):
+        def frames_with_update(reason):
+            rows = frames()
+            rows.insert(1,wire(dict(method='account/updated',emittedAtMs=123,
+                               params=dict(reason=reason,authMode='chatgpt'))).decode())
+            return rows
+        self.next_frames = [frames_with_update('workspaceRoutingReady'),frames()]
+        self.assertEqual((await self.bind()()).samples,2)
+        self.next_frames = [frames_with_update('unknown')]
+        with self.assertRaisesRegex(Hold,'routing'):
+            await self.bind()()
+
     async def test_duplicate_json_key_and_missing_reply_refuse(self):
         self.next_frames = [['{"id":1,"id":1,"result":{}}']]
         with self.assertRaisesRegex(Hold,'duplicate_json_key'): await self.bind()()

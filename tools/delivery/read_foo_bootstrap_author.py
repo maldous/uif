@@ -92,10 +92,16 @@ class _ReadRPC:
             require('error' not in response, 'foo_bootstrap_author_rpc_error')
             if 'id' not in response:
                 require(set(response) <= {'method', 'params', 'emittedAtMs'}
-                        and response.get('method') in ('configWarning','remoteControl/status/changed')
+                        and response.get('method') in ('configWarning','remoteControl/status/changed','account/updated')
                         and type(response.get('params')) is dict
                         and ('emittedAtMs' not in response or (type(response['emittedAtMs']) is int
                              and response['emittedAtMs'] > 0)), 'foo_bootstrap_author_rpc_notification')
+                if response['method'] == 'account/updated':
+                    # The server pushes readiness after initialization. This
+                    # observation neither selects an account nor qualifies quota.
+                    require(response['params'].get('reason') == 'workspaceRoutingReady'
+                            and response['params'].get('authMode') == 'chatgpt',
+                            'foo_bootstrap_author_routing')
                 continue
             require(set(response) == {'id', 'result'} and type(response['id']) is int
                     and response['id'] == sequence and response['id'] not in self.seen
