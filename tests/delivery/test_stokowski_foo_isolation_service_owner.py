@@ -6,6 +6,7 @@ from unittest.mock import patch
 
 from uif.handoff_store import Hold, digest, wire
 from uif.stokowski_foo_held_cutover import HeldOverlayIntent
+from uif import stokowski_foo_isolation_service_owner as service_owner
 from uif.stokowski_foo_isolation_service_owner import (
     ServiceController, ServiceState, _read_unit, bind_foo_isolation_service_owner,
 )
@@ -99,6 +100,18 @@ class IsolationServiceOwnerTests(TestCase):
         with self.assertRaises(Hold): self.owner.stop()
         self.assertEqual(self.calls, calls)
 
+    def test_changed_saved_stop_is_rejected_before_manager_effect(self):
+        publish = service_owner._publish_private_original
+        def changed(fd, name, payload, **kwargs):
+            publish(fd, name, payload, **kwargs)
+            saved = __import__('json').loads((self.root/name).read_bytes())
+            saved['operation_sha256'] = '0'*64
+            (self.root/name).write_bytes(wire(saved))
+        with patch.object(service_owner, '_publish_private_original', side_effect=changed):
+            with self.assertRaisesRegex(Hold, 'original'):
+                self.owner.stop()
+        self.assertEqual(self.calls, [])
+
     def test_lost_final_start_reply_reconciles_terminal_without_resend(self):
         self.owner.stop()
         final = self.profile['roles'][self.profile['start_order'][-1]]['unit']
@@ -114,6 +127,22 @@ class IsolationServiceOwnerTests(TestCase):
         self.assertTrue(self.owner.reconcile_start()['started'])
         self.assertEqual(self.calls, calls)
         self.assertTrue((self.root/'service-group-started-forward.json').exists())
+
+    def test_reconcile_authenticates_saved_start_before_terminal_publish(self):
+        self.owner.stop()
+        final = self.profile['roles'][self.profile['start_order'][-1]]['unit']
+        self.start_fail_after = final
+        with self.assertRaises(TimeoutError):
+            self.owner.start()
+        action = self.root/'service-group-start-forward.json'
+        saved = __import__('json').loads(action.read_bytes())
+        saved['operation_sha256'] = '0'*64
+        action.write_bytes(wire(saved))
+        calls = list(self.calls)
+        with self.assertRaisesRegex(Hold, 'original'):
+            self.owner.reconcile_start()
+        self.assertEqual(self.calls, calls)
+        self.assertFalse((self.root/'service-group-started-forward.json').exists())
 
     def test_failed_feed_is_partial_and_reconciliation_never_restarts_it(self):
         self.owner.stop()
@@ -146,6 +175,17 @@ class IsolationServiceOwnerTests(TestCase):
         self.state[socket] = current
         self.assertTrue(rollback.stop()['stopped'])
 
+    def test_rollback_does_not_treat_unrelated_parked_unit_as_native_descendant(self):
+        self.owner.stop(); self.owner.start()
+        rollback = self.bind('rollback')
+        unit = self.profile['roles']['control']['unit']
+        current = self.state[unit]
+        self.state[unit] = ServiceState(unit,current.invocation,'inactive','dead',0,'',(),'',())
+        calls = list(self.calls)
+        with self.assertRaisesRegex(Hold, 'forward_identity'):
+            rollback.stop()
+        self.assertEqual(self.calls, calls)
+
     def test_changed_saved_operation_or_terminal_is_never_accepted(self):
         self.owner.stop(); self.owner.start()
         terminal = self.root/'service-group-started-forward.json'
@@ -159,8 +199,26 @@ class IsolationServiceOwnerTests(TestCase):
 
     def test_socket_manager_read_does_not_invent_main_pid(self):
         raw = ('Id=feed.socket\nInvocationID=' + 'a'*32 + '\nActiveState=active\n'
-               'SubState=running\nControlGroup=\nJob=\nPartOf=\n')
+               'SubState=running\nControlGroup=/system.slice/feed.socket\nJob=\n'
+               'PartOf=stokowski-foo.service\n')
+        with patch('uif.stokowski_foo_isolation_service_owner.subprocess.check_output',
+                   return_value=raw), patch(
+                   'uif.stokowski_foo_isolation_service_owner._processes', return_value=()):
+            row = _read_unit('feed.socket')
+        self.assertEqual((row.pid,row.processes,row.group,row.part_of),
+                         (0,(),'/system.slice/feed.socket',(self.native_unit,)))
+
+    def test_failed_service_manager_read_preserves_invocation_and_part_of(self):
+        raw = ('Id=feed.service\nInvocationID=' + 'a'*32 + '\nActiveState=failed\n'
+               'SubState=failed\nControlGroup=\nJob=\nPartOf=stokowski-foo.service\nMainPID=0\n')
         with patch('uif.stokowski_foo_isolation_service_owner.subprocess.check_output',
                    return_value=raw):
-            row = _read_unit('feed.socket')
-        self.assertEqual((row.pid,row.processes,row.group),(0,(),''))
+            row = _read_unit('feed.service')
+        self.assertEqual((row.active,row.sub,row.pid,row.group,row.invocation,row.part_of),
+                         ('failed','failed',0,'','a'*32,(self.native_unit,)))
+
+    def test_enrollment_cannot_include_native_in_controlled_group(self):
+        self.profile['roles']['control']['unit'] = self.native_unit
+        self.enrollment.write_bytes(wire(self.profile))
+        with self.assertRaisesRegex(Hold, 'units'):
+            self.bind()

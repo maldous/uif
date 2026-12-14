@@ -1,8 +1,8 @@
 """Protected manager owner for the non-Native Foo isolation service group.
 
 Native, Authority and standby are intentionally absent from this owner.  The
-ordinary installer listener is also excluded so the privileged coordinator can
-survive replacement of the delivery-role services.
+ordinary installer is replaced with its group. The separately enrolled bootstrap
+observer remains alive across the switch.
 """
 from dataclasses import asdict, dataclass
 import os
@@ -125,7 +125,7 @@ def bind_foo_isolation_service_owner(*, enrollment_path, enrollment_sha256, inte
             and re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.@-]*[.]service', profile['native_unit'])
             and type(profile['roles']) is dict and set(profile['roles']) == set(_ROLES)
             and direction in ('forward','rollback') and profile['start_order'][0:2] == ['accounting','feed']
-            and set(profile['start_order']) == set(_ROLES) and profile['start_order'].index('probe') > 1,
+            and len(profile['start_order']) == len(_ROLES) and set(profile['start_order']) == set(_ROLES) and profile['start_order'].index('probe') > 1,
             'foo_isolation_service_enrollment')
     controlled = []
     for role, row in profile['roles'].items():
@@ -137,7 +137,9 @@ def bind_foo_isolation_service_owner(*, enrollment_path, enrollment_sha256, inte
                 and all(type(unit) is str and unit.endswith('.socket') for unit in row['socket_units']),
                 'foo_isolation_service_roles')
         controlled.extend((row['unit'], *row['socket_units']))
-    require(len(controlled) == len(set(controlled)), 'foo_isolation_service_units')
+    require(len(controlled) == len(set(controlled))
+            and profile['native_unit'] not in controlled,
+            'foo_isolation_service_units')
 
     def approved():
         switch, prior = read_switch_intent(), read_prior_stop()
@@ -333,6 +335,8 @@ def bind_foo_isolation_service_owner(*, enrollment_path, enrollment_sha256, inte
             _publish_private_original(fd, leaf, wire(record), prefix='.service-stop-',
                                       before_publish=ready_to_stop)
             ready_to_stop()
+            require(action(fd, leaf) == record, 'foo_isolation_service_original')
+            validate_stop(record)
             for role in reversed(profile['start_order']):
                 for unit in profile['roles'][role]['socket_units']:
                     manager.stop(unit)

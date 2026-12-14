@@ -28,6 +28,8 @@ OWNER_MEMBERS = (
     'src/uif/stokowski_foo_isolation_listener.py',
     'src/uif/stokowski_foo_isolation_resume_owner.py',
     'src/uif/stokowski_foo_successor_reservations.py',
+    'src/uif/stokowski_foo_successor_journal_inventory.py',
+    'src/uif/stokowski_foo_resume_observation.py',
     'src/uif/stokowski_foo_isolation_switch.py',
     'src/uif/stokowski_foo_isolation_site.py',
     'src/uif/stokowski_foo_bootstrap_inventory.py',

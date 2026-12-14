@@ -235,6 +235,25 @@ def _retained_projection(manager, operation, native, *, isolated_direction=None)
 def bind_native_held_sample(*, manager, destination, installation_sha256, operation_sha256,
                             selection_sha256, verify_exclusion, isolated_direction=None,
                             clock=time):
+    return _bind_native_sample(manager=manager,destination=destination,
+        installation_sha256=installation_sha256,operation_sha256=operation_sha256,
+        selection_sha256=selection_sha256,verify_exclusion=verify_exclusion,
+        isolated_direction=isolated_direction,clock=clock,resume_projects=None)
+
+
+def bind_native_resume_sample(*, manager, destination, installation_sha256, operation_sha256,
+                              selection_sha256, verify_exclusion, projects, clock=time):
+    """Dedicated forward resume sample; report actual pauses without relabelling."""
+    require(type(projects) is tuple and len(projects) == 6 and 'UIF' in projects
+            and projects == tuple(sorted(set(projects))), 'foo_resume_native_roster')
+    return _bind_native_sample(manager=manager,destination=destination,
+        installation_sha256=installation_sha256,operation_sha256=operation_sha256,
+        selection_sha256=selection_sha256,verify_exclusion=verify_exclusion,
+        isolated_direction='forward',clock=clock,resume_projects=projects)
+
+
+def _bind_native_sample(*, manager, destination, installation_sha256, operation_sha256,
+                        selection_sha256, verify_exclusion, isolated_direction, clock,resume_projects):
     """Sample on the enrolled Native loop inside Probe's independent bracket.
 
     Count registered tasks (including managed admission and settlement work)
@@ -282,8 +301,14 @@ def bind_native_held_sample(*, manager, destination, installation_sha256, operat
             require(type(count) is int and count >= sum(not t.done() for t in owner._tasks.values()),
                     'foo_held_native_workers')
             counts.append(count)
-        require(all(pool.is_paused(name) for name in registered), 'foo_held_native_unpaused')
-        paused = tuple(sorted(registered))
+        if resume_projects is None:
+            require(all(pool.is_paused(name) for name in registered), 'foo_held_native_unpaused')
+            paused = tuple(sorted(registered))
+        else:
+            require(tuple(sorted(registered)) == resume_projects,'foo_resume_native_roster')
+            paused = tuple(sorted(name for name in registered if pool.is_paused(name)))
+            require(paused in (resume_projects,tuple(name for name in resume_projects if name!='UIF')),
+                    'foo_resume_native_unpaused')
         projection = _retained_projection(manager, operation, native,
                                          isolated_direction=isolated_direction)
         with stream.lock:

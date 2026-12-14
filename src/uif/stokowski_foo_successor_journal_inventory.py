@@ -1,0 +1,214 @@
+"""Post-admission journal inventory with an immutable bootstrap preimage.
+
+This is deliberately separate from the static bootstrap journal witness.  The
+latter remains the pre-transfer proof; this reader retains that proof and
+allows only owner-authenticated, operation/fence-scoped additions afterwards.
+"""
+
+from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import Path
+import re
+import hashlib
+import stat
+
+from .effect_authority import pinned_sha
+from .handoff_store import Hold, digest, require
+from .quota_handoff import token
+from . import stokowski_foo_bootstrap_inventory as bootstrap
+
+
+_ROOTS = frozenset(('control-decisions', 'control-writer', 'control-completions',
+                    'native', 'native-source', 'publisher', 'admissions',
+                    'plans', 'heads', 'stage'))
+_WORKSPACE = 'workspace-markers'
+
+
+@dataclass(frozen=True)
+class AuthenticatedSuccessorJournalRoot:
+    """An enrolled owner observation of one new operation's journal subtree."""
+
+    project: str
+    operation_id: str
+    fence_sha256: str
+    location: str
+    relative_root: str
+
+    def __post_init__(self):
+        token(self.project)
+        token(self.operation_id)
+        pinned_sha(self.fence_sha256)
+        require(self.location in _ROOTS | {_WORKSPACE}
+                and type(self.relative_root) is str and self.relative_root
+                and not self.relative_root.startswith('/'),
+                'foo_successor_journal_root')
+        parts = Path(self.relative_root).parts
+        require(parts and all(part not in ('', '.', '..') for part in parts),
+                'foo_successor_journal_root')
+        if self.location == _WORKSPACE:
+            require(len(parts) >= 3 and re.fullmatch(r'UIF-[0-9]+', parts[0])
+                    and parts[1:3] == ('.git', 'uif-original-effects'),
+                    'foo_successor_journal_marker_root')
+
+
+def _entry(info, relative, fd):
+    common = (str(relative), info.st_dev, info.st_ino, info.st_uid, info.st_gid, info.st_mode)
+    if stat.S_ISDIR(info.st_mode):
+        return ('dir', *common)
+    require(stat.S_ISREG(info.st_mode) and info.st_nlink == 1
+            and info.st_size <= 512 * 1024**2, 'foo_successor_journal_member')
+    with bootstrap.os.fdopen(bootstrap.os.dup(fd), 'rb') as stream:
+        content = hashlib.file_digest(stream, 'sha256').hexdigest()
+    return ('file', *common, info.st_nlink, info.st_size, info.st_ctime_ns,
+            info.st_mtime_ns, content)
+
+
+def _tree(path):
+    require(path.is_absolute() and path != Path('/') and path.is_dir(),
+            'foo_successor_journal_path')
+    entries = []
+    def visit(fd, info, relative):
+        entries.append(_entry(info, relative, fd))
+        if stat.S_ISDIR(info.st_mode):
+            for name in sorted(bootstrap.os.listdir(fd)):
+                child = bootstrap.os.stat(name, dir_fd=fd, follow_symlinks=False)
+                directory = stat.S_ISDIR(child.st_mode)
+                with bootstrap._member(fd, name, directory) as (child_fd, child_info):
+                    visit(child_fd, child_info, relative / name)
+    with bootstrap._root(path) as (fd, info):
+        visit(fd, info, Path('.'))
+    return tuple(entries)
+
+
+def snapshot_bootstrap_inventory(*, roots, workspace_root):
+    """Capture all original journal files and every bootstrap marker form.
+
+    Root trees retain unknown files.  The workspace side mirrors bootstrap
+    inventory's UIF workspace / ``.git/uif-original-effects`` marker layout,
+    including marker files whose fence is unmatched or undecodable.
+    """
+    require(type(roots) is dict and set(roots) == _ROOTS
+            and isinstance(workspace_root, Path) and workspace_root.is_absolute(),
+            'foo_successor_journal_scope')
+    try:
+        captured = {name: _tree(path) for name, path in roots.items()}
+        markers = {}
+        with bootstrap._root(workspace_root) as (root_fd, _):
+            for name in sorted(bootstrap.os.listdir(root_fd)):
+                require(re.fullmatch(r'UIF-[0-9]+', name), 'foo_successor_journal_workspace')
+                with bootstrap._member(root_fd, name, True) as (workspace_fd, _):
+                    if '.git' not in bootstrap.os.listdir(workspace_fd):
+                        markers[name] = 'no-git-directory'
+                        continue
+                    with bootstrap._member(workspace_fd, '.git', True) as (git_fd, _):
+                        if 'uif-original-effects' not in bootstrap.os.listdir(git_fd):
+                            markers[name] = 'no-marker-directory'
+                            continue
+                        with bootstrap._member(git_fd, 'uif-original-effects', True) as (marker_fd, marker):
+                            # The descriptor is intentionally re-opened through
+                            # _member; no pathname or .git symlink is trusted.
+                            entries = []
+                            def visit(fd, info, relative):
+                                entries.append(_entry(info, relative, fd))
+                                if stat.S_ISDIR(info.st_mode):
+                                    for leaf in sorted(bootstrap.os.listdir(fd)):
+                                        child = bootstrap.os.stat(leaf, dir_fd=fd, follow_symlinks=False)
+                                        with bootstrap._member(fd, leaf, stat.S_ISDIR(child.st_mode)) as (child_fd, child_info):
+                                            visit(child_fd, child_info, relative / leaf)
+                            visit(marker_fd, marker, Path('.'))
+                            markers[name] = tuple(entries)
+        return dict(roots=captured, markers=markers)
+    except OSError as exc:
+        raise Hold('foo_successor_journal_unavailable') from exc
+
+
+def bind_foo_successor_journal_inventory(*, project, roots, workspace_root,
+                                          read_original_inventory,
+                                          read_authenticated_roots,
+                                          verify_installer_exclusion):
+    """Return full original-plus-successor journal rows under exclusion."""
+    token(project)
+    require(all(callable(port) for port in (read_original_inventory,
+                                             read_authenticated_roots,
+                                             verify_installer_exclusion)),
+            'foo_successor_journal_binding')
+    require(project == 'UIF' and verify_installer_exclusion() is True, 'foo_successor_journal_exclusion')
+    roots = dict(roots)
+    original_files = snapshot_bootstrap_inventory(roots=roots, workspace_root=workspace_root)
+    original_rows = read_original_inventory()
+    require(type(original_rows) is tuple and original_rows
+            and all(type(row) is tuple and len(row) == 3 for row in original_rows),
+            'foo_successor_journal_original')
+    original_fences = {pinned_sha(row[0]) for row in original_rows}
+    require(len(original_fences) == len(original_rows)
+            and snapshot_bootstrap_inventory(roots=roots, workspace_root=workspace_root) == original_files
+            and verify_installer_exclusion() is True, 'foo_successor_journal_original')
+
+    def read():
+        require(verify_installer_exclusion() is True, 'foo_successor_journal_exclusion')
+        current = snapshot_bootstrap_inventory(roots=roots, workspace_root=workspace_root)
+        additions = read_authenticated_roots()
+        require(type(additions) is tuple
+                and all(type(row) is AuthenticatedSuccessorJournalRoot for row in additions)
+                and all(row.project == project for row in additions),
+                'foo_successor_journal_authenticated')
+        keys = {(row.fence_sha256, row.operation_id, row.location, row.relative_root) for row in additions}
+        operations = {row.fence_sha256: row.operation_id for row in additions}
+        require(len(keys) == len(additions)
+                and all(operations[row.fence_sha256] == row.operation_id for row in additions)
+                and not {row.fence_sha256 for row in additions}.intersection(original_fences),
+                'foo_successor_journal_authenticated')
+        allowed = {name: [] for name in _ROOTS}
+        allowed[_WORKSPACE] = []
+        for row in additions:
+            location = Path(row.relative_root)
+            require(not any(location.is_relative_to(other) or other.is_relative_to(location)
+                            for other in allowed[row.location]), 'foo_successor_journal_overlap')
+            allowed[row.location].append(location)
+        for name in _ROOTS:
+            before, after = original_files['roots'][name], current['roots'][name]
+            before, after = set(before), set(after)
+            require(before <= after, 'foo_successor_journal_original_changed')
+            prefix = tuple(allowed[name])
+            require(all(any(Path(item[1]).is_relative_to(root) for root in prefix)
+                        for item in after if item not in before),
+                    'foo_successor_journal_unclassified')
+        for name, before in original_files['markers'].items():
+            require(name in current['markers'] and (type(before) is str and current['markers'][name] == before
+                    or type(before) is tuple and type(current['markers'][name]) is tuple
+                        and all(item in current['markers'][name] for item in before)),
+                    'foo_successor_journal_original_changed')
+        for name, after in current['markers'].items():
+            before = original_files['markers'].get(name)
+            if type(after) is str:
+                require(after == before, 'foo_successor_journal_unclassified')
+                continue
+            if before is None:
+                require(any(root.parts[0] == name for root in allowed[_WORKSPACE]),
+                        'foo_successor_journal_unclassified')
+                before = ()
+            marker_roots = tuple(Path(*root.parts[3:]) for root in allowed[_WORKSPACE]
+                                 if root.parts[0] == name)
+            require(all(any(Path(item[1]).is_relative_to(root) for root in marker_roots)
+                        for item in after if item not in before),
+                    'foo_successor_journal_unclassified')
+        rows = list(original_rows)
+        for fence in sorted({row.fence_sha256 for row in additions}):
+            group = tuple(row for row in additions if row.fence_sha256 == fence)
+            root_rows = []
+            for root in group:
+                source = workspace_root if root.location == _WORKSPACE else roots[root.location]
+                target = source / root.relative_root
+                root_rows.append((root.location, root.relative_root, _tree(target)))
+            operation = group[0].operation_id
+            journal = digest(dict(schema='uif.foo-successor-journal/1', project=project,
+                operation_id=operation, fence_sha256=fence, roots=sorted(root_rows)))
+            replay = digest(dict(schema='uif.foo-successor-replay/1', fence_sha256=fence,
+                operation_id=operation, journal_sha256=journal))
+            rows.append((fence, journal, replay))
+        require(len({row[0] for row in rows}) == len(rows)
+                and read_authenticated_roots() == additions
+                and snapshot_bootstrap_inventory(roots=roots, workspace_root=workspace_root) == current
+                and verify_installer_exclusion() is True, 'foo_successor_journal_changed')
+        return tuple(sorted(rows))
+    return read
