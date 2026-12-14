@@ -56,13 +56,15 @@ class ColdRecovery:
         self.parked={}
         self.correction=None
         self.accounting_correction=None
+        self.feed_correction=None
         self.exit_reader=read_exit
         require(probe_correction is None or (registered_pin is not None and type(probe_correction) is dict
                 and set(probe_correction)=={'folder','approval_pin','terminal_pin','manifest_path','manifest_sha256'}),
                 'foo_cold_correction_scope')
         require(accounting_repair is None or (probe_correction is not None
                 and type(accounting_repair) is dict
-                and set(accounting_repair)=={'folder','approval_pin','terminal_pin'}),
+                and set(accounting_repair) in ({'folder','approval_pin','terminal_pin'},
+                    {'folder','approval_pin','terminal_pin','feed_schedule'})),
                 'foo_cold_accounting_scope')
         if registered_pin is not None:
             from tools.delivery.read_foo_cold_registration import bind_registered
@@ -98,6 +100,10 @@ class ColdRecovery:
         if self.parked:
             require(self.correction is not None and self.phase=='native' and self.passed,
                     'foo_cold_patch_scope')
+            if self.feed_correction is not None:
+                require(self.accounting_correction is not None and self.feed_correction.verify()
+                        and 'stop' in self.feed_correction.receipts and 'accounting' not in self.parked,
+                        'foo_cold_feed_scope')
             if 'accounting' in self.parked:
                 require(self.accounting_correction is not None and self.accounting_correction.verify()
                         and 'stop' in self.accounting_correction.receipts,'foo_cold_patch_scope')
@@ -144,9 +150,18 @@ class ColdRecovery:
                 'foo_cold_repair')
         def verify():
             linked=self.accounting_correction
-            return (repair.verify() and (self.correction is None or self.correction.verify())
-                    and (linked is None or (self.correction is not None and linked.verify()
-                         and ('terminal' not in linked.receipts or self._linked_owners()))))
+            schedule=self.feed_correction
+            if not repair.verify() or (self.correction is not None and not self.correction.verify()):
+                return False
+            if linked is None:
+                return schedule is None
+            if self.correction is None or not linked.verify():
+                return False
+            if schedule is not None:
+                require('terminal' in linked.receipts and schedule.verify(), 'foo_cold_feed_scope')
+                if self.parked:
+                    return self.coverage()
+            return 'terminal' not in linked.receipts or self._linked_owners()
         def project(members):
             result=repair.project(members)
             if self.correction is not None:
@@ -154,11 +169,14 @@ class ColdRecovery:
             if self.accounting_correction is not None:
                 require(self.correction is not None,'foo_cold_patch_scope')
                 result=self.accounting_correction.project(result)
+            if self.feed_correction is not None:
+                require(self.accounting_correction is not None,'foo_cold_feed_scope')
+                result=self.feed_correction.project(result)
             return result
         self.verify=verify
         self.project=project
         self.group_start_sha256=repair.group_start_sha256
-        latest=self.accounting_correction or self.correction
+        latest=self.feed_correction or self.accounting_correction or self.correction
         self.terminal_sha256=repair.terminal_sha256 if latest is None else latest.receipts['terminal']
         return self
 
@@ -299,7 +317,7 @@ class ColdRecovery:
         return selected.invocation
 
     def qualify(self,state):
-        latest=self.accounting_correction or self.correction
+        latest=self.feed_correction or self.accounting_correction or self.correction
         require((latest is None or latest.receipts.get('terminal')==self.terminal_sha256)
                 and not self.qualified and state.invocation==self.descendant(self.old['receipt'])
                 and state.accounting_epoch and state.accounting_baseline and not state.active_workers

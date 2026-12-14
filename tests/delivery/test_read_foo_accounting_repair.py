@@ -38,7 +38,8 @@ class Cold:
     coverage_calls: list = field(default_factory=list)
     def coverage(self):
         self.coverage_calls.append(dict(self.live))
-        return self.live['accounting'][0] == 51 and self.live['feed'][0] == 52 and self.live['probe'][0] == 53
+        expected = (62, 63) if getattr(self, 'feed_correction', None) else (52, 53)
+        return self.live['accounting'][0] == 51 and (self.live['feed'][0], self.live['probe'][0]) == expected
 
 
 class AccountingRepairReader(TestCase):

@@ -161,7 +161,8 @@ def bind_probe_correction(cold, *, folder, approval_pin, terminal_pin, manifest_
         require(correction.verify() is True, 'foo_probe_correction_coverage')
         if accounting_repair is not None:
             require(type(accounting_repair) is dict
-                    and set(accounting_repair) == {'folder', 'approval_pin', 'terminal_pin'},
+                    and set(accounting_repair) in ({'folder', 'approval_pin', 'terminal_pin'},
+                        {'folder', 'approval_pin', 'terminal_pin', 'feed_schedule'}),
                     'foo_cold_accounting_scope')
             from tools.delivery.read_foo_accounting_repair import bind_accounting_repair
             require(bind_accounting_repair(cold, manifest_path=manifest_path,
@@ -175,5 +176,6 @@ def bind_probe_correction(cold, *, folder, approval_pin, terminal_pin, manifest_
         cold.live.update(original)
         cold.correction = None
         cold.accounting_correction = None
+        cold.feed_correction = None
         raise
     return cold

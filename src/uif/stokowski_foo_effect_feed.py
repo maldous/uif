@@ -14,6 +14,7 @@ import os
 import socket
 import struct
 import threading
+from select import select
 from subprocess import SubprocessError
 from time import monotonic, monotonic_ns
 
@@ -215,47 +216,59 @@ class EventReader:
         self.totals = dict.fromkeys(COUNTERS, 0)
         self.invalid = False
 
+    def _consume(self, raw):
+        require(len(raw) == _FRAME.size, "effect_reader_disconnected")
+        code, index, when = _FRAME.unpack(raw)
+        require(index == self.frame + 1 and self.time <= when <= monotonic_ns()
+                and (self.frame == 0) == (code == b"S"), "effect_reader_gap")
+        self.time, self.frame = when, index
+        if code == b"S":
+            self.start = self.through = when
+            self.startup_sha256 = sha256(raw + wire({"subject": self.subject,
+                "selected": asdict(self.selected)})).hexdigest()
+            return None
+        if code == b"T":
+            require(self.identity() == self.selected, "effect_reader_restarted")
+            require(self.startup_sha256 is not None, "effect_reader_startup")
+            self.sequence += 1
+            packet = dict(schema=INGEST, subject=self.subject, selected=asdict(self.selected),
+                coverage=list(COVERAGE), coverage_start_ns=self.start, from_ns=self.through,
+                through_ns=when, sequence=self.sequence, startup_sha256=self.startup_sha256,
+                lost_events=0, **self.totals)
+            self.through = when
+            return packet
+        name = _BEGIN.get(code.upper())
+        require(name is not None, "effect_reader_code")
+        pending = "pending_" + name
+        if code in _BEGIN:
+            self.totals[name] += 1
+            self.totals[pending] += 1
+        else:
+            require(self.totals[pending] > 0, "effect_reader_unmatched_end")
+            self.totals[pending] -= 1
+        return None
+
     def read(self):
         require(not self.invalid, "effect_reader_closed")
         self.invalid = True
         while True:
             raw = self.connection.recv(_FRAME.size + 1)
-            require(len(raw) == _FRAME.size, "effect_reader_disconnected")
-            code, index, when = _FRAME.unpack(raw)
-            require(index == self.frame + 1 and self.time <= when <= monotonic_ns()
-                    and (self.frame == 0) == (code == b"S"), "effect_reader_gap")
-            self.time, self.frame = when, index
-            if code == b"S":
-                self.start = self.through = when
-                self.startup_sha256 = sha256(raw + wire({"subject": self.subject,
-                    "selected": asdict(self.selected)})).hexdigest()
-            elif code == b"T":
-                require(self.identity() == self.selected, "effect_reader_restarted")
-                require(self.startup_sha256 is not None, "effect_reader_startup")
-                self.sequence += 1
-                packet = dict(schema=INGEST, subject=self.subject, selected=asdict(self.selected),
-                    coverage=list(COVERAGE), coverage_start_ns=self.start, from_ns=self.through,
-                    through_ns=when, sequence=self.sequence, startup_sha256=self.startup_sha256,
-                    lost_events=0, **self.totals)
-                self.through = when
+            packet = self._consume(raw)
+            if packet is not None:
                 self.invalid = False
                 return packet
-            else:
-                name = _BEGIN.get(code.upper())
-                require(name is not None, "effect_reader_code")
-                pending = "pending_" + name
-                if code in _BEGIN:
-                    self.totals[name] += 1
-                    self.totals[pending] += 1
-                else:
-                    require(self.totals[pending] > 0, "effect_reader_unmatched_end")
-                    self.totals[pending] -= 1
+
+    def read_ready(self):
+        """Consume exactly one frame from a socket selected as readable."""
+        require(not self.invalid, "effect_reader_closed")
+        self.invalid = True
+        packet = self._consume(self.connection.recv(_FRAME.size + 1))
+        self.invalid = False
+        return packet
 
 
-def forward_one(reader, *, endpoint, owner, stopped):
-    """Forward measured watermarks only. An unacknowledged ingest ends coverage."""
-    selected = owner()
-    packet = reader.read()
+def _forward_packet(reader, packet, *, endpoint, owner, selected, stopped):
+    """Forward one already-read watermark under its pre-read owner identity."""
     if stopped.is_set():
         return
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as conn:
@@ -268,6 +281,42 @@ def forward_one(reader, *, endpoint, owner, stopped):
         reply = _read_deadline(conn, 4, limit=1024)
         require(decode(reply, limit=1024) == {"schema": INGEST, "request_sha256": digest(packet)}
                 and owner() == selected, "effect_reader_ingest_unknown")
+
+
+def forward_one(reader, *, endpoint, owner, stopped):
+    """Forward measured watermarks only. An unacknowledged ingest ends coverage."""
+    selected = owner()
+    packet = reader.read()
+    _forward_packet(reader, packet, endpoint=endpoint, owner=owner, selected=selected, stopped=stopped)
+
+
+def _drain_streams(streams, *, endpoint, owner, stopped, ready=select, clock=monotonic):
+    """Fairly drain one ready frame per enrolled peer with independent deadlines."""
+    readers = tuple(streams.values())
+    deadlines = {reader: clock() + 4 for reader in readers}
+    owners = {}
+    while not stopped.is_set():
+        now = clock()
+        require(all(now < deadline for deadline in deadlines.values()), 'effect_reader_timeout')
+        timeout = min(deadlines.values()) - now
+        readable, _, _ = ready([reader.connection for reader in readers], [], [], timeout)
+        if not readable:
+            continue
+        # Every ready peer gets at most one frame per turn.  A Native backlog
+        # therefore cannot monopolise service while Probe is ready.
+        for reader in readers:
+            if reader.connection not in readable:
+                continue
+            selected = owners.get(reader)
+            if selected is None:
+                selected = owner()
+                owners[reader] = selected
+            packet = reader.read_ready()
+            deadlines[reader] = clock() + 4
+            if packet is not None:
+                del owners[reader]
+                _forward_packet(reader, packet, endpoint=endpoint, owner=owner,
+                                selected=selected, stopped=stopped)
 
 
 def read_stream_profile(reference):
@@ -354,16 +403,11 @@ def serve_feed(reference, listener, stopped):
             require(read_stream_profile(reference) == row and identities["feed"]().pid == os.getpid(),
                     "effect_stream_enrollment_changed")
             return identities["accounting"]()
-        while not stopped.is_set():
-            for reader in streams.values():
-                if stopped.is_set():
-                    return
-                try:
-                    forward_one(reader, endpoint=endpoint, owner=accounting, stopped=stopped)
-                except (Hold, OSError):
-                    if not stopped.is_set():
-                        raise
-                    return
+        try:
+            _drain_streams(streams, endpoint=endpoint, owner=accounting, stopped=stopped)
+        except (Hold, OSError):
+            if not stopped.is_set():
+                raise
     finally:
         for reader in streams.values():
             reader.connection.close()

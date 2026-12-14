@@ -249,6 +249,10 @@ class EffectEvents(unittest.TestCase):
                 peer.send(roles)
             self.assertTrue(peers['native'].poll(5))
             self.assertTrue(peers['native'].recv())
+            # Native is already sending. Give it more than the two-second
+            # Accounting deadline of queued watermarks before Probe connects.
+            # A lockstep reader stays behind and cannot pass the first trace.
+            time.sleep(3.5)
             # Only report on a connected socket.
             with socket.socket(socket.AF_UNIX, socket.SOCK_SEQPACKET) as events:
                 events.connect(str(root/'events'))
