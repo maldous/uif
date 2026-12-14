@@ -36,7 +36,7 @@ class CaptureTests(TestCase):
             fence_sha256='1'*64,owner_sha256='a'*64,workspace_sha256='b'*64,original_sha256='c'*64)
         uid = '00000000-0000-0000-0000-000000000002'
         self.capture = dict(authority=[[r.fence_sha256,r.claim_sha256] for r in rows],
-            journals_sha256='3'*64,marks={'1'*64:'a'*64,'5'*64:'b'*64},failed=self.failed,
+            journals_sha256=digest(['raw']),marks={'1'*64:'a'*64,'5'*64:'b'*64},failed=self.failed,
             settling=[[uid,'UIF-2','investigate',None,'session',sha256(b'original').hexdigest(),
                 digest(dict(path=str(self.workspace),device=info.st_dev,inode=info.st_ino)),'5'*64]])
         self.inputs = dict(intent=intent,projects=projects,reservations=rows,workspace_root=root,
@@ -45,10 +45,11 @@ class CaptureTests(TestCase):
                                                            session_id='session',status='settling')])
         self.exclusion = Mock(return_value=True)
         self.measure = Mock(return_value=rows)
+        self.journal = Mock(return_value=['raw'])
 
     def render(self):
         return M.render_bootstrap_capture(capture=self.capture, read_running=self.running,
-            read_reservations=self.measure,verify_scope=self.exclusion,**self.inputs)
+            read_reservations=self.measure,read_direct_journal=self.journal,verify_scope=self.exclusion,**self.inputs)
 
     def bind(self,**changes):
         raw = self.render()
@@ -108,3 +109,8 @@ class CaptureTests(TestCase):
         self.workspace.mkdir(mode=0o700)
         with self.assertRaisesRegex(Hold,'workspace'):
             cold.read_settlements(*self.scope)
+
+    def test_raw_journal_drift_refuses_even_if_the_owner_read_is_stable(self):
+        self.journal.side_effect = [['raw'],['changed']]
+        with self.assertRaisesRegex(Hold,'direct_journal'):
+            self.render()

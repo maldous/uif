@@ -47,7 +47,7 @@ def _cohort(scope, capture, reservations, direction):
         'authority','failed','journals_sha256','marks','settling'}
         and digest(capture) == scope['capture_sha256']
         and capture['authority'] == [[r.fence_sha256,r.claim_sha256] for r in reservations]
-        and all(r.journals_sha256 == capture['journals_sha256'] for r in reservations)
+        and pinned_sha(capture['journals_sha256'])
         and type(capture['settling']) is list and type(capture['marks']) is dict,
         'foo_bootstrap_capture_inventory')
     by_fence = {r.fence_sha256:r for r in reservations}
@@ -96,7 +96,7 @@ def _files(scope, rows):
                 and _directory(workspace,uid) == info, 'foo_bootstrap_capture_settlement_file')
 
 
-def render_bootstrap_capture(*, capture, read_running, read_reservations, verify_scope, **inputs):
+def render_bootstrap_capture(*, capture, read_running, read_reservations, read_direct_journal, verify_scope, **inputs):
     """Return canonical bytes only, after comparing the complete live cohort twice."""
     scope = _scope(**inputs)
     encoded = wire(dict(scope=scope,capture=capture))
@@ -104,6 +104,10 @@ def render_bootstrap_capture(*, capture, read_running, read_reservations, verify
         require(verify_scope() is True and read_reservations() == inputs['reservations'],
                 'foo_bootstrap_capture_live_scope')
         hold,rows,_ = _cohort(scope,capture,inputs['reservations'],'forward')
+        # Legacy capture names the raw tree inventory. Each HeldReservation
+        # carries a different digest over enrolled owner rows for its fence.
+        require(digest(read_direct_journal()) == capture['journals_sha256'],
+                'foo_bootstrap_capture_direct_journal')
         expected = [asdict(hold.reservation),*rows]
         def projection(row):
             return (row['issue_id'],row['state_name'],row['status'],row.get('session_id'))
