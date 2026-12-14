@@ -58,19 +58,18 @@ class ReadColdRegistrationTests(TestCase):
         self.directory.mkdir()
         self.old_identity = ControlProcessIdentity(1, 'a' * 32)
         self.identity = ControlProcessIdentity(8, 'b' * 32)
+        self.marker = dict(operation_sha256='0'*64,direction='forward',release_sha256='2'*64,
+                           selection_sha256='3'*64,binding_sha256='4'*64,checkpoint_sha256='e'*64,
+                           stop_entry_sha256='6'*64,stop_receipt_sha256='7'*64)
         self.action = dict(schema='uif.foo-isolation-native-start-action/1', direction='forward',
-                           unit='native.service', launcher_sha256='d' * 64,
-                           operation_sha256='0' * 64, entry_sha256='1' * 64,
-                           release_sha256='2' * 64, selection_sha256='3' * 64,
-                           binding_sha256='4' * 64, checkpoint_sha256='5' * 64,
-                           stop_entry_sha256='6' * 64, stop_receipt_sha256='7' * 64)
+                           unit='native.service', launcher_sha256='d'*64,
+                           operation_sha256='0'*64,entry_sha256=digest(self.marker),
+                           stop_entry_sha256='6'*64,stop_receipt_sha256='7'*64)
         self.old = dict(schema='uif.foo-isolation-native-started/1', action_sha256=digest(self.action),
                         process={'pid': 1, 'invocation': 'a' * 32}, argv_sha256='c' * 64,
-                        launcher_sha256='d' * 64, receipt=dict(operation_sha256='0' * 64,
-                        direction='forward', entry_sha256='1' * 64, invocation='a' * 32,
-                        release_sha256='2' * 64, selection_sha256='3' * 64,
-                        binding_sha256='4' * 64, checkpoint_sha256='5' * 64,
-                        stop_entry_sha256='6' * 64, stop_receipt_sha256='7' * 64))
+                        launcher_sha256='d' * 64, receipt=dict(self.marker,
+                            entry_sha256=digest(self.marker),invocation='a'*32))
+        (self.directory / 'held-switch-forward.json').write_bytes(wire(self.marker))
         previous = {role: (index + 1, chr(97 + index) * 32)
                     for index, role in enumerate(self.roles)}
         previous['native'] = (1, 'a' * 32)
@@ -82,7 +81,7 @@ class ReadColdRegistrationTests(TestCase):
         self.group = Group(units, previous)
         self.approval = {'schema': 'uif.foo-cold-recovery/1', 'checkpoint': 'e' * 64}
         self.pin = digest(self.approval)
-        self.originals = {'native-start-forward': digest(self.action),
+        self.originals = {'held-switch-forward':digest(self.marker),'native-start-forward': digest(self.action),
                           'native-started-forward': digest(self.old)}
         self.cold = Cold(self.directory, self.folder, self.approval, self.pin, self.originals,
                          self.old, self.group, self.identity)
@@ -153,3 +152,9 @@ class ReadColdRegistrationTests(TestCase):
         (self.folder / 'start-feed.json').write_bytes(wire(start))
         with self.assertRaises(Hold):
             bind_registered(self.cold, digest(self.registered))
+
+    def test_switch_pin_drift_is_rejected(self):
+        path=self.directory/'held-switch-forward.json'
+        path.write_bytes(wire(dict(self.marker,release_sha256='e'*64)))
+        with self.assertRaisesRegex(Hold,'foo_cold_registered_original'):
+            bind_registered(self.cold,digest(__import__('json').loads((self.folder/'registered.json').read_bytes())))

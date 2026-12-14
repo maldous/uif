@@ -25,11 +25,18 @@ def _old_terminal(cold):
     """Validate the one original Native registration used by this recovery."""
     action = _row(cold.directory / 'native-start-forward.json')
     terminal = _row(cold.directory / 'native-started-forward.json')
+    marker = _row(cold.directory / 'held-switch-forward.json')
     receipt = terminal.get('receipt') if type(terminal) is dict else None
     receipt_keys = ('operation_sha256', 'direction', 'entry_sha256', 'invocation', 'release_sha256',
                     'selection_sha256', 'binding_sha256', 'checkpoint_sha256', 'stop_entry_sha256',
                     'stop_receipt_sha256')
-    require(digest(action) == cold.originals.get('native-start-forward')
+    require(digest(marker) == cold.originals.get('held-switch-forward') == action.get('entry_sha256')
+            and marker['operation_sha256'] == action['operation_sha256']
+            and marker['direction'] == action['direction']
+            and marker['checkpoint_sha256'] == cold.approval['checkpoint']
+            and marker['stop_entry_sha256'] == action['stop_entry_sha256']
+            and marker['stop_receipt_sha256'] == action['stop_receipt_sha256']
+            and digest(action) == cold.originals.get('native-start-forward')
             and terminal == cold.old
             and digest(terminal) == cold.originals.get('native-started-forward')
             and type(action) is dict and action.get('schema') == 'uif.foo-isolation-native-start-action/1'
@@ -44,7 +51,7 @@ def _old_terminal(cold):
             and receipt == dict(operation_sha256=action.get('operation_sha256'),
                                 direction=action.get('direction'), entry_sha256=action.get('entry_sha256'),
                                 invocation=terminal['process'].get('invocation'),
-                                **{key: action.get(key) for key in receipt_keys[4:]}),
+                                **{key: marker[key] for key in receipt_keys[4:]}),
             'foo_cold_registered_original')
     return ControlProcessIdentity(**terminal['process'])
 
