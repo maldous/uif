@@ -91,9 +91,11 @@ class _ReadRPC:
             response = decode(raw.encode() if type(raw) is str else raw, limit=_LIMIT)
             require('error' not in response, 'foo_bootstrap_author_rpc_error')
             if 'id' not in response:
-                require(set(response) <= {'method', 'params'} and type(response.get('method')) is str
-                        and bool(response['method']) and ('params' not in response
-                        or type(response['params']) is dict), 'foo_bootstrap_author_rpc_notification')
+                require(set(response) <= {'method', 'params', 'emittedAtMs'}
+                        and response.get('method') in ('configWarning','remoteControl/status/changed')
+                        and type(response.get('params')) is dict
+                        and ('emittedAtMs' not in response or (type(response['emittedAtMs']) is int
+                             and response['emittedAtMs'] > 0)), 'foo_bootstrap_author_rpc_notification')
                 continue
             require(set(response) == {'id', 'result'} and type(response['id']) is int
                     and response['id'] == sequence and response['id'] not in self.seen

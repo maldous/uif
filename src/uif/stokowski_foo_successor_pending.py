@@ -118,11 +118,20 @@ def bind_pending_files(*, roots, workspace, control, metadata_path, metadata_sha
         roots=roots,workspace_root=workspace,observe_source=bind_retained_author_source_reader(roots['native-source']),
         approval_root=_path(meta['approval_root']),stage_approval_root=_path(meta['stage_approval_root']))
 
+    # The installer binds before admission, under exact bootstrap custody.
+    # Exclude pre-existing admissions entirely. Their paths remain protected
+    # by the original inventory and can never authorize a pending operation.
+    frozen = frozenset(p.issue_id for p in plans()
+                       if os.path.lexists(roots['admissions']/(p.issue_id+'.json')))
+
     def read(claims):
         require(owner() == meta, 'foo_pending_owner')
         active = {claim.issue_id:claim for claim in claims}
         pending = []
         for plan in plans():
+            if plan.issue_id in frozen:
+                require(plan.issue_id not in active, 'foo_pending_predecessor')
+                continue
             if plan.issue_id in active:
                 claim = active[plan.issue_id]
                 require((plan.operation_id,plan.grant_sha256) == (claim.operation_id,claim.grant_sha256),

@@ -130,10 +130,20 @@ class StockAuthorCensusTests(unittest.IsolatedAsyncioTestCase):
         self.next_frames = [[frames()[0],frames()[0]]]
         with self.assertRaisesRegex(Hold,'reply'): await self.bind()()
 
+    async def test_status_notifications_never_mask_activity_or_a_malformed_reply(self):
+        self.next_frames[0][1:1] = [wire(dict(method=method,params={},emittedAtMs=123)).decode()
+            for method in ('configWarning','remoteControl/status/changed')]
+        self.assertEqual((await self.bind()()).loaded_threads,())
+        for method,stamp in (('turn/started',123),('configWarning',True)):
+            self.next_frames = [frames()]
+            self.next_frames[0].insert(1,wire(dict(method=method,params={},emittedAtMs=stamp)).decode())
+            with self.assertRaisesRegex(Hold,'notification'):
+                await self.bind()()
+
     async def test_duplicate_json_key_and_missing_reply_refuse(self):
         self.next_frames = [['{"id":1,"id":1,"result":{}}']]
         with self.assertRaisesRegex(Hold,'duplicate_json_key'): await self.bind()()
-        self.next_frames = [[wire(dict(method='notification',params={})).decode()]*16]
+        self.next_frames = [[wire(dict(method='configWarning',params={})).decode()]*16]
         with self.assertRaisesRegex(Hold,'missing'): await self.bind()()
 
     async def test_scope_process_binary_and_reader_failure_prevent_connection(self):
