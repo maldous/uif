@@ -59,7 +59,7 @@ class CoupledIsolation:
     transaction: object
     resume: Callable
     reconcile_resume: Callable
-    inspect_pending_resume: Callable
+    inspect_resume_activity: Callable
 
 
 def _control_ports(control):
@@ -202,14 +202,14 @@ def bind_coupled_isolation(*, artifacts, intent, manifest_sha256, operation_dire
 
     return CoupledIsolation(check, issue, preflight, verified_tx,
                             resume_owner.resume, resume_owner.reconcile_resume,
-                            resume_owner.inspect_pending_resume)
+                            resume_owner.inspect_resume_activity)
 
 
 @dataclass(frozen=True)
 class CoupledIsolationResume:
     resume: Callable
     reconcile_resume: Callable
-    inspect_pending_resume: Callable | None = None
+    inspect_resume_activity: Callable | None = None
 
 
 def _bind_resume(*, intent, original, operation_directory, projects, forward_owners, control,
@@ -362,10 +362,11 @@ def _bind_resume(*, intent, original, operation_directory, projects, forward_own
             return barrier.activate_successor(intent, manifest, selection, expected_projects=projects,
                                                read_successor=read, verify_exclusion=verify_scope)
 
-    def inspect_pending_resume(entry_sha256):
+    def inspect_resume_activity(entry_sha256):
+        """Read only activity. A paused result cannot prove a send was never attempted."""
         return handoff(True, inspect_pin=pinned_sha(entry_sha256))
 
-    return CoupledIsolationResume(lambda: handoff(False), lambda: handoff(True), inspect_pending_resume)
+    return CoupledIsolationResume(lambda: handoff(False), lambda: handoff(True), inspect_resume_activity)
 
 
 def bind_coupled_isolation_resume(*, artifacts, intent, manifest_sha256, operation_directory,

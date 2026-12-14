@@ -175,21 +175,34 @@ class IntegratedInstallerTests(TestCase):
         pin = digest(json.loads(prior))
         for wrong in (None, 'd'*64):
             with self.assertRaises(Hold):
-                owner.inspect_pending_resume(wrong)
+                owner.inspect_resume_activity(wrong)
         self.assertEqual(activity.call_count, 1)
         activity.side_effect = None
         activity.return_value = self.current
-        self.assertEqual(owner.inspect_pending_resume(pin), self.current)
+        self.assertEqual(owner.inspect_resume_activity(pin), self.current)
         for field, changed in (('accounting_epoch', '3'*64), ('invocation', '4'*32),
                                ('paused_projects', tuple(p for p in self.projects if p != 'UIF'))):
             activity.return_value = replace(self.current, **{field: changed})
             with self.assertRaises(Hold):
-                owner.inspect_pending_resume(pin)
+                owner.inspect_resume_activity(pin)
         with self.assertRaisesRegex(Hold, 'resume_replay'):
             owner.resume()
         self.assertEqual(self.resume_calls, [])
         self.assertFalse(self.barrier.successor_entered())
         self.assertEqual(entry.read_bytes(), prior)
+
+    def test_activity_read_does_not_authorize_resend_after_submitted_action(self):
+        owner = self.resume_owner(real_lock=True)
+        self.resume_lost = True
+        with self.assertRaises(TimeoutError):
+            owner.resume()
+        self.current = replace(self.current, paused_projects=self.projects)
+        pin, = self.resume_calls
+        self.assertEqual(owner.inspect_resume_activity(pin), self.current)
+        with self.assertRaisesRegex(Hold, 'resume_replay'):
+            owner.resume()
+        self.assertFalse(self.barrier.successor_entered())
+        self.assertEqual(self.resume_calls, [pin])
 
     def test_resume_with_real_writer_lock_and_immutable_admission(self):
         owner = self.resume_owner(real_lock=True)

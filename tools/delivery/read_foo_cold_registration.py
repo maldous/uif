@@ -163,7 +163,11 @@ def bind_registered(cold, registered_pin, *, probe_correction=None, accounting_r
                 and 'terminal' in latest.receipts, 'foo_cold_qualified_receipt')
         terminal_pin = latest.receipts['terminal']
         resume = _row(cold.directory / 'held-resume.json')
-        retained = resume.get('retained') if type(resume) is dict else None
+        retained = resume.get('retained')
+        original = _row(cold.directory / 'intent.json')
+        applied = _row(cold.directory / 'held-apply.json')
+        switched = _row(cold.directory / 'held-switch-forward.json')
+        intent = applied.get('intent')
         require(digest(row) == qualified and digest(resume) == resume_pin and type(retained) is dict
                 and set(row) == {'registered','readback','repair_sha256','invocation','accounting_epoch','accounting_baseline'}
                 and set(resume) == {'schema','operation_sha256','original_sha256','manifest_sha256',
@@ -172,7 +176,16 @@ def bind_registered(cold, registered_pin, *, probe_correction=None, accounting_r
                 and all(pinned_sha(resume[k]) for k in resume if k.endswith('_sha256'))
                 and resume['switch_entry_sha256'] == cold.originals['held-switch-forward']
                 and resume['stop_entry_sha256'] == cold.originals['held-apply']
-                and resume['original_sha256'] == cold.originals['intent']
+                and resume['original_sha256'] == cold.originals['intent'] == digest(original)
+                and resume['stop_entry_sha256'] == digest(applied) == switched.get('stop_entry_sha256')
+                and resume['switch_entry_sha256'] == digest(switched)
+                and type(intent) is dict and digest(intent) == original.get('held_intent_sha256')
+                and original.get('operation') == cold.directory.name
+                and resume['manifest_sha256'] == original.get('manifest') == applied.get('manifest_sha256')
+                and resume['control_sha256'] == original.get('successor_control_sha256')
+                and resume['selection_sha256'] == switched.get('selection_sha256')
+                and resume['custody_sha256'] == intent.get('custody_sha256')
+                and resume['operation_sha256'] == intent.get('operation_sha256') == switched.get('operation_sha256')
                 and row['registered'] == pin and row['repair_sha256'] == terminal_pin
                 and row['invocation'] == live['native'][1]
                 and row['accounting_epoch'] == retained.get('accounting_epoch')

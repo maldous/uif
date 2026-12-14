@@ -1,3 +1,4 @@
+from hashlib import sha256
 from dataclasses import dataclass, field
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -59,13 +60,18 @@ class ReadColdRegistrationTests(TestCase):
         self.directory.mkdir()
         self.old_identity = ControlProcessIdentity(1, 'a' * 32)
         self.identity = ControlProcessIdentity(8, 'b' * 32)
-        self.marker = dict(operation_sha256='0'*64,direction='forward',release_sha256='2'*64,
+        operation = sha256(self.directory.name.encode()).hexdigest()
+        intent = dict(operation_sha256=operation, custody_sha256='c'*64)
+        self.original = dict(operation=self.directory.name, manifest='3'*64,
+                             held_intent_sha256=digest(intent), successor_control_sha256='2'*64)
+        self.applied = dict(intent=intent, manifest_sha256=self.original['manifest'])
+        self.marker = dict(operation_sha256=operation,direction='forward',release_sha256='2'*64,
                            selection_sha256='3'*64,binding_sha256='4'*64,checkpoint_sha256='e'*64,
-                           stop_entry_sha256='6'*64,stop_receipt_sha256='7'*64)
+                           stop_entry_sha256=digest(self.applied),stop_receipt_sha256='7'*64)
         self.action = dict(schema='uif.foo-isolation-native-start-action/1', direction='forward',
                            unit='native.service', launcher_sha256='d'*64,
-                           operation_sha256='0'*64,entry_sha256=digest(self.marker),
-                           stop_entry_sha256='6'*64,stop_receipt_sha256='7'*64)
+                           operation_sha256=operation,entry_sha256=digest(self.marker),
+                           stop_entry_sha256=digest(self.applied),stop_receipt_sha256='7'*64)
         self.old = dict(schema='uif.foo-isolation-native-started/1', action_sha256=digest(self.action),
                         process={'pid': 1, 'invocation': 'a' * 32}, argv_sha256='c' * 64,
                         launcher_sha256='d' * 64, receipt=dict(self.marker,
@@ -185,11 +191,12 @@ class ReadColdRegistrationTests(TestCase):
         retained = {'invocation': self.registered['processes']['native'][1], 'accounting_epoch': '1'*64,
                     'accounting_baseline': '2'*64, 'retained_projection_sha256':'4'*64,
                     'settlements_sha256':'5'*64, 'reservations_sha256':'6'*64}
-        from hashlib import sha256
-        self.cold.originals.update({'intent':'d'*64, 'held-apply':'e'*64})
+        self.cold.originals.update({'intent':digest(self.original), 'held-apply':digest(self.applied)})
+        (self.directory/'intent.json').write_bytes(wire(self.original))
+        (self.directory/'held-apply.json').write_bytes(wire(self.applied))
         resume = {'schema':'uif.foo-isolated-resume/1',
-                  'original_sha256':'d'*64,'manifest_sha256':'3'*64,'control_sha256':'2'*64,
-                  'selection_sha256':'3'*64,'stop_entry_sha256':'e'*64,
+                  'original_sha256':digest(self.original),'manifest_sha256':'3'*64,'control_sha256':'2'*64,
+                  'selection_sha256':'3'*64,'stop_entry_sha256':digest(self.applied),
                   'switch_entry_sha256':digest(self.marker),'custody_sha256':'c'*64,
                   'operation_sha256': sha256(self.directory.name.encode()).hexdigest(), 'retained': retained}
         (self.directory/'held-resume.json').write_bytes(wire(resume))
@@ -208,6 +215,16 @@ class ReadColdRegistrationTests(TestCase):
         with self.assertRaisesRegex(Hold, 'foo_cold_qualified_scope'):
             bind_registered(self.cold, digest(self.registered), qualified_pin='f'*64)
 
+    def test_mismatched_held_ownership_cannot_be_qualified_by_new_entry_pin(self):
+        from copy import deepcopy
+        qualified, resume = self._prepare_qualified()
+        for key in ('manifest_sha256', 'control_sha256', 'selection_sha256', 'custody_sha256'):
+            with self.subTest(key=key):
+                drift = dict(resume, **{key:'7'*64})
+                (self.directory/'held-resume.json').write_bytes(wire(drift))
+                with self.assertRaisesRegex(Hold, 'foo_cold_qualified_receipt'):
+                    bind_registered(deepcopy(self.cold), digest(self.registered),
+                                    qualified_pin=digest(qualified), held_resume_pin=digest(drift))
 
     def test_rejects_mismatched_epoch_even_with_pinned_receipts(self):
         qualified, resume = self._prepare_qualified()
