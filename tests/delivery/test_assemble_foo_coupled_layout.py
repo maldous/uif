@@ -119,6 +119,45 @@ class CoupledLayoutTests(TestCase):
             held_readers=self.readers,additional_readers=self.additional)
         return M.build_layout(**(args|overrides))
 
+    def test_unpaired_source_owner_or_stale_metadata_refused(self):
+        from tests.delivery.test_render_foo_coupled_profiles import source_metadata_inputs
+        from tools.delivery.render_foo_coupled_profiles import render_source_metadata
+        fixture = source_metadata_inputs()
+        previous = fixture['prior_owner']
+        def measured(key, row):
+            self.inventory['members'][key] = dict(role='shared',kind='configuration',
+                image=dict(raw=wire(row),sha256=digest(row),custody=deepcopy(self.metadata)))
+        measured(self.prior['configuration'],previous)
+        measured('/prior/source-metadata.json',fixture['metadata'])
+        def update(command):
+            self.projected['forward/source.conf'] = command
+            plan = M._record(self.projected['forward/service-plan.json'])
+            plan['source']['sha256'] = sha256(command).hexdigest()
+            self.projected['forward/service-plan.json'] = wire(plan)
+
+        for way,release in (('forward','3'*64),('inverse','6'*64)):
+            f = source_metadata_inputs(physical_release_sha256=release)
+            f['selected_owner']['writer_barrier']['operation_sha256'] = self.intent.operation_sha256
+            self.files[way+'/normal-owner.json'] = wire(f['selected_owner'])
+        selected = M._record(self.files['forward/normal-owner.json'])
+        fixture['selected_owner'] = selected
+        metadata = render_source_metadata(**fixture)
+        folder = self.install/'forward'
+        path = str(folder/'source-metadata.json')
+        command = ('[Service]\nExecStart=/source --configuration '+str(folder/'normal-owner.json')+
+            ' --configuration-sha256 '+digest(selected)+' --metadata '+path+
+            ' --metadata-sha256 '+sha256(metadata).hexdigest()+' --profile-sha256 '+fixture['profile_sha256']+'\n').encode()
+        update(command)
+        with self.assertRaisesRegex(Hold,'source_metadata'):
+            self.build()
+        self.projected['forward/source-metadata.json'] = metadata
+        result = self.build()
+        self.assertIn(path,result['directions']['forward']['roles']['source']['readers'])
+        self.assertEqual(result['replacements']['forward'][path]['raw'],metadata)
+        update(command.replace(sha256(metadata).hexdigest().encode(),digest(fixture['metadata']).encode()))
+        with self.assertRaisesRegex(Hold,'source_metadata'):
+            self.build()
+
     def test_layout_has_physical_aliases_real_tools_and_service_plan(self):
         result = self.build()
         for direction in ('forward','inverse'):
@@ -215,3 +254,41 @@ class CoupledLayoutTests(TestCase):
         self.projected['forward/control-entry.py'] += b'raise RuntimeError("not the measured owner")\n'
         with self.assertRaisesRegex(Hold,'projected_control_body'):
             self.build()
+
+    def test_custody_uses_pinned_original_writer_and_new_directional_owners(self):
+        from tests.delivery.test_render_foo_coupled_custody import CoupledCustodyTests
+        fixture = CoupledCustodyTests()
+        fixture.setUp()
+        profile = '/prior/custody.json'
+        def measured(target,row):
+            self.inventory['members'][target] = dict(role='shared',kind='configuration',
+                image=dict(raw=wire(row),sha256=digest(row),custody=deepcopy(self.metadata)))
+        measured(profile,fixture.profile)
+        measured(self.prior['configuration'],fixture.prior)
+        ref = dict(profile_path=profile, prior_launcher=fixture.launcher)
+        for way, release in [('forward','3'*64),('inverse','6'*64)]:
+            folder = self.install/way
+            current = dict(fixture.selected,physical_release_sha256=release,
+                writer_barrier=dict(fixture.selected['writer_barrier'],operation_sha256=self.intent.operation_sha256))
+            launcher = dict(fixture.launcher,owner=dict(path=str(folder/'normal-owner.json'),sha256=digest(current)))
+            self.files[way+'/normal-owner.json'] = wire(current)
+            self.files[way+'/native-launcher.json'] = wire(launcher)
+            updated = dict(fixture.profile,writer_launcher_profile=str(folder/'native-launcher.json'),
+                           writer_launcher_profile_sha256=digest(launcher))
+            self.projected[way+'/custody-profile.json'] = wire(updated)
+            cmd = ('[Service]\nExecStart=/custody --configuration '+str(folder/'normal-owner.json')+
+                ' --configuration-sha256 '+digest(current)+' --custody-profile '+str(folder/'custody-profile.json')+
+                ' --custody-profile-sha256 '+digest(updated)+'\n').encode()
+            self.projected[way+'/custody.conf'] = cmd
+            plan = M._record(self.projected[way+'/service-plan.json'])
+            plan['custody']['sha256'] = sha256(cmd).hexdigest()
+            self.projected[way+'/service-plan.json'] = wire(plan)
+
+        result = self.build(custody_reference=ref)
+        for way in ('forward','inverse'):
+            self.assertIn(str(self.install/way/'custody-profile.json'),
+                          result['directions'][way]['roles']['custody']['readers'])
+        with self.assertRaisesRegex(Hold,'custody_profile'):
+            self.build()
+        with self.assertRaises(Hold):
+            self.build(custody_reference=dict(ref,prior_launcher=fixture.selected_launcher))

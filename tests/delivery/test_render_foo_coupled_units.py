@@ -268,3 +268,38 @@ class CoupledUnitRendererTests(TestCase):
             self.render_maintenance(inputs,raw,argument_replacements={
                 '--maintenance-enrollment':dict(measured_path='/old',replacement_path='/new',
                     measured_sha256=None,replacement_sha256=None)})
+
+    def test_source_metadata_follows_each_exact_configuration_and_cannot_be_omitted(self):
+        inputs, raw = self.maintenance_inputs()
+        profile = json.loads(inputs['profile_raw'])
+        from tests.delivery.test_render_foo_coupled_profiles import source_metadata_inputs
+        fixture = source_metadata_inputs()
+        previous = fixture['prior_owner']
+        old = dict(fixture['metadata'],source_profile_sha256=digest(profile))
+        original = raw.replace(sha256(inputs['configuration_raw']).hexdigest().encode(),digest(previous).encode())
+        original = original.replace(b'5'*64,digest(old).encode())
+        for direction, release in [('forward','3'*64),('inverse','4'*64)]:
+            current = dict(previous,schema='uif.foo-normal-owner-configuration/3',
+                physical_release_sha256=release,writer_barrier=dict(directory='/protected/writers',
+                device=3,inode=4,operation_sha256='c'*64))
+            meta = dict(profile=profile,prior_owner=previous,selected_owner=current,metadata=old)
+            options = dict(direction=direction,argument_replacements={'--configuration':dict(
+                measured_path='/protected/owner.json',measured_sha256=digest(previous),
+                replacement_path='/protected/'+direction+'/normal-owner.json',replacement_sha256=digest(current))})
+            with self.assertRaisesRegex(Hold,'source_metadata'):
+                self.render_maintenance(None,original,**options)
+            row = self.render_maintenance(None,original,source_metadata=meta,**options)
+            expected = digest(dict(old,owner_sha256=digest(current)))
+            self.assertIn(('--metadata /protected/'+direction+'/source-metadata.json --metadata-sha256 '
+                +expected).encode(),row.content)
+            self.assertIn(('--profile-sha256 '+digest(profile)).encode(),row.content)
+            for altered in (original.replace(digest(old).encode(),b'5'*64),
+                            original.replace(b' --metadata ',b' --metadata=/other --metadata '),
+                            original.replace(b' --profile ',b' --profile=/other --profile ')):
+                with self.assertRaises(Hold):
+                    self.render_maintenance(None,altered,source_metadata=meta,**options)
+            if direction == 'forward':
+                pair = dict(inputs,configuration_raw=wire(current))
+                together = self.render_maintenance(pair,original,source_metadata=meta,**options)
+                self.assertIn(('--metadata-sha256 '+expected).encode(),together.content)
+                self.assertIn(b'--maintenance-enrollment ',together.content)

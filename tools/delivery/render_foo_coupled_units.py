@@ -164,7 +164,8 @@ class CoupledUnitOverride:
 def render_coupled_unit_override(*, unit, direction, predecessor_show, predecessor_show_sha256,
                                  predecessor_dropins, measured_launcher, replacement_launcher,
                                  measured_profile=None, approved_profile=None,
-                                 argument_replacements=None, replacement_dropin=None, source_maintenance=None):
+                                 argument_replacements=None, replacement_dropin=None, source_maintenance=None,
+                                 source_metadata=None):
     """Render exact approved token changes; never accept replacement argv.
 
     argument_replacements maps only known path flags to {measured_path,
@@ -228,6 +229,42 @@ def render_coupled_unit_override(*, unit, direction, predecessor_show, predecess
                 and '..' not in PurePosixPath(value).parts and '%' not in value,
                 'foo_coupled_unit_option_path')
         return value
+
+    metadata_present = any(token in ('--metadata', '--metadata-sha256') or
+                           token.startswith(('--metadata=', '--metadata-sha256=')) for token in argv)
+    if source_metadata is not None or (metadata_present and '--configuration' in replacements):
+        from tools.delivery.render_foo_coupled_profiles import render_source_metadata
+        reason = 'foo_coupled_unit_source_metadata'
+        require(type(source_metadata) is dict and set(source_metadata) == {
+            'profile','prior_owner','selected_owner','metadata'} and set(replacements) == {'--configuration'}
+            and measured_profile is None, reason)
+
+        def existing(flag):
+            require(argv.count(flag) == 1 and argv.index(flag)+1 < len(argv)
+                    and not any(token.startswith(flag+'=') for token in argv),reason)
+            return argv[argv.index(flag)+1]
+
+        profile = source_metadata['profile']
+        prior, owner = source_metadata['prior_owner'], source_metadata['selected_owner']
+        config = replacements['--configuration']
+        require(type(profile) is dict and profile.get('schema') == 'uif.foo-normal-source-owner-profile/1'
+                and profile.get('source_unit') == unit and digest(profile) == existing('--profile-sha256')
+                and type(config) is dict and type(prior) is dict and type(owner) is dict
+                and all(profile.get(k) == prior.get(k) == owner.get(k)
+                        for k in ('installation_sha256','release_sha256'))
+                and config.get('measured_sha256') == digest(prior)
+                and config.get('replacement_sha256') == digest(owner),reason)
+        path(existing('--profile'))
+        updated = render_source_metadata(prior_owner=prior,selected_owner=owner,
+            metadata=source_metadata['metadata'],profile_sha256=digest(profile))
+        target = PurePosixPath(path(config.get('replacement_path')))
+        require(target.name == 'normal-owner.json' and target.parent.name == direction,reason)
+        metadata_target = str(target.parent/'source-metadata.json')
+        require(existing('--metadata') != metadata_target
+                and existing('--metadata-sha256') == digest(source_metadata['metadata']), reason)
+        replacements = {**replacements,'--metadata':dict(measured_path=existing('--metadata'),
+            measured_sha256=existing('--metadata-sha256'),replacement_path=metadata_target,
+            replacement_sha256=sha256(updated).hexdigest())}
 
     for flag, selected in replacements.items():
         require(type(selected) is dict and set(selected) == {'measured_path', 'replacement_path',

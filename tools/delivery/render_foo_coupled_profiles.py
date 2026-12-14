@@ -5,11 +5,75 @@ selection tracks a held startup. No document here grants a claim or supplies
 an Accounting observation, review, or release operation.
 """
 from hashlib import sha256
+import re
 
 from uif.handoff_store import digest, require, wire
+from uif.effect_authority import pinned_sha
 from uif.stokowski_foo_held_cutover import HeldOverlayIntent
 from uif.stokowski_foo_isolation_artifacts import _binding, _path
 from tools.delivery.render_foo_normal_control_site import render as control_site
+
+
+def render_source_metadata(*, prior_owner, selected_owner, metadata, profile_sha256):
+    """Rebind only measured Source metadata's owner pin to a v3 physical image.
+
+    Pure canonical dictionaries and an independently retained Source-profile pin
+    are inputs. No roots, profiles, grants or endpoints are created or changed.
+    This does not enroll maintenance or attest process/custody readiness.
+    """
+    owner_roots = ('workspace_root', 'plan_heads', 'plan_records', 'stage_policies',
+                   'admission_leaves', 'publisher_journal')
+    endpoints = ('publisher_endpoint', 'control_endpoint', 'native_workspace_endpoint')
+    prior_fields = {'schema', 'installation_sha256', 'release_sha256', 'control_unit',
+                    *owner_roots, *endpoints}
+    require(type(prior_owner) is dict and set(prior_owner) == prior_fields
+            and prior_owner['schema'] == 'uif.foo-normal-owner-configuration/1'
+            and type(selected_owner) is dict
+            and set(selected_owner) == prior_fields | {'writer_barrier', 'physical_release_sha256'}
+            and selected_owner['schema'] == 'uif.foo-normal-owner-configuration/3',
+            'foo_coupled_source_metadata_owner_schema')
+    pinned_sha(prior_owner['installation_sha256'])
+    pinned_sha(prior_owner['release_sha256'])
+    physical = pinned_sha(selected_owner['physical_release_sha256'])
+    gate = selected_owner['writer_barrier']
+    require(type(gate) is dict and set(gate) == {'directory', 'device', 'inode', 'operation_sha256'}
+            and type(gate['device']) is type(gate['inode']) is int
+            and gate['device'] > 0 and gate['inode'] > 0
+            and physical != prior_owner['release_sha256'], 'foo_coupled_source_metadata_barrier')
+    pinned_sha(gate['operation_sha256'])
+    require(digest(selected_owner) == digest(dict(prior_owner,
+                schema='uif.foo-normal-owner-configuration/3', writer_barrier=gate,
+                physical_release_sha256=physical)), 'foo_coupled_source_metadata_owner_changed')
+    metadata_roots = ('approval_root', 'stage_approval_root', 'outbox', 'event_root')
+    require(type(metadata) is dict and set(metadata) == {'schema', 'source_profile_sha256',
+                'owner_sha256', *metadata_roots}
+            and metadata['schema'] == 'uif.foo-source-metadata/1'
+            and metadata['owner_sha256'] == digest(prior_owner)
+            and metadata['source_profile_sha256'] == pinned_sha(profile_sha256),
+            'foo_coupled_source_metadata_pin')
+    # These are declared paths, never resolved, opened or tested on the host.
+    # _path rejects aliases, dot segments, relative names and the root directory.
+    roots = [_path(prior_owner[key]) for key in owner_roots]
+    roots += [_path(gate['directory'])]
+    roots += [_path(metadata[key]) for key in metadata_roots]
+    require(all(not left.is_relative_to(right) and not right.is_relative_to(left)
+                for index,left in enumerate(roots) for right in roots[index+1:]),
+            'foo_coupled_source_metadata_roots')
+    values = []
+    for key in endpoints:
+        value = prior_owner[key]
+        require(type(value) is dict and set(value) == {'path', 'uid'}
+                and type(value['uid']) is int and value['uid'] >= 0,
+                'foo_coupled_source_metadata_endpoint')
+        _path(value['path'])
+        values.append(value)
+    require(len({value['path'] for value in values}) == len(values)
+            and len({value['uid'] for value in values}) == len(values)
+            and prior_owner['publisher_endpoint']['uid'] == 0
+            and type(prior_owner['control_unit']) is str
+            and re.fullmatch(r'[A-Za-z0-9_.@-]+[.]service', prior_owner['control_unit']),
+            'foo_coupled_source_metadata_endpoint')
+    return wire(dict(metadata, owner_sha256=digest(selected_owner)))
 
 
 def render_profiles(*, intent, direction, prior_owner, selected_owner, owner_path,
