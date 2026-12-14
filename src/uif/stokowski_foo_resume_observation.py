@@ -13,7 +13,7 @@ from pathlib import Path
 import secrets
 import socket
 import struct
-from time import time
+from time import monotonic,time
 
 from .effect_authority import pinned_sha
 from .handoff_store import Hold,decode,digest,require,wire
@@ -33,25 +33,36 @@ from .stokowski_foo_production_readbacks import FooSelectedDestination
 
 SCHEMA = 'uif.foo-native-resume-observation/1'
 LIMIT = 262144
+_PROBE_BUDGET = 10
 
 
-def _send(peer,row):
+def _remaining(deadline,clock):
+    remaining=deadline-clock()
+    require(type(remaining) in (int,float) and remaining>0,'foo_resume_observation_budget')
+    return remaining
+
+
+def _send(peer,row,deadline=None,clock=monotonic):
     raw=wire(row);require(0<len(raw)<=LIMIT,'foo_resume_observation_frame')
+    if deadline is not None:
+        peer.settimeout(_remaining(deadline,clock))
     peer.sendall(struct.pack('!I',len(raw))+raw)
 
 
-def _exact(peer,size):
+def _exact(peer,size,deadline=None,clock=monotonic):
     data=bytearray()
     while len(data)<size:
+        if deadline is not None:
+            peer.settimeout(_remaining(deadline,clock))
         part=peer.recv(size-len(data))
         require(bool(part),'foo_resume_observation_eof');data.extend(part)
     return bytes(data)
 
 
-def _receive(peer):
-    size=struct.unpack('!I',_exact(peer,4))[0]
+def _receive(peer,deadline=None,clock=monotonic):
+    size=struct.unpack('!I',_exact(peer,4,deadline,clock))[0]
     require(0<size<=LIMIT,'foo_resume_observation_frame')
-    raw=_exact(peer,size);row=decode(raw,limit=LIMIT)
+    raw=_exact(peer,size,deadline,clock);row=decode(raw,limit=LIMIT)
     require(type(row) is dict and raw==wire(row),'foo_resume_observation_frame')
     return row
 
@@ -123,31 +134,34 @@ def _sample_payload(raw,profile,expected_native,clock):
     return sample,reservations
 
 
-def bind_probe_resume_observer(*,enrollment_path,enrollment_sha256,verify_scope,clock=time):
+def bind_probe_resume_observer(*,enrollment_path,enrollment_sha256,verify_scope,clock=time,
+        monotonic_clock=monotonic):
     """Return serve(connection) for a dedicated, independently enrolled Probe listener."""
     profile,destination=_profile(enrollment_path,enrollment_sha256)
-    require(callable(verify_scope),'foo_resume_observation_binding')
+    require(callable(verify_scope) and callable(monotonic_clock),'foo_resume_observation_binding')
     native=bind_control_systemd_identity(destination.unit)
     probe=bind_control_systemd_identity(profile['probe_unit'])
     trace=bind_foo_accounted_read_trace(enrollment_path=Path(profile['accounting_path']),
         enrollment_sha256=profile['accounting_sha256'],destination=destination,include_coverage=True)
     def serve(peer):
         with peer:
-            peer.settimeout(12)
+            deadline=monotonic_clock()+_PROBE_BUDGET
+            peer.settimeout(_remaining(deadline,monotonic_clock))
             require(peer.family==socket.AF_UNIX and peer.type==socket.SOCK_STREAM,'foo_resume_observation_socket')
             owner=_role(probe,profile['probe_uid'])
             _selected(profile,destination)
             selected=_peer(peer,profile['native_uid'],native)
             require(selected.pid!=owner.pid and verify_scope() is True,'foo_resume_observation_scope')
-            request=_receive(peer)
+            request=_receive(peer,deadline,monotonic_clock)
             require(set(request)=={'schema','phase','enrollment_sha256','operation_sha256','nonce'}
                     and request==dict(request,schema=SCHEMA,phase='begin',enrollment_sha256=enrollment_sha256,
                         operation_sha256=profile['operation_sha256']),'foo_resume_observation_request')
             pinned_sha(request['nonce']); captured={}
             def measured():
                 challenge=secrets.token_hex(32)
-                _send(peer,dict(schema=SCHEMA,phase='sample',request_sha256=digest(request),challenge=challenge))
-                reply=_receive(peer)
+                _send(peer,dict(schema=SCHEMA,phase='sample',request_sha256=digest(request),challenge=challenge),
+                      deadline,monotonic_clock)
+                reply=_receive(peer,deadline,monotonic_clock)
                 require(set(reply)=={'schema','phase','request_sha256','challenge','payload'}
                         and reply==dict(reply,schema=SCHEMA,phase='sample',request_sha256=digest(request),
                             challenge=challenge),'foo_resume_observation_challenge')
@@ -177,16 +191,16 @@ def bind_probe_resume_observer(*,enrollment_path,enrollment_sha256,verify_scope,
                     and _peer(peer,profile['native_uid'],native)==selected,'foo_resume_observation_changed')
             _selected(profile,destination)
             _send(peer,dict(schema=SCHEMA,phase='result',request_sha256=digest(request),
-                sample_sha256=digest(captured['payload']),activity=asdict(activity)))
+                sample_sha256=digest(captured['payload']),activity=asdict(activity)),deadline,monotonic_clock)
     return serve
 
 
 def bind_native_resume_observer(*,manager,loop,enrollment_path,enrollment_sha256,
-        read_reservations,read_custody,verify_scope,clock=time):
-    """Build the actual zero-argument reader for NativeResumeHandoff's factory."""
+        read_reservations,read_custody,verify_scope,clock=time,monotonic_clock=monotonic):
+    """Build the deadline-bound reader for NativeResumeHandoff's factory."""
     profile,destination=_profile(enrollment_path,enrollment_sha256)
     require(asyncio.get_running_loop() is loop and all(callable(port) for port in (
-        read_reservations,read_custody,verify_scope)),'foo_resume_observation_binding')
+        read_reservations,read_custody,verify_scope,monotonic_clock)),'foo_resume_observation_binding')
     native=bind_control_systemd_identity(destination.unit)
     probe=bind_control_systemd_identity(profile['probe_unit'])
     sample=bind_native_resume_sample(manager=manager,destination=destination,
@@ -217,25 +231,26 @@ def bind_native_resume_observer(*,manager,loop,enrollment_path,enrollment_sha256
         require(read_reservations()==reservations and read_custody(issue)==pins and verify_scope() is True,
                 'foo_resume_observation_changed')
         return result
-    def read():
+    def read(deadline):
         require(asyncio.get_running_loop() is loop and verify_scope() is True,'foo_resume_observation_loop')
+        _remaining(deadline,monotonic_clock)
         selected=_role(native,profile['native_uid'])
         _selected(profile,destination)
         request=dict(schema=SCHEMA,phase='begin',enrollment_sha256=enrollment_sha256,
             operation_sha256=profile['operation_sha256'],nonce=secrets.token_hex(32))
         with socket.socket(socket.AF_UNIX,socket.SOCK_STREAM) as peer:
-            peer.settimeout(12);peer.connect(profile['socket'])
+            peer.settimeout(_remaining(deadline,monotonic_clock));peer.connect(profile['socket'])
             owner=_peer(peer,profile['probe_uid'],probe)
             require(owner.pid!=selected.pid,'foo_resume_observation_role')
-            _send(peer,request)
-            challenge=_receive(peer)
+            _send(peer,request,deadline,monotonic_clock)
+            challenge=_receive(peer,deadline,monotonic_clock)
             require(set(challenge)=={'schema','phase','request_sha256','challenge'}
                     and challenge==dict(challenge,schema=SCHEMA,phase='sample',request_sha256=digest(request)),
                     'foo_resume_observation_challenge')
             pinned_sha(challenge['challenge'])
             first=payload()
-            _send(peer,dict(challenge,payload=first))
-            result=_receive(peer)
+            _send(peer,dict(challenge,payload=first),deadline,monotonic_clock)
+            result=_receive(peer,deadline,monotonic_clock)
             require(set(result)=={'schema','phase','request_sha256','sample_sha256','activity'}
                     and result==dict(result,schema=SCHEMA,phase='result',request_sha256=digest(request),
                         sample_sha256=digest(first)),'foo_resume_observation_response')
@@ -260,6 +275,7 @@ def bind_native_resume_observer(*,manager,loop,enrollment_path,enrollment_sha256
                     and _profile(enrollment_path,enrollment_sha256)[0]==profile and verify_scope() is True,
                     'foo_resume_observation_changed')
             _selected(profile,destination)
+            _remaining(deadline,monotonic_clock)
             return activity
     return read
 

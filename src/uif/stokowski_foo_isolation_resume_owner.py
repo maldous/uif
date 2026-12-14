@@ -13,7 +13,7 @@ import inspect
 import re
 import socket
 import threading
-from time import time
+from time import monotonic, time
 
 from .effect_authority import pinned_sha
 from .handoff_store import decode, digest, require, wire
@@ -31,6 +31,16 @@ from .stokowski_foo_held_installer import _port_identity
 
 SCHEMA = 'uif.foo-isolation-native-resume/1'
 LIMIT = 16384
+_WORK_BUDGET = 10
+_POST_EFFECT_RESERVE = 2
+_REPLY_BUDGET = 2
+
+
+def _remaining(deadline, clock):
+    remaining = deadline-clock()
+    require(type(remaining) in (int,float) and remaining > 0,
+            'foo_isolation_resume_budget')
+    return remaining
 
 
 @dataclass(frozen=True)
@@ -107,16 +117,17 @@ def _entry(entry,pin,profile,intent):
 
 def bind_native_isolation_resume_owner(*, manager, loop, enrollment_path, enrollment_sha256,
         intent, manifest_sha256, read_activity_on_loop, read_user_stop_on_loop, verify_scope_on_loop,
-        observe_native=None, observe_installer=None, clock=time):
+        observe_native=None, observe_installer=None, clock=time, monotonic_clock=monotonic):
     """Bind on the Native loop; return its existing socket dispatch receiver.
 
-    read_activity_on_loop() supplies authenticated HeldReadback. The user-stop
+    read_activity_on_loop(deadline) supplies authenticated HeldReadback under
+    the request's absolute monotonic deadline. The user-stop
     reader supplies NativeUserStop from the durable Control stop state. The
     scope verifier(entry) authenticates original/selection/effect fences for
     this entry independently of the resume outcome. No pool-only bypass exists.
     """
     require(asyncio.get_running_loop() is loop and all(callable(port) for port in
-        (read_activity_on_loop,read_user_stop_on_loop,verify_scope_on_loop,clock))
+        (read_activity_on_loop,read_user_stop_on_loop,verify_scope_on_loop,clock,monotonic_clock))
         and callable(getattr(manager,'resume',None)), 'foo_isolation_resume_binding')
     profile = _enrollment(enrollment_path,enrollment_sha256,intent,manifest_sha256)
     native = observe_native or bind_control_systemd_identity(profile['native_unit'])
@@ -126,7 +137,8 @@ def bind_native_isolation_resume_owner(*, manager, loop, enrollment_path, enroll
     thread = threading.get_ident()
     resume_method = manager.resume
     require(_port_identity(resume_method) not in {_port_identity(port) for port in (
-        read_activity_on_loop,read_user_stop_on_loop,verify_scope_on_loop,native,installer,clock)},
+        read_activity_on_loop,read_user_stop_on_loop,verify_scope_on_loop,native,installer,clock,
+        monotonic_clock)},
         'foo_isolation_resume_ports')
     leaf = 'native-isolation-resume-'+intent.operation_sha256+'.json'
     result_leaf = 'native-isolation-resumed-'+intent.operation_sha256+'.json'
@@ -150,10 +162,11 @@ def bind_native_isolation_resume_owner(*, manager, loop, enrollment_path, enroll
                 and stopped.generation == profile['user_stop_generation'], 'foo_isolation_resume_user_stop')
         return stopped
 
-    def retained_activity(entry,paused):
+    def retained_activity(entry,paused,deadline):
         on_loop(); current = owner(); user_state()
         require(verify_scope_on_loop(entry) is True,'foo_isolation_resume_scope')
-        row = read_activity_on_loop()
+        _remaining(deadline,monotonic_clock)
+        row = read_activity_on_loop(deadline)
         require(type(row) is HeldReadback and row.installation_sha256 == intent.installation_sha256
                 and row.release_sha256 == intent.successor_release_sha256
                 and row.invocation == current.invocation == entry['retained']['invocation']
@@ -168,10 +181,11 @@ def bind_native_isolation_resume_owner(*, manager, loop, enrollment_path, enroll
                     == entry['retained'], 'foo_isolation_resume_state')
         require(owner() == current and verify_scope_on_loop(entry) is True and user_state() == NativeUserStop(
             profile['user_stop_generation'],False),'foo_isolation_resume_changed')
+        _remaining(deadline,monotonic_clock)
         return current,row
 
-    def retained(entry,paused):
-        current,_ = retained_activity(entry,paused)
+    def retained(entry,paused,deadline):
+        current,_ = retained_activity(entry,paused,deadline)
         return current
 
     def read(fd,name):
@@ -180,7 +194,7 @@ def bind_native_isolation_resume_owner(*, manager, loop, enrollment_path, enroll
         require(type(value) is dict and raw == wire(value),'foo_isolation_resume_original')
         return value
 
-    async def handle(request,caller):
+    async def handle(request,caller,work_deadline,effect_deadline):
         on_loop()
         entry = _entry(request['entry'],request['entry_sha256'],profile,intent)
         require(installer() == caller,'foo_isolation_resume_caller')
@@ -188,7 +202,7 @@ def bind_native_isolation_resume_owner(*, manager, loop, enrollment_path, enroll
             resumed = tuple(project for project in projects if project != 'UIF')
             paused = tuple(sorted(name for name in manager.orchestrators if manager.pool.is_paused(name)))
             require(paused in (projects,resumed),'foo_isolation_resume_activity')
-            _,row = retained_activity(entry,paused)
+            _,row = retained_activity(entry,paused,work_deadline)
             require(installer() == caller,'foo_isolation_resume_changed')
             return asdict(row)
         expected = dict(schema='uif.foo-native-resume-action/1',enrollment_sha256=enrollment_sha256,
@@ -197,12 +211,15 @@ def bind_native_isolation_resume_owner(*, manager, loop, enrollment_path, enroll
         with _handoff_directory(directory) as fd:
             if request['action'] == 'resume':
                 require(leaf not in os.listdir(fd),'foo_isolation_resume_replay')
-                current = retained(entry,projects)
+                current = retained(entry,projects,effect_deadline)
                 def final_check():
-                    require(retained(entry,projects) == current and installer() == caller,
+                    require(retained(entry,projects,effect_deadline) == current and installer() == caller,
                             'foo_isolation_resume_changed')
+                    _remaining(effect_deadline,monotonic_clock)
+                _remaining(effect_deadline,monotonic_clock)
                 _publish_private_original(fd,leaf,wire(expected),prefix='.native-resume-',before_publish=final_check)
                 final_check()
+                _remaining(effect_deadline,monotonic_clock)
                 result = manager.resume('UIF')
                 if inspect.isawaitable(result):
                     if asyncio.iscoroutine(result):
@@ -211,15 +228,17 @@ def bind_native_isolation_resume_owner(*, manager, loop, enrollment_path, enroll
             require(read(fd,leaf) == expected,'foo_isolation_resume_original')
             # Observe never calls resume. In particular a later user stop is a
             # hold even when the first acknowledgement or terminal receipt was lost.
-            current = retained(entry,tuple(project for project in projects if project!='UIF'))
+            current = retained(entry,tuple(project for project in projects if project!='UIF'),work_deadline)
             receipt = dict(operation_sha256=intent.operation_sha256,entry_sha256=request['entry_sha256'],
                 invocation=current.invocation,project='UIF',selection_sha256=profile['selection_sha256'],
                 accounting_epoch=entry['retained']['accounting_epoch'],user_stop=False)
             terminal = dict(schema='uif.foo-native-resumed/1',action_sha256=digest(expected),receipt=receipt)
             if result_leaf not in os.listdir(fd):
                 def final_check():
-                    require(retained(entry,tuple(p for p in projects if p!='UIF')) == current
+                    require(retained(entry,tuple(p for p in projects if p!='UIF'),work_deadline) == current
                             and installer() == caller,'foo_isolation_resume_changed')
+                    _remaining(work_deadline,monotonic_clock)
+                _remaining(work_deadline,monotonic_clock)
                 _publish_private_original(fd,result_leaf,wire(terminal),prefix='.native-resumed-',before_publish=final_check)
             require(read(fd,result_leaf) == terminal and installer() == caller,'foo_isolation_resume_changed')
             return receipt
@@ -230,10 +249,13 @@ def bind_native_isolation_resume_owner(*, manager, loop, enrollment_path, enroll
         with peer:
             require(type(raw) is bytes and 0 < len(raw) <= LIMIT
                     and peer.family == socket.AF_UNIX and peer.type == socket.SOCK_STREAM
-                    and set(record) == {'schema','action','operation_sha256','manifest_sha256','entry_sha256','entry','challenge'}
+                    and set(record) == {'schema','action','operation_sha256','manifest_sha256','entry_sha256',
+                        'entry','challenge','deadline_ns'}
                     and record['action'] in ('resume','observe','activity') and raw == wire(record)
                     and record['operation_sha256'] == intent.operation_sha256
-                    and record['manifest_sha256'] == profile['manifest_sha256'],'foo_isolation_resume_request')
+                    and record['manifest_sha256'] == profile['manifest_sha256']
+                    and type(record['deadline_ns']) is int and 0 < record['deadline_ns'] < 2**63,
+                    'foo_isolation_resume_request')
             pinned_sha(record['challenge'])
             selected = owner(); caller = _peer(peer,0,installer)
             require(loop.is_running() and not loop.is_closed(),'foo_isolation_resume_loop')
@@ -242,18 +264,26 @@ def bind_native_isolation_resume_owner(*, manager, loop, enrollment_path, enroll
             except RuntimeError:
                 current_loop = None
             require(current_loop is not loop,'foo_isolation_resume_loop')
-            pending = asyncio.run_coroutine_threadsafe(handle(record,caller),loop)
+            started = monotonic_clock()
+            caller_deadline = record['deadline_ns']/1_000_000_000
+            work_deadline = min(started + _WORK_BUDGET, caller_deadline - _REPLY_BUDGET)
+            effect_deadline = work_deadline - _POST_EFFECT_RESERVE
+            _remaining(work_deadline,monotonic_clock)
+            pending = asyncio.run_coroutine_threadsafe(
+                handle(record,caller,work_deadline,effect_deadline),loop)
             # Do not resubmit or cancel an unknown mutation on timeout.
-            value = pending.result(timeout=10)
+            value = pending.result(timeout=_remaining(work_deadline,monotonic_clock))
             require(owner() == selected and _peer(peer,0,installer) == caller,'foo_isolation_resume_changed')
-            peer.settimeout(2)
+            reply_deadline = work_deadline + _REPLY_BUDGET
+            peer.settimeout(_remaining(reply_deadline,monotonic_clock))
             peer.sendall(wire(dict(schema=SCHEMA,request_sha256=digest(record),value=value)))
         return True
     return receive
 
 
 def bind_isolation_resume_client(*, enrollment_path,enrollment_sha256,intent,manifest_sha256,
-        operation_directory,endpoint,observe_native=None,observe_installer=None):
+        operation_directory,endpoint,observe_native=None,observe_installer=None,
+        monotonic_clock=monotonic):
     """Expose the resume, observation and read-only activity Control ports."""
     profile = _enrollment(enrollment_path,enrollment_sha256,intent,manifest_sha256)
     require(type(endpoint) is OwnerEndpoint and endpoint.uid == profile['native_uid']
@@ -262,7 +292,9 @@ def bind_isolation_resume_client(*, enrollment_path,enrollment_sha256,intent,man
             'foo_isolation_resume_endpoint')
     native = observe_native or bind_control_systemd_identity(profile['native_unit'])
     installer = observe_installer or bind_control_systemd_identity(profile['installer_unit'])
+    require(callable(monotonic_clock),'foo_isolation_resume_binding')
     def exchange(action,entry_pin=None):
+        deadline = monotonic_clock() + _WORK_BUDGET + _REPLY_BUDGET
         caller = installer()
         require(_enrollment(enrollment_path,enrollment_sha256,intent,manifest_sha256) == profile
                 and os.getresuid() == (0,0,0) and type(caller) is ControlProcessIdentity
@@ -275,12 +307,13 @@ def bind_isolation_resume_client(*, enrollment_path,enrollment_sha256,intent,man
                 entry_pin = digest(entry)
             _entry(entry,entry_pin,profile,intent)
         request = dict(schema=SCHEMA,action=action,operation_sha256=intent.operation_sha256,
-            manifest_sha256=profile['manifest_sha256'],entry_sha256=entry_pin,entry=entry,challenge=secrets.token_hex(32))
+            manifest_sha256=profile['manifest_sha256'],entry_sha256=entry_pin,entry=entry,
+            challenge=secrets.token_hex(32),deadline_ns=int(deadline*1_000_000_000))
         with socket.socket(socket.AF_UNIX,socket.SOCK_STREAM) as peer:
-            peer.settimeout(12); peer.connect(str(endpoint.path))
+            peer.settimeout(_remaining(deadline,monotonic_clock)); peer.connect(str(endpoint.path))
             selected = _peer(peer,endpoint.uid,native)
             peer.sendall(wire(request));peer.shutdown(socket.SHUT_WR)
-            raw = _read_deadline(peer,12,limit=LIMIT)
+            raw = _read_deadline(peer,_remaining(deadline,monotonic_clock),limit=LIMIT)
             require(_peer(peer,endpoint.uid,native) == selected and installer() == caller,
                     'foo_isolation_resume_changed')
         reply = decode(raw,limit=LIMIT)

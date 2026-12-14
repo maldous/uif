@@ -6,6 +6,7 @@ from dataclasses import asdict,replace
 import os
 from pathlib import Path
 import socket
+from time import monotonic
 from tempfile import TemporaryDirectory
 from threading import Thread
 from types import SimpleNamespace
@@ -88,7 +89,7 @@ class ResumeObservationTests(IsolatedAsyncioTestCase):
                     errors.append(error)
             worker=Thread(target=server);worker.start()
             try:
-                return self.reader()
+                return self.reader(monotonic()+10)
             finally:
                 worker.join(timeout=3)
                 self.assertFalse(worker.is_alive())
@@ -144,7 +145,13 @@ class ResumeObservationTests(IsolatedAsyncioTestCase):
         self.loop=asyncio.get_running_loop()
         self.selection['release_sha256']='0'*64
         with self.assertRaisesRegex(Hold,'selection'):
-            self.reader()
+            self.reader(monotonic()+10)
+        self.assertFalse(self.events)
+
+    async def test_expired_total_budget_refuses_before_probe_contact(self):
+        self.loop=asyncio.get_running_loop()
+        with self.assertRaisesRegex(Hold,'budget'):
+            self.reader(monotonic()-1)
         self.assertFalse(self.events)
 
     def listener_environment(self,handler):

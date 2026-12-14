@@ -68,15 +68,16 @@ class NativeResumeOwnerTests(IsolatedAsyncioTestCase):
     def bind(self,**overrides):
         args = dict(manager=self.manager,loop=self.loop,enrollment_path=self.path,enrollment_sha256=digest(self.profile),
             intent=self.intent,manifest_sha256='0'*64,
-            read_activity_on_loop=lambda:replace(self.row,paused_projects=tuple(sorted(self.paused))),
+            read_activity_on_loop=lambda deadline:replace(self.row,paused_projects=tuple(sorted(self.paused))),
             read_user_stop_on_loop=lambda:self.stopped,verify_scope_on_loop=lambda entry:self.scope,
             observe_native=lambda:self.native,observe_installer=lambda:self.caller,clock=lambda:101)
         return resume.bind_native_isolation_resume_owner(**(args|overrides))
 
-    async def invoke(self,action,entry=None,lose_reply=False):
+    async def invoke(self,action,entry=None,lose_reply=False,deadline=None):
         entry = self.entry if entry is None else entry
         request = dict(schema=resume.SCHEMA,action=action,operation_sha256=self.intent.operation_sha256,
-            manifest_sha256='0'*64,entry_sha256=digest(entry),entry=entry,challenge='6'*64)
+            manifest_sha256='0'*64,entry_sha256=digest(entry),entry=entry,challenge='6'*64,
+            deadline_ns=int((resume.monotonic()+12 if deadline is None else deadline)*1_000_000_000))
         client,server = socket.socketpair()
         client.settimeout(3)
         try:
@@ -171,6 +172,35 @@ class NativeResumeOwnerTests(IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(Hold,'ports'):
             self.bind(verify_scope_on_loop=self.manager.resume)
         self.assertFalse(self.resume_calls)
+
+    async def test_monotonic_budget_expires_before_resume_original_or_effect(self):
+        now=[0]
+        deadlines=[]
+        def activity(deadline):
+            deadlines.append(deadline);now[0]=deadline
+            return replace(self.row,paused_projects=tuple(sorted(self.paused)))
+        receiver=self.bind(read_activity_on_loop=activity,monotonic_clock=lambda:now[0])
+        prior=self.receiver;self.receiver=receiver
+        try:
+            with self.assertRaisesRegex(Hold,'budget'):
+                await self.invoke('resume',deadline=12)
+        finally:
+            self.receiver=prior
+        self.assertEqual(deadlines,[resume._WORK_BUDGET-resume._POST_EFFECT_RESERVE])
+        self.assertFalse(self.resume_calls)
+        self.assertFalse(list(self.journal.iterdir()))
+
+    async def test_caller_deadline_accounts_for_queue_delay_before_scheduling(self):
+        now=[11]
+        receiver=self.bind(monotonic_clock=lambda:now[0])
+        prior=self.receiver;self.receiver=receiver
+        try:
+            with self.assertRaisesRegex(Hold,'budget'):
+                await self.invoke('resume',deadline=12)
+        finally:
+            self.receiver=prior
+        self.assertFalse(self.resume_calls)
+        self.assertFalse(list(self.journal.iterdir()))
 
     async def test_client_ports_use_exact_root_original_and_never_retry(self):
         captured = {}
