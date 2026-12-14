@@ -76,6 +76,52 @@ class PartialRepairTests(TestCase):
         with self.assertRaises(Hold):
             reader.verify()
 
+    def test_only_registered_cold_probe_may_replace_probe_identity(self):
+        terminal = m.place_and_start(**self.options)
+        probe = self.live['probe.service']
+        replacement = replace(probe, pid=901, processes=(901,), invocation='9'*32)
+        self.live['probe.service'] = replacement
+
+        with self.assertRaises(Hold):
+            m.bind_owner_repair(**self.scope, terminal_sha256=digest(terminal),
+                                verify_exclusion=lambda: True)
+
+        cold_probe = Mock(return_value=True)
+        reader = m.bind_owner_repair(**self.scope, terminal_sha256=digest(terminal),
+                                     verify_exclusion=lambda: True, cold_probe=cold_probe)
+        self.assertTrue(reader.verify())
+        cold_probe.assert_called_with(replacement, terminal['processes']['probe'])
+
+        cold_probe.reset_mock()
+        self.live['probe.service'] = probe
+        self.live['source.service'] = replace(self.live['source.service'], pid=902,
+                                               processes=(902,), invocation='8'*32)
+        with self.assertRaises(Hold):
+            reader.verify()
+        cold_probe.assert_not_called()
+
+    def test_cold_probe_must_attest_a_new_probe_and_cannot_mask_launcher_drift(self):
+        terminal = m.place_and_start(**self.options)
+        probe = self.live['probe.service']
+        # A new InvocationID without a new process is not a cold replacement.
+        self.live['probe.service'] = replace(probe, invocation='9'*32)
+        with self.assertRaises(Hold):
+            m.bind_owner_repair(**self.scope, terminal_sha256=digest(terminal),
+                                verify_exclusion=lambda: True, cold_probe=lambda *_: True)
+
+        self.live['probe.service'] = replace(probe, pid=901, processes=(901,), invocation='9'*32)
+        with self.assertRaises(Hold):
+            m.bind_owner_repair(**self.scope, terminal_sha256=digest(terminal),
+                                verify_exclusion=lambda: True, cold_probe=lambda *_: False)
+
+        cold_probe = Mock(return_value=True)
+        reader = m.bind_owner_repair(**self.scope, terminal_sha256=digest(terminal),
+                                     verify_exclusion=lambda: True, cold_probe=cold_probe)
+        self.assertTrue(reader.verify())
+        self.enterContext(patch.object(m, '_read', side_effect=Hold('launcher changed')))
+        with self.assertRaises(Hold):
+            reader.verify()
+
     def test_lost_start_refuses_reentry(self):
         self.options['start'] = Mock(side_effect=TimeoutError)
         with self.assertRaises(TimeoutError):

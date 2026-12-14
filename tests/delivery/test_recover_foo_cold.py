@@ -1,0 +1,91 @@
+from pathlib import Path
+from types import SimpleNamespace as NS
+from unittest import TestCase
+from unittest.mock import Mock,patch
+from tempfile import TemporaryDirectory
+from tools.delivery import recover_foo_cold as m
+from uif.handoff_store import Hold, digest, wire
+from uif.stokowski_foo_admission_publication_transport import ControlProcessIdentity
+
+
+class ColdRecoveryTests(TestCase):
+    def setUp(self):
+        base=Path(self.enterContext(TemporaryDirectory()))
+        self.folder=base/'cold'
+        self.op=base/'releases'/'operation'
+        self.op.mkdir(parents=True)
+        self.old=ControlProcessIdentity(45,'a'*32)
+        self.new=ControlProcessIdentity(78,'b'*32)
+        self.owner=self.old
+        originals={}
+        for k in m.TEN:
+            record=dict(process=m.asdict(self.old),receipt=dict(invocation=self.old.invocation),
+                        argv_sha256='a'*64,launcher_sha256='b'*64)
+            (self.op/(k+'.json')).write_bytes(wire(record))
+            originals[k]=digest(record)
+        approval=dict(operation=self.op.name,originals=originals,schema='uif.foo-cold-recovery/1',
+            native_unit='native',authorization='test',linked_roles=list(m.ORDER))
+        self.enterContext(patch.object(m,'protected_record',side_effect=lambda p:__import__('json').loads(p.read_bytes())))
+        self.enterContext(patch('tools.delivery.repair_foo_partial_start.protected_record',m.protected_record))
+        self.enterContext(patch.object(m,'bind_control_systemd_identity',return_value=lambda:self.owner))
+        self.enterContext(patch.object(m,'bind_cold_group',return_value=NS(verify=lambda *_:True,
+            units={k:k for k in m.ORDER},previous={k:[45,'a'*32] for k in m.ORDER})))
+        self.enterContext(patch.object(m,'_binding',return_value=(None,lambda:None)))
+        self.enterContext(patch.object(m,'bind_foo_isolated_startup_reads',return_value=(Mock(),Mock())))
+        self.enterContext(patch.object(m,'bind_foo_live_destination_observer',
+            return_value=lambda d:(self.owner,'a'*64,'b'*64)))
+        self.enterContext(patch.object(m,'_read_unit',side_effect=lambda u:NS(
+            pid=self.new.pid,active='active' if u in self.calls else 'inactive',invocation=self.new.invocation)))
+        self.c=m.ColdRecovery(directory=self.op,folder=self.folder,approval=approval,
+            pin=digest(approval),scope=lambda:True)
+        self.c.verify=lambda:True
+        self.c.prepare(lambda serve:lambda:True)
+        self.calls=[]
+        def start(role):
+            self.calls.append(role)
+            self.assertTrue((self.folder/('start-'+role+'.json')).exists())
+            if role=='native':
+                self.owner=self.new
+                self.c._cold(None)
+        self.args=dict(intent=Mock(),manifest=Mock(),projects=Mock(),owners=Mock(checkpoint_sha256='f'*64),
+            verify_owner=lambda:True,exclusion=lambda:True,check_claims=lambda:True,
+            barrier=lambda:True,check_old=lambda:True,wait_ready=lambda *_:True,
+            check_restored=lambda:True,stop=lambda _: self.calls.append('stop'),start=start)
+
+    def test_registration_and_non_replay(self):
+        self.c.run(**self.args)
+        self.assertEqual(self.calls,['stop',*m.ORDER])
+        self.assertEqual(self.c.descendant(self.c.old['receipt']),self.new.invocation)
+        with self.assertRaises(Hold):
+            self.c._cold(None)
+        with self.assertRaises(Hold):
+            self.c.run(**self.args)
+        self.owner=self.old
+        with self.assertRaises(Hold):
+            self.c.descendant(self.c.old['receipt'])
+
+    def test_lost_stop_reply_is_never_reissued(self):
+        stop=Mock(side_effect=TimeoutError)
+        self.args['stop']=stop
+        with self.assertRaises(TimeoutError):
+            self.c.run(**self.args)
+        with self.assertRaises(Hold):
+            self.c.run(**self.args)
+        stop.assert_called_once()
+        self.assertTrue((self.folder/'stop.json').exists())
+        self.assertFalse((self.folder/'stopped.json').exists())
+
+    def test_lost_start_or_failed_restore_cannot_qualify(self):
+        self.args['check_restored']=lambda:False
+        with self.assertRaises(Hold):
+            self.c.run(**self.args)
+        with self.assertRaises(Hold):
+            self.c.descendant(self.c.old['receipt'])
+        self.assertFalse((self.folder/'registered.json').exists())
+
+    def test_refuse_before_entry_on_scope_or_claim_drift(self):
+        self.args['check_claims']=lambda:False
+        with self.assertRaises(Hold):
+            self.c.run(**self.args)
+        self.assertEqual(self.calls,[])
+        self.assertFalse(self.folder.exists())

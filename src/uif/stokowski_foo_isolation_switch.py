@@ -219,7 +219,7 @@ def bind_foo_isolation_switch(*, enrollment_path, enrollment_sha256, stop_enroll
         enrollment_sha256=profile['native_start']['sha256'], observe_stop=stops.observe_stop,
         verify_selected=selected, verify_observer_ready=listening, **common)
 
-    def bind(direction, *, placed=False, observing=False):
+    def bind(direction, *, placed=False, observing=False, recovering=False):
         target = 'forward' if direction == 'forward' else 'inverse'
         phase = 'apply' if direction == 'forward' else 'rollback'
         owner = owners[direction]
@@ -246,7 +246,7 @@ def bind_foo_isolation_switch(*, enrollment_path, enrollment_sha256, stop_enroll
             require(request == intent and manifest == manifest_sha256 and callable(startup_server)
                     and direction not in ready and (not placed or direction == 'forward')
                     and exclusive(), 'foo_switch_request')
-            if placed:
+            if placed and not recovering:
                 _before_first_start(operation_directory, allow_forward_group=repair is not None,
                                     allow_native_action=observing)
             issued = original()
@@ -357,6 +357,18 @@ def bind_foo_isolation_switch(*, enrollment_path, enrollment_sha256, stop_enroll
                     read_successor=successor_control.read_successor, verify_writer_scope=scope,
                     startup_server=cold, control_directory=tuple(control[k] for k in ('device','inode','gid')),
                     **({'verify_existing': True} if placed else {}))
+            if recovering:
+                require(placed and direction=='forward' and repair is not None and fenced()
+                        and repair.phase=='initial' and repair.coverage()
+                        and artifacts.verify_reviewed_packages(intent,issued) is True and effective('forward')
+                        and group_terminal() and live_native()
+                        and starts.observe_start(intent.operation_sha256,direction,pin)==repair.old['receipt'],
+                        'foo_switch_cold_original')
+                active = lifetime.enter_context(ExitStack())
+                listening = active.enter_context(listener(startup_server))
+                require(listening() and fenced(),'foo_switch_cold_observers')
+                ready[direction] = (pin, listening, active)
+                return listening
             if observing:
                 def reattach_ready():
                     _before_first_start(operation_directory, allow_forward_group=True, allow_native_action=True)
@@ -405,6 +417,10 @@ def bind_foo_isolation_switch(*, enrollment_path, enrollment_sha256, stop_enroll
                 previous=ready['forward'][2] if direction == 'rollback' and 'forward' in ready else None)
         return switch
 
+    if callable(getattr(repair,'prepare',None)):
+        attach = bind('forward',placed=True,recovering=True)
+        repair.prepare(lambda serve:attach(intent,manifest_sha256,
+            digest(protected_record(operation_directory/'held-switch-forward.json')),serve))
     placed_forward = bind('forward', placed=True)
     reattach_forward = bind('forward', placed=True, observing=True) if repair is not None else None
 

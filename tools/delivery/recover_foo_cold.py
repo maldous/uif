@@ -1,0 +1,202 @@
+"""One enrolled cold recovery. Only the linked Native lifecycle may change.
+
+This is a distinct commissioning journal under the original exclusion. All
+ten previous originals stay immutable. No start or stop is ever reissued.
+"""
+from dataclasses import asdict
+from pathlib import Path
+import os
+from threading import Event, Lock
+from time import monotonic, sleep
+import traceback
+
+from uif.handoff_store import digest, require
+from uif.stokowski_cloudflare.remote_authority import protected_record
+from uif.stokowski_foo_admission_publication_transport import bind_control_systemd_identity
+from uif.stokowski_foo_isolation_service_owner import _read_unit,_start
+from uif.stokowski_foo_isolation_stop_owner import _stop_native_unit
+from uif.stokowski_foo_production_readbacks import bind_foo_live_destination_observer
+from uif.stokowski_foo_held_installer import bind_foo_isolated_startup_reads
+from uif.stokowski_foo_held_startup import _binding
+from tools.delivery.observe_foo_cold_group import bind_cold_group,ORDER
+from tools.delivery.repair_foo_partial_start import _put, ORIGINALS
+
+TEN=(*ORIGINALS,'service-group-started-forward','native-start-forward','native-started-forward')
+
+
+class ColdRecovery:
+    def __init__(self,*,directory,folder,approval,pin,scope):
+        self.directory=directory
+        self.folder=folder
+        self.approval=approval
+        self.pin=pin
+        self.scope=scope
+        self.phase='initial'
+        self.live={}
+        self.pins={}
+        self.attach=None
+        self.probe_started=Event()
+        self.done=Event()
+        self.lock=Lock()
+        self.consumed=False
+        self.passed=False
+        self.qualified=False
+        self.originals=approval['originals']
+        require(digest(approval)==pin and approval['schema']=='uif.foo-cold-recovery/1'
+                and set(self.originals)==set(TEN) and approval['operation']==directory.name
+                and folder.parent==directory.parent.parent and not os.path.lexists(folder)
+                and approval['linked_roles']==list(ORDER) and approval['authorization'],
+                'foo_cold_approval')
+        self.group=bind_cold_group(operation_directory=directory,
+            group_terminal_sha256=self.originals['service-group-started-forward'],
+            native_terminal_sha256=self.originals['native-started-forward'],native_unit=approval['native_unit'])
+        self.old=protected_record(directory/'native-started-forward.json')
+        self.native=bind_control_systemd_identity(approval['native_unit'])
+        self._records()
+
+    def _records(self):
+        require(digest(self.approval)==self.pin and all(digest(protected_record(self.directory/(k+'.json')))==v
+                for k,v in self.originals.items()) and all(digest(protected_record(self.folder/(k+'.json')))==v
+                for k,v in self.pins.items()),'foo_cold_originals')
+        return True
+
+    def coverage(self):
+        return self._records() and self.group.verify(self.phase,self.live) and self.scope() is True
+
+    def probe(self,state,old):
+        require(tuple(old)==self.group.previous['probe'] and state.unit==self.group.units['probe']
+                and self._records(),'foo_cold_probe')
+        if state.active=='active' and self.phase=='feed' and 'start-probe' in self.pins:
+            require(self.probe_started.wait(3),'foo_cold_probe_wait')
+        if self.phase in ('initial','probe','native'):
+            return (state.active=='active' and state.sub=='running' and not state.job
+                    and state.pid in state.processes
+                    and [state.pid,state.invocation]==self.live.get('probe',old))
+        return (state.active=='inactive' and state.sub=='dead' and not state.pid and not state.processes
+                and not state.job and state.invocation in ('',old[1]))
+
+    def bind(self,repair):
+        require(repair.terminal_sha256==self.approval['repair_sha256']
+                and repair.group_start_sha256==self.originals['service-group-start-forward'],
+                'foo_cold_repair')
+        self.verify=repair.verify
+        self.project=repair.project
+        self.group_start_sha256=repair.group_start_sha256
+        self.terminal_sha256=repair.terminal_sha256
+        return self
+
+    def prepare(self,attach):
+        require(self.attach is None and callable(attach),'foo_cold_binding')
+        self.attach=attach
+
+    def _guard(self):
+        require(self.coverage() and self.exclusion() is True and self.verify() is True
+                and self.check_claims() is True and self.barrier() is True
+                and set(os.listdir(self.directory))=={k+'.json' for k in TEN},
+                'foo_cold_exclusion')
+        return True
+
+    def _save(self,name,value):
+        require(name not in self.pins,'foo_cold_replay')
+        _put(self.folder,name,value,self._guard)
+        self.pins[name]=digest(value)
+        print('cold receipt',name,self.pins[name],flush=True)
+
+    def _cold(self,connection):
+        with self.lock:
+            require(not self.consumed and 'start-native' in self.pins and self.phase in ('probe','native'),
+                    'foo_cold_replay')
+            self.consumed=True
+        start=monotonic()
+        try:
+            require(self._records() and self.scope() and self.barrier()
+                    and self.native().invocation!=self.old['process']['invocation'],'foo_cold_peer')
+            self.serve(connection)
+            self.passed=True
+            print('cold peer authenticated',self.native(),monotonic()-start,flush=True)
+        except BaseException as error:
+            print('cold peer refusal',type(error).__name__,str(error)[:96],
+                  [(Path(f.filename).name,f.name,f.lineno) for f in traceback.extract_tb(error.__traceback__)][-12:],
+                  monotonic()-start,flush=True)
+            raise
+        finally:
+            self.done.set()
+
+    def run(self,*,intent,manifest,projects,owners,verify_owner,exclusion,check_claims,barrier,
+            check_old,wait_ready,check_restored,stop=_stop_native_unit,start=_start):
+        require(self.phase=='initial' and not self.pins and not os.path.lexists(self.folder)
+                and self.attach is not None,'foo_cold_replay')
+        self.exclusion,self.check_claims,self.barrier=exclusion,check_claims,barrier
+        self.destination=owners.binding.destination
+        self.observe=bind_foo_live_destination_observer(self.destination)
+        self.serve,_=bind_foo_isolated_startup_reads(intent=intent,manifest_sha256=manifest,
+            operation_directory=self.directory,projects=projects,owners=owners,verify_installer_exclusion=verify_owner)
+        require(self._guard() and check_old() and self.observe(self.destination)[0]==self.native(),
+                'foo_cold_predecessor')
+        _,pair=_binding(owners.checkpoint_path,owners.checkpoint_sha256)
+        tick=monotonic()
+        owners._check(intent,manifest,projects,'forward',pair())
+        elapsed=monotonic()-tick
+        print('cold original check seconds',elapsed,flush=True)
+        require(elapsed<5,'foo_cold_handshake_budget')
+        ready=self.attach(self._cold)
+        require(ready() and self._guard() and check_old(),'foo_cold_observers')
+        self.folder.mkdir(mode=0o700)
+        fd=os.open(self.folder.parent,os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW)
+        try:os.fsync(fd)
+        finally:os.close(fd)
+        self._save('approval',self.approval)
+        self._save('stop',dict(approval=self.pin,unit=self.group.units['native'],
+            previous=self.old['process'],linked=list(ORDER[:-1])))
+        require(check_old() and self._guard() and ready(),'foo_cold_scope')
+        stop(self.group.units['native'])
+        # PartOf stop jobs may finish after the Native job. Wait for all
+        # manager results without submitting another request.
+        for _ in range(120):
+            if all(_read_unit(self.group.units[k]).active=='inactive' for k in ORDER):
+                break
+            sleep(.25)
+        self.phase='stopped'
+        self._save('stopped',dict(action=self.pins['stop'],previous=self.old['process']))
+        for role in ORDER:
+            unit=self.group.units[role]
+            self._save('start-'+role,dict(approval=self.pin,role=role,unit=unit,
+                previous=list(self.group.previous[role]),receipts=digest(self.pins)))
+            require(self._guard() and ready(),'foo_cold_start')
+            start(unit)
+            current=_read_unit(unit)
+            require(current.active=='active' and current.pid and current.invocation,'foo_cold_start')
+            self.live[role]=[current.pid,current.invocation]
+            self.phase=role
+            if role=='probe':
+                self.probe_started.set()
+            if role=='native':
+                require(self.done.wait(40) and self.passed,'foo_cold_no_handshake')
+            require(wait_ready(role,current) and ready(),'foo_cold_owner_unready')
+            self._save('started-'+role,dict(action=self.pins['start-'+role],owner=self.live[role]))
+        selected,argv,launcher=self.observe(self.destination)
+        require([selected.pid,selected.invocation]==self.live['native'] and selected==self.native()
+                and (argv,launcher)==(self.old['argv_sha256'],self.old['launcher_sha256'])
+                and check_restored() and ready(),'foo_cold_restore')
+        self._save('registered',dict(approval=self.pin,previous_terminal=self.originals['native-started-forward'],
+            processes=self.live,argv_sha256=argv,launcher_sha256=launcher,handshake=True,
+            checkpoint_sha256=owners.checkpoint_sha256,receipts=digest(self.pins)))
+
+    def descendant(self,original):
+        require('registered' in self.pins and self.passed and original==self.old['receipt']
+                and self.coverage() and self.verify() and self.exclusion(),'foo_cold_lineage')
+        selected,argv,launcher=self.observe(self.destination)
+        require([selected.pid,selected.invocation]==self.live['native'] and self.native()==selected
+                and (argv,launcher)==(self.old['argv_sha256'],self.old['launcher_sha256'])
+                and selected.invocation!=original['invocation'],'foo_cold_destination')
+        return selected.invocation
+
+    def qualify(self,state):
+        require(not self.qualified and state.invocation==self.descendant(self.old['receipt'])
+                and state.accounting_epoch and state.accounting_baseline and not state.active_workers
+                and not state.active_writes and not state.epoch_model_calls and not state.epoch_live_effects,
+                'foo_cold_qualification')
+        self._save('qualified',dict(registered=self.pins['registered'],readback=digest(asdict(state)),
+            invocation=state.invocation,accounting_epoch=state.accounting_epoch,
+            accounting_baseline=state.accounting_baseline))
+        self.qualified=True

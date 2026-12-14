@@ -151,6 +151,11 @@ def bind_foo_isolation_transaction(*, isolation_installer, intent, manifest_sha2
     def read_started(direction, record, observe):
         start = start_original(direction, record)
         invocation = start['invocation']
+        lineage = getattr(repair, 'descendant', None)
+        if lineage is not None:
+            require(direction=='forward','foo_isolation_transaction_lineage')
+            invocation = token(lineage(start))
+            require(invocation!=start['invocation'],'foo_isolation_transaction_lineage')
         row = observe()
         require(type(row) is HeldReadback and row.invocation == invocation
                 and row.release_sha256 == record['release_sha256']
@@ -162,6 +167,7 @@ def bind_foo_isolation_transaction(*, isolation_installer, intent, manifest_sha2
                 and 0 <= clock() - row.observed_at <= 5,
                 'foo_isolation_transaction_preservation')
         require(observe_start(intent.operation_sha256, direction, digest(record)) == start
+                and (lineage is None or lineage(start)==invocation)
                 and verify_persistent_exclusion(intent, manifest, record['stop_entry_sha256']) is True,
                 'foo_isolation_transaction_changed')
         checked()

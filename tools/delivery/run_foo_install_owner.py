@@ -202,10 +202,18 @@ def bind_coupled_owner(*, manifest_path, review_path, review_sha256, installer_e
         options = bindings.pop('repair_enrollment')
         require(type(options) is dict and set(options)=={'folder','approval_sha256','terminal_sha256'},
                 'foo_install_bootstrap_repair')
+        cold = bindings.pop('cold_recovery',None)
+        if cold is not None:
+            from tools.delivery.recover_foo_cold import ColdRecovery
+            require(type(cold) is ColdRecovery and cold.directory == bindings['operation_directory'],
+                    'foo_install_cold_recovery')
+            options=dict(options,cold_probe=cold.probe)
         supplement['repair'] = bind_owner_repair(**options,
             operation_directory=bindings['operation_directory'],manifest_path=manifest_path,
             manifest_sha256=bindings['manifest_sha256'],verify_exclusion=bindings['verify_installer_exclusion'])
-    require('repair' not in bindings,'foo_install_bootstrap_override')
+        if cold is not None:
+            supplement['repair']=cold.bind(supplement['repair'])
+    require('repair' not in bindings and 'cold_recovery' not in bindings,'foo_install_bootstrap_override')
     artifacts = bind_foo_isolation_artifacts(manifest_path=manifest_path, **supplement,
         manifest_sha256=bindings['manifest_sha256'], review_path=review_path, review_sha256=review_sha256,
         installer_enrollment_sha256=installer_enrollment_sha256,

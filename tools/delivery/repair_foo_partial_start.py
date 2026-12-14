@@ -146,7 +146,16 @@ class OwnerRepair:
 
 
 def bind_owner_repair(*, folder, approval_sha256, terminal_sha256, operation_directory,
-                      manifest_path, manifest_sha256, verify_exclusion):
+                      manifest_path, manifest_sha256, verify_exclusion, cold_probe=None):
+    """Bind the immutable partial-start repair to its original live processes.
+
+    ``cold_probe`` is deliberately not a general reconciliation hook.  A
+    separately enrolled cold-recovery reader may supply it to attest one new
+    Probe incarnation only.  Its exact call contract is ``cold_probe(state,
+    terminal['processes']['probe']) -> True``.  It never changes the original
+    terminal or authorizes a changed launcher or any other role.
+    """
+    require(cold_probe is None or callable(cold_probe), 'foo_repair_cold_probe')
     rows, _ = package(manifest_path,manifest_sha256,operation_directory)
     approval = protected_record(folder/'approval.json')
     terminal = protected_record(folder/'terminal.json')
@@ -169,6 +178,13 @@ def bind_owner_repair(*, folder, approval_sha256, terminal_sha256, operation_dir
                 and not os.path.lexists(folder/'started-installer.json'),'foo_repair_installer_scope')
         corrected_action=_correction_action(correction,prior,rows,receipts,approval_sha256)
 
+    expected_processes = terminal['processes']
+    for role in ORDER:
+        expected = expected_processes[role]
+        require(type(expected) is list and len(expected) == 2
+                and type(expected[0]) is int and expected[0] > 0
+                and type(expected[1]) is str and expected[1], 'foo_repair_terminal')
+
     def verify():
         require(verify_exclusion() is True and approval==protected_record(folder/'approval.json')
                 and terminal==protected_record(folder/'terminal.json')
@@ -179,9 +195,22 @@ def bind_owner_repair(*, folder, approval_sha256, terminal_sha256, operation_dir
                     and not os.path.lexists(folder/'started-installer.json'),'foo_repair_drift')
         for role,row in rows.items():
             state = _read_unit(prior[role][0]['unit'])
-            require([state.pid,state.invocation] == terminal['processes'][role]
-                    and state.active == 'active' and state.sub == 'running'
-                    and state.pid in state.processes and not state.job, 'foo_repair_identity')
+            expected = expected_processes[role]
+            actual = [state.pid,state.invocation]
+            require(state.unit == prior[role][0]['unit'] and not state.job,'foo_repair_identity')
+            if role=='probe' and cold_probe is not None and state.active=='inactive':
+                require(state.sub=='dead' and not state.processes and not state.pid
+                        and state.invocation in ('',expected[1])
+                        and cold_probe(state,expected) is True,'foo_repair_cold_probe')
+            else:
+                require(state.active=='active' and state.sub=='running'
+                        and state.pid in state.processes,'foo_repair_identity')
+                if role == 'probe' and actual != expected:
+                    require(cold_probe is not None and state.pid != expected[0]
+                            and state.invocation != expected[1]
+                            and cold_probe(state, expected) is True, 'foo_repair_cold_probe')
+                else:
+                    require(actual == expected, 'foo_repair_identity')
             _read(row['target'],row['after'],row['custody'])
             action = dict(approval_sha256=approval_sha256,role=role,unit=prior[role][0]['unit'],
                           prior=approval['parked'][role],launcher_sha256=row['after'])
