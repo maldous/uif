@@ -64,10 +64,16 @@ class ProjectStopEnrollmentTests(TestCase):
                 return False
             path.write_bytes(raw)
             return True
+        def normal_config(path, pin):
+            self.assertEqual((path, pin), (self.normal_owner_path, self.normal_owner_sha256))
+            return self.config
+        def measured_identity(unit):
+            self.assertEqual(unit, self.config.control_unit)
+            return lambda:self.identity
         self.stack = self.enterContext(patch.multiple(M, protected_record=lambda path:self.records[Path(path)],
             _protected_directory=directory, _read_record_at=read, _publish_at=publish,
-            read_foo_normal_owner_configuration=lambda path, pin:self.config,
-            bind_control_systemd_identity=lambda unit:lambda:self.identity))
+            read_foo_normal_owner_configuration=normal_config,
+            bind_control_systemd_identity=measured_identity))
         self.root_patch = self.enterContext(patch.object(M.os, 'getresuid', return_value=(0, 0, 0)))
 
     def request(self, **changes):
