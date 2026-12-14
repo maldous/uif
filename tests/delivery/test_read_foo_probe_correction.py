@@ -33,8 +33,9 @@ class Cold:
 
     def coverage(self):
         self.observed.append(dict(self.live))
-        return (self.phase == 'native' and self.live['feed'][0] == 50
-                and self.live['probe'][0] == 60 and not self.parked)
+        expected = (71, 72) if getattr(self, 'accounting_correction', None) else (50, 60)
+        return (self.phase == 'native' and not self.parked
+                and (self.live['feed'][0], self.live['probe'][0]) == expected)
 
 
 class ProbeCorrectionReadTests(TestCase):
@@ -157,3 +158,32 @@ class ProbeCorrectionReadTests(TestCase):
         (self.folder / 'late.json').write_bytes(wire({}))
         with self.assertRaises(Hold):
             self.cold.correction.verify()
+
+    def test_linked_terminal_precedes_first_live_check(self):
+        from types import SimpleNamespace
+        linked = dict(folder=self.folder.parent / 'linked', approval_pin='1' * 64, terminal_pin='2' * 64)
+        def attach(cold, **kwargs):
+            self.assertEqual(kwargs, dict(linked, manifest_path=Path('/manifest'), manifest_sha256='7' * 64))
+            self.assertFalse(cold.observed)
+            self.assertEqual(cold.live, self.terminal['processes'])
+            self.assertTrue(cold.correction.verify())
+            cold.accounting_correction = SimpleNamespace(receipts={'terminal': linked['terminal_pin']},
+                                                         verify=lambda: True)
+            cold.live.update(accounting=[70, '1'*32], feed=[71, '2'*32], probe=[72, '3'*32])
+            return cold
+        with patch('tools.delivery.read_foo_accounting_repair.bind_accounting_repair', side_effect=attach):
+            bind_probe_correction(self.cold, folder=self.folder, approval_pin=self.approval_pin,
+                terminal_pin=digest(self.terminal), manifest_path='/manifest', manifest_sha256='7' * 64,
+                accounting_repair=linked)
+        self.assertEqual(self.cold.observed, [self.cold.live])
+        self.assertEqual(self.cold.live['accounting'][0], 70)
+
+    def test_rejects_unpinned_linked_terminal_and_restores_original_cohort(self):
+        with self.assertRaisesRegex(Hold, 'foo_cold_accounting_scope'):
+            bind_probe_correction(self.cold, folder=self.folder, approval_pin=self.approval_pin,
+                terminal_pin=digest(self.terminal), manifest_path='/manifest', manifest_sha256='7' * 64,
+                accounting_repair={'terminal_pin': '2' * 64})
+        self.assertIsNone(self.cold.correction)
+        self.assertIsNone(self.cold.accounting_correction)
+        self.assertEqual(self.cold.live, self.live)
+        self.assertFalse(self.cold.observed)

@@ -2,8 +2,10 @@
 import os
 from hashlib import sha256
 from pathlib import Path
+from subprocess import CalledProcessError, TimeoutExpired
 from time import sleep
 
+from uif.effect_authority import pinned_sha
 from uif.handoff_store import Hold, digest, require
 from uif.stokowski_cloudflare.remote_authority import protected_record
 from uif.stokowski_foo_isolation_artifacts import _read
@@ -24,20 +26,26 @@ class AccountingGroupRepair:
                 and folder.parent == cold.folder.parent and not os.path.lexists(folder)
                 and digest(approval) == pin and set(approval) == {
                     'schema', 'authorization', 'operation', 'registered', 'probe_correction',
-                    'previous', 'images', 'order'}
+                    'previous', 'images', 'order', 'manifest_sha256'}
                 and approval['schema'] == 'uif.foo-accounting-group-repair/1'
-                and approval['authorization'] and approval['operation'] == cold.directory.name
+                and approval['authorization']
+                and approval['previous'] is not cold.live
+                and all(approval['previous'].get(role) is not cold.live.get(role) for role in cold.live)
+                and approval['operation'] == cold.directory.name
                 and approval['registered'] == cold.pins['registered']
                 and approval['probe_correction'] == cold.correction.receipts['terminal']
                 and approval['previous'] == cold.live and approval['images'] == files
-                and len(files) == 1 and approval['order'] == list(TRIO),
+                and pinned_sha(approval['manifest_sha256'])
+                and set(files) == {'shared-launcher'} and approval['order'] == list(TRIO),
                 'foo_accounting_group_approval')
         for row in files.values():
             require(type(row) is dict and set(row) == {'target', 'before', 'after', 'custody'}
+                    and Path(row['target']).name == 'run_foo_effect_observer.py'
+                    and row['before'] != row['after']
                     and _read(row['target'], row['before'], row['custody']),
                     'foo_accounting_group_preimage')
         self.cold, self.folder, self.approval, self.pin, self.files = cold, folder, approval, pin, files
-        self.placed, self.receipts = set(), {}
+        self.placed, self.receipts, self.terminal_processes = set(), {}, None
         self.staging = set()
 
     def verify(self):
@@ -47,7 +55,8 @@ class AccountingGroupRepair:
                 and (getattr(self.cold, 'accounting_correction', None) is not self or set(os.listdir(self.folder))
                      == {name + '.json' for name in self.receipts} | self.staging)
                 and ('terminal' not in self.receipts or
-                     protected_record(self.folder / 'terminal.json')['processes'] == self.cold.live)
+                     protected_record(self.folder / 'terminal.json')['processes']
+                     == self.terminal_processes == self.cold.live)
                 and all(digest(protected_record(self.folder / (name + '.json'))) == value
                         for name, value in tuple(self.receipts.items())),
                 'foo_accounting_group_receipts')
@@ -113,22 +122,27 @@ class AccountingGroupRepair:
         previous = {role: list(cold.live[role]) for role in TRIO}
         save('stop', dict(approval=self.pin, initiator='accounting', units=units, previous=previous))
         guard()
-        stop(units['accounting'])
-        for _ in range(100):
-            try:
-                states = {role: read(unit) for role, unit in units.items()}
-                if all(not state.pid and not state.processes and not state.job
-                       and state.invocation == previous[role][1]
-                       and ((state.active, state.sub) == ('inactive', 'dead') or
-                            role == 'feed' and (state.active, state.sub) == ('failed', 'failed'))
-                       for role, state in states.items()):
-                    break
-            except Hold as error:
-                if str(error) != 'foo_isolation_service_state':
-                    raise
-            sleep(.2)
-        else:
-            raise Hold('foo_accounting_group_stop_timeout')
+        def stopped():
+            for _ in range(100):
+                try:
+                    states = {role: read(unit) for role, unit in units.items()}
+                    if all(state.unit == units[role] and not state.pid and not state.processes and not state.job
+                           and state.invocation == previous[role][1]
+                           and ((state.active, state.sub) == ('inactive', 'dead') or
+                                role == 'feed' and (state.active, state.sub) == ('failed', 'failed'))
+                           for role, state in states.items()):
+                        return states
+                except Hold as error:
+                    if str(error) != 'foo_isolation_service_state':
+                        raise
+                sleep(.1)
+            raise Hold('foo_accounting_group_stop_unknown')
+
+        try:
+            stop(units['accounting'])
+        except (TimeoutError, TimeoutExpired, CalledProcessError, OSError) as error:
+            print('manager reply unavailable', 'stop', type(error).__name__, flush=True)
+        states = stopped()
         cold.parked = dict(previous)
         cold.probe_started.clear()
         save('stopped', dict(action=self.receipts['stop'], exits={role: [state.invocation, state.active, state.sub]
@@ -145,12 +159,25 @@ class AccountingGroupRepair:
             save('start-' + role, dict(approval=self.pin, role=role, unit=units[role], previous=previous[role],
                                        receipts=digest(self.receipts)))
             guard()
-            start(units[role])
-            state = read(units[role])
-            require(state.unit == units[role] and state.active == 'active' and state.sub == 'running'
-                    and state.pid in state.processes and state.pid > 0 and state.pid != previous[role][0]
-                    and state.invocation and state.invocation != previous[role][1] and not state.job,
-                    'foo_accounting_group_start')
+            def started():
+                for _ in range(100):
+                    try:
+                        state = read(units[role])
+                        if (state.unit == units[role] and state.active == 'active' and state.sub == 'running'
+                                and state.pid in state.processes and state.pid > 0
+                                and state.pid != previous[role][0] and state.invocation
+                                and state.invocation != previous[role][1] and not state.job):
+                            return state
+                    except Hold as error:
+                        if str(error) != 'foo_isolation_service_state':
+                            raise
+                    sleep(.1)
+                raise Hold('foo_accounting_group_start_unknown')
+            try:
+                start(units[role])
+            except (TimeoutError, TimeoutExpired, CalledProcessError, OSError) as error:
+                print('manager reply unavailable', 'start', role, type(error).__name__, flush=True)
+            state = started()
             cold.live[role] = [state.pid, state.invocation]
             del cold.parked[role]
             if role == 'probe':
@@ -160,5 +187,6 @@ class AccountingGroupRepair:
         save('terminal', dict(approval=self.pin, registered=cold.pins['registered'],
                               probe_correction=cold.correction.receipts['terminal'], processes=cold.live,
                               receipts=digest(self.receipts), images=digest(self.files)))
+        self.terminal_processes = {role: list(value) for role, value in cold.live.items()}
         cold.terminal_sha256 = self.receipts['terminal']
         guard()

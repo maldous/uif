@@ -75,7 +75,8 @@ class ProbeCorrectionRead:
         return result
 
 
-def bind_probe_correction(cold, *, folder, approval_pin, terminal_pin, manifest_path, manifest_sha256):
+def bind_probe_correction(cold, *, folder, approval_pin, terminal_pin, manifest_path, manifest_sha256,
+                          accounting_repair=None):
     """Attach a completed correction before the first post-registration coverage.
 
     This has no manager or start dependency.  It authenticates every receipt
@@ -150,15 +151,29 @@ def bind_probe_correction(cold, *, folder, approval_pin, terminal_pin, manifest_
     receipts['terminal'] = terminal_pin
     correction = ProbeCorrectionRead(cold, folder, approval, approval_pin, terminal_pin, files, receipts)
 
-    # ``coverage`` is intentionally first called only with the new pair.
+    # Observe the live cohort only after authenticating the complete chain.
+    # A completed linked repair supersedes both members of this historical pair.
+    require(getattr(cold, 'accounting_correction', None) is None, 'foo_probe_correction_replay')
     original = dict(cold.live)
     try:
         cold.live.update({role: live[role] for role in PAIR})
         cold.correction = correction
-        require(correction.verify() and cold.coverage() is True, 'foo_probe_correction_coverage')
+        require(correction.verify() is True, 'foo_probe_correction_coverage')
+        if accounting_repair is not None:
+            require(type(accounting_repair) is dict
+                    and set(accounting_repair) == {'folder', 'approval_pin', 'terminal_pin'},
+                    'foo_cold_accounting_scope')
+            from tools.delivery.read_foo_accounting_repair import bind_accounting_repair
+            require(bind_accounting_repair(cold, manifest_path=manifest_path,
+                    manifest_sha256=manifest_sha256, **accounting_repair) is cold
+                    and cold.accounting_correction is not None
+                    and cold.accounting_correction.receipts['terminal'] == accounting_repair['terminal_pin']
+                    and cold.accounting_correction.verify() is True, 'foo_cold_accounting_repair')
+        require(cold.coverage() is True, 'foo_probe_correction_coverage')
     except BaseException:
         cold.live.clear()
         cold.live.update(original)
         cold.correction = None
+        cold.accounting_correction = None
         raise
     return cold

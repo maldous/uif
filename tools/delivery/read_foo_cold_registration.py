@@ -56,13 +56,14 @@ def _old_terminal(cold):
     return ControlProcessIdentity(**terminal['process'])
 
 
-def bind_registered(cold, registered_pin, *, probe_correction=None):
+def bind_registered(cold, registered_pin, *, probe_correction=None, accounting_repair=None):
     """Restore an already-completed registered cold cohort into ``cold``.
 
     ``registered_pin`` is an independently supplied protected-record digest.
     All earlier records are reconstructed in their original order, so a stale
     or substituted registration cannot turn a partial start into a restart.
     """
+    require(accounting_repair is None or probe_correction is not None, 'foo_cold_accounting_scope')
     pin = pinned_sha(registered_pin)
     require(cold.phase == 'initial' and not cold.pins and not cold.live
             and not cold.consumed and not cold.passed and not cold.qualified,
@@ -143,6 +144,8 @@ def bind_registered(cold, registered_pin, *, probe_correction=None):
         # The immutable registration still names the original pair. Only its
         # complete, separately pinned terminal may project newer identities.
         from tools.delivery.read_foo_probe_correction import bind_probe_correction
+        if accounting_repair is not None:
+            probe_correction = dict(probe_correction, accounting_repair=accounting_repair)
         require(bind_probe_correction(cold, **probe_correction) is cold,
                 'foo_cold_registered_correction')
     require(cold.coverage() is True and cold.native() == native, 'foo_cold_registered_coverage')

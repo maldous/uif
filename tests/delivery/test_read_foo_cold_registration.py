@@ -171,3 +171,9 @@ class ReadColdRegistrationTests(TestCase):
         with patch('tools.delivery.read_foo_probe_correction.bind_probe_correction',side_effect=observe):
             bind_registered(self.cold,digest(self.registered),probe_correction=dict(terminal_pin='a'*64))
         self.assertEqual(self.group.observed,('native',expected))
+
+    def test_linked_repair_cannot_skip_probe_terminal(self):
+        with self.assertRaisesRegex(Hold, 'foo_cold_accounting_scope'):
+            bind_registered(self.cold, digest(self.registered), accounting_repair={})
+        self.assertFalse(self.cold.pins)
+        self.assertFalse(self.cold.live)

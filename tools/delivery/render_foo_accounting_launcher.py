@@ -53,6 +53,22 @@ def render_accounting_launcher(*, launcher_path, reviewed_launcher, reviewed_lau
             'foo_accounting_launcher_review')
     require(type(manifest) is dict and digest(manifest) == _pin(manifest_sha256)
             and type(manifest.get('members')) is dict, 'foo_accounting_launcher_manifest')
+    require(manifest.get('schema') == 'uif.foo-isolation-coupled-artifacts/1'
+            and type(manifest.get('directions')) is dict
+            and type(manifest['directions'].get('forward')) is dict,
+            'foo_accounting_launcher_manifest')
+    roles = manifest['directions']['forward'].get('roles')
+    require(type(roles) is dict and all(type(row) is dict for row in roles.values())
+            and {name: row['launcher'] for name, row in roles.items()
+                 if row.get('launcher') == launcher_path} == role_launchers,
+            'foo_accounting_launcher_roles')
+    shared = manifest['members'].get(launcher_path)
+    require(type(shared) is dict and shared.get('role') == 'shared'
+            and type(shared.get('forward')) is dict
+            and type(shared['forward'].get('artifact')) is dict
+            and shared['forward']['artifact'].get('sha256') == reviewed_launcher_sha256
+            and shared['forward'].get('custody') == dict(uid=0, gid=0, mode=0o400, acl=None),
+            'foo_accounting_launcher_preimage')
     src = root / 'src'
     expected = {str(src / 'uif' / name) for name in _MODULES}
     require(type(module_pins) is dict and set(module_pins) == expected,

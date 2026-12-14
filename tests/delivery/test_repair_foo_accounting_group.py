@@ -56,14 +56,15 @@ class AccountingGroupRepairTests(TestCase):
         live = {'accounting': [1, '1' * 32], 'feed': [2, '2' * 32],
                 'probe': [3, '3' * 32], 'native': [4, '4' * 32]}
         self.cold = Cold(cold_folder, directory, Group(units), dict(live))
-        self.target = str(root / 'shared-launcher.py')
+        self.target = str(root / 'run_foo_effect_observer.py')
         self.before, self.payload = b'old = 1\n', b'new = 2\n'
         self.current = self.before
         self.files = {'shared-launcher': dict(target=self.target, before=sha256(self.before).hexdigest(),
                                                after=sha256(self.payload).hexdigest(), custody={})}
+        approved_previous = {role: list(value) for role, value in live.items()}
         self.approval = dict(schema='uif.foo-accounting-group-repair/1', authorization='approved',
             operation='operation', registered='b' * 64, probe_correction='a' * 64,
-            previous=dict(live), images=self.files, order=list(m.TRIO))
+            previous=approved_previous, images=self.files, order=list(m.TRIO), manifest_sha256='c' * 64)
         self.calls, self.started = [], set()
         def read(unit):
             role = unit.split('.')[0]
@@ -82,6 +83,7 @@ class AccountingGroupRepairTests(TestCase):
             check_scope=lambda: True, qualify=lambda _: True, wait_ready=lambda *_: True,
             read=read, stop=lambda unit: self.calls.append(('stop', unit)),
             start=lambda unit: (self.calls.append(('start', unit)), self.started.add(unit.split('.')[0])))
+        self.enterContext(patch.object(m, 'sleep'))
         self.enterContext(patch.object(m, '_read', side_effect=self._read))
         self.enterContext(patch.object(m, '_write', side_effect=self._write))
         self.enterContext(patch.object(m, 'protected_record', side_effect=self._record))
@@ -119,15 +121,60 @@ class AccountingGroupRepairTests(TestCase):
         self.assertEqual(self.repair.project(members)[self.target]['sha256'],
                          self.files['shared-launcher']['after'])
 
-    def test_lost_start_is_never_reissued(self):
+    def test_unknown_lost_start_is_never_reissued(self):
         start = Mock(side_effect=TimeoutError)
         self.args['start'] = start
-        with self.assertRaises(TimeoutError):
+        with self.assertRaises(Hold):
             self.repair.run(**self.args)
         self.assertTrue((self.repair.folder / 'start-accounting.json').exists())
         with self.assertRaises(Hold):
             self.repair.run(**self.args)
         start.assert_called_once_with('accounting.service')
+
+    def test_lost_stop_after_applied_reconciles_without_replay(self):
+        def lost_stop(unit):
+            self.calls.append(('stop', unit))
+            raise TimeoutError()
+        self.args['stop'] = lost_stop
+        self.repair.run(**self.args)
+        self.assertEqual(self.calls.count(('stop', 'accounting.service')), 1)
+        self.assertEqual(self.cold.terminal_sha256, self.repair.receipts['terminal'])
+
+    def test_lost_each_start_after_applied_reconciles_without_replay(self):
+        def state_aware_guard():
+            if not self.calls:
+                return self.cold.parked == {}
+            expected = {role: self.approval['previous'][role] for role in m.TRIO if role not in self.started}
+            return self.cold.parked == expected
+        self.cold._guard = state_aware_guard
+        def lost_start(unit):
+            self.calls.append(('start', unit))
+            self.started.add(unit.split('.')[0])
+            raise TimeoutError()
+        self.args['start'] = lost_start
+        self.repair.run(**self.args)
+        self.assertEqual([call for call in self.calls if call[0] == 'start'], [
+            ('start', 'accounting.service'), ('start', 'feed.service'), ('start', 'probe.service')])
+
+    def test_oserror_after_applied_start_reconciles(self):
+        def applied(unit):
+            self.calls.append(('start', unit))
+            self.started.add(unit.split('.')[0])
+            if unit == 'feed.service':
+                raise OSError('lost reply')
+        self.args['start'] = applied
+        self.repair.run(**self.args)
+        self.assertEqual(self.calls.count(('start', 'feed.service')), 1)
+
+    def test_called_process_error_after_applied_start_reconciles(self):
+        def applied(unit):
+            self.calls.append(('start', unit))
+            self.started.add(unit.split('.')[0])
+            if unit == 'probe.service':
+                raise m.CalledProcessError(1, unit)
+        self.args['start'] = applied
+        self.repair.run(**self.args)
+        self.assertEqual(self.calls.count(('start', 'probe.service')), 1)
 
     def test_requires_prior_correction_and_exact_single_image(self):
         self.cold.correction = None
@@ -145,3 +192,12 @@ class AccountingGroupRepairTests(TestCase):
         (self.repair.folder / 'late.json').write_bytes(wire({}))
         with self.assertRaises(Hold):
             self.repair.verify()
+
+    def test_lost_stop_before_effect_does_not_start_or_retry(self):
+        self.args['stop'] = Mock(side_effect=TimeoutError)
+        with self.assertRaisesRegex(Hold, 'foo_accounting_group_stop_unknown'):
+            self.repair.run(**self.args)
+        self.args['stop'].assert_called_once_with('accounting.service')
+        self.assertEqual(set(self.repair.receipts), {'approval', 'stop'})
+        self.assertEqual(self.started, set())
+        self.assertEqual(self.current, self.before)

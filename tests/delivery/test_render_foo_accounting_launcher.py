@@ -14,6 +14,11 @@ class AccountingLauncherRender(TestCase):
         self.manifest = {'schema': 'uif.foo-isolation-coupled-artifacts/1', 'members': {
             path: {'forward': {'artifact': {'sha256': pin}}} for path, pin in self.pins.items()}}
 
+        self.manifest['directions'] = dict(forward=dict(roles={
+            name: dict(launcher=self.launcher_path) for name in ('accounting', 'feed')}))
+        self.manifest['members'][self.launcher_path] = dict(role='shared', forward=dict(
+            artifact=dict(sha256=sha256(self.raw).hexdigest()), custody=dict(uid=0, gid=0, mode=0o400, acl=None)))
+
     def args(self):
         return dict(launcher_path=self.launcher_path, reviewed_launcher=self.raw,
                     reviewed_launcher_sha256=sha256(self.raw).hexdigest(), forward_root=self.root,
@@ -51,3 +56,22 @@ class AccountingLauncherRender(TestCase):
             with self.subTest(raw=raw), self.assertRaises(Hold):
                 subject.render_accounting_launcher(**(self.args() | {
                     'reviewed_launcher': raw, 'reviewed_launcher_sha256': sha256(raw).hexdigest()}))
+
+    def test_rejects_unbound_or_changed_forward_launcher(self):
+        from copy import deepcopy
+        for mutation in ('directions', 'feed', 'shared', 'digest', 'custody'):
+            manifest = deepcopy(self.manifest)
+            member = manifest['members'][self.launcher_path]
+            if mutation == 'directions':
+                del manifest['directions']
+            elif mutation == 'feed':
+                manifest['directions']['forward']['roles']['feed']['launcher'] = '/wrong'
+            elif mutation == 'shared':
+                member['role'] = 'source'
+            elif mutation == 'digest':
+                member['forward']['artifact']['sha256'] = 'd' * 64
+            else:
+                member['forward']['custody']['mode'] = 0o600
+            with self.subTest(mutation=mutation), self.assertRaises(Hold):
+                subject.render_accounting_launcher(**dict(self.args(), manifest=manifest,
+                                                           manifest_sha256=digest(manifest)))

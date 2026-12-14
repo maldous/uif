@@ -26,7 +26,7 @@ TEN=(*ORIGINALS,'service-group-started-forward','native-start-forward','native-s
 
 class ColdRecovery:
     def __init__(self,*,directory,folder,approval,pin,scope,stopped_pin=None,read_exit=None,
-                 registered_pin=None,probe_correction=None):
+                 registered_pin=None,probe_correction=None,accounting_repair=None):
         self.directory=directory
         self.folder=folder
         self.approval=approval
@@ -60,10 +60,15 @@ class ColdRecovery:
         require(probe_correction is None or (registered_pin is not None and type(probe_correction) is dict
                 and set(probe_correction)=={'folder','approval_pin','terminal_pin','manifest_path','manifest_sha256'}),
                 'foo_cold_correction_scope')
+        require(accounting_repair is None or (probe_correction is not None
+                and type(accounting_repair) is dict
+                and set(accounting_repair)=={'folder','approval_pin','terminal_pin'}),
+                'foo_cold_accounting_scope')
         if registered_pin is not None:
             from tools.delivery.read_foo_cold_registration import bind_registered
             require(stopped_pin is None and read_exit is None,'foo_cold_resume_scope')
-            bind_registered(self,registered_pin,probe_correction=probe_correction)
+            bind_registered(self,registered_pin,probe_correction=probe_correction,
+                            accounting_repair=accounting_repair)
         if stopped_pin is not None:
             require(callable(read_exit) and set(os.listdir(folder))=={'approval.json','stop.json'}
                     and protected_record(folder/'approval.json')==approval,'foo_cold_replay')
