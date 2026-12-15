@@ -105,6 +105,36 @@ def authenticate_inert_unavailable_hold(direction, row, *, verify):
     return hold
 
 
+def scoped_settling_slot_ids(owner):
+    """Return only authenticated pre-session settlements that retain a slot.
+
+    A null Core session never implies occupancy.  It is eligible here only
+    when the retained scoped Author original and the live ``RunAttempt`` bind
+    the exact same issue, state, and attempt.
+    """
+    from stokowski.models import RunAttempt
+    from .stokowski_foo_held_settlements import scoped_settlement_original
+
+    require(type(getattr(owner, "running", None)) is dict,
+            "foo_isolated_hold_scoped_slots")
+    result = set()
+    for issue_id, attempt in owner.running.items():
+        if getattr(attempt, "session_id", None) is not None:
+            continue
+        require(type(attempt) is RunAttempt and attempt.status == "settling",
+                "foo_isolated_hold_scoped_identity")
+        record = getattr(attempt, "settlement_record", None)
+        scoped_settlement_original(record)
+        require(type(issue_id) is str and attempt.issue_id == issue_id
+                and record.get("issue_id") == issue_id
+                and record.get("identifier") == attempt.issue_identifier
+                and record.get("state") == attempt.state_name == "investigate"
+                and "attempt" in record and wire(record["attempt"]) == wire(attempt.attempt),
+                "foo_isolated_hold_scoped_identity")
+        result.add(issue_id)
+    return frozenset(result)
+
+
 def restore_inert_unavailable_hold(owner, hold, *, project, verify):
     """Park an unknown failed original outside Core's RunAttempt state machine."""
     from stokowski.pool import ConcurrencyPool
@@ -139,11 +169,11 @@ def restore_inert_unavailable_hold(owner, hold, *, project, verify):
     owner.claimed.add(issue_id)
     owner._slot_held.add(issue_id)
     owner._uif_isolated_unavailable_holds = {issue_id: hold}
-    _install_inert_guards(owner, frozenset({issue_id}), hold.reservation.issue_identifier)
+    _install_inert_guards(owner, frozenset({issue_id}), frozenset({hold.reservation.issue_identifier}))
     return hold
 
 
-def _install_inert_guards(owner, ids, identifier):
+def _install_inert_guards(owner, ids, identifiers):
     eligible, dispatch = owner._is_eligible, owner._dispatch
     schedule, retry, release = owner._schedule_retry, owner._handle_retry, owner._release_slot
     terminal = owner._observe_terminal
@@ -153,7 +183,7 @@ def _install_inert_guards(owner, ids, identifier):
         return issue_id not in ids and claim(issue_id)
 
     def held_workspace(workspace_root, issue_identifier):
-        return issue_identifier == identifier or retain(workspace_root, issue_identifier)
+        return issue_identifier in identifiers or retain(workspace_root, issue_identifier)
 
     def held_eligible(issue, *args, **kwargs):
         return issue.id not in ids and eligible(issue, *args, **kwargs)
@@ -184,6 +214,7 @@ def _install_inert_guards(owner, ids, identifier):
 
 def read_inert_unavailable_hold(owner, hold, *, resume_projects=None):
     """Observe the same unavailable slot on either side of a UIF-only resume."""
+    require(type(hold) is InertUnavailableHold, "foo_isolated_hold_scope")
     if resume_projects is None:
         paused = (all(name in owner.pool.paused for name in owner.pool.per_project_caps)
                   and owner.pool.is_paused(owner.project_name))
@@ -199,16 +230,19 @@ def read_inert_unavailable_hold(owner, hold, *, resume_projects=None):
                 and all(owner.pool.is_paused(name) == (name in owner.pool.paused)
                         for name in roster), 'foo_isolated_hold_resume_scope')
         paused = True
-    require(type(hold) is InertUnavailableHold
-            and owner._uif_isolated_unavailable_holds == {hold.reservation.issue_id: hold}
+    scoped = scoped_settling_slot_ids(owner)
+    expected_slots = scoped | {hold.reservation.issue_id}
+    require(type(owner._slot_held) is set and owner._slot_held == expected_slots,
+            "foo_isolated_hold_retained_slots")
+    require(owner.pool.project_running(owner.project_name) == owner.pool.total_running() == len(expected_slots),
+            "foo_isolated_hold_pool_occupancy")
+    require(owner._uif_isolated_unavailable_holds == {hold.reservation.issue_id: hold}
             and hold.reservation.issue_id not in owner.running and hold.reservation.issue_id in owner.claimed
-            and owner._slot_held == {hold.reservation.issue_id}
             and hold.reservation.issue_id not in owner.retry_attempts
             and not owner._retry_timers and not owner._tasks
             and paused
             and owner.claimed == set(owner.running) | {hold.reservation.issue_id}
-            and all(item.status == "settling" for item in owner.running.values())
-            and owner.pool.project_running(owner.project_name) == owner.pool.total_running() == 1,
+            and all(item.status == "settling" for item in owner.running.values()),
             "foo_isolated_hold_changed")
     reservation = hold.reservation
     require(reservation.status == "failed" and reservation.session_id is None

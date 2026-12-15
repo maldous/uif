@@ -45,7 +45,7 @@ _STAGES |= frozenset({"handoff","eligibility","lineage","intake","admission","ow
                        "settlement","refill","publication","deployment","terminal","linear-done",
                        "preflight","apply","rollback","reconcile_apply","reconcile_rollback","resume","reconcile_resume"})
 _OUTCOMES |= frozenset({"verified"})
-_STAGES |= frozenset({"grant"})
+_STAGES |= frozenset({"grant", "preservation"})
 _OUTCOMES |= frozenset({"absent"})
 _REASONS |= frozenset({
     "ordinary_listener_hold", "ordinary_listener_unavailable", "ordinary_recovery_hold",
@@ -311,7 +311,7 @@ _SETTLEMENT_CHECKS = frozenset({
     "foo_held_settlements_reservation", "foo_held_settlements_reservations", "foo_held_settlements_inventory",
     "foo_bootstrap_settlement_directory", "foo_bootstrap_settlement_file", "foo_bootstrap_settlement_changed",
 })
-_REASONS |= _SETTLEMENT_CHECKS | {"paired_settlement_read_verified", "paired_settlement_read_failed"}
+_REASONS |= _SETTLEMENT_CHECKS | {"scoped_slot_preserved", "paired_settlement_read_verified", "paired_settlement_read_failed"}
 
 
 def terminal_refusal(error, started):

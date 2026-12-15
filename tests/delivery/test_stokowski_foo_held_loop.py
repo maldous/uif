@@ -212,8 +212,14 @@ class HeldLoopTests(unittest.TestCase):
             result_text='', publication_event=None, event=None, target=None)
         attempt.state_name, attempt.session_id, attempt.settlement_record = 'investigate', None, record
         self.file.write_bytes(wire(record))
+        self.uif.claimed.add(attempt.issue_id)
+        with self.assertRaisesRegex(Hold, 'scoped_slot'):
+            self.bridge._settled_rows(self.manager)
+        self.uif._slot_held.add(attempt.issue_id)
+        self.manager.pool.running_per_project['UIF'] += 1
         rows, _ = self.bridge._settled_rows(self.manager)
-        self.assertEqual(rows[0]['session_id'], None)
+        self.assertIs(rows[0]['slot_held'], True)
+        self.assertIsNone(rows[0]['session_id'])
         self.assertEqual(rows[0]['status'], 'settling')
         self.assertEqual(rows[0]['scoped_author_original'], marker)
         self.assertNotIn('no_start', rows[0])

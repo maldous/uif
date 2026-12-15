@@ -65,6 +65,71 @@ def _rehydrate_settlements(owner, rows):
     return tuple(restored.values())
 
 
+def _restore_scoped_settlement_slot(owner, rows, hold):
+    """Restore already-proven scoped settlement slots without executing them."""
+    from stokowski.pool import ConcurrencyPool
+
+    scoped = tuple(row for row in rows if row['session_id'] is None)
+    if not scoped:
+        return ()
+    require(all(row.get('slot_held') is True for row in scoped),
+            'foo_isolated_startup_scoped_slot')
+    pool = owner.pool
+    failed = hold.reservation.issue_id
+    scoped_ids = frozenset(row['issue_id'] for row in scoped)
+    occupied = {failed, *scoped_ids}
+    require(type(pool) is ConcurrencyPool and failed not in scoped_ids
+            and len(scoped_ids) == len(scoped)
+            and scoped_ids <= set(owner.running) and scoped_ids <= owner.claimed
+            and all(owner.running[issue_id].status == 'settling'
+                    and owner.running[issue_id].session_id is None
+                    for issue_id in scoped_ids)
+            and owner._slot_held == {failed} and not owner._tasks
+            and not (scoped_ids & set(owner.retry_attempts)) and not owner._retry_timers
+            and pool.is_paused(owner.project_name)
+            and pool.project_running(owner.project_name) == pool.total_running() == 1,
+            'foo_isolated_startup_scoped_slot')
+    cap = pool.project_cap(owner.project_name)
+    require(pool.global_cap >= len(occupied) and (cap is None or cap >= len(occupied)),
+            'foo_isolated_startup_scoped_slot')
+    # Project the already occupied capacity while paused.  Do not use Core's
+    # claim/release APIs: this creates neither task, effect nor retry.
+    pool.running_per_project[owner.project_name] = len(occupied)
+    owner._slot_held.update(scoped_ids)
+    require(owner._slot_held == occupied
+            and pool.project_running(owner.project_name) == pool.total_running() == len(occupied)
+            and not owner._tasks and not (scoped_ids & set(owner.retry_attempts))
+            and not owner._retry_timers,
+            'foo_isolated_startup_scoped_slot')
+    return tuple(sorted(scoped_ids))
+
+
+def _preserve_scoped_originals(owner, ids):
+    """Keep Core's later reconciliation ticks away from preserved originals."""
+    if not ids:
+        return
+    from time import monotonic
+    from .stokowski_diagnostics import record_diagnostic
+    from .stokowski_foo_isolated_hold import _install_inert_guards
+    protected = frozenset(ids)
+    names = frozenset(owner.running[key].issue_identifier for key in protected)
+    resume = owner._resume_settlement
+    pins = {key: owner.running[key].settlement_record['scoped_author_original']['attempt_id']
+            for key in protected}
+
+    async def resume_unheld(issue, attempt):
+        if issue.id in protected or attempt.issue_id in protected:
+            # Core can schedule this read again after an issue refresh. It
+            # conveys no authorization to execute or settle the original.
+            record_diagnostic('native', 'preservation', 'hold', 'scoped_slot_preserved',
+                              monotonic(), operation=pins.get(issue.id) or pins.get(attempt.issue_id))
+            return False
+        return await resume(issue, attempt)
+
+    _install_inert_guards(owner, protected, names)
+    owner._resume_settlement = resume_unheld
+
+
 def _gate_first_admitted_tick(owner):
     """Do not let Core poll until the enrolled successor is actually admitted."""
     tick = owner._tick
@@ -105,6 +170,10 @@ def bind_verified_isolated_startup(path, expected_sha256, *, checkpoint_path,
             and all(type(item) is str and item for item in projects)
             and projects == sorted(set(projects)), 'foo_isolated_startup_roster')
     hold, retries = _capture(dict(failed=profile['failed'][0], retrying=profile['retrying']), direction)
+    scoped_slot_ids = frozenset(item['issue_id'] for item in record['settlements']
+                                 if item['session_id'] is None)
+    require(all(item.get('slot_held') is True for item in record['settlements']
+                if item['session_id'] is None), 'foo_isolated_startup_scoped_slot')
     for item in record['settlements']:
         require(all(item[k] != row[k] for k in ('issue_id', 'issue_identifier')
                     for row in [*retries, *profile['failed']]), 'foo_isolated_startup_overlap')
@@ -134,7 +203,7 @@ def bind_verified_isolated_startup(path, expected_sha256, *, checkpoint_path,
                 and (name != "UIF" or callable(getattr(owner, "_tick", None)))
                 and not getattr(owner, '_uif_isolated_unavailable_holds', None),
                 'foo_isolated_startup_cold')
-        count = int('UIF' in seen)
+        count = len({hold.reservation.issue_id, *scoped_slot_ids}) if 'UIF' in seen else 0
         require(owner.pool.total_running() == owner.pool.project_running('UIF') == count,
                 'foo_isolated_startup_active')
         if pool is None:
@@ -149,6 +218,8 @@ def bind_verified_isolated_startup(path, expected_sha256, *, checkpoint_path,
         holds, entries = _prepare_retries(owner, list(retries), name, RetryEntry)
         settlements = _rehydrate_settlements(owner, record['settlements'])
         restored = restore_inert_unavailable_hold(owner, hold, project=name, verify=verify)
+        occupied = _restore_scoped_settlement_slot(owner, record['settlements'], restored)
+        _preserve_scoped_originals(owner, occupied)
         retained = _install_retries(owner, holds, entries)
         cleanup = owner._startup_cleanup
 

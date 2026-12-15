@@ -410,3 +410,13 @@ can join that reader and recheck its result. A current empty catalogue remains
 a valid observation. Waiting neither renews a lease nor authorizes another send.
 Check the independent review, destination receipt, release readback, refill
 wake, next pickup and authorized Linear Done receipt separately.
+
+Preserve pool occupancy separately from the session and claim. An inert failed
+reservation occupies capacity outside the list of running issues. A scoped
+settling worker can still hold its original slot inside that list. The Native
+owner must identify each retained slot by issue ID. For the approved occupied
+case the checkpoint carries `slot_held: true` on that scoped row. Derive the
+paused pool occupancy from the union of those IDs and the inert hold. Refuse
+an absent slot, an additional slot, changed membership at the same count, or a
+capacity mismatch. A dashboard count or claim alone cannot identify a slot.
+Compare the entire set and both project and global usage before admitting work.

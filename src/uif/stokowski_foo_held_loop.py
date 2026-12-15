@@ -229,6 +229,9 @@ class HeldNativeLoop:
                         # exact, independently scoped original.  It is not a
                         # no-start reconstruction or a continuation permit.
                         from .stokowski_foo_held_settlements import scoped_settlement_original
+                        require(type(owner._slot_held) is set and issue_id in owner._slot_held
+                                and issue_id in owner.claimed, 'foo_held_loop_scoped_slot')
+                        row['slot_held'] = issue_id in owner._slot_held
                         row['scoped_author_original'] = scoped_settlement_original(
                             attempt.settlement_record)
                     rows.append(row)

@@ -39,14 +39,20 @@ class HeldSettlementsTests(unittest.TestCase):
     def test_scoped_pre_session_author_row_joins_its_authority_attempt(self):
         marker = dict(attempt_id='a' * 64, scope_sha256='b' * 64, workspace_sha256='c' * 64)
         row = dict(self.rows[0], state_name='investigate', session_id=None,
-                   scoped_author_original=marker)
+                   scoped_author_original=marker, slot_held=True)
         original = dict(self.originals[0], attempt_id=marker['attempt_id'])
         self.assertIsNone(verify_settlements([row], [original], self.reservations))
+        for bad in (False, None, 1):
+            with self.assertRaises(Hold):
+                verify_settlements([dict(row, slot_held=bad)], [original], self.reservations)
+        del row['slot_held']
+        with self.assertRaises(Hold):
+            verify_settlements([row], [original], self.reservations)
 
     def test_scoped_pre_session_author_row_rejects_marker_or_original_drift(self):
         marker = dict(attempt_id='a' * 64, scope_sha256='b' * 64, workspace_sha256='c' * 64)
         row = dict(self.rows[0], state_name='investigate', session_id=None,
-                   scoped_author_original=marker)
+                   scoped_author_original=marker, slot_held=True)
         with self.assertRaisesRegex(Hold, 'foo_held_settlements_scoped_original'):
             verify_settlements([dict(row, scoped_author_original={**marker, 'extra': 'd' * 64})],
                                [dict(self.originals[0], attempt_id=marker['attempt_id'])], self.reservations)

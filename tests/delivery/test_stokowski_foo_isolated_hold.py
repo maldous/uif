@@ -50,7 +50,7 @@ class IsolatedUnavailableHoldTests(unittest.TestCase):
         )
         owner = Orchestrator(root / "workflow.yaml", "UIF", pool=pool)
         settlements = {
-            f"00000000-0000-4000-8000-{number:012d}": SimpleNamespace(status="settling")
+            f"00000000-0000-4000-8000-{number:012d}": SimpleNamespace(status="settling", session_id=f"legacy-{number}")
             for number in range(1, 8)
         }
         owner.running.update(settlements)
@@ -145,6 +145,42 @@ class IsolatedUnavailableHoldTests(unittest.TestCase):
             owner._uif_isolated_unavailable_holds = {rollback.reservation.issue_id: rollback}
             with self.assertRaises(Hold):
                 read_inert_unavailable_hold(owner, rollback, resume_projects=roster)
+
+    def test_reads_only_the_authenticated_scoped_pre_session_slot(self):
+        from stokowski.models import RunAttempt
+
+        hold = authenticate_inert_unavailable_hold("forward", self.row,
+                                                   verify=self._verify("forward"))
+        with tempfile.TemporaryDirectory() as temporary:
+            owner, _ = self._owner(Path(temporary))
+            scoped_id = "00000000-0000-4000-8002-000000000001"
+            marker = {"attempt_id": "a" * 64, "scope_sha256": "b" * 64,
+                      "workspace_sha256": "c" * 64}
+            scoped = RunAttempt(issue_id=scoped_id, issue_identifier="UIF-99", attempt=None,
+                                state_name="investigate", status="settling", session_id=None)
+            scoped.settlement_record = {
+                "issue_id": scoped_id, "identifier": "UIF-99", "state": "investigate",
+                "attempt": None, "kind": "worker", "phase": "report-unknown",
+                "original_status": "failed", "session_id": None,
+                "scoped_author_delivery": True, "scoped_author_original": marker,
+                "scope_sha256": marker["scope_sha256"], "report_posted": False,
+                "report": None, "result_text": "", "assessed_input": None,
+                "publication_event": None, "event": None, "target": None,
+            }
+            owner.running[scoped_id] = scoped
+            owner.claimed.add(scoped_id)
+            restore_inert_unavailable_hold(owner, hold, project="UIF", verify=self._verify("forward"))
+            # The separately authenticated startup projection owns the
+            # added scoped slot after the historical inert restoration.
+            owner.pool.global_cap = owner.pool.per_project_caps["UIF"] = 2
+            owner._slot_held.add(scoped_id)
+            owner.pool.running_per_project["UIF"] = 2
+            self.assertEqual(owner._slot_held, {hold.reservation.issue_id, scoped_id})
+            self.assertEqual(owner.pool.project_running("UIF"), 2)
+            self.assertIs(read_inert_unavailable_hold(owner, hold), hold)
+            scoped.settlement_record["provider_receipt"] = {}
+            with self.assertRaises(Hold):
+                read_inert_unavailable_hold(owner, hold)
 
     def test_fresh_verifier_refuses_drift_before_mutating_the_owner(self):
         hold = authenticate_inert_unavailable_hold("forward", self.row,

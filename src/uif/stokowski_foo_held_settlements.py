@@ -15,7 +15,7 @@ from .stokowski_foo_held_cutover import HeldReservation
 
 _ROW_KEYS = frozenset(("project", "issue_id", "issue_identifier", "state_name",
                        "attempt", "session_id", "status", "settlement_sha256", "workspace_sha256"))
-_SCOPED_ROW_KEYS = _ROW_KEYS | frozenset(("scoped_author_original",))
+_SCOPED_ROW_KEYS = _ROW_KEYS | frozenset(("scoped_author_original", "slot_held"))
 _ORIGINAL_KEYS = frozenset(("issue_id", "attempt_id", "fence_sha256", "claim_sha256",
                             "journals_sha256", "replay_fence_sha256"))
 _SCOPED_AUTHOR_ORIGINAL_KEYS = frozenset(("attempt_id", "scope_sha256", "workspace_sha256"))
@@ -85,7 +85,8 @@ def _row_identity(row):
             and row["status"] == "settling",
             "foo_held_settlements_row")
     if row.get("session_id") is None:
-        require(set(row) == _SCOPED_ROW_KEYS and row["state_name"] == "investigate",
+        require(set(row) == _SCOPED_ROW_KEYS and row["state_name"] == "investigate"
+                and row["slot_held"] is True,
                 "foo_held_settlements_row")
         attempt_id = _scoped_author_original(row["scoped_author_original"])["attempt_id"]
     else:

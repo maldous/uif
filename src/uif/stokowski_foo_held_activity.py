@@ -136,6 +136,7 @@ def _retained_projection(manager, operation, native, *, isolated_direction=None,
         InertUnavailableHold,
         encode_inert_hold,
         read_inert_unavailable_hold,
+        scoped_settling_slot_ids,
     )
 
     require(isolated_direction in (None, "forward", "rollback"),
@@ -159,6 +160,7 @@ def _retained_projection(manager, operation, native, *, isolated_direction=None,
                     for owner in manager.orchestrators.values()),
                 'foo_held_native_isolated_hold')
         project, owner, hold = inert[0]
+        scoped_slots = scoped_settling_slot_ids(owner)
         retry_ids = getattr(owner, '_retained_startup_retry_ids', None)
         require(type(retry_ids) is frozenset and retry_ids and retry_ids == set(owner.retry_attempts)
                 and retry_ids.isdisjoint(owner.running) and retry_ids.isdisjoint(owner.claimed)
@@ -177,7 +179,9 @@ def _retained_projection(manager, operation, native, *, isolated_direction=None,
         raw_hold = decode(encode_inert_hold(hold), limit=8192)
         require(type(raw_hold) is dict and set(raw_hold) == {'schema', 'hold'},
                 'foo_held_native_isolated_hold')
-        require(manager.pool.project_running(project) == manager.pool.total_running() == 1
+        require(owner._slot_held == scoped_slots | {hold.reservation.issue_id}
+                and manager.pool.project_running(project) == manager.pool.total_running()
+                == len(scoped_slots) + 1
                 and all(not lane._slot_held for name, lane in manager.orchestrators.items()
                         if name != project), 'foo_held_native_retained_slots')
         return digest(dict(operation_sha256=operation, invocation=native.invocation,

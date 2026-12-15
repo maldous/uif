@@ -237,7 +237,7 @@ class NativeSampleTests(TestCase):
             self.read()
 
     def test_isolated_projection_requires_explicit_direction_and_hashes_encoded_hold(self):
-        from stokowski.models import RetryEntry
+        from stokowski.models import RetryEntry, RunAttempt
         from uif.stokowski_foo_held_activity import _retained_projection
         from uif.stokowski_foo_isolated_hold import (
             Unavailable,
@@ -261,7 +261,7 @@ class NativeSampleTests(TestCase):
             verify=lambda observed: observed == {'direction': 'rollback', **row})
         settling_id = '00000000-0000-4000-8000-000000000001'
         retry_id = '5d77dd5b-3953-471f-aecc-a0ba78deeef1'
-        owner.running = {settling_id: SimpleNamespace(status='settling')}
+        owner.running = {settling_id: SimpleNamespace(status='settling', session_id='legacy')}
         owner.claimed = {settling_id, issue_id}
         owner._slot_held = {issue_id}
         owner._tasks = {}
@@ -281,3 +281,26 @@ class NativeSampleTests(TestCase):
             retrying_sha256=digest([retry_row])))
         self.assertEqual(_retained_projection(self.manager, '2'*64, native,
                                                isolated_direction='rollback'), expected)
+
+        scoped_id = '00000000-0000-4000-8000-000000000002'
+        marker = {'attempt_id': 'a' * 64, 'scope_sha256': 'b' * 64,
+                  'workspace_sha256': 'c' * 64}
+        scoped = RunAttempt(issue_id=scoped_id, issue_identifier='UIF-9', attempt=None,
+                            state_name='investigate', status='settling', session_id=None)
+        scoped.settlement_record = {
+            'issue_id': scoped_id, 'identifier': 'UIF-9', 'state': 'investigate', 'attempt': None,
+            'kind': 'worker', 'phase': 'report-unknown', 'original_status': 'failed',
+            'session_id': None, 'scoped_author_delivery': True,
+            'scoped_author_original': marker, 'scope_sha256': marker['scope_sha256'],
+            'report_posted': False, 'report': None, 'result_text': '', 'assessed_input': None,
+            'publication_event': None, 'event': None, 'target': None,
+        }
+        owner.running[scoped_id] = scoped
+        owner.claimed.add(scoped_id)
+        owner._slot_held.add(scoped_id)
+        self.manager.pool.running_per_project['UIF'] = 2
+        self.assertEqual(_retained_projection(self.manager, '2'*64, native,
+                                               isolated_direction='rollback'), expected)
+        owner._slot_held.add('unapproved-slot')
+        with self.assertRaisesRegex(Hold, 'retained_slots'):
+            _retained_projection(self.manager, '2'*64, native, isolated_direction='rollback')

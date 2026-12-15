@@ -150,7 +150,7 @@ class PairedSuccessorTests(_PairedStartupFixture, TestCase):
         self.file.chmod(0o600)
         self.rows.append(dict(project='UIF', issue_id=issue, issue_identifier=work.name,
             state_name='investigate', attempt=None, session_id=None, status='settling',
-            settlement_sha256=sha256(raw).hexdigest(), scoped_author_original=marker,
+            settlement_sha256=sha256(raw).hexdigest(), scoped_author_original=marker, slot_held=True,
             workspace_sha256=digest(dict(path=str(work), device=info.st_dev, inode=info.st_ino))))
         reservation = HeldReservation('8'*64, '9'*64, 'a'*64, 'b'*64)
         self.extra = SuccessorReservation('UIF', issue, marker['attempt_id'], **asdict(reservation))

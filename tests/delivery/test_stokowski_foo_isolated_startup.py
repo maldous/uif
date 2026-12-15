@@ -2,13 +2,14 @@ import asyncio
 from hashlib import sha256
 import os
 from pathlib import Path
+import sys
 from tempfile import TemporaryDirectory
-from types import SimpleNamespace
+from types import ModuleType, SimpleNamespace
 import unittest
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, patch
 
 from uif.handoff_store import Hold, digest, wire
-from uif.stokowski_foo_isolated_startup import _rehydrate_settlements
+from uif.stokowski_foo_isolated_startup import _rehydrate_settlements, _restore_scoped_settlement_slot
 
 
 try:
@@ -76,7 +77,7 @@ class IsolatedSettlementStartupTests(unittest.TestCase):
                 state_name='investigate', attempt=1, session_id=None, status='settling',
                 settlement_sha256=sha256(raw).hexdigest(),
                 workspace_sha256=digest(dict(path=str(workspace), device=info.st_dev, inode=info.st_ino)),
-                scoped_author_original=marker)
+                scoped_author_original=marker, slot_held=True)
             owner = Orchestrator(root / 'workflow.yaml', 'UIF')
             owner.workflow = SimpleNamespace(config=SimpleNamespace(
                 workspace=SimpleNamespace(resolved_root=lambda: root)))
@@ -85,6 +86,39 @@ class IsolatedSettlementStartupTests(unittest.TestCase):
             self.assertEqual((restored.report, restored.result_text, restored.report_posted,
                               restored.publication_event), (None, '', False, None))
             self.assertFalse(owner._tasks)
+            from uif.stokowski_foo_isolated_startup import _preserve_scoped_originals
+            issue = SimpleNamespace(id=row['issue_id'], identifier='UIF-2')
+            owner._last_issues[issue.id] = issue
+            owner._slot_held.add(issue.id)
+            continuation = AsyncMock(return_value=True)
+            owner._resume_settlement = continuation
+            _preserve_scoped_originals(owner, (issue.id,))
+
+            async def reconcile():
+                for _ in range(2):
+                    await owner._reconcile()
+                    self.assertFalse(await owner._tasks[issue.id])
+                continuation.assert_not_awaited()
+                other = SimpleNamespace(id='ordinary')
+                counterpart = SimpleNamespace(issue_id=other.id)
+                self.assertTrue(await owner._resume_settlement(other, counterpart))
+                continuation.assert_awaited_once_with(other, counterpart)
+
+            with self.assertLogs('uif.native.observation', level='INFO') as events:
+                asyncio.run(reconcile())
+            self.assertEqual(len(events.output), 1)
+            self.assertIn('scoped_slot_preserved', events.output[0])
+            self.assertNotIn(issue.identifier, events.output[0])
+            owner._release_slot(issue.id)
+            self.assertFalse(owner._claim_slot(issue.id))
+            self.assertFalse(owner._is_eligible(issue))
+            self.assertFalse(owner._observe_terminal(issue, issue))
+            self.assertIsNone(owner._dispatch(issue))
+            self.assertIsNone(owner._schedule_retry(issue))
+            self.assertEqual(owner._slot_held, {issue.id})
+            self.assertEqual(owner.claimed, {issue.id})
+            self.assertIs(owner.running[issue.id], restored)
+            self.assertEqual((state / 'settlement.json').read_bytes(), raw)
             changed = dict(record, scope_sha256='d' * 64)
             (state / 'settlement.json').write_bytes(wire(changed))
             other = Orchestrator(root / 'workflow.yaml', 'UIF')
@@ -111,3 +145,61 @@ class ColdTickTests(unittest.IsolatedAsyncioTestCase):
             await lane._tick()
             self.assertEqual(ready.call_count, 2)
             self.assertEqual(tick.await_count, 2)
+
+
+class ScopedSettlementSlotTests(unittest.TestCase):
+    projects = ('ANQR', 'CIX', 'CQ', 'Cloud', 'OffMenu', 'UIF')
+
+    def owner(self, scoped_ids):
+        class Pool:
+            global_cap = len(ScopedSettlementSlotTests.projects)
+            running_per_project = {'UIF': 1}
+            paused = set(ScopedSettlementSlotTests.projects)
+
+            def project_cap(self, project):
+                return self.global_cap if project == 'UIF' else 1
+
+            def is_paused(self, project):
+                return project in self.paused
+
+            def project_running(self, project):
+                return self.running_per_project.get(project, 0)
+
+            def total_running(self):
+                return sum(self.running_per_project.values())
+
+        failed = 'failed-original'
+        owner = SimpleNamespace(project_name='UIF', pool=Pool(),
+            running={issue_id: SimpleNamespace(status='settling', session_id=None)
+                     for issue_id in scoped_ids},
+            claimed={failed, *scoped_ids}, _slot_held={failed}, _tasks={}, retry_attempts={},
+            _retry_timers={})
+        return owner, SimpleNamespace(reservation=SimpleNamespace(issue_id=failed))
+
+    def call(self, owner, rows, hold):
+        pool_module = ModuleType('stokowski.pool')
+        pool_module.ConcurrencyPool = type(owner.pool)
+        with patch.dict(sys.modules, {'stokowski.pool': pool_module}):
+            return _restore_scoped_settlement_slot(owner, rows, hold)
+
+    def test_restores_authenticated_scoped_rows_as_paused_occupied_set(self):
+        scoped = ('scoped-a', 'scoped-b')
+        owner, hold = self.owner(scoped)
+        rows = [dict(issue_id=issue_id, session_id=None, slot_held=True) for issue_id in scoped]
+        self.assertEqual(self.call(owner, rows, hold), scoped)
+        expected = {'failed-original', *scoped}
+        self.assertEqual(owner._slot_held, expected)
+        self.assertEqual(owner.pool.project_running('UIF'), len(expected))
+        self.assertEqual(owner.pool.total_running(), len(expected))
+        self.assertFalse(owner._tasks)
+        self.assertFalse(owner.retry_attempts)
+
+    def test_missing_or_false_slot_refuses_without_reclassifying_capacity(self):
+        for row in (dict(issue_id='scoped-a', session_id=None),
+                    dict(issue_id='scoped-a', session_id=None, slot_held=False)):
+            with self.subTest(row=row):
+                owner, hold = self.owner(('scoped-a',))
+                with self.assertRaisesRegex(Hold, 'scoped_slot'):
+                    self.call(owner, [row], hold)
+                self.assertEqual(owner._slot_held, {'failed-original'})
+                self.assertEqual(owner.pool.total_running(), len(owner._slot_held))
