@@ -10,7 +10,7 @@ import time
 from .effect_authority import pinned_sha
 from .handoff_store import Hold, decode, digest, require, wire
 from .stokowski_diagnostics import record_diagnostic
-from .stokowski_cloudflare.ordinary_owner_transport import OwnerEndpoint, _peer_equals, _read_deadline
+from .stokowski_cloudflare.ordinary_owner_transport import OwnerEndpoint, _peer_equals
 from .stokowski_foo_admission_publication_transport import ControlProcessIdentity, bind_control_systemd_identity
 from .stokowski_foo_held_checkpoint import _CUSTODY
 from .stokowski_foo_held_cutover import HeldReservation
@@ -18,6 +18,7 @@ from .stokowski_foo_writer_barrier import SuccessorSendReadback
 
 _SCHEMA = 'uif.foo-isolation-observer/1'
 _LOG = logging.getLogger('uif.native.observer.terminal')
+_IO_WAIT = 5
 _TERMINAL_HOLDS = frozenset({
     'observer_reentrant_workspace_read', 'foo_isolation_observer_scope',
     'foo_isolation_observer_changed', 'foo_isolation_observer_result',
@@ -91,6 +92,25 @@ def _refusal(exc):
     if code == 'foo_isolation_observer_identity':
         return 'hold', 'local_identity_refused'
     return 'hold', 'authenticated_refusal'
+
+
+def _read_peer_bound(connection, *, limit, unchanged):
+    """Read one bounded response; receive idleness only rechecks identity."""
+    require(callable(unchanged) and type(limit) is int and 0 < limit <= 65536,
+            'foo_isolation_observer_transport')
+    out = bytearray()
+    while len(out) <= limit:
+        require(unchanged() is True, 'foo_isolation_observer_changed')
+        connection.settimeout(_IO_WAIT)
+        try:
+            chunk = connection.recv(min(4096, limit + 1 - len(out)))
+        except socket.timeout:
+            require(unchanged() is True, 'foo_isolation_observer_changed')
+            continue
+        if not chunk:
+            return bytes(out)
+        out.extend(chunk)
+    require(False, 'foo_isolation_observer_response_size')
 
 
 def bind_isolation_observer(*, endpoint, operation_sha256, binding_sha256, role, role_unit,
@@ -202,12 +222,16 @@ def bind_isolation_observer(*, endpoint, operation_sha256, binding_sha256, role,
             value = request(kind, secrets.token_hex(32))
             request_sha256 = digest(value)
             with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as conn:
-                conn.settimeout(5)
                 conn.connect(str(endpoint.path))
                 _peer_equals(conn, 0, remote.pid)
+                require(identities(False) == (local, remote), 'foo_isolation_observer_changed')
                 conn.sendall(wire(value))
                 conn.shutdown(socket.SHUT_WR)
-                raw = _read_deadline(conn, 5, limit=65536)
+                # Only the receive loop has an idle cadence; connection and
+                # exact request submission have no elapsed-time verdict.
+                conn.settimeout(_IO_WAIT)
+                raw = _read_peer_bound(conn, limit=65536,
+                                       unchanged=lambda: identities(False) == (local, remote))
             if raw == b'':
                 _diagnostic(operation=operation_sha256, outcome='eof', reason='empty_response',
                             started=started)

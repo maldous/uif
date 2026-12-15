@@ -225,7 +225,8 @@ def bind_foo_successor_control(*, enrollment_path, enrollment_sha256, binding, i
         expected = _native(row,binding,intent,manifest_sha256,digest(original))
         return bind_isolation_resume_client(enrollment_path=folder/'resume-owner.json',
             enrollment_sha256=digest(expected), intent=intent, manifest_sha256=manifest_sha256,
-            operation_directory=operation_directory,endpoint=OwnerEndpoint(binding.endpoints[0],binding.uids[0]))
+            operation_directory=operation_directory,endpoint=OwnerEndpoint(binding.endpoints[0],binding.uids[0]),
+            separate_observation=True)
 
     def pauses():
         # The pre-admission dashboard runs on Native's event loop. Once the

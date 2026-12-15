@@ -81,7 +81,7 @@ class HeldActivityTests(TestCase):
             self.reader()
         self.locked = True
         self.now = 106
-        with self.assertRaisesRegex(Hold, 'activity_changed'):
+        with self.assertRaisesRegex(Hold, 'activity_stale'):
             self.reader()
         self.now = 101.25
         self.assertEqual(self.reader().invocation, self.native.invocation)
@@ -96,6 +96,22 @@ class HeldActivityTests(TestCase):
             observe_accounted_trace=twice, verify_installer_exclusion=lambda: True, clock=lambda: 101)
         with self.assertRaisesRegex(Hold, 'multiple_samples'):
             reader()
+
+    def test_slow_accounting_comparison_does_not_age_a_fresh_sample(self):
+        def delayed(sample, continuation, deployment):
+            selected, observation = sample()
+            self.now = 106
+            return BoundedReadTrace(observation, continuation, deployment, selected,
+                                    0, False, '7' * 64), '8'*64, '9'*64, 7, 11
+
+        self.now = 101
+        reader = bind_foo_held_activity_readback(
+            installation_sha256=self.pins[0], release_sha256=self.pins[1],
+            operation_sha256=self.pins[2], continuation_sha256=self.pins[3],
+            deployment_sha256=self.pins[4], read_native_activity=self.read,
+            observe_accounted_trace=delayed, verify_installer_exclusion=lambda: True,
+            clock=lambda: self.now)
+        self.assertEqual(reader().invocation, self.native.invocation)
 
 
 class NativeSampleTests(TestCase):

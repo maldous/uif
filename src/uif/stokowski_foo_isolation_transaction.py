@@ -4,7 +4,7 @@ Capabilities belong to the protected coupled installer. This module performs no
 service or selector operations itself and never interprets absence as success.
 """
 from collections.abc import Callable
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 import os
 from time import time
 
@@ -156,22 +156,36 @@ def bind_foo_isolation_transaction(*, isolation_installer, intent, manifest_sha2
             require(direction=='forward','foo_isolation_transaction_lineage')
             invocation = token(lineage(start))
             require(invocation!=start['invocation'],'foo_isolation_transaction_lineage')
-        row = observe()
-        require(type(row) is HeldReadback and row.invocation == invocation
-                and row.release_sha256 == record['release_sha256']
-                and row.installation_sha256 == intent.installation_sha256
-                and row.paused_projects == projects and custody_sha256(row) == intent.custody_sha256
-                and row.active_workers == row.active_writes == 0
-                and row.epoch_model_calls == row.epoch_live_effects == 0
-                and row.accounting_epoch is not None and row.accounting_baseline is not None
-                and 0 <= clock() - row.observed_at <= 5,
+        def valid(row):
+            require(type(row) is HeldReadback and row.invocation == invocation
+                    and row.release_sha256 == record['release_sha256']
+                    and row.installation_sha256 == intent.installation_sha256
+                    and row.paused_projects == projects and custody_sha256(row) == intent.custody_sha256
+                    and row.active_workers == row.active_writes == 0
+                    and row.epoch_model_calls == row.epoch_live_effects == 0
+                    and row.accounting_epoch is not None and row.accounting_baseline is not None,
+                    'foo_isolation_transaction_preservation')
+            return row
+        row = valid(observe())
+        observed_now = clock()
+        require(type(observed_now) in (int, float) and row.observed_at <= observed_now,
                 'foo_isolation_transaction_preservation')
         require(observe_start(intent.operation_sha256, direction, digest(record)) == start
                 and (lineage is None or lineage(start)==invocation)
                 and verify_persistent_exclusion(intent, manifest, record['stop_entry_sha256']) is True,
                 'foo_isolation_transaction_changed')
         checked()
-        return row
+        current = valid(observe())
+        current_now = clock()
+        require(type(current_now) in (int, float) and current.observed_at <= current_now
+                and (current.observed_at > row.observed_at
+                     if observed_now - row.observed_at > 5 else current.observed_at >= row.observed_at)
+                and replace(current, observed_at=row.observed_at) == row
+                and observe_start(intent.operation_sha256, direction, digest(record)) == start
+                and verify_persistent_exclusion(intent, manifest, record['stop_entry_sha256']) is True,
+                'foo_isolation_transaction_changed')
+        checked()
+        return current
 
     def reads(direction):
         return bind_foo_isolated_startup_reads(intent=intent, manifest_sha256=manifest,

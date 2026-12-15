@@ -2,6 +2,7 @@
 import asyncio
 import os
 import re
+from time import monotonic
 from dataclasses import asdict
 from pathlib import Path
 from uuid import UUID
@@ -18,6 +19,24 @@ from .stokowski_foo_plan_adoption import bind_foo_enrolled_plan_adoption
 from .stokowski_foo_plan_ready_binding import bind_foo_plan_ready_readbacks
 from .stokowski_foo_plan_ready_outbox import ProtectedOutbox
 from .stokowski_foo_writable_policy import _protected_directory, _read_record_at
+from .stokowski_diagnostics import record_diagnostic
+
+
+_OWNER_REFUSALS = frozenset({
+    "foo_metadata_owner_stale_head", "foo_metadata_owner_stale_policy",
+    "foo_metadata_owner_approval", "foo_metadata_owner_refresh_source",
+    "foo_plan_adoption_source_grant", "foo_plan_adoption_stage_binding",
+    "foo_plan_adoption_stage_head_conflict", "foo_plan_adoption_changed",
+    "foo_writable_policy_source", "foo_writable_policy_scope",
+})
+
+
+def _reason(error, fallback):
+    if isinstance(error, Hold) and len(error.args) == 1:
+        code = error.args[0]
+        if type(code) is str and code in _OWNER_REFUSALS:
+            return code
+    return fallback
 
 
 class FooMetadataOwner:
@@ -46,6 +65,12 @@ class FooMetadataOwner:
             ports=ports, project='UIF', repository='maldous/uif')
         self.lock = asyncio.Lock()
 
+    @staticmethod
+    def _diagnostic(outcome, reason, started, *, operation=None):
+        """Best-effort redacted lifecycle observation; never changes custody."""
+        record_diagnostic('ordinary', 'reconcile', outcome, reason, started,
+                          operation=operation)
+
     def guard(self):
         require(os.getresuid() == (0, 0, 0), 'foo_metadata_owner_uid')
         self.verify()
@@ -63,10 +88,12 @@ class FooMetadataOwner:
             for name in sorted(os.listdir(plans)):
                 if not re.fullmatch(r'approved-[0-9a-f]{64}\.json', name):
                     continue
+                started = monotonic()
                 try:
                     raw = _read_record_at(plans, name, 0)
                     stage = _read_record_at(stages, name, 0)
                     if raw is None or stage is None:
+                        self._diagnostic('hold', 'metadata_inbox_incomplete', started, operation=name[9:-5])
                         continue
                     row, paired = decode(raw), decode(stage)
                     entry = paired['policy']['entries']
@@ -82,6 +109,7 @@ class FooMetadataOwner:
                             'foo_metadata_owner_locator')
                 except (OSError, ValueError, KeyError, TypeError):
                     # A held subject cannot bring down the shared SOURCE listener.
+                    self._diagnostic('hold', 'metadata_inbox_unreadable', started, operation=name[9:-5])
                     continue
                 yield hint
 
@@ -123,6 +151,7 @@ class FooMetadataOwner:
 
     async def reconcile(self, terminal=None, *, initial_source=None, verify_initial=None):
         async with self.lock:
+            started = monotonic()
             identity = self.guard()
             require((initial_source is None) == (verify_initial is None)
                     and (verify_initial is None or callable(verify_initial) and terminal is None),
@@ -134,30 +163,54 @@ class FooMetadataOwner:
                 pinned_sha(terminal)
                 source = await self.released(terminal, self.config.installation_sha256, 'UIF')
                 if source is None:
+                    self._diagnostic('empty', 'metadata_release_pending', started, operation=terminal)
                     return 0
+                self._diagnostic('verified', 'metadata_release_verified', started, operation=terminal)
             self.expected_source = source
             count = 0
-            for hint in tuple(self.candidates()):
+            candidates = tuple(self.candidates())
+            if not candidates:
+                self._diagnostic('empty', 'metadata_inbox_empty', started, operation=terminal)
+            for hint in candidates:
+                correlation = terminal or hint.scope_sha256
                 try:
                     require(self.guard() == identity, 'foo_metadata_owner_changed')
                     if terminal is not None and await self.released(
                             terminal, self.config.installation_sha256, 'UIF') != source:
+                        self._diagnostic('hold', 'metadata_release_changed', started, operation=correlation)
                         continue
                     if verify_initial is not None:
                         verify_initial()
-                    existing = self.matched_heads(hint)
+                    try:
+                        existing = self.matched_heads(hint)
+                    except (OSError, ValueError, KeyError, TypeError) as exc:
+                        self._diagnostic('hold', _reason(exc, 'metadata_approval_refused'), started, operation=correlation)
+                        continue
                     if terminal is None and existing == 2:
+                        self._diagnostic('observed', 'metadata_heads_match', started, operation=correlation)
                         continue
                     from .stokowski_foo_writer_barrier import guard_send
-                    with guard_send():
-                        await self.adopt(terminal, hint)
+                    try:
+                        with guard_send():
+                            await self.adopt(terminal, hint)
+                    except (OSError, ValueError, KeyError, TypeError) as exc:
+                        self._diagnostic('hold', _reason(exc, 'metadata_adoption_refused'), started, operation=correlation)
+                        continue
                     if verify_initial is not None:
                         verify_initial()
-                    selected = await self.selected('UIF', hint.issue_id, hint.scope_sha256)
+                    try:
+                        selected = await self.selected('UIF', hint.issue_id, hint.scope_sha256)
+                    except (OSError, ValueError, KeyError, TypeError) as exc:
+                        self._diagnostic('hold', _reason(exc, 'metadata_plan_unreadable'), started, operation=correlation)
+                        continue
                     if selected is not None and (source is None or selected.source == source):
                         count += 1
-                except (OSError, ValueError, KeyError, TypeError):
+                        self._diagnostic('verified', 'metadata_plan_selected', started, operation=correlation)
+                    else:
+                        self._diagnostic('hold', 'metadata_source_unmatched', started, operation=correlation)
+                except (OSError, ValueError, KeyError, TypeError) as exc:
                     # Keep originals and uncertain partial adoption for retry.
+                    self._diagnostic('hold', _reason(exc, 'metadata_reconcile_refused'), started, operation=correlation)
                     continue
             return count
 
@@ -196,27 +249,32 @@ class FooMetadataOwner:
                 os.close(fd)
             if reconcile_retirement is not None:
                 try:
+                    started = monotonic()
                     await reconcile_retirement()
                 except (OSError, ValueError, KeyError, TypeError):
                     # Preserve pending originals; a held retirement does not
                     # suppress the independent release-notice path.
-                    pass
+                    self._diagnostic("hold", "metadata_retirement_refused", started)
             if not any(re.fullmatch(r'[a-f0-9]{64}\.(notice|delivered)', name) for name in names):
-                for callback in (reconcile_first, reconcile_initial):
+                for callback, reason in ((reconcile_first, "metadata_first_refused"),
+                                         (reconcile_initial, "metadata_initial_refused")):
                     if callback is None:
                         continue
                     try:
+                        started = monotonic()
                         await callback()
                     except (OSError, ValueError, KeyError, TypeError):
                         # Initial maintenance never replaces a release notice.
-                        pass
+                        self._diagnostic("hold", reason, started)
             for name in names:
                 if stop.is_set():
                     return
                 if re.fullmatch(r'[a-f0-9]{64}\.notice', name):
                     try:
+                        started = monotonic()
                         await self.reconcile(name[:-7])
                     except (Hold, OSError, ValueError):
+                        self._diagnostic('hold', 'metadata_release_refused', started, operation=name[:-7])
                         continue
             try:
                 await asyncio.wait_for(stop.wait(), interval)

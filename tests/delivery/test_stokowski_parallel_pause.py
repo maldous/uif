@@ -45,6 +45,85 @@ def _pause():
 
 
 class ParallelPauseTest(unittest.TestCase):
+    def test_stop_closes_bare_ingress_entries_before_downstream_cleanup(self):
+        listener, stop = _CountingListener(3), Event()
+        clients = []
+        for _ in range(3):
+            client, server = socket.socketpair()
+            clients.append(client)
+            listener.items.put(server)
+
+        @contextmanager
+        def assembly(*_, **__):
+            yield {'workspace-read': (listener, Mock())}, None
+
+        def bound(_assembly):
+            self.assertTrue(listener.full.wait(2))
+            stop.set()
+
+        try:
+            with patch.object(driver, 'load_enrolled_assembly', return_value=Mock()), \
+                 patch.object(driver, 'activate_enrolled_assembly', assembly):
+                driver.drive_enrolled_role(manifest=Path('/etc/fixture/role.json'),
+                    manifest_sha256='1' * 64, make_ports=Mock(), stop=stop,
+                    recovery_interval=1, on_bound=bound, on_hold=Mock())
+        finally:
+            stop.set()
+            for client in clients:
+                client.close()
+
+    def test_quiet_ingress_does_not_block_a_later_pause(self):
+        listener = _Listener()
+        stop, pause_done = Event(), Event()
+        quiet_client, quiet_server = socket.socketpair()
+        pause_client, pause_server = socket.socketpair()
+        listener.items.put(quiet_server)
+
+        def handler(connection):
+            raw = connection.recv(16385)
+            if driver._is_native_pause(raw):
+                pause_done.set()
+                stop.set()
+
+        @contextmanager
+        def assembly(*_, **__):
+            yield {'workspace-read': (listener, handler)}, None
+
+        def bound(_assembly):
+            pause_client.sendall(_pause())
+            pause_client.shutdown(socket.SHUT_WR)
+            listener.items.put(pause_server)
+            self.assertTrue(pause_done.wait(2))
+
+        try:
+            with patch.object(driver, 'load_enrolled_assembly', return_value=Mock()), \
+                 patch.object(driver, 'activate_enrolled_assembly', assembly), \
+                 patch.object(driver, '_peer_equals'):
+                driver.drive_enrolled_role(manifest=Path('/etc/fixture/role.json'),
+                    manifest_sha256='1' * 64, make_ports=Mock(), stop=stop,
+                    recovery_interval=1, on_bound=bound, on_hold=Mock())
+        finally:
+            stop.set()
+            quiet_client.close()
+            pause_client.close()
+
+    def test_pre_reader_treats_idle_as_pending_not_a_timeout_hold(self):
+        class DelayedConnection:
+            def __init__(self):
+                self.responses = iter((socket.timeout, socket.timeout, b'workspace', b''))
+                self.timeouts = []
+            def settimeout(self, value):
+                self.timeouts.append(value)
+            def recv(self, _):
+                result = next(self.responses)
+                if result is socket.timeout:
+                    raise socket.timeout()
+                return result
+
+        connection = DelayedConnection()
+        self.assertEqual(driver._read_request(connection, Event()), b'workspace')
+        self.assertEqual(connection.timeouts, [driver._ACCEPT_WAIT] * 4)
+
     def test_pause_is_live_on_same_listener_while_normal_lane_waits(self):
         listener = _Listener()
         stop, normal_started, release_normal, pause_done = (Event() for _ in range(4))

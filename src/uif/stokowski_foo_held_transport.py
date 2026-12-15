@@ -5,14 +5,16 @@ exclusion verifier. Requests carry no paths, targets, projections or actions.
 No request handler here creates an original or changes an admission decision.
 """
 from dataclasses import asdict, dataclass, fields, replace
+import errno
 import os
 from pathlib import Path
 import secrets
+import select
 import socket
 from time import time
 
 from .effect_authority import pinned_sha
-from .handoff_store import decode, digest, require, wire
+from .handoff_store import Hold, decode, digest, require, wire
 from .stokowski_cloudflare.ordinary_owner_transport import _read_deadline
 from .stokowski_cloudflare.remote_authority import protected_record
 from .stokowski_cloudflare.retained_retry_holds import HeldRetry
@@ -31,8 +33,85 @@ from .stokowski_foo_production_readbacks import FooSelectedDestination
 _NATIVE = 'uif.foo-held-native-read/1'
 _PROBE = 'uif.foo-held-probe-read/1'
 _LIMIT = 65536
+_IDLE_LIVENESS_SECONDS = 0.25
 _PINS = ('installation_sha256', 'operation_sha256', 'release_sha256', 'selection_sha256',
          'continuation_sha256', 'deployment_sha256', 'accounting_sha256')
+
+
+def _read_reply(connection, *, limit, pending):
+    """Read one complete authenticated observation without an elapsed verdict.
+
+    This path carries no command or acknowledgement that could authorize an
+    effect. A quiet socket is only a liveness checkpoint: it revalidates the
+    same enrolled peer and continues reading the same request. EOF, peer/owner
+    drift, or a caller cancellation through ``pending`` are the only terminal
+    outcomes here; quiet bytes never authorize a new request.
+    """
+    output = bytearray()
+    try:
+        while len(output) <= limit:
+            connection.settimeout(_IDLE_LIVENESS_SECONDS)
+            try:
+                chunk = connection.recv(min(4096, limit + 1 - len(output)))
+            except socket.timeout:
+                pending()
+                continue
+            if not chunk:
+                require(output, 'foo_held_transport_unresolved')
+                return bytes(output)
+            output.extend(chunk)
+    except Hold:
+        raise
+    except (OSError, TimeoutError) as exc:
+        raise Hold('foo_held_transport_unresolved') from exc
+    raise Hold('foo_held_transport_size')
+
+
+def _connect_until_ready(connection, path, pending):
+    """Complete one Unix connect while observing the existing owner state.
+
+    On Linux AF_UNIX, EAGAIN means a full listener backlog and no connection
+    has been initiated. It is therefore safe to yield, revalidate the current
+    owner/cancellation state, and retry this same socket before any request is
+    sent. Other errors are terminal; SO_ERROR is deliberately not used to
+    reinterpret EAGAIN as an established peer.
+    """
+    try:
+        pending()
+        connection.setblocking(False)
+        while True:
+            try:
+                result = connection.connect_ex(str(path))
+            except BlockingIOError:
+                result = errno.EAGAIN
+            if result == 0:
+                break
+            require(result == errno.EAGAIN, 'foo_held_transport_unresolved')
+            # This is a yield/revalidation cadence only. It is never a
+            # timeout verdict, send retry, or authorization to change request.
+            select.select((), (), (), _IDLE_LIVENESS_SECONDS)
+            pending()
+        connection.setblocking(True)
+        pending()
+    except Hold:
+        raise
+    except OSError as exc:
+        raise Hold('foo_held_transport_unresolved') from exc
+
+
+def _refresh_one_stale(observe):
+    """Allow one request-bound new observation after a stale bracket.
+
+    The rejected result was never returned, persisted, or used for an effect.
+    A second failure remains unresolved; this deliberately is not a polling
+    loop.
+    """
+    try:
+        return observe()
+    except Hold as exc:
+        if exc.args != ('foo_held_activity_stale',):
+            raise
+    return observe()
 
 
 def _path(name):
@@ -129,12 +208,22 @@ class HeldReadBinding:
         cohort = self.current(role+1)
         request = self._request(role, cohort, secrets.token_hex(32))
         with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as conn:
-            conn.settimeout(5)
-            conn.connect(str(self.endpoints[role]))
+            _connect_until_ready(conn, self.endpoints[role],
+                                 lambda: require(self.current(role+1) == cohort,
+                                                 'foo_held_transport_identity'))
             self._authenticate(conn, role+1, role, cohort)
-            conn.sendall(wire(request))
-            conn.shutdown(socket.SHUT_WR)
-            raw = _read_deadline(conn, 5 if role == 0 else 15, limit=_LIMIT)
+            try:
+                # The request is small and immutable. Once connected, only
+                # the reply path owns liveness ticks; do not turn a delayed
+                # same-original send into an elapsed outcome.
+                conn.settimeout(None)
+                conn.sendall(wire(request))
+                conn.shutdown(socket.SHUT_WR)
+                raw = _read_reply(conn, limit=_LIMIT,
+                                  pending=lambda: self._authenticate(conn, role+1, role, cohort))
+            except OSError as exc:
+                raise Hold('foo_held_transport_unresolved') from exc
+            require(type(raw) is bytes and raw, 'foo_held_transport_unresolved')
             self._authenticate(conn, role+1, role, cohort)
         reply = decode(raw, limit=_LIMIT)
         require(set(reply) == {'schema','request_sha256','result'} and raw == wire(reply)
@@ -234,7 +323,6 @@ class HeldNativePort:
 
         with peer:
             reply = self.binding.serve(0, peer, raw, observe)
-            peer.settimeout(4)
             peer.sendall(reply)
         return True
 
@@ -272,10 +360,10 @@ def bind_held_probe_read(binding):
             originals.update(failed=_failed_row(failed), retrying=retries)
             return replace(sample, capture_sha256=digest(originals))
 
-        activity = bind_foo_held_activity_readback(**{k: row[k] for k in (
+        activity = _refresh_one_stale(bind_foo_held_activity_readback(**{k: row[k] for k in (
             'installation_sha256','operation_sha256','release_sha256','deployment_sha256','continuation_sha256')},
             read_native_activity=read_native, observe_accounted_trace=trace,
-            verify_installer_exclusion=binding.verify)()
+            verify_installer_exclusion=binding.verify))
         return dict(activity=asdict(activity), **originals)
 
     return lambda connection, request: binding.serve(1, connection, request, observe)
@@ -292,7 +380,7 @@ def bind_installer_held_read(binding):
     """A single read, including recovery originals. Never persists or retries."""
     require(type(binding) is HeldReadBinding, 'foo_held_installer_read_binding')
 
-    def read():
+    def read_once():
         selected, result = binding.read(1)
         failed, retries = _capture(result, binding.row.get('isolated_direction'))
         activity = _activity(result['activity'], HeldReadback)
@@ -300,10 +388,26 @@ def bind_installer_held_read(binding):
                 and activity.installation_sha256 == binding.row['installation_sha256']
                 and activity.release_sha256 == binding.row['release_sha256']
                 and activity.accounting_epoch is not None and activity.settlements_sha256 is not None
-                and 0 <= time()-activity.observed_at <= 5
                 and 'UIF' in activity.paused_projects and activity.active_workers == activity.active_writes == 0
                 and binding.verify() is True, 'foo_held_installer_read_changed')
         return HeldObservation(activity, failed, retries)
+
+    def fresh(observation):
+        now = time()
+        return (type(now) in (int, float) and observation.activity.observed_at <= now
+                and now - observation.activity.observed_at <= 5)
+
+    def read():
+        first = read_once()
+        if fresh(first):
+            return first
+        refreshed = read_once()
+        require(refreshed.activity.observed_at > first.activity.observed_at
+                and replace(refreshed.activity, observed_at=first.activity.observed_at) == first.activity
+                and refreshed.failed == first.failed and refreshed.retrying == first.retrying
+                and fresh(refreshed) and binding.verify() is True,
+                'foo_held_installer_read_stale')
+        return refreshed
 
     return read
 

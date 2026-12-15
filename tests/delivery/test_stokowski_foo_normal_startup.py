@@ -1,4 +1,5 @@
 from pathlib import Path
+from hashlib import sha256
 from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock,patch
@@ -7,10 +8,56 @@ from uif.stokowski_cloudflare.ordinary_owner_transport import OwnerEndpoint
 from uif.stokowski_foo_delivery_site import FooGitPublisher, FooIndependentReviewer
 from uif.stokowski_foo_normal_owner_configuration import FooNormalOwnerConfiguration
 from uif.stokowski_foo_normal_startup import bind_foo_normal_native_startup
+from uif import stokowski_foo_normal_startup as startup
 from uif.handoff_store import Hold
 
 
 class Startup(unittest.TestCase):
+    def test_read_route_success_uses_digest_only_after_handler(self):
+        raw = b'protected request body'
+        with patch.object(startup, 'record_diagnostic') as diagnostic:
+            self.assertTrue(startup._read_route('source_release', lambda *_: True,
+                                                object(), raw, {'accepted': True}))
+        diagnostic.assert_called_once()
+        args, kwargs = diagnostic.call_args
+        self.assertEqual(args[:4], ('native', 'source_release', 'observed', 'reader_observed'))
+        self.assertEqual(kwargs['operation'], sha256(raw).hexdigest())
+        self.assertNotIn(raw.decode(), repr(diagnostic.call_args))
+
+    def test_read_route_hold_and_exception_are_redacted_and_typed(self):
+        raw = b'credential=protected'
+        cases = ((Hold('foo_normal_source_release_scope'), 'hold', 'foo_normal_source_release_scope'),
+                 (TimeoutError('credential=protected'), 'timeout', 'workspace_socket_timeout'),
+                 (OSError('credential=protected'), 'unavailable', 'workspace_socket_error'))
+        for error, outcome, reason in cases:
+            with self.subTest(outcome=outcome), patch.object(startup, 'record_diagnostic') as diagnostic:
+                with self.assertRaises(type(error)):
+                    startup._read_route('source_release', lambda *_: (_ for _ in ()).throw(error),
+                                        object(), raw, {'accepted': True})
+            args, kwargs = diagnostic.call_args
+            self.assertEqual(args[:4], ('native', 'source_release', outcome, reason))
+            self.assertEqual(kwargs['operation'], sha256(raw).hexdigest())
+            self.assertNotIn('credential=protected', repr(diagnostic.call_args))
+
+    def test_nested_fallback_emits_only_the_concrete_handler_event(self):
+        raw = b'accepted request'
+        delegated = False
+
+        def inner(*_):
+            return True
+        def next_route(peer, request, record):
+            nonlocal delegated
+            delegated = True
+            return startup._read_route('publisher_evidence', inner, peer, request, record)
+        def outer(peer, request, record, fallback):
+            return fallback(peer, request, record)
+
+        with patch.object(startup, 'record_diagnostic') as diagnostic:
+            self.assertTrue(startup._read_route('source_release', outer, object(), raw, {'accepted': True},
+                                                next_route, emit_when=lambda: not delegated))
+        self.assertEqual([(entry.args[1], entry.args[2]) for entry in diagnostic.call_args_list],
+                         [('publisher_evidence', 'observed')])
+
     def test_complete_startup_passes_live_deployment_and_distinct_custody_to_native(self):
         config=FooNormalOwnerConfiguration('1'*64,'2'*64,
             *(Path('/example')/x for x in ('work','heads','records','stages','leaves','publisher')),

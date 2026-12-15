@@ -195,11 +195,20 @@ class IsolationIssuerTests(TestCase):
         self.assertFalse(self.barrier.sealed_value)
         self.assertEqual(self.calls, [])
 
-    def test_fresh_monotonic_timestamps_pass(self):
-        observations = iter((100,101,102))
+    def test_old_monotonic_reobservations_pass_without_elapsed_gate(self):
+        observations = iter((1,2,3,4,5,6))
         self.bind(read_pre_stop=lambda d: replace(self.evidence, observed_at=next(observations)),
                   clock=lambda: 104).apply()
         self.assertEqual(self.calls, ['forward'])
+
+    def test_stale_equal_or_future_evidence_never_authorizes_stop(self):
+        for observed_at, now in ((1, 104), (105, 104)):
+            with self.subTest(observed_at=observed_at), self.assertRaisesRegex(Hold, 'evidence'):
+                self.bind(read_pre_stop=lambda d, observed_at=observed_at:
+                          replace(self.evidence, observed_at=observed_at),
+                          clock=lambda now=now: now).apply()
+            self.assertFalse((self.directory/'held-apply.json').exists())
+            self.assertEqual(self.calls, [])
 
     def test_wrong_successor_release_invocation_and_receipt_refused(self):
         self.bind().apply()
@@ -220,7 +229,7 @@ class IsolationIssuerTests(TestCase):
 
     def test_backwards_timestamp_rejected_without_entry_or_stop(self):
         observations = iter((101,100))
-        with self.assertRaisesRegex(Hold, 'changed'):
+        with self.assertRaisesRegex(Hold, 'evidence'):
             self.bind(read_pre_stop=lambda d: replace(self.evidence, observed_at=next(observations)),
                       clock=lambda: 104).apply()
         self.assertFalse((self.directory/'held-apply.json').exists())

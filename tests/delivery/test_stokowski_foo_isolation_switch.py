@@ -4,11 +4,13 @@ import json
 import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from threading import Event, Thread
 from types import SimpleNamespace
 from unittest import TestCase
 from unittest.mock import patch
 
 from uif.handoff_store import Hold, wire
+from uif.stokowski_foo_admission_publication_transport import ControlProcessIdentity
 from uif import stokowski_foo_isolation_listener as listener
 from uif import stokowski_foo_isolation_switch as switch
 
@@ -48,7 +50,7 @@ class TransferTests(TestCase):
         switch._transfer(direction=direction, pin='1'*64, group=self.group, files=self.files,
             lifetime=self.lifetime, listener=self.observer, ready=self.ready,
             start=kwargs.get('start',self.start), startup_server=self.call('answered', None),
-            previous=prior, wait_seconds=0)
+            previous=prior)
 
     def test_observer_survives_until_authenticated_inverse_stop(self):
         self.apply()
@@ -59,11 +61,87 @@ class TransferTests(TestCase):
         self.lifetime.close()
         self.assertEqual(self.events[-1],'closed')
 
-    def test_manager_success_is_insufficient_and_not_retried(self):
-        with self.assertRaisesRegex(Hold,'cold_unconfirmed'):
-            self.apply(start=self.call('native', True))
+    def test_authenticated_refusal_propagates_without_restarting(self):
+        def refused_start(direction, pin):
+            self.events.append('native')
+            self.cold(object())
+        with self.assertRaisesRegex(Hold, 'native_refused'):
+            switch._transfer(direction='forward', pin='1'*64, group=self.group, files=self.files,
+                lifetime=self.lifetime, listener=self.observer, ready=self.ready,
+                start=refused_start, startup_server=lambda _: (_ for _ in ()).throw(Hold('native_refused')),
+                previous=None)
         self.assertEqual(self.events.count('native'),1)
         self.assertNotIn('closed',self.events)
+
+    def test_delayed_authenticated_completion_waits_for_event_not_elapsed_time(self):
+        entered = Event()
+        release = Event()
+        returned = Event()
+        errors = []
+
+        def delayed_start(direction, pin):
+            self.events.append('native')
+            def serve():
+                try:
+                    self.cold(object())
+                except Exception as exc:
+                    errors.append(exc)
+            Thread(target=serve, daemon=True).start()
+
+        def run():
+            try:
+                switch._transfer(direction='forward', pin='1'*64, group=self.group, files=self.files,
+                    lifetime=self.lifetime, listener=self.observer, ready=self.ready,
+                    start=delayed_start,
+                    startup_server=lambda _: (entered.set(), release.wait()), previous=None)
+            except Exception as exc:
+                errors.append(exc)
+            finally:
+                returned.set()
+
+        runner = Thread(target=run, daemon=True)
+        runner.start()
+        self.assertTrue(entered.wait(1))
+        self.assertFalse(returned.is_set())
+        release.set()
+        self.assertTrue(returned.wait(1))
+        runner.join()
+        self.assertFalse(errors)
+
+    def test_native_lifecycle_exit_unblocks_pending_cold_exchange(self):
+        started = Event()
+        returned = Event()
+        errors = []
+        exit_read, exit_write = os.pipe()
+        native = ControlProcessIdentity(7101, 'a'*32)
+
+        def start(direction, pin):
+            self.events.append('native')
+            started.set()
+            return {'invocation': native.invocation}
+
+        def run():
+            try:
+                switch._transfer(direction='forward', pin='1'*64, group=self.group, files=self.files,
+                    lifetime=self.lifetime, listener=self.observer, ready=self.ready, start=start,
+                    startup_server=lambda _: self.fail('cold server must not complete'), previous=None,
+                    observe_native=lambda: native)
+            except Exception as exc:
+                errors.append(exc)
+            finally:
+                returned.set()
+
+        with patch.object(switch.os, 'pidfd_open', return_value=exit_read):
+            runner = Thread(target=run, daemon=True)
+            runner.start()
+            self.assertTrue(started.wait(1))
+            os.write(exit_write, b'x')
+            self.assertTrue(returned.wait(1))
+            runner.join()
+        os.close(exit_write)
+        self.assertEqual(len(errors), 1)
+        self.assertIsInstance(errors[0], Hold)
+        self.assertEqual(str(errors[0]), 'foo_switch_native_exit')
 
     def test_failure_at_each_stage_never_advances(self):
         for name,attr,last in [(self.group,'stop','stop'),(self.files,'apply_files','files'),

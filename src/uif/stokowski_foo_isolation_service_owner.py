@@ -8,8 +8,8 @@ from dataclasses import asdict, dataclass
 import os
 from pathlib import Path
 import re
+import select
 import subprocess
-from time import sleep
 
 from .effect_authority import pinned_sha
 from .handoff_store import decode, digest, require, wire
@@ -45,6 +45,19 @@ class ServiceState:
                 and type(self.part_of) is tuple and self.part_of == tuple(sorted(set(self.part_of)))
                 and all(type(unit) is str and unit.endswith('.service') for unit in self.part_of),
                 'foo_isolation_service_state')
+
+
+@dataclass(frozen=True)
+class TransientHelper:
+    """A kernel-bound, systemd-owned helper awaiting exit."""
+    pid: int
+    pidfd: int
+
+
+@dataclass(frozen=True)
+class TransientHelperGone:
+    """A helper reported by the manager snapshot vanished before pidfd capture."""
+    pid: int
 
 
 def _read_unit(unit):
@@ -98,12 +111,72 @@ def _start(unit):
                    stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
+def _verified_transient_helper(current, previous, pid):
+    """Bind the known systemd executor helper to its pidfd before waiting.
+
+    This is intentionally narrower than a cgroup-membership check: an ordinary
+    worker may be a child of the service main process and must be refused, even
+    if it is short lived.  The supported helper is systemd's root-owned executor
+    directly parented by PID 1 in the enrolled service control group.
+    """
+    require(type(current) is ServiceState and type(previous) is ServiceState
+            and type(pid) is int and pid > 0 and pid != current.pid
+            and current.invocation == previous.invocation and current.group == previous.group
+            and current.pid == previous.pid and pid in current.processes
+            and pid not in previous.processes, 'foo_isolation_service_unknown_process')
+    root = Path('/proc') / str(pid)
+    try:
+        executable = root.joinpath('exe').resolve(strict=True)
+        name = root.joinpath('comm').read_text(encoding='ascii').strip()
+        status = root.joinpath('status').read_text(encoding='ascii')
+        stat_row = root.joinpath('stat').read_text(encoding='ascii')
+        cgroups = root.joinpath('cgroup').read_text(encoding='ascii').splitlines()
+        _, _, tail = stat_row.rpartition(')')
+        fields = tail.split()
+        parent_pid = int(fields[1])
+    except FileNotFoundError:
+        return TransientHelperGone(pid)
+    except (OSError, UnicodeError, ValueError, IndexError):
+        return False
+    uid_rows = [line.split() for line in status.splitlines() if line.startswith('Uid:')]
+    exact_group = [line for line in cgroups if line == '0::' + current.group]
+    if (name != 'systemd-executor' or parent_pid != 1 or len(uid_rows) != 1
+            or uid_rows[0][1:] != ['0', '0', '0', '0']
+            or str(executable) not in ('/usr/lib/systemd/systemd-executor', '/lib/systemd/systemd-executor')
+            or len(exact_group) != 1):
+        return False
+    try:
+        return TransientHelper(pid, os.pidfd_open(pid, 0))
+    except ProcessLookupError:
+        return TransientHelperGone(pid)
+    except OSError:
+        return False
+
+
+def _wait_for_exit(helper):
+    """Wait for one already-verified PID through its pidfd, without a deadline."""
+    require(type(helper) is TransientHelper and helper.pidfd >= 0,
+            'foo_isolation_service_helper_event')
+    fd = helper.pidfd
+    try:
+        poller = select.poll()
+        poller.register(fd, select.POLLIN | select.POLLHUP | select.POLLERR)
+        events = poller.poll()
+        require(events and all(event_fd == fd for event_fd, _ in events),
+                'foo_isolation_service_helper_event')
+        return True
+    finally:
+        os.close(fd)
+
+
 @dataclass(frozen=True)
 class ServiceController:
     read: object = _read_unit
     stop: object = _stop
     daemon_reload: object = _reload
     start: object = _start
+    verify_transient_helper: object = _verified_transient_helper
+    wait_for_exit: object = _wait_for_exit
 
 
 @dataclass(frozen=True)
@@ -130,7 +203,8 @@ def bind_foo_isolation_service_owner(*, enrollment_path, enrollment_sha256, inte
             and isinstance(operation_directory, Path) and operation_directory.is_absolute()
             and all(callable(port) for port in (manager.read, manager.stop, manager.daemon_reload,
                 manager.start, verify_installer_exclusion, verify_persistent_exclusion, verify_files, verify_reloaded,
-                read_switch_intent, read_prior_stop)), 'foo_isolation_service_binding')
+                read_switch_intent, read_prior_stop, manager.verify_transient_helper,
+                manager.wait_for_exit)), 'foo_isolation_service_binding')
     profile = protected_record(enrollment_path)
     enrollment_sha256 = pinned_sha(enrollment_sha256)
     manifest_sha256 = pinned_sha(manifest_sha256)
@@ -400,19 +474,44 @@ def bind_foo_isolation_service_owner(*, enrollment_path, enrollment_sha256, inte
         current = started_state(fd, record)
         if type(saved) is dict and 'states' in saved:
             expected = parsed(saved['states'])
-            for _ in range(4):
-                if current == saved['states']:
-                    break
+            while current != saved['states']:
                 live = parsed(current)
+                helpers = []
                 for key, values in live.items():
                     old = expected[key]
-                    require(values[1:] == old[1:] and (values[0] == old[0] or (
-                        set(old[0].processes) < set(values[0].processes)
-                        and dict(asdict(values[0]),processes=old[0].processes)==asdict(old[0]))),
+                    if values == old:
+                        continue
+                    current_service, expected_service = values[0], old[0]
+                    extra = set(current_service.processes) - set(expected_service.processes)
+                    require(values[1:] == old[1:]
+                        and dict(asdict(current_service), processes=expected_service.processes)
+                            == asdict(expected_service)
+                        and extra and current_service.processes
+                            == tuple(sorted((*expected_service.processes, *extra))),
                         'foo_isolation_service_original')
-                # A short-lived status helper must exit. Only a full exact
-                # readback under the same fence can validate the receipt.
-                sleep(.03)
+                    for pid in sorted(extra):
+                        helper = manager.verify_transient_helper(current_service, expected_service, pid)
+                        if type(helper) is TransientHelperGone and helper.pid == pid:
+                            # The manager's authenticated cgroup snapshot saw
+                            # this candidate, but it exited before proc/pidfd
+                            # capture.  Do not treat that as permission to
+                            # wait or retry: one fresh full read must already
+                            # equal the saved terminal receipt.
+                            require(not helpers and fenced(files=True),
+                                    'foo_isolation_service_exclusion')
+                            fresh = started_state(fd, record)
+                            require(fresh == saved['states']
+                                    and saved == terminal(record, fresh),
+                                    'foo_isolation_service_unknown_process')
+                            return saved['receipt']
+                        require(type(helper) is TransientHelper and helper.pid == pid,
+                                'foo_isolation_service_unknown_process')
+                        helpers.append(helper)
+                # Wait only on authenticated, identity-bound pidfds. A fresh
+                # manager/exclusion read is required after every observed exit.
+                require(len(helpers) == 1 and manager.wait_for_exit(helpers[0]) is True,
+                        'foo_isolation_service_helper_event')
+                require(fenced(files=True), 'foo_isolation_service_exclusion')
                 current = started_state(fd, record)
         require(type(saved) is dict and saved == terminal(record, current),
                 'foo_isolation_service_original')

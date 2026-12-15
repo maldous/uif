@@ -1,8 +1,11 @@
 """Compose the normal Native startup from its enrolled owner ports."""
 from dataclasses import dataclass
 from pathlib import Path
+from hashlib import sha256
+from time import monotonic
 
-from .handoff_store import require
+from .handoff_store import Hold, require
+from .stokowski_diagnostics import record_diagnostic, _WORKSPACE_REFUSALS
 from .stokowski_cloudflare.ordinary_owner_transport import OwnerEndpoint
 from .stokowski_foo_admission_publication_transport import bind_control_systemd_identity
 from .stokowski_foo_delivery_site import (
@@ -11,6 +14,44 @@ from .stokowski_foo_delivery_site import (
 from .stokowski_foo_normal_owner_configuration import FooNormalOwnerConfiguration
 from .stokowski_foo_production_readbacks import bind_bounded_foo_deployment_verifier
 from .stokowski_foo_publication_owner_site import bind_foo_publication_runtime
+
+
+def _read_route(stage, callback, peer, raw, record, *args, emit_when=None):
+    """Trace an actual handler result without recording any request fields."""
+    started = monotonic()
+
+    def emit(outcome, reason):
+        try:
+            pin = sha256(raw).hexdigest() if type(raw) is bytes else None
+            record_diagnostic("native", stage, outcome, reason, started, operation=pin)
+        except Exception:
+            pass
+
+    def attributable():
+        try:
+            return emit_when is None or emit_when() is True
+        except Exception:
+            return False
+
+    try:
+        handled = callback(peer, raw, record, *args)
+    except Hold as error:
+        code = error.args[0] if len(error.args) == 1 else None
+        if attributable():
+            emit("hold", code if type(code) is str and code in _WORKSPACE_REFUSALS
+                 else "workspace_server_refused")
+        raise
+    except TimeoutError:
+        if attributable():
+            emit("timeout", "workspace_socket_timeout")
+        raise
+    except OSError:
+        if attributable():
+            emit("unavailable", "workspace_socket_error")
+        raise
+    if handled is True and attributable():
+        emit("observed", "reader_observed")
+    return handled
 
 
 @dataclass(frozen=True)
@@ -164,20 +205,35 @@ def bind_foo_normal_native_startup(*, config, composition, publication, mounted_
         if root_source_release is not None:
             prior_root = inputs['root_publisher_evidence']
             def root_evidence(peer, raw, record, fallback):
-                return root_source_release(peer, raw, record,
-                    lambda p, r, d: prior_root(p, r, d, fallback))
+                delegated = False
+                def next_route(p, r, d):
+                    nonlocal delegated
+                    delegated = True
+                    return _read_route("publisher_evidence", prior_root, p, r, d, fallback)
+                return _read_route("source_release", root_source_release, peer, raw, record,
+                    next_route, emit_when=lambda: not delegated)
             inputs['root_publisher_evidence'] = root_evidence
         if restart_ingress is not None:
             prior_evidence = inputs["root_publisher_evidence"]
             def with_restart(peer, raw, record, fallback):
-                if held_native is not None and held_native.ingress(peer, raw, record) is True:
+                if held_native is not None and _read_route("held_read", held_native.ingress, peer, raw, record) is True:
                     return True
-                if probe_unit is not None and (observe_status(peer, raw, record)
-                                               or attest_install(peer, raw, record)):
+                if probe_unit is not None and (_read_route("probe_status", observe_status, peer, raw, record)
+                                               or _read_route("install_attestation", attest_install, peer, raw, record)):
                     return True
-                if install_ingress is not None and install_ingress(peer, raw, record):
+                if install_ingress is not None and _read_route("install_original", install_ingress, peer, raw, record):
                     return True
-                return restart_ingress(peer, raw, record, prior_evidence, fallback)
+                delegated = False
+                def prior_route(*nested):
+                    nonlocal delegated
+                    delegated = True
+                    return prior_evidence(*nested)
+                def final_route(*nested):
+                    nonlocal delegated
+                    delegated = True
+                    return fallback(*nested)
+                return _read_route("restart_read", restart_ingress, peer, raw, record,
+                    prior_route, final_route, emit_when=lambda: not delegated)
             inputs["root_publisher_evidence"] = with_restart
         # The enrolled Author site composes its exact sender and retained
         # attempts around the ordinary workspace ingress, not around a canary.

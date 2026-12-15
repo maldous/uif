@@ -13,8 +13,8 @@ import socket
 from time import monotonic_ns
 
 from .effect_authority import pinned_sha
-from .handoff_store import decode, digest, require, wire
-from .stokowski_cloudflare.ordinary_owner_transport import OwnerEndpoint, _peer_equals, _read_deadline
+from .handoff_store import Hold, decode, digest, require, wire
+from .stokowski_cloudflare.ordinary_owner_transport import OwnerEndpoint, _peer_equals
 from .stokowski_cloudflare.remote_authority import protected_record
 from .stokowski_foo_accounting_owner import SNAPSHOT
 from .stokowski_foo_admission_publication_transport import ControlProcessIdentity, bind_control_systemd_identity
@@ -27,6 +27,28 @@ def _absolute(value):
     require(type(value) is str and Path(value).is_absolute() and Path(value) != Path('/')
             and '..' not in Path(value).parts and str(Path(value)) == value, 'foo_observer_path')
     return Path(value)
+
+
+def _read_accounting_reply(connection, *, limit=8192):
+    """Read one canonical accounting reply until its authenticated peer closes.
+
+    Accounting coverage advances on Feed events, not a wall-clock budget.  A
+    caller cancellation closes this local socket; a peer exit yields an empty
+    or incomplete reply and therefore remains an unknown rather than a clean
+    observation.  The protocol has no continuation/retry token, so this
+    helper intentionally never retries or reconstructs a request.
+    """
+    out = bytearray()
+    try:
+        while len(out) <= limit:
+            chunk = connection.recv(min(4096, limit + 1 - len(out)))
+            if not chunk:
+                require(out, 'foo_accounting_snapshot_unavailable')
+                return bytes(out)
+            out.extend(chunk)
+    except OSError as exc:
+        raise Hold('foo_accounting_snapshot_unavailable') from exc
+    raise Hold('foo_accounting_snapshot_unavailable')
 
 
 def bind_foo_installed_source_observer(*, destination, source_path, source_sha256):
@@ -134,12 +156,11 @@ def bind_foo_accounted_read_trace(*, enrollment_path, enrollment_sha256, destina
             require(witness() == owner and protected_record(enrollment_path) == row,
                     'foo_accounting_owner_changed')
             with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection:
-                connection.settimeout(5)
                 connection.connect(str(endpoint.path))
                 _peer_equals(connection, endpoint.uid, owner.pid)
                 connection.sendall(wire(request))
                 connection.shutdown(socket.SHUT_WR)
-                raw = _read_deadline(connection, 5, limit=8192)
+                raw = _read_accounting_reply(connection, limit=8192)
             observed_at = monotonic_ns()
             value = decode(raw, limit=8192)
             require(type(value) is dict and set(value) == {'schema', 'request_sha256', 'owner', 'selected', 'probe', 'probe_pid',

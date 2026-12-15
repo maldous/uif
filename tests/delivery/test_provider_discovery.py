@@ -1,4 +1,5 @@
 import asyncio
+import json
 from dataclasses import replace
 import unittest
 from unittest.mock import AsyncMock, patch
@@ -11,6 +12,30 @@ from uif.quota_handoff import LinearKey
 
 
 class TestRuntimeDiscovery(unittest.IsolatedAsyncioTestCase):
+    def test_refresh_and_catalogue_share_one_opaque_attempt_then_rotate(self):
+        from unittest.mock import Mock
+        from uif import stokowski_diagnostics as diagnostics
+        with patch.object(diagnostics, '_LOG', Mock()):
+            diagnostics._SEEN.clear()
+            first = diagnostics.begin_refresh_correlation()
+            diagnostics.record_diagnostic('author', 'refresh', 'timeout', 'reader_timeout', 0)
+            diagnostics.record_diagnostic('author', 'catalogue', 'cancelled', 'catalogue_cancelled', 0)
+            diagnostics.end_refresh_correlation(first)
+            second = diagnostics.begin_refresh_correlation()
+            diagnostics.record_diagnostic('author', 'refresh', 'unavailable', 'reader_unavailable', 0)
+            diagnostics.record_diagnostic('author', 'catalogue', 'observed', 'catalogue_complete', 0)
+            diagnostics.end_refresh_correlation(second)
+            third = diagnostics.begin_refresh_correlation()
+            diagnostics.record_diagnostic('author', 'catalogue', 'observed', 'catalogue_complete', 0)
+            diagnostics.end_refresh_correlation(third)
+            rows = [json.loads(call.args[1]) for call in diagnostics._LOG.info.call_args_list]
+        self.assertEqual(rows[0]['operation'], rows[1]['operation'])
+        self.assertNotEqual(rows[1]['operation'], rows[2]['operation'])
+        self.assertEqual(rows[2]['operation'], rows[3]['operation'])
+        self.assertNotEqual(rows[3]['operation'], rows[4]['operation'])
+        self.assertEqual(len(rows[0]['operation']), 64)
+        self.assertNotIn('model', repr(rows))
+
     def test_unprioritized_routes_have_stable_operation_order_and_no_fixed_winner(self):
         routes = ("codex", "groq", "workers-ai")
         winners = set()
@@ -384,7 +409,7 @@ class TestRuntimeDiscovery(unittest.IsolatedAsyncioTestCase):
         await discovery.run(normal_start)
         self.assertIsNone(select().route)
 
-    async def test_cancel_resistant_reader_does_not_hold_other_route_or_shutdown(self):
+    async def test_delayed_reader_completes_and_shutdown_cancels_it(self):
         key = LinearKey(*(f"00000000-0000-0000-0000-00000000000{i}" for i in (1, 2, 3)))
         old = ProviderRoute("old", "codex", "codex", "exact-codex", "a"*64, "b"*64,
                             "c"*64, "d"*64, key.workspace_id, key.project_id, "owner/repo",
@@ -392,40 +417,112 @@ class TestRuntimeDiscovery(unittest.IsolatedAsyncioTestCase):
         new = replace(old, route_id="new", provider="groq", client="opencode", model="exact-groq")
         request = PoolRequest(key, "owner/repo", "a"*64, "b"*64, "original",
                               "ordinary-software", "author", "new", ("old", "new"))
-        release, blocked = asyncio.Event(), asyncio.Event()
-        starts = []
+        release, started, cancelled = asyncio.Event(), asyncio.Event(), asyncio.Event()
         async def stuck():
-            starts.append(1)
+            started.set()
             try:
-                await asyncio.Future()
-            except asyncio.CancelledError:
-                blocked.set()
                 await release.wait()
-            return "late"
+            except asyncio.CancelledError:
+                cancelled.set()
+                raise
+            return "qualified"
         async def healthy():
             return "qualified"
         def row(route):
             return lambda _, req: RouteAvailability(route, req, "available", 99, 109, "f"*64,
                                                      True, True, True)
         bindings = (Adapter(old, stuck, row(old)), Adapter(new, healthy, row(new)))
-        with self.assertRaises(ValueError):
-            NormalProviderDiscovery(bindings, clock=lambda: 100, interval=float("inf"), timeout=1)
         d = NormalProviderDiscovery(bindings, clock=lambda: 100, interval=.01, timeout=.002)
         async def normal():
-            await asyncio.wait_for(blocked.wait(), .5)
-            with self.assertRaises(RuntimeError):
-                await d.run(normal)
+            await asyncio.wait_for(started.wait(), .5)
+            # Exceeding the old poll timeout does not cancel a valid
+            # authenticated observation or start a second read.
             await asyncio.sleep(.025)
-            self.assertIn(("old", "reader-quarantined"), d.status())
-            self.assertEqual(d.select(request, owner_paused=False, pending_original=False).route, new)
-            self.assertEqual(starts, [1])
+            release.set()
+            for _ in range(100):
+                if d.observed("old") == "qualified":
+                    break
+                await asyncio.sleep(.001)
+            self.assertEqual(d.observed("old"), "qualified")
+            self.assertEqual(d.select(request, owner_paused=False, pending_original=False).route, old)
+        await asyncio.wait_for(d.run(normal), .5)
+        self.assertEqual(d.status(), (("old","not-observed"), ("new","not-observed")))
+        self.assertIsNone(d.select(request, owner_paused=False, pending_original=False).route)
+        # A still-pending reader is cancelled by lifecycle shutdown rather
+        # than by an elapsed poll deadline.
+        release.clear(); started.clear(); cancelled.clear()
+        shutdown = NormalProviderDiscovery((Adapter(old, stuck, row(old)),),
+                                           clock=lambda: 100, interval=.01, timeout=.002)
+        async def stop_while_pending():
+            await asyncio.wait_for(started.wait(), .5)
+            return "stopped"
+        self.assertEqual(await asyncio.wait_for(shutdown.run(stop_while_pending), .5), "stopped")
+        await asyncio.wait_for(cancelled.wait(), .5)
+
+    async def test_cancel_resistant_reader_does_not_hold_route_or_shutdown(self):
+        key = LinearKey(*(f"00000000-0000-0000-0000-00000000000{i}" for i in (1, 2, 3)))
+        old = ProviderRoute("old", "codex", "codex", "exact-codex", "a"*64, "b"*64,
+                            "c"*64, "d"*64, key.workspace_id, key.project_id, "owner/repo",
+                            frozenset({"author"}))
+        new = replace(old, route_id="new", provider="groq", client="opencode", model="exact-groq")
+        request = PoolRequest(key, "owner/repo", "a"*64, "b"*64, "original",
+                              "ordinary-software", "author", "new", ("old", "new"))
+        release, started, blocked = asyncio.Event(), asyncio.Event(), asyncio.Event()
+
+        async def stuck():
+            started.set()
+            try:
+                await asyncio.Future()
+            except asyncio.CancelledError:
+                blocked.set()
+                await release.wait()
+            return "late"
+
+        async def healthy():
+            return "qualified"
+
+        def row(route):
+            return lambda _, req: RouteAvailability(route, req, "available", 99, 109, "f"*64,
+                                                     True, True, True)
+
+        discovery = NormalProviderDiscovery((Adapter(old, stuck, row(old)), Adapter(new, healthy, row(new))),
+                                            clock=lambda: 100, interval=.01, timeout=.002)
+
+        async def normal():
+            await asyncio.wait_for(started.wait(), .5)
+            for _ in range(100):
+                if discovery.observed("new") == "qualified":
+                    break
+                await asyncio.sleep(.001)
+            self.assertEqual(discovery.select(request, owner_paused=False, pending_original=False).route, new)
+            return "stopped"
+
         try:
-            await asyncio.wait_for(d.run(normal), .5)
-            self.assertEqual(d.status(), (("old","not-observed"), ("new","not-observed")))
+            self.assertEqual(await asyncio.wait_for(discovery.run(normal), .5), "stopped")
+            await asyncio.wait_for(blocked.wait(), .5)
+            self.assertEqual(discovery.status(), (("old", "not-observed"), ("new", "not-observed")))
         finally:
             release.set()
-        await asyncio.sleep(0)
-        self.assertIsNone(d.select(request, owner_paused=False, pending_original=False).route)
+
+    async def test_reader_originated_cancellation_is_unavailable_not_runtime_retirement(self):
+        key = LinearKey(*(f"00000000-0000-0000-0000-00000000000{i}" for i in (1, 2, 3)))
+        route = ProviderRoute("cancelled", "codex", "codex", "exact-codex", "a"*64, "b"*64,
+                              "c"*64, "d"*64, key.workspace_id, key.project_id, "owner/repo",
+                              frozenset({"author"}))
+
+        async def cancelled_reader():
+            raise asyncio.CancelledError
+
+        discovery = NormalProviderDiscovery((Adapter(route, cancelled_reader, lambda *_: None),),
+                                            clock=lambda: 100, interval=.01, timeout=.002)
+
+        async def stop_after_observation(_):
+            self.assertEqual(discovery.status(), (("cancelled", "reader-unavailable"),))
+            raise asyncio.CancelledError
+
+        with patch('uif.provider_discovery.asyncio.sleep', side_effect=stop_after_observation):
+            with self.assertRaises(asyncio.CancelledError):
+                await discovery._poll(discovery.adapters[0])
 
     async def test_configure_owns_hook_for_only_normal_start(self):
         from pathlib import Path
@@ -752,7 +849,8 @@ class TestRuntimeDiscovery(unittest.IsolatedAsyncioTestCase):
                         return
                     await asyncio.sleep(.001)
                 self.fail("fixture transition was not observed")
-            await until(lambda: ("workers-ai-offmenu", "reader-quarantined") in discovery.status())
+            await until(lambda: count == [1])
+            self.assertNotIn(("workers-ai-offmenu", "reader-quarantined"), discovery.status())
             with self.assertRaises(BudgetRefused):
                 c.usage(10)
             self.assertEqual(count, [1])

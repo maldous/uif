@@ -93,6 +93,7 @@ class ControlTests(TestCase):
             read.return_value = self.projects[:-1]
             self.assertEqual(owner.read_successor().paused_projects,self.projects[:-1])
             self.assertEqual(read.call_count,2)
+            self.assertTrue(bind.call_args.kwargs['separate_observation'])
             read.side_effect = TimeoutError
             with self.assertRaises(TimeoutError):
                 owner.read_successor()

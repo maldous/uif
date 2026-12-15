@@ -100,7 +100,7 @@ class ProductionObservers(unittest.TestCase):
             if mutate:
                 mutate(value, after)
             return wire(value)
-        self.enterContext(patch(M+'_read_deadline', side_effect=reply))
+        self.enterContext(patch(M+'_read_accounting_reply', side_effect=reply))
         trace = bind_foo_accounted_read_trace(enrollment_path=Path('/fixture/accounting.json'),
             enrollment_sha256=digest(enrollment), destination=self.destination,
             include_coverage=include_coverage)

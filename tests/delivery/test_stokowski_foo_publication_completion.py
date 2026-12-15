@@ -219,6 +219,85 @@ class PublicationCompletion(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(issue.state, 'In Progress')
         self.assertNotIn(issue.id, owner.claimed)
 
+    async def test_cancelled_release_retains_fence_until_same_original_finishes(self):
+        import asyncio
+        import os
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from threading import Event
+        from types import SimpleNamespace
+        from unittest.mock import AsyncMock, Mock, patch
+        from uif.effect_authority import ReleaseRequest, ReleaseReceipt, transition_request_sha256
+        from uif.handoff_store import Hold, digest
+        from uif.stokowski_foo_publication_completion import FooPublicationCompletionJournal
+        from uif.stokowski_foo_publication_settlement import install_foo_publication_settlement
+        from uif.stokowski_foo_release_events import release_transition_lock
+
+        capture = await self.observe()
+        root = Path(self.enterContext(TemporaryDirectory()))
+        root.chmod(0o700)
+        journal = FooPublicationCompletionJournal(root / "journal")
+        (root / "journal").mkdir(mode=0o700)
+        proof = self.proof
+        issue = SimpleNamespace(id=capture['issue_id'], identifier=proof.candidate.binding.issue,
+                                state='In Progress')
+        row = {'kind':'worker', 'phase':'transition', 'event':'complete', 'state':'publish',
+               'target':'terminal', 'issue_id':issue.id, 'identifier':issue.identifier,
+               'run':capture['run'], 'scope_sha256':capture['scope_sha256']}
+        attempt = SimpleNamespace(settlement_record=row)
+        owner = SimpleNamespace(project_name='UIF', pool=None, running={issue.id: attempt},
+            _tasks={issue.id: None}, claimed={issue.id}, _pending_gates={},
+            _issue_state_runs={issue.id:capture['run']}, _issue_current_state={issue.id:'publish'},
+            _states_for=lambda _: {'publish':SimpleNamespace(publication={'role':'publish'},
+                transitions={'complete':'terminal'}), 'terminal':SimpleNamespace(type='terminal')},
+            _save_settlement=Mock(), _consume_retry=Mock(), _finish_worker_bookkeeping=Mock())
+        retained, entered, finish = {}, Event(), Event()
+        make_request = lambda completion: ReleaseRequest(proof.control_identity, completion, '8'*64)
+
+        def release(completion):
+            entered.set()
+            if not finish.wait(3):
+                raise TimeoutError("fixture release did not finish")
+            request = make_request(completion)
+            retained['value'] = ReleaseReceipt(request.kind, request.request_id,
+                transition_request_sha256(request), completion)
+
+        remote = SimpleNamespace(historical_release_request=make_request,
+            observe_release_in_realm=lambda *_: retained.get('value'), release=Mock(side_effect=release))
+        notify, reserve = AsyncMock(), AsyncMock()
+        orchestrator = SimpleNamespace(_resume_settlement=AsyncMock())
+        install_foo_publication_settlement(orchestrator,
+            SimpleNamespace(scope=lambda _: capture['scope_sha256']), composition=SimpleNamespace(remote=remote),
+            journal=journal, observe_completion=AsyncMock(return_value=capture),
+            attest_completion=AsyncMock(return_value={'completion':{'fence':asdict(proof.claim.lease.fence),
+                'accepted':True, 'receipt_sha256':digest(capture)}}), notify_release=notify,
+            release_transition=lambda: release_transition_lock(root, os.geteuid(), exclusive=False),
+            reserve_release=reserve)
+
+        with patch('uif.stokowski_foo_publication_settlement.current_verified_delivery',
+                   side_effect=[(proof, proof.claim)]):
+            task = asyncio.create_task(orchestrator._resume_settlement(owner, issue, attempt))
+            owner._tasks[issue.id] = task
+            try:
+                self.assertTrue(await asyncio.to_thread(entered.wait, 2))
+                task.cancel()
+                await asyncio.sleep(0)
+                self.assertFalse(task.done())
+                with self.assertRaisesRegex(Hold, 'foo_release_transition_busy'):
+                    with release_transition_lock(root, os.geteuid(), exclusive=True):
+                        self.fail('maintenance entered during unfinished Authority release')
+            finally:
+                finish.set()
+            with self.assertRaises(asyncio.CancelledError):
+                await task
+            owner._tasks[issue.id] = asyncio.current_task()
+            self.assertTrue(await orchestrator._resume_settlement(owner, issue, attempt))
+        remote.release.assert_called_once()
+        self.assertEqual(reserve.await_count, 2)
+        self.assertEqual(reserve.await_args_list[0], reserve.await_args_list[1])
+        notify.assert_awaited_once()
+        self.assertNotIn(issue.id, owner.claimed)
+
     async def test_native_evidence_route_has_a_distinct_publication_wire_schema(self):
         import os
         import socket

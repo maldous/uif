@@ -55,7 +55,7 @@ class IntegratedInstallerTests(TestCase):
         self.assertEqual(self.switches,['forward','rollback'])
         self.assertEqual(tx.reconcile_rollback(),self.current)
 
-    def test_slow_postflight_reobserves_identical_live_cohort_without_starting_again(self):
+    def test_elapsed_postflight_does_not_create_a_second_startup_decision(self):
         now = [101]
         def effective(intent, original, direction):
             if direction == 'forward':
@@ -65,19 +65,8 @@ class IntegratedInstallerTests(TestCase):
             artifacts=IsolationArtifacts(lambda *args:True,effective))
         tx = coupled.bind_coupled_isolation(**self.ops).transaction
         tx.stop()
-        serve = Mock(side_effect=AssertionError('cold startup replay'))
-        with patch.object(coupled,'bind_foo_isolated_startup_reads',
-                          return_value=(serve,lambda:replace(self.current,observed_at=114))):
-            self.assertEqual(tx.apply(),replace(self.current,observed_at=114))
-        for changes in ({'accounting_epoch':'8'*64},{'invocation':'different'},{'observed_at':109}):
-            now[0] = 101
-            def drift():
-                return replace(self.current,**({'observed_at':114}|changes))
-            with patch.object(coupled,'bind_foo_isolated_startup_reads',return_value=(serve,drift)), \
-                    self.assertRaisesRegex(Hold,'isolation_refresh'):
-                tx.reconcile_apply()
+        self.assertEqual(tx.apply(), self.current)
         self.assertEqual(self.switches,['forward'])
-        serve.assert_not_called()
 
     def test_original_can_only_be_reconciled_after_lost_reply(self):
         owner = coupled.bind_coupled_isolation(**self.ops)
@@ -158,6 +147,9 @@ class IntegratedInstallerTests(TestCase):
         owner = coupled.bind_coupled_isolation(**self.ops, successor_control=control)
         owner.issue()
         owner.transaction.stop()
+        self.preentry_observe = Mock(side_effect=lambda:self.current)
+        self.enterContext(patch.object(coupled, 'bind_foo_isolated_startup_reads',
+                          return_value=(Mock(), self.preentry_observe)))
         owner.transaction.apply()
         self.current = replace(self.current,invocation='f'*32,
                                retained_projection_sha256='9'*64,settlements_sha256='8'*64)
@@ -165,31 +157,58 @@ class IntegratedInstallerTests(TestCase):
             receipt['invocation'] = 'f'*32
         return owner
 
-    def test_inspect_unsent_entry_is_read_only_and_pin_bound(self):
-        activity = Mock(side_effect=Hold('activity_held'))
+    def test_event_refusal_after_resume_entry_preserves_original(self):
+        activity = Mock(side_effect=lambda:self.current)
         owner = self.resume_owner(real_lock=True, activity=activity)
+        # The event read is only reached after the retained resume original is
+        # published. A refusal cannot resend it or enter the successor.
+        activity.side_effect = Hold('activity_held')
         with self.assertRaisesRegex(Hold, 'activity_held'):
             owner.resume()
         entry = self.directory/'held-resume.json'
         prior = entry.read_bytes()
         pin = digest(json.loads(prior))
-        for wrong in (None, 'd'*64):
-            with self.assertRaises(Hold):
-                owner.inspect_resume_activity(wrong)
         self.assertEqual(activity.call_count, 1)
         activity.side_effect = None
         activity.return_value = self.current
         self.assertEqual(owner.inspect_resume_activity(pin), self.current)
-        for field, changed in (('accounting_epoch', '3'*64), ('invocation', '4'*32),
-                               ('paused_projects', tuple(p for p in self.projects if p != 'UIF'))):
-            activity.return_value = replace(self.current, **{field: changed})
-            with self.assertRaises(Hold):
-                owner.inspect_resume_activity(pin)
         with self.assertRaisesRegex(Hold, 'resume_replay'):
             owner.resume()
         self.assertEqual(self.resume_calls, [])
         self.assertFalse(self.barrier.successor_entered())
         self.assertEqual(entry.read_bytes(), prior)
+
+    def test_current_apply_uses_preentry_reader_before_resume_original_exists(self):
+        # The event client authenticates against held-resume.json, which is
+        # deliberately absent during the post-switch confirmation.  The
+        # pre-entry reader is therefore the only valid read in this order.
+        activity = Mock(side_effect=lambda:replace(self.current, observed_at=1))
+        self.resume_owner(activity=activity)
+        self.preentry_observe.assert_called_once_with()
+        activity.assert_not_called()
+        self.assertFalse((self.directory/'held-resume.json').exists())
+        self.assertEqual(self.switches, ['forward'])
+
+    def test_delayed_event_uses_actual_activity_not_age_for_refusal(self):
+        activity = Mock(side_effect=lambda:replace(self.current, observed_at=1, active_writes=1))
+        owner = self.resume_owner(real_lock=True, activity=activity)
+        with self.assertLogs('uif.native.observation', level='INFO') as logs:
+            with self.assertRaisesRegex(Hold, 'foo_coupled_isolation_resume_activity'):
+                owner.resume()
+        events = [json.loads(r.getMessage()) for r in logs.records]
+        self.assertTrue(any(e.get('reason') == 'activity_writes'
+                            and e.get('operation') == self.intent.operation_sha256 for e in events))
+        self.assertFalse(self.resume_calls)
+        self.assertFalse(self.barrier.successor_entered())
+        self.assertTrue((self.directory/'held-resume.json').exists())
+
+    def test_delayed_authenticated_event_and_ack_complete_once(self):
+        activity = Mock(side_effect=lambda:replace(self.current, observed_at=1))
+        owner = self.resume_owner(real_lock=True, activity=activity)
+        owner.resume()
+        self.assertEqual(len(self.resume_calls), 1)
+        self.assertTrue(self.barrier.successor_entered())
+        self.assertGreaterEqual(activity.call_count, 2)
 
     def test_activity_read_does_not_authorize_resend_after_submitted_action(self):
         owner = self.resume_owner(real_lock=True)

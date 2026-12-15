@@ -67,7 +67,13 @@ def main():
     require(os.geteuid() == row[args.role]["uid"] and selected.pid == os.getpid()
             and selected.invocation == os.environ.get("INVOCATION_ID"), "effect_role_identity")
     stopped = Event()
-    signal.signal(signal.SIGTERM, lambda *_:stopped.set())
+    def request_stop(*_):
+        stopped.set()
+        # A snapshot may be waiting on Feed progress. The signal is an
+        # independent cancellation event, so wake it to refuse—not to infer
+        # coverage from idleness or a peer half-close.
+        service.cancel_waiters()
+    signal.signal(signal.SIGTERM, request_stop)
     os.umask(0o117)
     with ExitStack() as stack:
         if args.role == "feed":
@@ -80,7 +86,7 @@ def main():
             try:
                 service.serve(ingest, ingest=True, stopped=stopped)
             finally:
-                stopped.set()
+                request_stop()
         worker = Thread(target=receive, daemon=True)
         worker.start()
         try:

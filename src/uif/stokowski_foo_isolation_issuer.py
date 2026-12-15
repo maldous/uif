@@ -53,13 +53,25 @@ class IsolationProjectInventory:
 
 
 def _inventory(read, intent, projects, clock):
-    inventory = read()
-    require(type(inventory) is IsolationProjectInventory
-            and inventory.installation_sha256 == intent.installation_sha256
-            and inventory.projects == projects and inventory.paused_projects == inventory.projects
-            and len(inventory.projects) == 6 and inventory.admission_closed is True
-            and 0 <= clock() - inventory.observed_at <= 5, 'foo_isolation_inventory')
-    return inventory.pin
+    def checked(inventory):
+        require(type(inventory) is IsolationProjectInventory
+                and inventory.installation_sha256 == intent.installation_sha256
+                and inventory.projects == projects and inventory.paused_projects == inventory.projects
+                and len(inventory.projects) == 6 and inventory.admission_closed is True,
+                'foo_isolation_inventory')
+        return inventory
+    first = checked(read())
+    first_now = clock()
+    require(type(first_now) in (int, float) and first.observed_at <= first_now,
+            'foo_isolation_inventory')
+    current = checked(read())
+    current_now = clock()
+    require(type(current_now) in (int, float) and current.observed_at <= current_now
+            and (current.observed_at > first.observed_at
+                 if first_now - first.observed_at > 5 else current.observed_at >= first.observed_at)
+            and current.pin == first.pin,
+            'foo_isolation_inventory')
+    return current.pin
 
 
 @dataclass(frozen=True)
@@ -285,24 +297,36 @@ def bind_foo_isolation_installer(*, verify_installer_exclusion, verify_reviewed_
         return validate_isolation_entry(row, intent=intent, manifest=original['manifest'],
                                         original=original, barrier=barrier, phase=phase)
     def sample(direction):
+        def valid(value):
+            require(type(value) is IsolationStopEvidence
+                    and value.custody_sha256 == intent.custody_sha256
+                    and value.paused_projects == bindings['projects']
+                    and type(value.active_workers) is type(value.active_writes) is int
+                    and value.active_workers == value.active_writes == 0
+                    and value.release_sha256 == (intent.predecessor_release_sha256 if direction == 'forward'
+                                                 else intent.successor_release_sha256)
+                    and (value.predecessor_invocation == intent.predecessor_invocation if direction == 'forward'
+                         else value.predecessor_invocation != intent.predecessor_invocation
+                              and value.accounting_epoch is not None
+                              and value.predecessor_invocation ==
+                                  token(read_successor_invocation())),
+                    'foo_isolation_evidence')
+            return value
         checked()
-        value = read_pre_stop(direction)
-        require(type(value) is IsolationStopEvidence
-                and value.custody_sha256 == intent.custody_sha256
-                and value.paused_projects == bindings['projects']
-                and type(value.active_workers) is type(value.active_writes) is int
-                and value.active_workers == value.active_writes == 0
-                and value.release_sha256 == (intent.predecessor_release_sha256 if direction == 'forward'
-                                             else intent.successor_release_sha256)
-                and 0 <= clock() - value.observed_at <= 5
-                and (value.predecessor_invocation == intent.predecessor_invocation if direction == 'forward'
-                     else value.predecessor_invocation != intent.predecessor_invocation
-                          and value.accounting_epoch is not None
-                          and value.predecessor_invocation ==
-                              token(read_successor_invocation())),
+        value = valid(read_pre_stop(direction))
+        observed_now = clock()
+        require(type(observed_now) in (int, float) and value.observed_at <= observed_now,
                 'foo_isolation_evidence')
         checked()
-        return value
+        current = valid(read_pre_stop(direction))
+        current_now = clock()
+        require(type(current_now) in (int, float) and current.observed_at <= current_now
+                and (current.observed_at > value.observed_at
+                     if observed_now - value.observed_at > 5 else current.observed_at >= value.observed_at)
+                and replace(current, observed_at=value.observed_at) == value,
+                'foo_isolation_evidence')
+        checked()
+        return current
     def marker(value, phase):
         return dict(schema='uif.foo-isolation-intent/1', direction=phase,
             manifest_sha256=original['manifest'], intent=asdict(intent), original_sha256=digest(original),
@@ -355,7 +379,6 @@ def bind_foo_isolation_installer(*, verify_installer_exclusion, verify_reviewed_
                     latest = sample(direction)
                     require(excluded() is True and latest.observed_at >= value.observed_at
                             and replace(latest, observed_at=value.observed_at) == value
-                            and 0 <= clock() - latest.observed_at <= 5
                             and barrier.sealed(intent, original['manifest']), 'foo_isolation_changed')
                 _publish_private_original(fd, 'held-' + phase + '.json', wire(record),
                                           prefix='.isolation-', before_publish=final_check)

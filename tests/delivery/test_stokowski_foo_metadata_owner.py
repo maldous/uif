@@ -3,7 +3,7 @@ import os
 from dataclasses import asdict
 from contextlib import nullcontext
 from types import SimpleNamespace as NS
-from unittest.mock import AsyncMock, Mock, patch
+from unittest.mock import ANY, AsyncMock, Mock, patch
 
 import test_stokowski_foo_plan_adoption as adoption_fixture
 from uif.handoff_store import Hold, digest
@@ -23,6 +23,7 @@ class MetadataOwner(adoption_fixture.Adoption):
         self.released = AsyncMock(return_value=self.source_pin)
         self.verify = Mock()
         self.identity = Mock(return_value=ControlProcessIdentity(os.getpid(), 'a'*32))
+        self.diagnostic = Mock()
         for name, value in (('_protected_directory', lambda root, uid: nullcontext(root)),
                             ('_read_record_at', lambda root, name, uid:self.files.get(root/name)),
                             ('protected_record', self.read),
@@ -33,6 +34,8 @@ class MetadataOwner(adoption_fixture.Adoption):
                   return_value=['approved-'+self.subject+'.json'])
         p.start(); self.addCleanup(p.stop)
         p = patch.dict(os.environ, INVOCATION_ID='a'*32)
+        p.start(); self.addCleanup(p.stop)
+        p = patch('uif.stokowski_foo_metadata_owner.record_diagnostic', self.diagnostic)
         p.start(); self.addCleanup(p.stop)
         self.owner = FooMetadataOwner(self.config, self.plan_root, self.stage_root,
             NS(root=self.config.plan_heads.parent/'outbox'), self.fixture.source,
@@ -53,6 +56,8 @@ class MetadataOwner(adoption_fixture.Adoption):
         self.assertEqual(0, await self.owner.reconcile())
         self.assertEqual(original, self.files)
         self.notify.assert_not_awaited()
+        self.assertTrue(any(call.args[3] == 'metadata_inbox_incomplete'
+                            for call in self.diagnostic.call_args_list))
 
     async def test_release_and_refresh_required_before_metadata_effect(self):
         self.released.return_value = None
@@ -60,6 +65,8 @@ class MetadataOwner(adoption_fixture.Adoption):
         self.assertEqual(0, await self.owner.reconcile('3'*64))
         self.assertEqual(original, self.files)
         self.notify.assert_not_awaited()
+        self.diagnostic.assert_called_with('ordinary', 'reconcile', 'empty', 'metadata_release_pending',
+                                           ANY, operation='3'*64)
         self.released.return_value = self.source_pin
         self.assertEqual(1, await self.owner.reconcile('3'*64))
         self.notify.assert_awaited_once_with('3'*64, self.fixture.hint)

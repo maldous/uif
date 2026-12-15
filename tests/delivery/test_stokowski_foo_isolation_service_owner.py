@@ -8,7 +8,8 @@ from uif.handoff_store import Hold, digest, wire
 from uif.stokowski_foo_held_cutover import HeldOverlayIntent
 from uif import stokowski_foo_isolation_service_owner as service_owner
 from uif.stokowski_foo_isolation_service_owner import (
-    ServiceController, ServiceState, _read_unit, bind_foo_isolation_service_owner,
+    ServiceController, ServiceState, TransientHelper, _read_unit,
+    _verified_transient_helper, TransientHelperGone, bind_foo_isolation_service_owner,
 )
 
 
@@ -41,6 +42,8 @@ class IsolationServiceOwnerTests(TestCase):
         self.calls, self.stop_fail = [], None
         self.start_fail_before = self.start_fail_after = None
         self.started = 0
+        self.transient_helpers = set()
+        self.helper_waits = []
         self.enterContext(patch('uif.stokowski_foo_isolation_service_owner.protected_record',
                                 side_effect=lambda path: __import__('json').loads(Path(path).read_bytes())))
         self.enterContext(patch('uif.stokowski_foo_isolation_service_owner.os.getresuid', return_value=(0,0,0)))
@@ -68,12 +71,33 @@ class IsolationServiceOwnerTests(TestCase):
             'running',pid,group,(pid,) if pid else (), '', current.part_of)
         if self.start_fail_after == unit:
             raise TimeoutError
+    def verify_transient_helper(self, current, previous, pid):
+        return (pid in self.transient_helpers and pid not in previous.processes
+                and current.invocation == previous.invocation
+                and current.pid == previous.pid and current.group == previous.group
+                and TransientHelper(pid, -1))
+    def wait_for_exit(self, helper):
+        self.helper_waits.append(helper.pid)
+        pid = helper.pid
+        for unit, current in tuple(self.state.items()):
+            if pid in current.processes:
+                self.state[unit] = ServiceState(
+                    current.unit, current.invocation, current.active, current.sub,
+                    current.pid, current.group,
+                    tuple(value for value in current.processes if value != pid),
+                    current.job, current.part_of,
+                )
+                return True
+        return False
     def bind(self, direction='forward'):
         return bind_foo_isolation_service_owner(enrollment_path=self.enrollment, enrollment_sha256=digest(self.profile),
             intent=self.intent, manifest_sha256='6'*64, operation_directory=self.root, direction=direction,
             verify_installer_exclusion=lambda:True, verify_persistent_exclusion=lambda *a:True,
             verify_files=lambda:True, verify_reloaded=lambda:True, read_switch_intent=lambda:{'switch':'approved'},
-            read_prior_stop=lambda:{'stop':'approved'}, controller=ServiceController(self.read,self.stop,self.reload,self.start))
+            read_prior_stop=lambda:{'stop':'approved'}, controller=ServiceController(
+                self.read, self.stop, self.reload, self.start,
+                self.verify_transient_helper, self.wait_for_exit,
+            ))
 
     def test_stop_start_is_ordered_and_reconciles_without_resend(self):
         self.assertTrue(self.owner.stop()['stopped'])
@@ -223,17 +247,99 @@ class IsolationServiceOwnerTests(TestCase):
         with self.assertRaisesRegex(Hold, 'units'):
             self.bind()
 
-    def test_reconcile_requires_exact_process_set_after_status_child(self):
+    def test_reconcile_waits_for_verified_helper_exit_then_revalidates(self):
         from dataclasses import replace
         self.owner.stop()
         self.owner.start()
         before = list(self.calls)
         saved = self.state['accounting.service']
         self.state['accounting.service']=replace(saved,processes=saved.processes+(5000,))
-        with patch.object(service_owner,'sleep'), self.assertRaises(Hold):
-            self.owner.reconcile_start()
-        def done(_):
-            self.state['accounting.service']=saved
-        with patch.object(service_owner,'sleep',side_effect=done):
-            self.assertTrue(self.owner.reconcile_start()['started'])
+        self.transient_helpers.add(5000)
+        self.assertTrue(self.owner.reconcile_start()['started'])
+        self.assertEqual(self.helper_waits, [5000])
         self.assertEqual(before,self.calls)
+
+    def test_reconcile_refuses_unknown_extra_process_without_waiting(self):
+        from dataclasses import replace
+        self.owner.stop()
+        self.owner.start()
+        saved = self.state['accounting.service']
+        self.state['accounting.service'] = replace(saved, processes=saved.processes+(5001,))
+        with self.assertRaisesRegex(Hold, 'unknown_process'):
+            self.owner.reconcile_start()
+        self.assertEqual(self.helper_waits, [])
+
+    def test_reconcile_accepts_only_exact_fresh_state_when_helper_exits_before_pidfd(self):
+        from dataclasses import replace
+        self.owner.stop()
+        self.owner.start()
+        saved = self.state['accounting.service']
+        self.state['accounting.service'] = replace(saved, processes=saved.processes+(5002,))
+        self.owner = bind_foo_isolation_service_owner(
+            enrollment_path=self.enrollment, enrollment_sha256=digest(self.profile),
+            intent=self.intent, manifest_sha256='6'*64, operation_directory=self.root, direction='forward',
+            verify_installer_exclusion=lambda:True, verify_persistent_exclusion=lambda *a:True,
+            verify_files=lambda:True, verify_reloaded=lambda:True, read_switch_intent=lambda:{'switch':'approved'},
+            read_prior_stop=lambda:{'stop':'approved'}, controller=ServiceController(
+                self.read, self.stop, self.reload, self.start,
+                lambda current, previous, pid: (self.state.__setitem__(
+                    current.unit, replace(current, processes=previous.processes)
+                ) or TransientHelperGone(pid)), self.wait_for_exit,
+            ))
+        self.assertTrue(self.owner.reconcile_start()['started'])
+        self.assertEqual(self.helper_waits, [])
+
+    def test_vanished_helper_does_not_accept_malformed_terminal(self):
+        from dataclasses import replace
+        self.owner.stop()
+        self.owner.start()
+        terminal = self.root/'service-group-started-forward.json'
+        saved_terminal = __import__('json').loads(terminal.read_bytes())
+        saved_terminal['receipt']['action_sha256'] = '0'*64
+        terminal.write_bytes(wire(saved_terminal))
+        saved = self.state['accounting.service']
+        self.state['accounting.service'] = replace(saved, processes=saved.processes+(5003,))
+        self.owner = bind_foo_isolation_service_owner(
+            enrollment_path=self.enrollment, enrollment_sha256=digest(self.profile),
+            intent=self.intent, manifest_sha256='6'*64, operation_directory=self.root, direction='forward',
+            verify_installer_exclusion=lambda:True, verify_persistent_exclusion=lambda *a:True,
+            verify_files=lambda:True, verify_reloaded=lambda:True, read_switch_intent=lambda:{'switch':'approved'},
+            read_prior_stop=lambda:{'stop':'approved'}, controller=ServiceController(
+                self.read, self.stop, self.reload, self.start,
+                lambda current, previous, pid: (self.state.__setitem__(
+                    current.unit, replace(current, processes=previous.processes)
+                ) or TransientHelperGone(pid)), self.wait_for_exit,
+            ))
+        with self.assertRaisesRegex(Hold, 'unknown_process'):
+            self.owner.reconcile_start()
+        self.assertEqual(self.helper_waits, [])
+
+    def test_default_helper_identity_requires_exact_systemd_executor_attribution(self):
+        current = ServiceState('accounting.service', 'a'*32, 'active', 'running', 10,
+            '/system.slice/accounting.service', (10, 20), '', ())
+        previous = ServiceState('accounting.service', 'a'*32, 'active', 'running', 10,
+            '/system.slice/accounting.service', (10,), '', ())
+        stat = '20 (systemd-executor) S 1 0 0 0 0\n'
+        status = 'Name:\tsystemd-executor\nUid:\t0\t0\t0\t0\n'
+        with patch.object(service_owner.Path, 'resolve', return_value=Path('/usr/lib/systemd/systemd-executor')), \
+             patch.object(service_owner.Path, 'read_text', side_effect=[
+                 'systemd-executor\n', status, stat, '0::/system.slice/accounting.service\n',
+             ]), patch.object(service_owner.os, 'pidfd_open', return_value=99):
+            helper = _verified_transient_helper(current, previous, 20)
+        self.assertEqual(helper, TransientHelper(20, 99))
+
+    def test_default_helper_identity_refuses_wrong_parent_or_executable(self):
+        current = ServiceState('accounting.service', 'a'*32, 'active', 'running', 10,
+            '/system.slice/accounting.service', (10, 20), '', ())
+        previous = ServiceState('accounting.service', 'a'*32, 'active', 'running', 10,
+            '/system.slice/accounting.service', (10,), '', ())
+        with patch.object(service_owner.Path, 'resolve', return_value=Path('/usr/bin/python3')), \
+             patch.object(service_owner.Path, 'read_text', side_effect=[
+                 'python3\n', 'Uid:\t0\t0\t0\t0\n',
+                 '20 (python3) S 10 0 0 0 0\n', '0::/system.slice/accounting.service\n',
+             ]), patch.object(service_owner.os, 'pidfd_open') as pidfd:
+            self.assertFalse(_verified_transient_helper(current, previous, 20))
+        pidfd.assert_not_called()
+
+    def test_default_controller_wires_the_systemd_helper_verifier(self):
+        self.assertIs(ServiceController().verify_transient_helper, _verified_transient_helper)

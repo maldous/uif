@@ -170,12 +170,165 @@ class HeldTransportTests(TestCase):
         connection.__exit__ = Mock(return_value=False)
         reply = wire(dict(schema=ports._PROBE,request_sha256='1'*64,result={}))
         with patch.object(ports.socket,'socket',return_value=connection), \
-             patch.object(ports,'_read_deadline',return_value=reply):
+             patch.object(ports, '_connect_until_ready') as connect, \
+             patch.object(ports,'_read_reply',return_value=reply):
             with self.assertRaisesRegex(Hold,'response'):
                 self.reader()
-            connection.connect.assert_called_once()
+            connect.assert_called_once()
+        with patch.object(ports.socket,'socket',return_value=connection), \
+             patch.object(ports, '_connect_until_ready'), \
+             patch.object(ports,'_read_reply',return_value=b''):
+            with self.assertRaisesRegex(Hold, 'unresolved'):
+                self.reader()
         with self.assertRaisesRegex(Hold,'retries'):
             ports._capture(dict(failed=self.failed.row,retrying=[dict(self.retries[0], error='unpaused')]))
+
+    def test_reply_reader_waits_for_complete_framed_response_not_elapsed_time(self):
+        left, right = socket.socketpair(socket.AF_UNIX, socket.SOCK_STREAM)
+        self.addCleanup(left.close)
+
+        def write():
+            with right:
+                right.sendall(b'{"a"')
+                right.sendall(b':1}')
+
+        thread = threading.Thread(target=write)
+        thread.start()
+        self.assertEqual(ports._read_reply(left, limit=32, pending=lambda: None), b'{"a":1}')
+        thread.join(2)
+        empty_left, empty_right = socket.socketpair(socket.AF_UNIX, socket.SOCK_STREAM)
+        self.addCleanup(empty_left.close)
+        empty_right.close()
+        with self.assertRaisesRegex(Hold, 'unresolved'):
+            ports._read_reply(empty_left, limit=32, pending=lambda: None)
+
+    def test_idle_checks_keep_one_request_until_eof_or_peer_change(self):
+        class DelayedConnection:
+            def __init__(self, replies):
+                self.replies = iter(replies)
+                self.timeouts = []
+            def settimeout(self, value):
+                self.timeouts.append(value)
+            def recv(self, _):
+                reply = next(self.replies)
+                if reply is socket.timeout:
+                    raise socket.timeout()
+                return reply
+
+        delayed = DelayedConnection((socket.timeout, socket.timeout, b'{"a":1}', b''))
+        pending = Mock()
+        self.assertEqual(ports._read_reply(delayed, limit=32, pending=pending), b'{"a":1}')
+        self.assertEqual(pending.call_count, 2)
+        self.assertTrue(all(value == ports._IDLE_LIVENESS_SECONDS for value in delayed.timeouts))
+        changed = DelayedConnection((socket.timeout,))
+        with self.assertRaisesRegex(Hold, 'identity'):
+            ports._read_reply(changed, limit=32, pending=Mock(side_effect=Hold('identity')))
+
+    def test_idle_liveness_never_reissues_the_same_read(self):
+        connection = Mock(family=socket.AF_UNIX, type=socket.SOCK_STREAM)
+        connection.__enter__ = Mock(return_value=connection)
+        connection.__exit__ = Mock(return_value=False)
+
+        def quiet_then_eof(_, *, limit, pending):
+            pending()
+            pending()
+            return b''
+
+        with patch.object(ports.socket, 'socket', return_value=connection), \
+             patch.object(ports, '_connect_until_ready') as connect, \
+             patch.object(ports, '_read_reply', side_effect=quiet_then_eof):
+            with self.assertRaisesRegex(Hold, 'unresolved'):
+                self.reader()
+        connection.sendall.assert_called_once()
+        connect.assert_called_once()
+
+    def test_connect_revalidates_without_retrying_or_elapsed_refusal(self):
+        class Connection:
+            def __init__(self):
+                self.blocking = []
+                self.connects = 0
+            def setblocking(self, value):
+                self.blocking.append(value)
+            def connect_ex(self, _path):
+                self.connects += 1
+                return 0
+
+        connection = Connection()
+        refresh = Mock()
+        ports._connect_until_ready(connection, '/run/native.sock', refresh)
+        self.assertEqual(connection.connects, 1)
+        self.assertEqual(connection.blocking, [False, True])
+        self.assertEqual(refresh.call_count, 2)
+
+    def test_connect_propagates_actual_cancellation_without_retry(self):
+        class Connection:
+            def setblocking(self, _): pass
+            def connect_ex(self, _): self.fail('cancelled connect must not run')
+
+        stopped = Mock(side_effect=Hold('foo_held_transport_identity'))
+        with self.assertRaisesRegex(Hold, 'identity'):
+            ports._connect_until_ready(Connection(), '/run/native.sock', stopped)
+        stopped.assert_called_once()
+
+    def test_backlog_eagain_yields_and_revalidates_before_same_socket_connects(self):
+        class Connection:
+            def __init__(self):
+                self.blocking, self.connects = [], 0
+            def setblocking(self, value): self.blocking.append(value)
+            def connect_ex(self, _):
+                self.connects += 1
+                return ports.errno.EAGAIN if self.connects < 3 else 0
+
+        connection, owner = Connection(), Mock()
+        with patch.object(ports.select, 'select', return_value=((), (), ())) as yield_idle:
+            ports._connect_until_ready(connection, '/run/native.sock', owner)
+        self.assertEqual(connection.connects, 3)
+        self.assertEqual(connection.blocking, [False, True])
+        self.assertEqual(owner.call_count, 4)
+        self.assertEqual(yield_idle.call_count, 2)
+
+    def test_real_unix_backlog_eagain_observes_owner_before_recovery(self):
+        root = Path(self.enterContext(TemporaryDirectory()))
+        endpoint = root/'saturated.sock'
+        server = self.enterContext(socket.socket(socket.AF_UNIX, socket.SOCK_STREAM))
+        server.bind(str(endpoint)); server.listen(1); server.settimeout(1)
+        fillers = []
+        try:
+            while True:
+                filler = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+                filler.setblocking(False)
+                status = filler.connect_ex(str(endpoint))
+                if status == 0:
+                    fillers.append(filler)
+                    continue
+                filler.close()
+                self.assertEqual(status, ports.errno.EAGAIN)
+                break
+            checks = []
+            connection = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            def owner_state():
+                checks.append('checked')
+                # The first check is pre-connect. On the first EAGAIN yield,
+                # accept an existing peer; no request exists on `connection`.
+                if len(checks) == 2:
+                    peer, _ = server.accept()
+                    peer.close()
+            ports._connect_until_ready(connection, endpoint, owner_state)
+            self.assertGreaterEqual(len(checks), 3)
+            connection.close()
+        finally:
+            for filler in fillers:
+                filler.close()
+
+    def test_activity_stale_refresh_is_once_only(self):
+        refreshed = Mock(return_value='fresh')
+        stale = Mock(side_effect=(Hold('foo_held_activity_stale'), 'fresh'))
+        self.assertEqual(ports._refresh_one_stale(stale), 'fresh')
+        self.assertEqual(stale.call_count, 2)
+        with self.assertRaisesRegex(Hold, 'foo_held_activity_stale'):
+            ports._refresh_one_stale(Mock(side_effect=Hold('foo_held_activity_stale')))
+        with self.assertRaisesRegex(Hold, 'different'):
+            ports._refresh_one_stale(Mock(side_effect=Hold('different')))
 
     def test_all_directions_match_the_predecessor_checkpoint(self):
         checkpoint = self.path.parent/'checkpoint'

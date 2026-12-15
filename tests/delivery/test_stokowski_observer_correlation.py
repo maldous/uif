@@ -80,6 +80,28 @@ class ObserverCorrelationTests(unittest.TestCase):
         self.assertEqual((timeout['direction'], timeout['outcome'], timeout['reason']),
                          ('client', 'timeout', 'socket_deadline'))
 
+    def test_client_reader_keeps_idle_revalidation_after_submission(self):
+        source = Path(observer.__file__).read_text()
+        self.assertLess(source.index('conn.sendall(wire(value))'),
+                        source.index('conn.settimeout(_IO_WAIT)'))
+        start = source.index('def _read_peer_bound(')
+        end = source.index('\n\ndef bind_isolation_observer', start)
+        reader = source[start:end]
+        self.assertIn('except socket.timeout:', reader)
+        self.assertIn("require(unchanged() is True, 'foo_isolation_observer_changed')", reader)
+
+    def test_client_reader_is_event_bound_not_elapsed_time_bound(self):
+        source = Path(observer.__file__).read_text()
+        self.assertIn('def _read_peer_bound(connection, *, limit, unchanged):', source)
+        self.assertNotIn('conn.settimeout(5)', source)
+        self.assertNotIn('_read_deadline(conn, 5', source)
+        start = source.index('def _read_peer_bound(')
+        end = source.index('\n\ndef bind_isolation_observer', start)
+        reader = source[start:end]
+        self.assertIn("require(unchanged() is True, 'foo_isolation_observer_changed')", reader)
+        self.assertIn('connection.settimeout(_IO_WAIT)', reader)
+        self.assertIn('except socket.timeout:', reader)
+
     def test_reentrant_workspace_hold_is_allowlisted_without_exception_text(self):
         logger = unittest.mock.Mock()
         with patch.object(observer, '_LOG', logger):

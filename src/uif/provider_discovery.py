@@ -3,6 +3,7 @@
 import asyncio
 import time
 from .stokowski_roster_readback import record_refresh
+from .stokowski_diagnostics import begin_refresh_correlation, end_refresh_correlation
 from dataclasses import dataclass, replace
 from hashlib import sha256
 from math import isfinite
@@ -163,6 +164,7 @@ class NormalProviderDiscovery:
         max_delay = max(self.interval, _MAX_RETRY_DELAY_SECONDS)
         while True:
             started = time.monotonic()
+            refresh_token = begin_refresh_correlation()
             retry_after = 0
             old = self._inflight.get(key)
             if old is not None and not old.done():
@@ -173,25 +175,36 @@ class NormalProviderDiscovery:
                 task = asyncio.create_task(read())
                 task.add_done_callback(self._drain)
                 self._inflight[key] = task
-                done, _ = await asyncio.wait((task,), timeout=self.timeout)
-                if task not in done:
-                    self._state[key] = "reader-timeout"
+                try:
+                    # Waiting on the reader's completion is event-driven.  Do
+                    # not propagate poller cancellation into it: shutdown owns
+                    # the reader cancellation separately and must not wait
+                    # forever for a cancellation-resistant transport.
+                    await asyncio.wait((task,))
+                except asyncio.CancelledError:
+                    if not task.done():
+                        self._state[key] = "reader-quarantined"
+                    raise
+                try:
+                    self._evidence[key] = task.result()
+                except ProviderReadCooldown as cooldown:
                     self._evidence.pop(key, None)
-                    task.cancel()
+                    self._state[key] = "reader-throttled"
+                    retry_after = cooldown.delay_seconds
+                except asyncio.CancelledError:
+                    # A reader can cancel its own observation (for example on
+                    # peer invalidation).  That is unavailable evidence, not
+                    # retirement of the enclosing discovery lifecycle.
+                    self._evidence.pop(key, None)
+                    self._state[key] = "reader-unavailable"
+                except Exception:
+                    self._evidence.pop(key, None)
+                    self._state[key] = "reader-unavailable"
                 else:
-                    try:
-                        self._evidence[key] = task.result()
-                    except ProviderReadCooldown as cooldown:
-                        self._evidence.pop(key, None)
-                        self._state[key] = "reader-throttled"
-                        retry_after = cooldown.delay_seconds
-                    except (Exception, asyncio.CancelledError):
-                        self._evidence.pop(key, None)
-                        self._state[key] = "reader-unavailable"
-                    else:
-                        self._state[key] = ("observed" if self._evidence[key] is not None
-                                            else "evidence-missing")
+                    self._state[key] = ("observed" if self._evidence[key] is not None
+                                        else "evidence-missing")
             record_refresh(key, self._state[key], started, self._evidence.get(key))
+            end_refresh_correlation(refresh_token)
             observed = self._state[key] == "observed"
             if self._roster_notice is not None:
                 try:

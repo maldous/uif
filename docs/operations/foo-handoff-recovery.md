@@ -120,3 +120,128 @@ current Authority leases, dependencies and Source stage approvals. A team
 can include other projects. A fresh model catalogue cannot revive a lease,
 create a writable plan, or prove an independent review. Reconcile the original
 through its enrolled owner before acting on any unknown acknowledgment.
+
+## Event-driven handoff and recovery
+
+At each boundary, identify the enrolled caller, responding invocation, selected
+release, immutable operation and entry. Check the producer, transport, outer
+installer, observer and service lifecycle together. A challenge-bound response
+must still match the epoch, baseline, projection, settlements, pause scope,
+activity counters, reservations, journals and replay fence. Scheduling delay
+alone says nothing about those fields. A refresh must obtain new evidence from
+the same authenticated owner under unchanged custody. Keep lease, user-stop,
+authorization and coverage restrictions in force.
+
+Before the resume entry exists, use the protected startup read. After entry,
+the event reader binds the challenge to that exact entry and both peers.
+While waiting, keep the same pending request. Use an idle wake only to
+reobserve the binding. Record EOF before decoding, distinguish malformed
+content from an authenticated refusal, and log the failing comparison using
+an allowlisted reason and opaque operation digest. Avoid payloads, commands,
+credentials, workspace content and raw replies.
+
+An entry alone cannot establish whether a send happened. Reconstruct the
+original owner, boot, deployment, journal and exact control flow. A paused
+dashboard, empty effects table or missing terminal cannot establish no send.
+If a send could have occurred, reconcile only the original. Never repeat stop,
+switch, start, resume, dispatch or release because a response is late. Check
+the interval after accepted resume and before the writer permit separately.
+After handback the observer uses the selected runtime's current owner binding.
+It cannot require a retired installer holder to remain alive.
+
+For qualification, delay the actual response across the previous age cutoff.
+Test unchanged state through admission, then change an activity field and
+verify refusal with the exact reason and zero sends. Lose a reply and verify
+that observation resolves the same original without another effect. Check
+the inverse independently with admission still held. A positive role startup
+or authenticated observation alone does not prove writable intake.
+
+Historical evidence for UIF-1348 includes the
+[paused group verification](https://windmill.aldous.info/run/01a27936-7128-8fd3-ebd7-1d21b6c30781?workspace=foo),
+[first refusal and reconciliation](https://windmill.aldous.info/run/01a2793d-a280-79e9-baf5-ad63dfc94871?workspace=foo)
+and [selected artifact comparison](https://windmill.aldous.info/run/01a27940-58f8-110c-6751-b2f19f18447b?workspace=foo).
+The first trace proves refusal before the send call. The composite check did
+not retain the individual failed field. No historical timestamp or count is a
+runtime admission rule.
+
+## UIF-only intake and retained originals, 15 December 2026
+
+[Writable intake at 21:44 AEDT](https://windmill.aldous.info/run/01a2794d-630e-1e54-01ed-03b97adb7278?workspace=foo)
+followed a [single authenticated resume](https://windmill.aldous.info/run/01a2794b-b7f4-e29e-ca33-97dcb05a0371?workspace=foo).
+The controller accepted the bound response after eleven seconds with all
+activity comparisons satisfied. Reconcile that accepted entry on any
+subsequent investigation. Do not repeat the original resume.
+
+The [Authority and Source comparison](https://windmill.aldous.info/run/01a2795c-6a8b-c8ed-0b67-79a186bab4dd?workspace=foo)
+matched the original attempts, grants, scopes and sources for UIF-1393,
+UIF-1394, UIF-1395 and UIF-1382. Those grants had expired. The sole rotation
+record referenced UIF-1393 and matched the already selected successor policy
+pins. It was expired, with no matching rotation completion or staged successor
+pair. A filename alone cannot establish approval, completion or permission
+to rotate again. Match the prior heads, immutable policy pins, owner
+receipts and active claim state before selecting a maintenance action.
+
+[Receiver readback](https://windmill.aldous.info/run/01a2795e-571a-74cb-d7ee-54ec203ed1fe?workspace=foo)
+matched the active Authority state directory. The stopped-Author enrollment
+and observer files were absent. The current Linear project comparison found
+eleven retained claims with expired leases across Ready and Todo. UIF-1383
+depended on UIF-1382 and UIF-1333 on UIF-1349. These are historical
+observations only. All five other projects remained paused. No new worker
+start, publication, verified destination, exact release, authorized Linear
+Done or distinct refill was established.
+
+Before a future cutover, verify the approved Author and Review builds and
+walk the supported handoff. Compare the [authenticated claim](https://windmill.aldous.info/run/01a2783d-6951-1598-e0d4-15dfb591a1a1?workspace=foo),
+[refusal](https://windmill.aldous.info/run/01a27841-06bd-07cf-b966-78d1358fbfd6?workspace=foo)
+and [readback](https://windmill.aldous.info/run/01a2784e-4617-c48e-98d0-70d452aaf755?workspace=foo).
+A claim can exist before the first Author opening. Do not require the
+opening as its own prerequisite. Record actual provider start separately.
+On expiry, identify the original fence and disposition. Only the enrolled
+owners can supply the [stopped-Author observations](stopped-author-recovery.md)
+for an eligible original or an authenticated terminal for work that started.
+Preserve a claim-only or uncertain original. After verified release the
+approval custodian and Control must check current source, approved plan and
+stage records before ordinary admission. Keep Native responsible for pickup.
+
+## Native evidence and selected predecessor, 15 December 2026
+
+[Native journal comparison](https://windmill.aldous.info/run/01a27962-ca21-8ebc-03bd-1d9f6a6f3993?workspace=foo)
+matched UIF-1393 and UIF-1394 to their exact Authority request IDs and
+fences twice. Each journal contained only an Author admission. No terminal
+original was present. The enrolled journal for UIF-1395 was unavailable.
+Admission is insufficient evidence of either provider execution or no launch.
+Do not reconstruct a terminal during restoration. An interrupted release must
+retain its transition lock through worker completion, then reconcile the
+same immutable request before accepting a release notice.
+
+[Predecessor module comparison](https://windmill.aldous.info/run/01a27966-0f47-34ed-5fd7-bf0d51438875?workspace=foo)
+matched all 26 measured inverse files. The launcher matched both the active
+selection and the coupled plan. [Role comparison](https://windmill.aldous.info/run/01a27966-e0a2-49df-54b4-63c31b4e42d4?workspace=foo)
+matched the nine service invocations, unit mappings and 28 referenced
+launcher or profile arguments covered by the plan. Recompute affected pins
+in a distinct paired release. Never reuse the accepted operation as a new
+switch or overwrite the live manifest. Import checks alone cannot qualify
+owner enrollment, startup, rollback or delivery.
+
+On a quiet connection, distinguish connection establishment, sending and
+waiting for a response. Preserve the same authenticated observation across
+idle checks. In provider discovery, distinguish cancellation of one reader
+from service shutdown. Check the enclosing poller as well as the reader.
+A sum of skipped candidates cannot identify which admission check failed.
+Correlate an allowlisted outcome to the same request before assigning cause.
+
+### Provider refresh and catalogue cancellation
+
+The [live Native observation](https://windmill.aldous.info/run/01a27967-ea12-5037-7f9d-7b0d65da19f7?workspace=foo)
+recorded a refresh timeout at 8,413 ms and catalogue cancellation at
+8,414 ms. A later catalogue read completed in 1,776 ms. The installed
+events lacked a shared observation ID. The timing is consistent with the
+enclosing poller cancelling its reader but cannot establish request identity
+or explain an individual skipped issue.
+
+Check both the discovery poller and the catalogue reader for cancellation.
+Correlate by observation ID where available. Keep a single outstanding read,
+preserve peer, account, freshness and authorization checks, and let actual
+reader completion or lifecycle events determine the outcome. Exercise
+delayed success, reader cancellation, explicit shutdown and restoration of
+the previous package separately. No manual dispatch is part of this check.

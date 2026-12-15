@@ -3,13 +3,14 @@ import json
 import logging
 from queue import Empty, Full, Queue, SimpleQueue
 import re
-from threading import Event, Thread
+import socket
+from threading import Event, Lock, Thread
 from time import monotonic
 
 from ..handoff_store import Hold, decode, require
 from ..stokowski_diagnostics import record_diagnostic
 from .ordinary_completion_recovery import CompletionRecoveryPage
-from .ordinary_owner_transport import _peer_equals, _read_deadline
+from .ordinary_owner_transport import _peer_equals
 from .ordinary_role_assembly import activate_enrolled_assembly, load_enrolled_assembly
 
 _ACCEPT_WAIT = 0.25
@@ -20,6 +21,30 @@ _PAUSE_REQUEST_LIMIT = 8192
 _PAUSE_SCHEMA = 'uif.foo-isolation-native-resume/1'
 _LANE = re.compile(r'[a-z][a-z0-9-]{0,63}\Z')
 _LOG = logging.getLogger('uif.native.handoff.context')
+_LISTENER_HOLD_CODES = frozenset({
+    # Workspace-read's established protocol refusals.
+    'ordinary_workspace_transport_binding',
+    'ordinary_workspace_transport_disposition',
+    'ordinary_workspace_transport_eof',
+    'ordinary_workspace_transport_receipt',
+    'ordinary_workspace_transport_request',
+    'ordinary_workspace_transport_role',
+    'ordinary_workspace_transport_scope',
+    'ordinary_workspace_transport_size',
+    # The bounded common owner transport used by every ordinary handoff.
+    'ordinary_owner_transport_bytes',
+    'ordinary_owner_transport_no_receipt',
+    'ordinary_owner_transport_peer',
+    'ordinary_owner_transport_request',
+    'ordinary_owner_transport_scope',
+    'ordinary_owner_transport_size',
+    'ordinary_owner_transport_socket',
+    'ordinary_owner_transport_timeout',
+})
+_LISTENER_CONTEXT_REASONS = _LISTENER_HOLD_CODES | frozenset({
+    'ordinary_listener_hold',
+    'ordinary_listener_unavailable',
+})
 
 
 def _handoff_diagnostic(outcome, reason, started):
@@ -35,7 +60,7 @@ def _listener_context(*, lane, outcome, reason, started):
     try:
         if (_LANE.fullmatch(lane) is None
                 or outcome not in {'hold', 'unavailable'}
-                or reason not in {'ordinary_listener_hold', 'ordinary_listener_unavailable'}):
+                or reason not in _LISTENER_CONTEXT_REASONS):
             return
         _LOG.info('%s', json.dumps({
             'event': 'ordinary_listener_context', 'role': 'ordinary', 'kind': lane,
@@ -44,6 +69,15 @@ def _listener_context(*, lane, outcome, reason, started):
         }, sort_keys=True, separators=(',', ':')))
     except Exception:
         pass
+
+
+def _listener_refusal_reason(exception):
+    """Return one audited Hold code, never an exception message."""
+    if isinstance(exception, Hold):
+        code = str(exception)
+        if code in _LISTENER_HOLD_CODES:
+            return code
+    return 'ordinary_listener_hold'
 
 
 def _is_native_pause(raw):
@@ -87,9 +121,27 @@ class _BufferedConnection:
         return getattr(self._connection, name)
 
 
-def _read_request(connection):
-    """Use the pre-existing bounded owner transport read for classification."""
-    return _read_deadline(connection, 5, limit=_PAUSE_REQUEST_LIMIT)
+def _read_request(connection, stop):
+    """Read a bounded ingress request; idle is not a refusal or replay cue.
+
+    The request has not reached an owner yet.  A quiet peer therefore remains
+    pending in an ingress lane while the accept loop and independent pause
+    lane continue.  EOF is returned to the unchanged owner handler; shutdown
+    returns ``None`` so the caller only closes the connection.
+    """
+    output = bytearray()
+    while len(output) <= _PAUSE_REQUEST_LIMIT:
+        connection.settimeout(_ACCEPT_WAIT)
+        try:
+            chunk = connection.recv(min(4096, _PAUSE_REQUEST_LIMIT + 1 - len(output)))
+        except socket.timeout:
+            if stop.is_set():
+                return None
+            continue
+        if not chunk:
+            return bytes(output)
+        output.extend(chunk)
+    raise Hold('ordinary_owner_transport_size')
 
 
 def drive_enrolled_role(*, manifest, manifest_sha256, make_ports, stop, recovery_interval,
@@ -132,7 +184,8 @@ def drive_enrolled_role(*, manifest, manifest_sha256, make_ports, stop, recovery
         def report(exception, started):
             if isinstance(exception, Hold):
                 _handoff_diagnostic("hold", "ordinary_listener_hold", started)
-                _listener_context(lane=lane, outcome="hold", reason="ordinary_listener_hold", started=started)
+                _listener_context(lane=lane, outcome="hold",
+                                  reason=_listener_refusal_reason(exception), started=started)
                 on_hold(lane)
                 return True
             if isinstance(exception, OSError):
@@ -161,8 +214,10 @@ def drive_enrolled_role(*, manifest, manifest_sha256, make_ports, stop, recovery
             # non-pause request in one lane, while an existing read-only pause
             # request is handled by one separate lane.  Both call the exact
             # existing handler and its full authentication remains unchanged.
-            normal, pauses, faults = Queue(maxsize=8), Queue(maxsize=8), SimpleQueue()
+            normal, pauses, ingress, faults = (Queue(maxsize=8), Queue(maxsize=8),
+                                                Queue(maxsize=8), SimpleQueue())
             done = object()
+            reading, reading_lock = set(), Lock()
 
             def worker(queue):
                 try:
@@ -178,10 +233,66 @@ def drive_enrolled_role(*, manifest, manifest_sha256, make_ports, stop, recovery
                     faults.put(exc)
                     stop.set()
 
+            def enqueue(queue, connection, raw):
+                try:
+                    queue.put_nowait((connection, raw))
+                except Full:
+                    connection.close()
+                    _handoff_diagnostic("unavailable", "ordinary_listener_unavailable", monotonic())
+                    _listener_context(lane=lane, outcome="unavailable",
+                                      reason="ordinary_listener_unavailable", started=monotonic())
+                    on_hold(lane)
+
+            def read_ingress():
+                try:
+                    while True:
+                        connection = ingress.get()
+                        if connection is done:
+                            return
+                        if stop.is_set():
+                            connection.close()
+                            continue
+                        with reading_lock:
+                            reading.add(connection)
+                        started = monotonic()
+                        try:
+                            raw = _read_request(connection, stop)
+                        except Exception as exc:
+                            connection.close()
+                            if not report(exc, started):
+                                raise
+                            continue
+                        finally:
+                            with reading_lock:
+                                reading.discard(connection)
+                        if raw is None or stop.is_set():
+                            connection.close()
+                            continue
+                        queue = normal
+                        if _is_native_pause(raw):
+                            # The unchanged downstream handler repeats this
+                            # check; this only preserves pause-lane isolation.
+                            try:
+                                _peer_equals(connection, 0)
+                            except Exception as exc:
+                                connection.close()
+                                if not report(exc, monotonic()):
+                                    raise
+                                continue
+                            queue = pauses
+                        enqueue(queue, connection, raw)
+                except BaseException as exc:
+                    faults.put(exc)
+                    stop.set()
+
             workers = [Thread(target=worker, args=(normal,), name='ordinary-workspace-read'),
                        Thread(target=worker, args=(pauses,), name='ordinary-workspace-pauses')]
+            readers = [Thread(target=read_ingress, name='ordinary-workspace-ingress-'+str(index))
+                       for index in range(2)]
             for worker_thread in workers:
                 worker_thread.start()
+            for reader_thread in readers:
+                reader_thread.start()
             try:
                 while not stop.is_set():
                     try:
@@ -189,28 +300,7 @@ def drive_enrolled_role(*, manifest, manifest_sha256, make_ports, stop, recovery
                     except TimeoutError:
                         continue
                     try:
-                        raw = _read_request(connection)
-                    except Exception as exc:
-                        connection.close()
-                        if not report(exc, monotonic()):
-                            raise
-                        continue
-                    queue = normal
-                    if _is_native_pause(raw):
-                        # The isolated resume protocol enters this outer
-                        # workspace handler from the root installer, not the
-                        # ordinary Control uid.  The unchanged handler repeats
-                        # this and every deeper entry/receipt check.
-                        try:
-                            _peer_equals(connection, 0)
-                        except Exception as exc:
-                            connection.close()
-                            if not report(exc, monotonic()):
-                                raise
-                            continue
-                        queue = pauses
-                    try:
-                        queue.put_nowait((connection, raw))
+                        ingress.put_nowait(connection)
                     except Full:
                         connection.close()
                         _handoff_diagnostic("unavailable", "ordinary_listener_unavailable", monotonic())
@@ -219,8 +309,27 @@ def drive_enrolled_role(*, manifest, manifest_sha256, make_ports, stop, recovery
                         on_hold(lane)
             finally:
                 # A worker may have failed while its bounded queue was full.
-                # Close queued peers first: after stop, no queued request may
-                # begin, and a blocking sentinel put would deadlock cleanup.
+                # Stop and join ingress before draining downstream queues: an
+                # ingress reader must not enqueue after its destination has
+                # been drained. Close active/queued ingress sockets so quiet
+                # reads cannot delay shutdown.
+                stop.set()
+                with reading_lock:
+                    for connection in tuple(reading):
+                        connection.close()
+                while True:
+                    try:
+                        connection = ingress.get_nowait()
+                    except Empty:
+                        break
+                    if connection is not done:
+                        connection.close()
+                for _ in readers:
+                    ingress.put_nowait(done)
+                for reader_thread in readers:
+                    reader_thread.join()
+                # Downstream queues contain (connection, raw) pairs only
+                # after every ingress reader has stopped.
                 for queue in (normal, pauses):
                     while True:
                         try:

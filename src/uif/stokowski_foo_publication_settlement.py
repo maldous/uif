@@ -10,6 +10,7 @@ from .stokowski_cloudflare.launcher import OrdinaryAdmissionCandidate
 from .stokowski_foo_publication_completion import (
     FooPublicationCompletionJournal, validate_publication_completion,
 )
+from .stokowski_foo_release_events import finish_release_worker
 from .stokowski_normal_delivery_native import current_verified_delivery
 from .stokowski_diagnostics import record_diagnostic
 
@@ -30,6 +31,8 @@ class FooPublicationOnlyPorts:
     observe_completion: Callable
     attest_completion: Callable
     notify_release: Callable
+    release_transition: Callable
+    reserve_release: Callable
     submit_install_notice: Callable | None = None
 
 
@@ -50,16 +53,19 @@ def install_foo_publication_only_mode(orchestrator, publication, ports):
     install_foo_publication_settlement(orchestrator, publication, composition=ports.composition,
         journal=ports.journal, observe_completion=ports.observe_completion,
         attest_completion=ports.attest_completion, notify_release=ports.notify_release,
+        release_transition=ports.release_transition, reserve_release=ports.reserve_release,
         submit_install_notice=ports.submit_install_notice)
     orchestrator._is_eligible = eligible
 
 
 def install_foo_publication_settlement(orchestrator, publication, *, composition, journal,
                                        observe_completion, attest_completion, notify_release,
+                                       release_transition, reserve_release,
                                        submit_install_notice=None):
     """Use the enrolled Control attester and existing Native authority release."""
     require(type(journal) is FooPublicationCompletionJournal
-            and all(callable(port) for port in (observe_completion, attest_completion, notify_release)),
+            and all(callable(port) for port in (observe_completion, attest_completion, notify_release,
+                                                release_transition, reserve_release)),
             "foo_publication_settlement_binding")
     require(submit_install_notice is None or callable(submit_install_notice),
             "foo_publication_install_notice_binding")
@@ -145,20 +151,38 @@ def install_foo_publication_settlement(orchestrator, publication, *, composition
             completion = Completion(proof.claim.lease.fence, True, pin)
             original = remote.historical_release_request(completion)
             release_operation = transition_request_sha256(original)
-            receipt = await asyncio.to_thread(remote.observe_release_in_realm, original, proof.installation_sha256)
-            if receipt is None:
+            # The release intent is the durable before-effect edge.  Re-entering
+            # after an uncertain reply records the same immutable pair and reads
+            # the exact original; it never creates or releases a new request.
+            with release_transition() as release_current:
+                require(callable(release_current), "foo_publication_settlement_release_current")
+                release_current()
+                await reserve_release(pin, release_operation)
                 assert_attempt()
-                await asyncio.to_thread(remote.release, completion)
                 receipt = await asyncio.to_thread(remote.observe_release_in_realm, original, proof.installation_sha256)
-            assert_attempt()
-            require(type(receipt) is ReleaseReceipt and receipt.completion == completion
-                    and receipt.request_id == original.request_id
-                    and receipt.request_sha256 == release_operation,
-                    "foo_publication_settlement_release")
-            _release_diagnostic("observed", "release_verified", started,
-                                operation=release_operation)
-            await notify_release(proof, receipt, pin)
-            assert_attempt()
+                release_current()
+                if receipt is None:
+                    assert_attempt()
+                    release_current()
+                    # A thread-backed Authority call cannot be cancelled.  Keep
+                    # the same-original release fence until it has returned (or
+                    # raised) so task cancellation cannot expose the durable
+                    # intent while the effect is still in flight.
+                    await finish_release_worker(remote.release, completion)
+                    assert_attempt()
+                    release_current()
+                    receipt = await asyncio.to_thread(remote.observe_release_in_realm, original, proof.installation_sha256)
+                    release_current()
+                assert_attempt()
+                require(type(receipt) is ReleaseReceipt and receipt.completion == completion
+                        and receipt.request_id == original.request_id
+                        and receipt.request_sha256 == release_operation,
+                        "foo_publication_settlement_release")
+                _release_diagnostic("observed", "release_verified", started,
+                                    operation=release_operation)
+                await notify_release(proof, receipt, pin)
+                assert_attempt()
+                release_current()
             record.update(phase="complete", publication_completion_sha256=pin)
             owner._save_settlement(issue, record)
             owner._consume_retry(issue.id)

@@ -15,6 +15,7 @@ from uif.stokowski_foo_held_cutover import (
     HeldCutoverIntent, HeldOverlayIntent, HeldReadback, HeldReservation, custody_sha256,
 )
 from uif.stokowski_foo_held_installer import bind_foo_held_installer
+from uif import stokowski_foo_held_installer as installer
 from uif.stokowski_foo_held_journal_readback import bind_foo_held_native_journal_readback
 from uif.stokowski_foo_held_journal_owners import HeldJournalOwnerObservation, HeldJournalOwnerRow
 
@@ -77,6 +78,19 @@ class HeldInstallerTests(TestCase):
             switch=lambda *args: self.restart(False, *args), restore=lambda *args: self.restart(True, *args),
             clock=lambda: 101)
         return bind_foo_held_installer(**(kwargs | overrides))
+
+    def test_accounted_resume_activity_refresh_requires_new_unchanged_projection(self):
+        """The resume reader may replace stale evidence, never state or custody."""
+        stale = replace(self.current, observed_at=90)
+        fresh = replace(self.current, observed_at=100)
+        samples = iter((stale, fresh))
+        self.assertIs(installer._fresh_readback(lambda: next(samples), clock=lambda: 101,
+                                                 max_age=5,
+                                                 refusal='foo_held_installer_return_stale'), fresh)
+        repeated = iter((stale, stale))
+        with self.assertRaisesRegex(Hold, 'foo_held_installer_return_stale'):
+            installer._fresh_readback(lambda: next(repeated), clock=lambda: 101,
+                                      max_age=5, refusal='foo_held_installer_return_stale')
 
     def multi_owner_binding(self):
         """Build a protected one-role enrollment from the existing Native port."""

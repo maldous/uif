@@ -6,11 +6,12 @@ are separate durable actions, and reconstruction never reissues one.
 """
 from dataclasses import asdict, dataclass, replace
 from collections.abc import Callable
-from time import time
+from time import monotonic, time
 import os
 
 from .handoff_store import decode, digest, require, wire
 from .effect_authority import pinned_sha
+from .stokowski_diagnostics import record_diagnostic
 from .quota_handoff import token
 from .stokowski_cloudflare.native_composition import (
     _handoff_directory, _publish_private_original, _retained_handoff_bytes,
@@ -168,21 +169,27 @@ def bind_coupled_isolation(*, artifacts, intent, manifest_sha256, operation_dire
             effective(direction)
             require(result.reservations == preserved() and protected_record(
                     operation_directory / 'intent.json') == original, 'foo_coupled_isolation_changed')
-            # The transaction checked a fresh Probe observation before it
-            # reconciled the start owner. Full file and journal verification
-            # can outlast that observation. Take a new authenticated reading
-            # without invoking startup or changing the admitted cohort.
-            if clock() - result.observed_at > 5:
-                owners = bindings['forward_owners' if direction == 'forward' else 'rollback_owners']
-                _, observe = bind_foo_isolated_startup_reads(intent=intent, manifest_sha256=manifest_sha256,
-                    operation_directory=operation_directory, projects=projects, owners=owners,
-                    verify_installer_exclusion=verify_installer_exclusion)
-                fresh = observe()
-                require(type(fresh) is HeldReadback and fresh.observed_at >= result.observed_at
+            # Before ``held-resume.json`` exists, a Control event client cannot
+            # authenticate: that original is one of its authenticated inputs.
+            # Use the existing pre-entry owner read in that phase.  Once the
+            # original exists, use Control's separate authenticated event.
+            # Neither branch treats elapsed wall time as an outage, retry, or
+            # new startup permission.  The inverse stays on its existing
+            # reader.
+            if control is not None and direction == 'forward':
+                if (operation_directory / 'held-resume.json').exists():
+                    fresh = control.read_accounted_activity()
+                else:
+                    owners = bindings['forward_owners']
+                    _serve, observe = bind_foo_isolated_startup_reads(
+                        intent=intent, manifest_sha256=manifest_sha256,
+                        operation_directory=operation_directory, projects=projects, owners=owners,
+                        verify_installer_exclusion=verify_installer_exclusion)
+                    fresh = observe()
+                require(type(fresh) is HeldReadback
                         and replace(fresh, observed_at=result.observed_at) == result
                         and verify_installer_exclusion() is True
-                        and protected_record(operation_directory / 'intent.json') == original
-                        and 0 <= clock() - fresh.observed_at <= 5,
+                        and protected_record(operation_directory / 'intent.json') == original,
                         'foo_coupled_isolation_refresh')
                 return fresh
             return result
@@ -252,16 +259,29 @@ def _bind_resume(*, intent, original, operation_directory, projects, forward_own
                 return verify_scope()
 
             def retained(row):
-                require(type(row) is HeldReadback and row.installation_sha256 == intent.installation_sha256
-                        and row.release_sha256 == intent.successor_release_sha256
-                        and row.invocation != intent.predecessor_invocation
-                        and 0 <= clock() - row.observed_at <= 5
-                        and row.active_workers == row.active_writes == 0
-                        and row.epoch_model_calls == row.epoch_live_effects == 0
-                        and row.accounting_epoch is not None and row.accounting_baseline is not None
-                        and row.retained_projection_sha256 is not None and row.settlements_sha256 is not None
-                        and row.reservations == preserved() and custody_sha256(replace(row, paused_projects=projects))
-                            == intent.custody_sha256, 'foo_coupled_isolation_resume_activity')
+                started = monotonic()
+
+                def check(ok, reason):
+                    if not ok:
+                        record_diagnostic("installer", "resume", "hold", reason, started,
+                                          operation=intent.operation_sha256)
+                        require(False, 'foo_coupled_isolation_resume_activity')
+
+                check(type(row) is HeldReadback, "activity_type")
+                check(row.installation_sha256 == intent.installation_sha256, "activity_installation")
+                check(row.release_sha256 == intent.successor_release_sha256, "activity_release")
+                check(row.invocation != intent.predecessor_invocation, "activity_invocation")
+                check(row.active_workers == 0, "activity_workers")
+                check(row.active_writes == 0, "activity_writes")
+                check(row.epoch_model_calls == 0, "activity_model_calls")
+                check(row.epoch_live_effects == 0, "activity_effects")
+                check(row.accounting_epoch is not None, "activity_epoch")
+                check(row.accounting_baseline is not None, "activity_baseline")
+                check(row.retained_projection_sha256 is not None, "activity_projection")
+                check(row.settlements_sha256 is not None, "activity_settlements")
+                check(row.reservations == preserved(), "activity_reservations")
+                check(custody_sha256(replace(row, paused_projects=projects)) == intent.custody_sha256,
+                      "activity_custody")
                 return dict(invocation=row.invocation, accounting_epoch=row.accounting_epoch,
                     accounting_baseline=row.accounting_baseline,
                     retained_projection_sha256=row.retained_projection_sha256,

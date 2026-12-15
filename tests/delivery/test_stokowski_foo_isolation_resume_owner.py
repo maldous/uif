@@ -73,11 +73,14 @@ class NativeResumeOwnerTests(IsolatedAsyncioTestCase):
             observe_native=lambda:self.native,observe_installer=lambda:self.caller,clock=lambda:101)
         return resume.bind_native_isolation_resume_owner(**(args|overrides))
 
-    async def invoke(self,action,entry=None,lose_reply=False,deadline=None):
+    async def invoke(self,action,entry=None,lose_reply=False,deadline=None,event=False):
         entry = self.entry if entry is None else entry
         request = dict(schema=resume.SCHEMA,action=action,operation_sha256=self.intent.operation_sha256,
-            manifest_sha256='0'*64,entry_sha256=digest(entry),entry=entry,challenge='6'*64,
-            deadline_ns=int((resume.monotonic()+12 if deadline is None else deadline)*1_000_000_000))
+            manifest_sha256='0'*64,entry_sha256=digest(entry),entry=entry,challenge='6'*64)
+        if event:
+            request['event_protocol'] = True
+        else:
+            request['deadline_ns'] = int((resume.monotonic()+12 if deadline is None else deadline)*1_000_000_000)
         client,server = socket.socketpair()
         client.settimeout(3)
         try:
@@ -177,6 +180,40 @@ class NativeResumeOwnerTests(IsolatedAsyncioTestCase):
         self.assertEqual(tuple(after['paused_projects']),tuple(p for p in self.projects if p!='UIF'))
         self.assertEqual(tuple(sorted(path.name for path in self.journal.iterdir())),originals)
         self.assertEqual(self.resume_calls,['UIF'])
+
+    async def test_authenticated_activity_event_is_not_rejected_for_age(self):
+        # A signed event is a statement of the owner state.  Its delivery may
+        # be delayed; the legacy five-second sample rule must not turn that
+        # delay into a false failure or a reason to issue another request.
+        self.row = replace(self.row,observed_at=1)
+        event = await self.invoke('activity-event', event=True)
+        self.assertEqual(event['schema'], 'uif.foo-accounted-event/1')
+        self.assertEqual(event['activity']['observed_at'], 1)
+        self.assertFalse(self.resume_calls)
+        self.assertFalse(list(self.journal.iterdir()))
+
+    async def test_event_resume_refusal_preserves_original_and_never_replays(self):
+        await self.invoke('resume-local', event=True)
+        self.assertEqual(self.resume_calls, ['UIF'])
+        with self.assertRaisesRegex(Hold, 'replay'):
+            await self.invoke('resume-local', event=True)
+        self.assertEqual(self.resume_calls, ['UIF'])
+        self.assertTrue(list(self.journal.glob('native-isolation-resume-*')))
+
+    async def test_event_reply_waits_through_quiet_polls_without_retrying(self):
+        class QuietThenReply:
+            def __init__(self):
+                self.items = [socket.timeout(), socket.timeout(), b'{"ok":true}', b'']
+                self.calls = 0
+            def recv(self, _size):
+                self.calls += 1
+                item = self.items.pop(0)
+                if isinstance(item, BaseException):
+                    raise item
+                return item
+        peer = QuietThenReply()
+        self.assertEqual(resume._read_event_reply(peer, limit=64), b'{"ok":true}')
+        self.assertEqual(peer.calls, 4)
 
     async def test_activity_refuses_any_pause_state_other_than_all_or_uif_only(self):
         self.paused.remove('OffMenu')
@@ -297,6 +334,32 @@ class NativeResumeOwnerTests(IsolatedAsyncioTestCase):
             with self.assertRaises(TimeoutError):
                 client.resume_uif(self.intent,'0'*64,digest(self.entry))
             self.assertEqual(peer.connect.call_count,5)
+
+    async def test_event_client_has_no_connect_or_send_timeout_verdict(self):
+        captured = {}
+        peer = Mock()
+        peer.__enter__ = Mock(return_value=peer); peer.__exit__ = Mock(return_value=False)
+        peer.sendall.side_effect = lambda raw: captured.update(request=json.loads(raw))
+        caller = ControlProcessIdentity(os.getpid(), 'b'*32)
+
+        def reply(*args, **kwargs):
+            request = captured['request']
+            value = dict(schema='uif.foo-accounted-event/1',request_sha256=digest(request),
+                owner=asdict(self.native),caller=asdict(caller),activity=asdict(self.row),generation=4)
+            return wire(dict(schema=resume.SCHEMA,request_sha256=digest(request),value=value))
+
+        with patch.object(resume.socket, 'socket', return_value=peer), \
+                patch.object(resume.os, 'getresuid', return_value=(0,0,0)), \
+                patch.object(resume, '_read_event_reply', side_effect=reply):
+            client = resume.bind_isolation_resume_client(enrollment_path=self.path,
+                enrollment_sha256=digest(self.profile), intent=self.intent, manifest_sha256='0'*64,
+                operation_directory=self.operation, endpoint=OwnerEndpoint(self.root/'native.sock',1000),
+                observe_native=lambda:self.native, observe_installer=lambda:caller,
+                separate_observation=True)
+            self.assertEqual(client.read_accounted_activity(), self.row)
+        self.assertEqual(captured['request']['action'], 'activity-event')
+        self.assertEqual([item.args for item in peer.settimeout.call_args_list],
+                         [(None,), (resume._REPLY_BUDGET,)])
 
     async def test_user_stop_after_internal_lost_reply_preserves_unknown_original(self):
         self.raise_after_effect = True

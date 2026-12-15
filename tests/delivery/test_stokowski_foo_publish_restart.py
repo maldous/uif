@@ -1,6 +1,6 @@
 """Synthetic owner boundaries, real seal bytes, locks and restart checks."""
 import asyncio
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from dataclasses import replace
 from datetime import datetime, timezone
 from hashlib import sha256
@@ -289,7 +289,8 @@ class Restart(IsolatedAsyncioTestCase):
             composition=NS(remote=remote), journal=journal,
             observe_completion=AsyncMock(return_value=capture), notify_release=notify,
             attest_completion=AsyncMock(return_value={'completion':{'fence':asdict(proof.claim.lease.fence),
-                'accepted':True, 'receipt_sha256':pin}}))
+                'accepted':True, 'receipt_sha256':pin}}),
+            release_transition=lambda: nullcontext(lambda: None), reserve_release=AsyncMock())
         with patch('uif.stokowski_foo_publication_settlement.current_verified_delivery',
                    return_value=(proof,proof.claim)):
             self.assertFalse(await orch._resume_settlement(owner, issue, attempt))

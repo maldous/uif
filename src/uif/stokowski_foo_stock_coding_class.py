@@ -107,7 +107,10 @@ async def read_stock_coding_class(port,*,clock):
     stock,route=port.stock,port.route
     started=time.monotonic()
     try:
-        async with asyncio.timeout(5):
+        async def observed():
+            # The enclosing enrolled discovery lifecycle owns cancellation. A
+            # catalogue read is authenticated observation only; no local timer
+            # may turn a delayed authenticated result into absence.
             async with stock._connect(stock.socket_path,uri='ws://localhost/rpc',proxy=None,
                 max_size=256*1024,close_timeout=1) as connection:
                 pid=_socket_identity(connection,port.owner_pid)
@@ -139,6 +142,11 @@ async def read_stock_coding_class(port,*,clock):
                     or _socket_identity(connection,port.owner_pid)!=pid
                     or not await asyncio.to_thread(_binary_matches,pid,route.client_build_sha256)):
                     _catalogue_diagnostic('unavailable','peer_binding_changed',started);return None
+                return pid,before,rows,after
+        result=await observed()
+        if result is None:
+            return None
+        pid,before,rows,after=result
         now=clock()
         if type(now) not in (int,float) or not isfinite(now) or now<0:
             _catalogue_diagnostic('invalid_response','clock_invalid',started);return None

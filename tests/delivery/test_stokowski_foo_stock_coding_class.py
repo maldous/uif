@@ -5,6 +5,7 @@ from unittest import IsolatedAsyncioTestCase
 from unittest.mock import AsyncMock,Mock,patch
 from types import SimpleNamespace as NS
 
+from uif.handoff_store import digest
 from uif.provider_discovery import Adapter,NormalProviderDiscovery
 from uif.provider_pool import ProviderRoute,RouteAvailability
 from uif.stokowski_cloudflare.stock_codex import StockCodexBinding,StockCodexRoute
@@ -150,6 +151,37 @@ class CodingClassTests(IsolatedAsyncioTestCase):
              patch(MOD+'._binary_matches',side_effect=(True,False)),\
              patch(MOD+'.parse_account_rate_limits',return_value=allowance):
             self.assertIsNone(await read_stock_coding_class(port,clock=self.clock))
+
+    async def test_delayed_authenticated_catalogue_survives_and_outer_cancellation_propagates(self):
+        self.metadata_patch.stop()
+        from uif.stokowski_foo_stock_coding_class import read_stock_coding_class
+        stock=self.seed.stock;stock._connection_error=ConnectionError;stock._verify_account=Mock()
+        context=AsyncMock();connection=AsyncMock();context.__aenter__.return_value=connection
+        stock._connect=Mock(return_value=context)
+        entered=__import__('asyncio').Event();release=__import__('asyncio').Event()
+        route=replace(self.seed.route,account_sha256=digest('account'),credential_epoch_sha256=digest('session'))
+        port=StockNativeAuthorPort(route,stock,lambda:20,lambda:route.credential_epoch_sha256,
+            AsyncMock(),AsyncMock(),'codex',60,Path('/private'),self.tools)
+        row=dict(id='model-a',model='model-a',hidden=False,description='Model for coding',inputModalities=['text'],
+            defaultReasoningEffort='medium',supportedReasoningEfforts=[dict(reasoningEffort='medium')])
+        async def request(method,params):
+            if method=='model/list':
+                entered.set();await release.wait();return {'data':[row],'nextCursor':None}
+            if method=='initialize' or method=='account/read':return {}
+            if method=='accountSession/list':return {'activeSessionId':'session','sessions':[{'isActive':True,'sessionId':'session','userId':'same-user','selectedWorkspaceAccountId':'account'}]}
+            if method=='account/rateLimits/read':return {'accountId':'account'}
+            raise AssertionError(method)
+        rpc=NS(request=AsyncMock(side_effect=request))
+        allowance=NS(ordinary_usage_allowed=True,spend_control_reached=False,windows=(NS(used_percent=1),))
+        with patch(MOD+'._StockRPC',return_value=rpc),patch(MOD+'._socket_identity',return_value=20),\
+             patch(MOD+'._binary_matches',return_value=True),patch(MOD+'.parse_account_rate_limits',return_value=allowance):
+            task=__import__('asyncio').create_task(read_stock_coding_class(port,clock=self.clock))
+            await entered.wait();self.assertFalse(task.done());release.set()
+            self.assertIsNotNone(await task)
+            release.clear();entered.clear()
+            task=__import__('asyncio').create_task(read_stock_coding_class(port,clock=self.clock))
+            await entered.wait();task.cancel()
+            with self.assertRaises(__import__('asyncio').CancelledError):await task
 
     async def test_changed_independent_class_policy_holds_before_and_after_metadata(self):
         self.policy_current.return_value=False

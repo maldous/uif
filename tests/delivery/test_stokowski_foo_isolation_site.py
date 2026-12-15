@@ -118,7 +118,7 @@ class SiteTests(TestCase):
             try:
                 for _ in range(4):
                     with listener.accept()[0] as conn:
-                        conn.sendall(serve(conn,transport._read_deadline(conn,2)))
+                        conn.sendall(serve(conn,transport._read_peer_bound(conn, limit=65536, unchanged=lambda: True)))
             except BaseException as exc:
                 errors.append(exc)
         worker = Thread(target=run)

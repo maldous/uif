@@ -26,7 +26,8 @@ from .stokowski_foo_held_capture import HeldCapture
 from .stokowski_foo_held_startup import HeldStartupOwners
 from .stokowski_foo_held_journal_owners import bind_foo_held_journal_owners
 from .stokowski_foo_held_cutover import (
-    HeldCutoverIntent, HeldOverlayIntent, HeldReadback, bind_foo_held_cutover, bind_foo_held_state_readback,
+    HeldCutoverIntent, HeldOverlayIntent, HeldReadback, _fresh_readback, bind_foo_held_cutover,
+    bind_foo_held_state_readback,
 )
 
 
@@ -365,8 +366,9 @@ def bind_foo_held_installer(*, intent, expected_projects, operation_directory,
                             invocation=invocation, project='UIF', selection_sha256=selection,
                             accounting_epoch=original_resume['accounting_epoch'], user_stop=False)),
                         'foo_held_installer_return_unverified')
-                activity = control.read_accounted_activity()
-                require(type(activity) is HeldReadback and 0 <= clock() - activity.observed_at <= 5
+                activity = _fresh_readback(control.read_accounted_activity, clock=clock, max_age=5,
+                                           refusal='foo_held_installer_return_stale')
+                require(type(activity) is HeldReadback
                         and activity.installation_sha256 == intent.installation_sha256
                         and activity.release_sha256 == intent.successor_release_sha256
                         and activity.invocation == invocation and activity.paused_projects == result.paused_projects

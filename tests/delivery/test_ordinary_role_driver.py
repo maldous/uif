@@ -1,4 +1,5 @@
 from contextlib import contextmanager
+import json
 from pathlib import Path
 from threading import Event
 import unittest
@@ -108,6 +109,34 @@ class RoleDriverTest(unittest.TestCase):
                 make_ports=Mock(), stop=stopped, recovery_interval=1, on_bound=Mock(), on_hold=on_hold)
         self.assertEqual(calls,['admission'])
         handler.assert_called_once()
+
+    def test_listener_context_records_only_allowlisted_first_hold_code(self):
+        stopped = Event()
+        listener = MagicMock()
+        listener.accept.return_value = (MagicMock(), None)
+        handler = Mock(side_effect=Hold('ordinary_workspace_transport_scope'))
+
+        @contextmanager
+        def assembly(*_, **__):
+            yield {'workspace': (listener, handler)}, None
+
+        records = []
+        def held(_):
+            stopped.set()
+
+        with patch.object(driver, 'load_enrolled_assembly'), \
+                patch.object(driver, 'activate_enrolled_assembly', assembly), \
+                patch.object(driver._LOG, 'info', side_effect=lambda _fmt, raw: records.append(json.loads(raw))):
+            driver.drive_enrolled_role(manifest=Path('/etc/fixture/role.json'), manifest_sha256='1'*64,
+                make_ports=Mock(), stop=stopped, recovery_interval=1, on_bound=Mock(), on_hold=held)
+        self.assertEqual(records[0]['reason'], 'ordinary_workspace_transport_scope')
+        self.assertEqual(records[0]['kind'], 'workspace')
+
+    def test_listener_context_never_exports_unknown_hold_message(self):
+        self.assertEqual(driver._listener_refusal_reason(Hold('credential=secret')),
+                         'ordinary_listener_hold')
+        self.assertEqual(driver._listener_refusal_reason(ValueError('credential=secret')),
+                         'ordinary_listener_hold')
 
     def test_listener_failure_reports_only_lane_and_exception_type(self):
         stopped = Event()

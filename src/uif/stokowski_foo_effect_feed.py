@@ -30,22 +30,28 @@ _stream = None
 class EventStream:
     """One stream per process from startup, before any worker can enter."""
     def __init__(self, connection, *, path=None, feed=None, feed_uid=None, selected=None):
-        require(connection.family == socket.AF_UNIX and connection.type == socket.SOCK_SEQPACKET,
-                "effect_stream_socket")
-        require((path is feed is feed_uid is selected is None)
+        require(connection is None or (connection.family == socket.AF_UNIX
+                and connection.type == socket.SOCK_SEQPACKET), "effect_stream_socket")
+        require((connection is not None and path is feed is feed_uid is selected is None)
                 or (isinstance(path, str) and path and callable(feed)
-                    and type(feed_uid) is int and feed_uid >= 0 and selected is not None),
+                    and type(feed_uid) is int and feed_uid >= 0),
                 "effect_stream_reconnect_binding")
         self.pid = os.getpid()
         self.connection = connection
+        # Only a process that *started* without a Feed is prevented from
+        # entering its first effect.  A later transport loss remains an
+        # unknown retained by the existing accounting/recovery path; it is not
+        # retrospectively labelled as an unattempted effect.
+        self.require_start = connection is None
         self.path, self.feed, self.feed_uid, self.selected = path, feed, feed_uid, selected
         self.lock = threading.Lock()
         self.sequence = 0
         self.pending = 0
         self.reconnecting = False
         self.retry_at, self.retry_delay = 0.0, 0.25
-        connection.setblocking(False)
-        self.emit(b"S")
+        if connection is not None:
+            connection.setblocking(False)
+            self.emit(b"S")
 
     def _send_locked(self, code):
         if self.connection is None or self.pid != os.getpid():
@@ -99,6 +105,7 @@ class EventStream:
                 connected = self._send_locked(b"S")
                 if connected:
                     self.selected = selected
+                    self.require_start = False
                 return connected
         except (Hold, OSError, TimeoutError, SubprocessError):
             return False
@@ -117,6 +124,11 @@ class EventStream:
         with self.lock:
             if self.pid != os.getpid():
                 return False
+            # The initial Start and first effect share this lock.  A failed
+            # Start therefore cannot race a caller that observed a non-null
+            # connection just before the transport disappeared.
+            require(not self.require_start or self.connection is not None,
+                    "effect_stream_unavailable")
             self.pending += 1
             return self._send_locked(code)
 
@@ -182,18 +194,10 @@ def start_reporting(*, path, feed, feed_uid, tracker=None):
         methods = ("post_comment", "upload_file", "create_label", "add_label", "update_issue_state")
         require(all(callable(getattr(tracker, name, None)) for name in methods),
                 "effect_stream_tracker")
-    selected = feed()
-    conn = socket.socket(socket.AF_UNIX, socket.SOCK_SEQPACKET)
-    try:
-        conn.settimeout(3)
-        conn.connect(str(path))
-        _peer_equals(conn, feed_uid, selected.pid)
-        require(feed() == selected, "effect_stream_changed")
-        stream = EventStream(conn, path=str(path), feed=feed, feed_uid=feed_uid, selected=selected)
-        require(stream.connection is not None, "effect_stream_unavailable")
-    except BaseException:
-        conn.close()
-        raise
+    # A delayed Feed must not turn Native/Probe startup into a failed service.
+    # The pulse performs an authenticated replacement connection and emits its
+    # sequence-one Start frame before any attempt can enter.
+    stream = EventStream(None, path=str(path), feed=feed, feed_uid=feed_uid)
     if tracker is not None:
         for name in methods:
             setattr(tracker, name, _measured_write(getattr(tracker, name)))

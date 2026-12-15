@@ -7,12 +7,13 @@ Neither a readback nor a lost acknowledgement can enter a second switch.
 from contextlib import ExitStack
 from dataclasses import asdict, replace
 import os
-from threading import Event
+import select
+from threading import Event, Lock, Thread
 
 from .effect_authority import pinned_sha
-from .handoff_store import digest, require
+from .handoff_store import Hold, digest, require
 from .stokowski_cloudflare.remote_authority import protected_record
-from .stokowski_foo_admission_publication_transport import bind_control_systemd_identity
+from .stokowski_foo_admission_publication_transport import ControlProcessIdentity, bind_control_systemd_identity
 from .stokowski_foo_held_transport import HeldReadBinding
 from .stokowski_foo_isolation_artifacts import _path, _read
 from .stokowski_foo_isolation_effective import _plan
@@ -67,14 +68,40 @@ def _before_first_start(directory, *, allow_forward_group=False, allow_native_ac
 
 
 def _start_placed(*, direction, pin, group, lifetime, listener, ready, start, startup_server,
-                  before_start=None, reconcile_only=False, wait_seconds=60):
+                  before_start=None, reconcile_only=False, observe_native=None):
     # Type=exec only confirms execve. Keep the transaction's single-purpose
     # startup port live until the authenticated Native exchange actually finishes.
-    answered = Event()
+    completed = Event()
+    refusal = []
+    refusal_lock = Lock()
+    wake_write = None
+
+    def complete(error=None):
+        nonlocal wake_write
+        with refusal_lock:
+            if error is not None and not completed.is_set():
+                refusal.append(error)
+            completed.set()
+        if wake_write is not None:
+            try:
+                os.write(wake_write, b'1')
+            except OSError:
+                pass
 
     def cold(connection):
-        startup_server(connection)
-        answered.set()
+        try:
+            # This only returns after the Native peer has completed the
+            # authenticated startup exchange.  A quiet peer is unresolved;
+            # it is never converted to a second start by elapsed time.
+            startup_server(connection)
+        except Exception as error:
+            # An authenticated refusal, EOF or cancelled peer is a concrete
+            # terminal result.  Preserve it for the single starter rather
+            # than timing out and treating an unknown original as retryable.
+            complete(error)
+            raise
+        else:
+            complete()
 
     current = lifetime.enter_context(ExitStack())
     listening = current.enter_context(listener(cold))
@@ -85,18 +112,58 @@ def _start_placed(*, direction, pin, group, lifetime, listener, ready, start, st
     if not reconcile_only:
         require(group.start()['started'] is True, 'foo_switch_group_start')
     require(group.reconcile_start()['started'] is True, 'foo_switch_group_start')
-    start(direction, pin)
-    require(answered.wait(wait_seconds) and listening() is True, 'foo_switch_cold_unconfirmed')
+    start_receipt = start(direction, pin)
+    if not completed.is_set() and observe_native is not None:
+        # After the manager reports Native started, its exact invocation has a
+        # kernel pidfd.  This turns a pre-handshake process exit into a real
+        # lifecycle result, rather than a fabricated elapsed-time failure.
+        native = observe_native()
+        require(type(native) is ControlProcessIdentity and native.pid > 0
+                and type(start_receipt) is dict
+                and native.invocation == start_receipt.get('invocation'),
+                'foo_switch_native_exit')
+        pidfd = os.pidfd_open(native.pid, 0)
+        wake_read, wake_write = os.pipe2(os.O_CLOEXEC)
+
+        def close_fd(fd):
+            try:
+                os.close(fd)
+            except OSError:
+                pass
+
+        current.callback(close_fd, pidfd)
+        current.callback(close_fd, wake_read)
+        current.callback(close_fd, wake_write)
+
+        def native_lifecycle():
+            poller = select.poll()
+            poller.register(pidfd, select.POLLIN | select.POLLHUP | select.POLLERR)
+            poller.register(wake_read, select.POLLIN | select.POLLHUP | select.POLLERR)
+            for fd, events in poller.poll():
+                if fd == pidfd and events & (select.POLLIN | select.POLLHUP | select.POLLERR):
+                    complete(Hold('foo_switch_native_exit'))
+                return
+
+        # Completion may have won the narrow interval after the first check;
+        # in that case no watcher is needed.  A pidfd already signalled before
+        # this point is still observed by poll when the exchange is pending.
+        if not completed.is_set():
+            Thread(target=native_lifecycle, daemon=True).start()
+    completed.wait()
+    with refusal_lock:
+        if refusal:
+            raise refusal[0]
+    require(listening() is True, 'foo_switch_cold_unconfirmed')
 
 
 def _transfer(*, direction, pin, group, files, lifetime, listener, ready, start, startup_server,
-              previous, wait_seconds=60):
+              previous, observe_native=None):
     require(group.stop()['stopped'] is True, 'foo_switch_group_stop')
     if previous is not None:
         previous.close()
     require(files.apply_files(direction, pin) is True, 'foo_switch_placement')
     _start_placed(direction=direction, pin=pin, group=group, lifetime=lifetime, listener=listener,
-        ready=ready, start=start, startup_server=startup_server, wait_seconds=wait_seconds)
+        ready=ready, start=start, startup_server=startup_server, observe_native=observe_native)
 
 
 def bind_foo_isolation_switch(*, enrollment_path, enrollment_sha256, stop_enrollment_path,
@@ -159,6 +226,7 @@ def bind_foo_isolation_switch(*, enrollment_path, enrollment_sha256, stop_enroll
             'foo_switch_native_scope')
     observe = bind_control_systemd_identity(profile['observer_unit'])
     identity = observe()
+    observe_native_identity = bind_control_systemd_identity(native['native_unit'])
     barrier = forward_owners.binding.barrier
     ready = {}
 
@@ -409,14 +477,16 @@ def bind_foo_isolation_switch(*, enrollment_path, enrollment_sha256, stop_enroll
                 # authenticates the already-started group without replaying it.
                 _start_placed(direction=direction, pin=pin, group=group, lifetime=lifetime,
                     listener=listener, ready=ready, start=starts.start, startup_server=startup_server,
-                    before_start=placed_ready, reconcile_only=repair is not None)
+                    before_start=placed_ready, reconcile_only=repair is not None,
+                    observe_native=observe_native_identity)
                 return
             require(fenced() and _stopped(native, stop['predecessor_invocation'])
                     and effective('predecessor' if direction == 'forward' else 'forward') and fenced(),
                     'foo_switch_preflight')
             _transfer(direction=direction, pin=pin, group=group, files=files, lifetime=lifetime,
                 listener=listener, ready=ready, start=starts.start, startup_server=startup_server,
-                previous=ready['forward'][2] if direction == 'rollback' and 'forward' in ready else None)
+                previous=ready['forward'][2] if direction == 'rollback' and 'forward' in ready else None,
+                observe_native=observe_native_identity)
         return switch
 
     if callable(getattr(repair,'prepare',None)):

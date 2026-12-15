@@ -93,6 +93,14 @@ def bind_foo_held_activity_readback(*, installation_sha256, release_sha256,
                     and sample.release_sha256 == release
                     and sample.operation_sha256 == operation,
                     'foo_held_activity_binding_changed')
+            # Freshness belongs to receipt of the authenticated Native sample,
+            # not to completion of the independent Accounting comparison. A
+            # slow comparison cannot recast an otherwise fresh request-bound
+            # observation as stale.
+            now = clock()
+            require(type(now) in (int, float) and sample.observed_at <= now
+                    and now - sample.observed_at <= 5,
+                    'foo_held_activity_stale')
             return sample.native, sample.observation_sha256
 
         observation = observe_accounted_trace(measured_sample, continuation, deployment)
@@ -108,10 +116,7 @@ def bind_foo_held_activity_readback(*, installation_sha256, release_sha256,
                 and type(trace.model_calls) is int and trace.model_calls == 0
                 and trace.live_effects is False and pinned_sha(trace.witness_sha256),
                 'foo_held_activity_accounting')
-        now = clock()
-        require(type(now) in (int, float) and sample.observed_at <= now
-                and now - sample.observed_at <= 5
-                and verify_installer_exclusion() is True,
+        require(verify_installer_exclusion() is True,
                 'foo_held_activity_changed')
         return HeldReadback(sample.installation_sha256, sample.release_sha256,
                             sample.native.invocation, sample.observed_at,

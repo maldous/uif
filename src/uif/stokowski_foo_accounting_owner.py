@@ -164,7 +164,7 @@ class FooAccountingOwner:
                 self.sequence = 0
             self.progress.notify_all()
 
-    def snapshot(self, request, peer):
+    def snapshot(self, request, peer, *, cancelled=None):
         with self.lock:
             identities = self._identities()
             owner, native, probe, feed = identities
@@ -179,13 +179,23 @@ class FooAccountingOwner:
                     'accounting_snapshot_request')
             pinned_sha(request['continuation_sha256'])
             pinned_sha(request['deployment_sha256'])
+            require(cancelled is None or callable(cancelled), 'accounting_snapshot_cancel')
             require(self.generation == identities and set(self.rows) == {'native', 'probe'},
                     'accounting_missing_coverage')
-            # The client timestamps the barrier immediately before sending.
-            # Let the independent ingestion thread actually cover it.
-            require(self.progress.wait_for(lambda: self.generation != identities or all(
-                r['through_ns'] >= request['through_ns'] for r in self.rows.values()), 2)
-                and self.generation == identities,
+            # A watermark is affirmative evidence.  Wait only for a Feed
+            # progress event or an authenticated generation change; elapsed
+            # time is neither coverage nor a reason to discard this read.
+            # `cancelled` is injected by callers that have an independent
+            # cancellation signal; it can never turn missing coverage into a
+            # successful snapshot.
+            while (self.generation == identities and self.pending_generation is None
+                   and set(self.rows) == {'native', 'probe'}
+                   and not all(r['through_ns'] >= request['through_ns']
+                               for r in self.rows.values())):
+                require(cancelled is None or not cancelled(), 'accounting_snapshot_cancelled')
+                self.progress.wait()
+            require(self.generation == identities and self.pending_generation is None and all(
+                r['through_ns'] >= request['through_ns'] for r in self.rows.values()),
                 'accounting_incomplete_coverage')
             rows = [self.rows['native'], self.rows['probe']]
             for row, subject in zip(rows, (native, probe)):
@@ -219,7 +229,12 @@ class FooAccountingOwner:
                 del self.brackets[key]
             return result
 
-    def serve_connection(self, connection, *, ingest=False):
+    def cancel_waiters(self):
+        """Wake pending snapshots so their caller-owned cancellation can refuse."""
+        with self.lock:
+            self.progress.notify_all()
+
+    def serve_connection(self, connection, *, ingest=False, stopped=None):
         """Serve one real Unix peer on separately mounted read or ingest sockets."""
         with connection:
             require(connection.family == socket.AF_UNIX and connection.type == socket.SOCK_STREAM,
@@ -233,7 +248,13 @@ class FooAccountingOwner:
                 self.ingest(packet, (pid, uid))
                 reply = {'schema': INGEST, 'request_sha256': digest(packet)}
             else:
-                reply = self.snapshot(packet, (pid, uid))
+                require(stopped is None or callable(getattr(stopped, 'is_set', None)),
+                        'accounting_snapshot_cancel')
+                # Preserve the established two-argument owner-port contract
+                # for embedded/synthetic owners.  The optional cancellation
+                # hook is only supplied by the real supervised server.
+                reply = (self.snapshot(packet, (pid, uid)) if stopped is None else
+                         self.snapshot(packet, (pid, uid), cancelled=stopped.is_set))
             connection.sendall(wire(reply))
 
     def serve(self, listener, *, ingest=False, stopped):
@@ -246,7 +267,7 @@ class FooAccountingOwner:
             except socket.timeout:
                 continue
             try:
-                self.serve_connection(connection, ingest=ingest)
+                self.serve_connection(connection, ingest=ingest, stopped=stopped)
             except (Hold, OSError, ValueError) as exc:
                 # Reasons are stable codes, not peer-supplied text or payloads.
                 now = monotonic_ns()

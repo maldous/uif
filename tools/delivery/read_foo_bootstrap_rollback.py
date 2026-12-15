@@ -1,5 +1,5 @@
 """Read the paused forward cohort before entering the reviewed inverse."""
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from time import time
 import os
 
@@ -58,7 +58,7 @@ def bind_read_foo_bootstrap_rollback(*, intent, manifest_sha256, operation_direc
     def invocation():
         return forward()[0].invocation
 
-    def read():
+    def read(_reobserve=True):
         identity,terminal = forward()
         require(native()==identity, 'foo_bootstrap_rollback_invocation')
         pending = operation_directory/'held-rollback.json'
@@ -100,12 +100,25 @@ def bind_read_foo_bootstrap_rollback(*, intent, manifest_sha256, operation_direc
                 and value.paused_projects==projects and custody_sha256(value)==intent.custody_sha256
                 and value.epoch_live_effects==value.epoch_model_calls==0
                 and value.accounting_epoch is not None and value.accounting_baseline is not None
-                and forward()==(identity,terminal) and native()==identity
-                and 0<=clock()-value.observed_at<=5, 'foo_bootstrap_rollback_readback')
+                and forward()==(identity,terminal) and native()==identity,
+                'foo_bootstrap_rollback_readback')
         proof = asdict(value)
         proof.pop('observed_at')
-        return IsolationStopEvidence(capture,intent.custody_sha256,value.invocation,value.observed_at,
+        result = IsolationStopEvidence(capture,intent.custody_sha256,value.invocation,value.observed_at,
             projects,value.accounting_epoch,value.accounting_baseline,None,digest([terminal,proof]),
             value.active_workers,value.active_writes,value.release_sha256)
+        if _reobserve:
+            observed_now = clock()
+            require(type(observed_now) in (int, float) and result.observed_at <= observed_now,
+                    'foo_bootstrap_rollback_readback')
+            current = read(False)
+            current_now = clock()
+            require(type(current_now) in (int, float) and current.observed_at <= current_now
+                    and (current.observed_at > result.observed_at
+                         if observed_now - result.observed_at > 5 else current.observed_at >= result.observed_at)
+                    and replace(current, observed_at=result.observed_at) == result,
+                    'foo_bootstrap_rollback_readback')
+            return current
+        return result
 
     return read,invocation

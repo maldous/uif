@@ -7,7 +7,6 @@ forward bootstrap handoff can install the authenticated one-use resume owner.
 """
 
 import asyncio
-from concurrent.futures import TimeoutError as FutureTimeout
 from dataclasses import asdict, dataclass, replace
 from collections.abc import Callable
 from functools import wraps
@@ -282,7 +281,6 @@ class HeldNativeLoop:
             value['observed_at'] = 0
             return value
         require(normalized(first[0]) == normalized(second[0])
-                and 0 <= second[0].observed_at - first[0].observed_at <= 2
                 and first[1:4] == second[1:4] and first[4] == second[4]
                 and self.verify_exclusion() is True,
                 'foo_held_loop_changed')
@@ -307,10 +305,10 @@ class HeldNativeLoop:
             reading.close()
             raise Hold('foo_held_loop_unavailable') from exc
         try:
-            return future.result(timeout=2)
-        except FutureTimeout as exc:
-            future.cancel()
-            raise Hold('foo_held_loop_timeout') from exc
+            # Completion of the owner-loop future is the stable-observation
+            # event. A wall-clock cutoff would convert scheduler delay into a
+            # false state transition and cancel a valid read.
+            return future.result()
         except (Hold, asyncio.CancelledError):
             raise
         except Exception as exc:

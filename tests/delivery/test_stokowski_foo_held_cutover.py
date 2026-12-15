@@ -53,6 +53,27 @@ class HeldCutoverTests(TestCase):
             join([activity], [claims, ()], [journals])
         with self.assertRaisesRegex(Hold, 'activity_changed'):
             join([activity, replace(activity, active_writes=1)], [claims, claims], [journals, journals])
+        # A later authenticated observation with the same projection is stable;
+        # elapsed time alone is not a state transition.
+        self.assertEqual(join([activity, replace(activity, observed_at=1006)], [claims, claims], [journals, journals]),
+                         self.previous)
+
+    def test_stale_state_is_refreshed_once_or_remains_an_explicit_hold(self):
+        stale = replace(self.previous, observed_at=900)
+        fresh = replace(self.previous, observed_at=1000)
+        samples = iter((stale, fresh))
+        before, *_ = bind_foo_held_cutover(
+            expected_projects=self.projects, read_enrolled_state=lambda: next(samples),
+            observe_installer_original=lambda *_: None,
+            verify_installer_exclusion=lambda: True, clock=lambda: 1001)
+        self.assertIs(before(self.intent), fresh)
+        repeated = iter((stale, stale))
+        before, *_ = bind_foo_held_cutover(
+            expected_projects=self.projects, read_enrolled_state=lambda: next(repeated),
+            observe_installer_original=lambda *_: None,
+            verify_installer_exclusion=lambda: True, clock=lambda: 1001)
+        with self.assertRaisesRegex(Hold, 'foo_held_cutover_stale'):
+            before(self.intent)
 
     def test_exact_claim_journals_and_fence_survive_both_directions(self):
         self.assertIs(self.before(self.intent), self.previous)
@@ -73,7 +94,7 @@ class HeldCutoverTests(TestCase):
                            dict(observed_at=900), dict(observed_at=1002)):
                 with self.subTest(boundary=read.__name__, change=change):
                     self.current = replace(state, **change)
-                    with self.assertRaisesRegex(Hold, 'foo_held_cutover_custody'):
+                    with self.assertRaisesRegex(Hold, 'foo_held_cutover_custody|foo_held_cutover_stale'):
                         read(self.intent)
 
     def test_missing_or_changed_custody_is_not_accepted_as_idle(self):

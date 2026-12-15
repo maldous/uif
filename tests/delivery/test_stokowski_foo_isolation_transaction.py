@@ -144,6 +144,28 @@ class IsolationTransactionTests(TestCase):
         with self.assertRaises(Hold):
             self.transaction(continue_placed=self.switch)
 
+    def test_old_stable_start_observation_is_reobserved_not_age_refused(self):
+        self.current = replace(self.current, observed_at=1)
+        self.transaction().stop()
+        observations = iter((1, 2))
+        with patch('uif.stokowski_foo_isolation_transaction.bind_foo_isolated_startup_reads',
+                   return_value=(lambda:'cold', lambda:replace(self.current, observed_at=next(observations)) )):
+            self.assertEqual(self.transaction().apply(),
+                             replace(self.current, invocation='forward', observed_at=2))
+        self.assertEqual(self.switches, ['forward'])
+
+    def test_stale_equal_start_observation_does_not_accept_or_replay_switch(self):
+        self.current = replace(self.current, observed_at=1)
+        self.transaction().stop()
+        with self.assertRaisesRegex(Hold, 'transaction_changed'):
+            self.transaction().apply()
+        # The start effect has an original before its readback; stale evidence
+        # cannot accept it or permit a second start.
+        self.assertEqual(self.switches, ['forward'])
+        with self.assertRaises(Hold):
+            self.transaction().apply()
+        self.assertEqual(self.switches, ['forward'])
+
     def test_unknown_start_cannot_retry_switch_or_stop_inverse(self):
         self.transaction().stop()
         self.start_missing = True
