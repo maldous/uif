@@ -47,29 +47,40 @@ def _admission(hint, result):
 def _batch(select, action, hints, *, role, stage):
     """Preserve batch results while making bounded refusal state observable."""
     started = time.monotonic()
-    def diagnostic(outcome, reason):
+    def diagnostic(hint, outcome, reason):
         try:
-            record_diagnostic(role, stage, outcome, reason, started)
+            # The protected scope pin correlates one existing row without
+            # exposing its issue, candidate, workspace, or callback payload.
+            record_diagnostic(role, stage, outcome, reason, started, operation=hint.scope_sha256)
         except Exception:
             pass
+
+    def held_reason(error):
+        # A Hold does not authorize inspection of the callback's data. Map
+        # only stable, existing codes; unknown holds retain the prior meaning.
+        if error.args == ("invalid_json",):
+            return "invalid_json"
+        if error.args == ("ordinary_owner_transport_timeout",):
+            return "ordinary_owner_transport_timeout"
+        return "batch_action_held"
 
     selection = select(hints)
     allowed = frozenset(selection.ready)
     results = []
     for hint in hints:
         if hint not in allowed:
-            diagnostic("hold", "batch_candidate_not_ready")
+            diagnostic(hint, "hold", "batch_candidate_not_ready")
             results.append(None)
             continue
         try:
             results.append(action(hint))
-        except Hold:
+        except Hold as error:
             # None here is only a held batch row, never proof of original
             # absence. Independently eligible peers remain runnable.
-            diagnostic("hold", "batch_action_held")
+            diagnostic(hint, "hold", held_reason(error))
             results.append(None)
         except OSError:
-            diagnostic("unavailable", "batch_action_unavailable")
+            diagnostic(hint, "unavailable", "batch_action_unavailable")
             results.append(None)
     return tuple(results)
 

@@ -12,12 +12,11 @@ from pathlib import Path
 import os
 from time import time, monotonic
 from .stokowski_diagnostics import record_diagnostic
-from .handoff_store import Hold
 from types import MethodType
 from functools import partial
 
 from .effect_authority import pinned_sha
-from .handoff_store import decode, digest, require, wire
+from .handoff_store import Hold, decode, digest, require, wire
 from .stokowski_cloudflare.remote_authority import protected_record
 from .stokowski_cloudflare.native_composition import (
     _handoff_directory, _publish_private_original, _retained_handoff_bytes,
@@ -397,14 +396,16 @@ def bind_foo_held_installer(*, intent, expected_projects, operation_directory,
         try:
             result = call()
         except Hold as exc:
-            code = exc.args[0] if len(exc.args)==1 and type(exc.args[0]) is str else None
+            code = exc.args[0] if len(exc.args) == 1 and type(exc.args[0]) is str else None
             reason = code if code in {"foo_held_installer_admission_entered",
                 "foo_held_cutover_custody", "foo_held_installer_replay",
                 "foo_held_installer_coverage_changed"} else "installer_held"
-            record_diagnostic("installer", stage, "hold", reason, started, operation=intent.operation_sha256)
+            record_diagnostic("installer", stage, "hold", reason, started,
+                              operation=intent.operation_sha256)
             raise
         except (TimeoutError, OSError) as exc:
-            record_diagnostic("installer", stage, "timeout" if isinstance(exc, TimeoutError) else "unavailable",
+            record_diagnostic("installer", stage,
+                              "timeout" if isinstance(exc, TimeoutError) else "unavailable",
                               "installer_unresolved", started, operation=intent.operation_sha256)
             raise
         record_diagnostic("installer", stage, "verified", "held_state_verified", started,
@@ -416,7 +417,8 @@ def bind_foo_held_installer(*, intent, expected_projects, operation_directory,
                                 lambda: observe("reconcile_apply", lambda: reconcile(False)),
                                 lambda: observe("rollback", lambda: run(True)),
                                 lambda: observe("reconcile_rollback", lambda: reconcile(True)),
-                                lambda: handoff(False), lambda: handoff(True))
+                                lambda: observe("resume", lambda: handoff(False)),
+                                lambda: observe("reconcile_resume", lambda: handoff(True)))
 
 
 def bind_foo_isolated_startup_reads(*, intent, manifest_sha256, operation_directory, projects,

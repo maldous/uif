@@ -1,5 +1,7 @@
 """Bounded installer observations over process-owned Unix sockets."""
 from dataclasses import asdict
+import json
+import logging
 import os
 import secrets
 import socket
@@ -15,6 +17,46 @@ from .stokowski_foo_held_cutover import HeldReservation
 from .stokowski_foo_writer_barrier import SuccessorSendReadback
 
 _SCHEMA = 'uif.foo-isolation-observer/1'
+_LOG = logging.getLogger('uif.native.observer.terminal')
+_TERMINAL_HOLDS = frozenset({
+    'observer_reentrant_workspace_read', 'foo_isolation_observer_scope',
+    'foo_isolation_observer_changed', 'foo_isolation_observer_result',
+    'foo_isolation_observer_response', 'foo_isolation_observer_identity',
+    'foo_isolation_observer_request', 'foo_isolation_observer_endpoint',
+    'foo_isolation_resume_evidence', 'empty_response',
+})
+
+
+def _terminal(*, direction, role, kind, operation, request_sha256, started, error=None):
+    """One redacted terminal observation for either end of one read."""
+    try:
+        if error is None:
+            outcome, reason = 'authenticated', 'response_verified'
+        elif isinstance(error, (socket.timeout, TimeoutError)):
+            outcome, reason = 'timeout', 'socket_deadline'
+        elif isinstance(error, OSError):
+            outcome, reason = 'unavailable', 'socket_unavailable'
+        elif isinstance(error, Hold):
+            code = error.args[0] if len(error.args) == 1 and type(error.args[0]) is str else ''
+            outcome, reason = 'hold', code if code in _TERMINAL_HOLDS else 'authenticated_refusal'
+        else:
+            outcome, reason = 'unavailable', 'unexpected_local_failure'
+        if (direction not in {'server', 'client'}
+                or role not in {'native', 'control', 'source', 'probe'}
+                or kind not in {'successor', 'scope', 'custody', 'resume-evidence'}
+                or type(operation) is not str or len(operation) != 64
+                or request_sha256 is not None and (type(request_sha256) is not str
+                                                    or len(request_sha256) != 64)):
+            return
+        event = {'event': 'foo_isolation_observer_terminal', 'direction': direction,
+                 'role': role, 'kind': kind,
+                 'operation': operation[:16], 'outcome': outcome, 'reason': reason,
+                 'elapsed_ms': min(2147483647, max(0, round((time.monotonic() - started) * 1000)))}
+        if request_sha256 is not None:
+            event['request_sha256'] = request_sha256[:16]
+        _LOG.info('%s', json.dumps(event, sort_keys=True, separators=(',', ':')))
+    except Exception:
+        pass
 
 
 def _diagnostic(*, operation, outcome, reason, started):
@@ -114,41 +156,51 @@ def bind_isolation_observer(*, endpoint, operation_sha256, binding_sha256, role,
         return local, peer
 
     def serve(connection, raw):
-        local, peer = identities(True)
-        require(connection.family == socket.AF_UNIX and connection.type == socket.SOCK_STREAM
-                and connection.getsockname() == str(endpoint.path), 'foo_isolation_observer_endpoint')
-        _peer_equals(connection, role_uid, peer.pid)
-        value = decode(raw, limit=4096)
-        require(type(value) is dict and raw == wire(request(value.get('kind'), value.get('nonce')))
-                and identities(True) == (local, peer), 'foo_isolation_observer_request')
-        kind = value['kind']
-        if kind == 'successor':
-            row = read_successor()
-            require(type(row) is SuccessorSendReadback and row.operation_sha256 == operation_sha256,
-                    'foo_isolation_observer_result')
-            result = asdict(row)
-        elif kind == 'resume-evidence':
-            pin,rows = read_resume()
-            require(type(rows) is tuple and all(type(r) is HeldReservation for r in rows),
-                    'foo_isolation_resume_evidence')
-            result = dict(entry_sha256=pin,reservations=[asdict(r) for r in rows])
-            typed(kind,result)
-        elif kind == 'custody':
-            result = typed(kind, read_custody(custody_issue_id))
-        else:
-            result = typed(kind, verify_writer_scope())
-        reply = wire(dict(schema=_SCHEMA, request_sha256=digest(value), installer=asdict(local),
-                          role=asdict(peer), result=result))
-        require(len(reply) <= 65536 and identities(True) == (local, peer),
-                'foo_isolation_observer_changed')
+        started, kind, request_sha256 = time.monotonic(), 'scope', None
+        try:
+            local, peer = identities(True)
+            require(connection.family == socket.AF_UNIX and connection.type == socket.SOCK_STREAM
+                    and connection.getsockname() == str(endpoint.path), 'foo_isolation_observer_endpoint')
+            _peer_equals(connection, role_uid, peer.pid)
+            value = decode(raw, limit=4096)
+            require(type(value) is dict and raw == wire(request(value.get('kind'), value.get('nonce')))
+                    and identities(True) == (local, peer), 'foo_isolation_observer_request')
+            kind, request_sha256 = value['kind'], digest(value)
+            if kind == 'successor':
+                row = read_successor()
+                require(type(row) is SuccessorSendReadback and row.operation_sha256 == operation_sha256,
+                        'foo_isolation_observer_result')
+                result = asdict(row)
+            elif kind == 'resume-evidence':
+                pin,rows = read_resume()
+                require(type(rows) is tuple and all(type(r) is HeldReservation for r in rows),
+                        'foo_isolation_resume_evidence')
+                result = dict(entry_sha256=pin,reservations=[asdict(r) for r in rows])
+                typed(kind,result)
+            elif kind == 'custody':
+                result = typed(kind, read_custody(custody_issue_id))
+            else:
+                result = typed(kind, verify_writer_scope())
+            reply = wire(dict(schema=_SCHEMA, request_sha256=request_sha256, installer=asdict(local),
+                              role=asdict(peer), result=result))
+            require(len(reply) <= 65536 and identities(True) == (local, peer),
+                    'foo_isolation_observer_changed')
+        except Exception as exc:
+            _terminal(direction='server', role=role, kind=kind, operation=operation_sha256, request_sha256=request_sha256,
+                      started=started, error=exc)
+            raise
+        _terminal(direction='server', role=role, kind=kind, operation=operation_sha256, request_sha256=request_sha256,
+                  started=started)
         return reply
 
     def read(kind):
         started = time.monotonic()
         recorded = False
+        request_sha256 = None
         try:
             local, remote = identities(False)
             value = request(kind, secrets.token_hex(32))
+            request_sha256 = digest(value)
             with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as conn:
                 conn.settimeout(5)
                 conn.connect(str(endpoint.path))
@@ -160,8 +212,9 @@ def bind_isolation_observer(*, endpoint, operation_sha256, binding_sha256, role,
                 _diagnostic(operation=operation_sha256, outcome='eof', reason='empty_response',
                             started=started)
                 recorded = True
+                require(False, 'empty_response')
             reply = decode(raw, limit=65536)
-            require(type(reply) is dict and raw == wire(dict(schema=_SCHEMA, request_sha256=digest(value),
+            require(type(reply) is dict and raw == wire(dict(schema=_SCHEMA, request_sha256=request_sha256,
                     installer=asdict(remote), role=asdict(local), result=reply.get('result')))
                     and identities(False) == (local, remote), 'foo_isolation_observer_response')
             result = typed(kind, reply['result'])
@@ -170,9 +223,13 @@ def bind_isolation_observer(*, endpoint, operation_sha256, binding_sha256, role,
                 outcome, reason = _refusal(exc)
                 _diagnostic(operation=operation_sha256, outcome=outcome, reason=reason,
                             started=started)
+            _terminal(direction='client', role=role, kind=kind, operation=operation_sha256, request_sha256=request_sha256,
+                      started=started, error=exc)
             raise
         _diagnostic(operation=operation_sha256, outcome='authenticated',
                     reason='response_verified', started=started)
+        _terminal(direction='client', role=role, kind=kind, operation=operation_sha256, request_sha256=request_sha256,
+                  started=started)
         return result
 
     def custody(issue_id):

@@ -206,21 +206,31 @@ class SiteTests(TestCase):
         args = site._options(self.sites['native'],self.b)
         conn = SimpleNamespace(family=socket.AF_UNIX,type=socket.SOCK_STREAM,
                                getsockname=lambda:str(args['endpoint'].path))
+        def identity(unit):
+            return lambda:self.installer if unit == 'install.service' else self.native
         events = []
+        active = {'kind': None}
         def verify():
             events.append('scope')
-            return events.count('scope') == 1
+            if active['kind'] == 'scope':
+                self.native = ControlProcessIdentity(self.native.pid, 'f' * 32)
+            return True
         def custody(issue):
             events.append('custody')
+            if active['kind'] == 'custody':
+                self.native = ControlProcessIdentity(self.native.pid, 'f' * 32)
             return self.pins
-        with patch.object(os,'getresuid',return_value=(0,)*3),patch.object(os,'getpid',return_value=20), \
+        with patch.object(transport,'bind_control_systemd_identity',side_effect=identity), \
+             patch.object(os,'getresuid',return_value=(0,)*3),patch.object(os,'getpid',return_value=20), \
              patch.object(transport,'_peer_equals'):
             serve,*_ = transport.bind_isolation_observer(**args,read_successor=lambda:self.subject,
                 read_custody=custody,verify_writer_scope=verify)
             for kind in ('scope','custody'):
                 events.clear()
+                active['kind'] = kind
+                self.native = ControlProcessIdentity(10, 'd' * 32)
                 req = dict(schema=transport._SCHEMA,operation_sha256='4'*64,binding_sha256=self.b.pin,
                     role='native',kind=kind,nonce='0'*64)
                 with self.assertRaisesRegex(Hold,'observer_changed'):
                     serve(conn,wire(req))
-                self.assertEqual(events,['scope','scope'] if kind=='scope' else ['scope','custody','scope'])
+                self.assertEqual(events,['scope'] if kind=='scope' else ['custody'])

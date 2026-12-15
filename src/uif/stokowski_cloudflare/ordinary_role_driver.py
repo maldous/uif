@@ -1,14 +1,25 @@
 """Drive the enrolled host assembly without combining ownership lanes."""
-from queue import SimpleQueue
+import json
+import logging
+from queue import Empty, Full, Queue, SimpleQueue
+import re
 from threading import Event, Thread
 from time import monotonic
 
-from ..handoff_store import Hold, require
+from ..handoff_store import Hold, decode, require
 from ..stokowski_diagnostics import record_diagnostic
 from .ordinary_completion_recovery import CompletionRecoveryPage
+from .ordinary_owner_transport import _peer_equals, _read_deadline
 from .ordinary_role_assembly import activate_enrolled_assembly, load_enrolled_assembly
 
 _ACCEPT_WAIT = 0.25
+# The existing outer workspace ingress reads at this exact cap before it calls
+# root_publisher_evidence/held_native.ingress.  The resume receiver's larger
+# internal cap is not reachable on this path.
+_PAUSE_REQUEST_LIMIT = 8192
+_PAUSE_SCHEMA = 'uif.foo-isolation-native-resume/1'
+_LANE = re.compile(r'[a-z][a-z0-9-]{0,63}\Z')
+_LOG = logging.getLogger('uif.native.handoff.context')
 
 
 def _handoff_diagnostic(outcome, reason, started):
@@ -17,6 +28,68 @@ def _handoff_diagnostic(outcome, reason, started):
         record_diagnostic("ordinary", "handoff", outcome, reason, started)
     except Exception:
         pass
+
+
+def _listener_context(*, lane, outcome, reason, started):
+    """Emit static listener context without changing an authenticated result."""
+    try:
+        if (_LANE.fullmatch(lane) is None
+                or outcome not in {'hold', 'unavailable'}
+                or reason not in {'ordinary_listener_hold', 'ordinary_listener_unavailable'}):
+            return
+        _LOG.info('%s', json.dumps({
+            'event': 'ordinary_listener_context', 'role': 'ordinary', 'kind': lane,
+            'outcome': outcome, 'reason': reason,
+            'elapsed_ms': min(2147483647, max(0, round((monotonic() - started) * 1000))),
+        }, sort_keys=True, separators=(',', ':')))
+    except Exception:
+        pass
+
+
+def _is_native_pause(raw):
+    """Recognize only the extant read-only pause action before dispatch.
+
+    This is deliberately not an authorization check.  The existing Native
+    ingress receives the original bytes and performs all of its enrollment,
+    peer, claim and terminal-receipt validation.  ``event_protocol`` is not a
+    discriminator: older enrolled clients legitimately omit it.
+    """
+    try:
+        record = decode(raw, limit=_PAUSE_REQUEST_LIMIT)
+    except (Hold, TypeError, ValueError):
+        return False
+    return (type(record) is dict
+            and record.get('schema') == _PAUSE_SCHEMA
+            and record.get('action') == 'pauses')
+
+
+class _BufferedConnection:
+    """Replay a preclassified request to the unchanged socket handler."""
+
+    def __init__(self, connection, raw):
+        self._connection = connection
+        self._raw = raw
+
+    def recv(self, size, flags=0):
+        if self._raw:
+            chunk, self._raw = self._raw[:size], self._raw[size:]
+            return chunk
+        return self._connection.recv(size, flags)
+
+    def __enter__(self):
+        self._connection.__enter__()
+        return self
+
+    def __exit__(self, *args):
+        return self._connection.__exit__(*args)
+
+    def __getattr__(self, name):
+        return getattr(self._connection, name)
+
+
+def _read_request(connection):
+    """Use the pre-existing bounded owner transport read for classification."""
+    return _read_deadline(connection, 5, limit=_PAUSE_REQUEST_LIMIT)
 
 
 def drive_enrolled_role(*, manifest, manifest_sha256, make_ports, stop, recovery_interval,
@@ -55,6 +128,114 @@ def drive_enrolled_role(*, manifest, manifest_sha256, make_ports, stop, recovery
 
     def serve(lane, listener, handler):
         listener.settimeout(_ACCEPT_WAIT)
+
+        def report(exception, started):
+            if isinstance(exception, Hold):
+                _handoff_diagnostic("hold", "ordinary_listener_hold", started)
+                _listener_context(lane=lane, outcome="hold", reason="ordinary_listener_hold", started=started)
+                on_hold(lane)
+                return True
+            if isinstance(exception, OSError):
+                _handoff_diagnostic("unavailable", "ordinary_listener_unavailable", started)
+                _listener_context(lane=lane, outcome="unavailable", reason="ordinary_listener_unavailable", started=started)
+                on_hold(lane)
+                return True
+            return False
+
+        def call(connection, raw=None):
+            started = monotonic()
+            try:
+                # The handler remains responsible for its established socket
+                # protocol; only the already-read bytes are replayed.
+                target = connection if raw is None else _BufferedConnection(connection, raw)
+                handler(target)
+            except Exception as exc:
+                if not report(exc, started):
+                    raise
+            finally:
+                if raw is not None:
+                    connection.close()
+
+        if lane == 'workspace-read':
+            # Core can be synchronously waiting on this listener.  Keep every
+            # non-pause request in one lane, while an existing read-only pause
+            # request is handled by one separate lane.  Both call the exact
+            # existing handler and its full authentication remains unchanged.
+            normal, pauses, faults = Queue(maxsize=8), Queue(maxsize=8), SimpleQueue()
+            done = object()
+
+            def worker(queue):
+                try:
+                    while True:
+                        item = queue.get()
+                        if item is done:
+                            return
+                        if stop.is_set():
+                            item[0].close()
+                            continue
+                        call(*item)
+                except BaseException as exc:
+                    faults.put(exc)
+                    stop.set()
+
+            workers = [Thread(target=worker, args=(normal,), name='ordinary-workspace-read'),
+                       Thread(target=worker, args=(pauses,), name='ordinary-workspace-pauses')]
+            for worker_thread in workers:
+                worker_thread.start()
+            try:
+                while not stop.is_set():
+                    try:
+                        connection, _ = listener.accept()
+                    except TimeoutError:
+                        continue
+                    try:
+                        raw = _read_request(connection)
+                    except Exception as exc:
+                        connection.close()
+                        if not report(exc, monotonic()):
+                            raise
+                        continue
+                    queue = normal
+                    if _is_native_pause(raw):
+                        # The isolated resume protocol enters this outer
+                        # workspace handler from the root installer, not the
+                        # ordinary Control uid.  The unchanged handler repeats
+                        # this and every deeper entry/receipt check.
+                        try:
+                            _peer_equals(connection, 0)
+                        except Exception as exc:
+                            connection.close()
+                            if not report(exc, monotonic()):
+                                raise
+                            continue
+                        queue = pauses
+                    try:
+                        queue.put_nowait((connection, raw))
+                    except Full:
+                        connection.close()
+                        _handoff_diagnostic("unavailable", "ordinary_listener_unavailable", monotonic())
+                        _listener_context(lane=lane, outcome="unavailable",
+                                          reason="ordinary_listener_unavailable", started=monotonic())
+                        on_hold(lane)
+            finally:
+                # A worker may have failed while its bounded queue was full.
+                # Close queued peers first: after stop, no queued request may
+                # begin, and a blocking sentinel put would deadlock cleanup.
+                for queue in (normal, pauses):
+                    while True:
+                        try:
+                            queued = queue.get_nowait()
+                        except Empty:
+                            break
+                        if queued is not done:
+                            queued[0].close()
+                    queue.put_nowait(done)
+                for worker_thread in workers:
+                    worker_thread.join()
+                if not faults.empty():
+                    raise faults.get()
+            return
+
         while not stop.is_set():
             try:
                 connection, _ = listener.accept()
@@ -63,17 +244,7 @@ def drive_enrolled_role(*, manifest, manifest_sha256, make_ports, stop, recovery
             with connection:
                 if stop.is_set():
                     return
-                started = monotonic()
-                try:
-                    handler(connection)
-                except Hold:
-                    # The exact original, rather than the notification, provides
-                    # any evidence. One rejected request does not stop its peers.
-                    _handoff_diagnostic("hold", "ordinary_listener_hold", started)
-                    on_hold(lane)
-                except OSError:
-                    _handoff_diagnostic("unavailable", "ordinary_listener_unavailable", started)
-                    on_hold(lane)
+                call(connection)
 
     def recover(tick):
         cursor = None
