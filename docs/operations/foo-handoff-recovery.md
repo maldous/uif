@@ -245,3 +245,50 @@ preserve peer, account, freshness and authorization checks, and let actual
 reader completion or lifecycle events determine the outcome. Exercise
 delayed success, reader cancellation, explicit shutdown and restoration of
 the previous package separately. No manual dispatch is part of this check.
+
+## Failed launcher and writable intake, 15 December 2026
+
+On Foo the [original start](https://windmill.aldous.info/run/01a2799a-2922-17cf-de7a-7cf67f48e600?workspace=foo)
+exited with status 78 before Native opened its service. The
+[installed file comparison](https://windmill.aldous.info/run/01a2799f-6fbb-2abd-5fb7-1c21afa6b7ac?workspace=foo)
+found nine stale digests in the Held table even though every Entry digest
+matched. The installer then lost its Native identity. For each direction,
+exercise the generated launcher's checks against the final filesystem
+projection up to the first effect. Compare every pin table and every
+overlap, including files retained from the predecessor. Compilation and
+an Entry-only comparison missed this failure.
+
+Use the failed-start continuation only for its authenticated original.
+Verify the service manager's exact failed invocation, the stopped and
+switched originals, the holder, the permanent seal and the absence of any
+later start or admission. Keep the original records. Apply the reviewed
+launcher, selector, readers, Control, handoff and resume inputs together.
+The [detached inverse](https://windmill.aldous.info/run/01a279a1-59de-1b54-6d6e-f07de213c401?workspace=foo)
+restored the fenced failed selection. It did not demonstrate runnable
+rollback. Compare the accepted parent selector with its retained image
+and the current selector with the entered switch or its verified correction.
+Do not use the accepted parent's selector as the live one after a switch.
+
+The [repair](https://windmill.aldous.info/run/01a279a9-3745-bcb1-63c6-e9c648f52550?workspace=foo)
+installed selector `df401825f4b8481159edc8a87e9834d81febbafebe9c85d25f0045845c2262f3`
+on release `9c8de7fec47c162964967445e6be46fc9ed671812195927c3bb305ad5a33c53b`.
+The [new Native invocation](https://windmill.aldous.info/run/01a279a9-c6c6-5f26-2dbf-7b6ba665cde7?workspace=foo)
+and [fresh paired coverage](https://windmill.aldous.info/run/01a279a9-fcdc-98bf-c3d9-974ac6320c4a?workspace=foo)
+preceded a single [resume entry](https://windmill.aldous.info/run/01a279ab-1c9a-fec2-96d1-7d00fdbb4dbe?workspace=foo).
+Use the enrolled Native UID for the Native journal and the controller's
+separate custody checks for admission and handback. Two busy ticks occurred
+before handback. Reconcile by the exact terminal, permit and
+[intake receipt](https://windmill.aldous.info/run/01a279ac-ae7a-0970-5d8d-14777ed1be04?workspace=foo).
+The [readback](https://windmill.aldous.info/run/01a279ad-36e1-4b09-82ad-6d62c501b0c9?workspace=foo)
+verified UIF alone open and the same reservations, journals and replay fences.
+
+A scan can fetch many issues and examine only part of the rotating list.
+Check the cursor, eligibility, dispatch, task registration and actual worker
+start separately. The [Source approval check](https://windmill.aldous.info/run/01a279ad-d445-4a61-2fad-89057f0b81f8?workspace=foo)
+and the [same-fence completion check](https://windmill.aldous.info/run/01a279b0-19e0-75b0-f68b-138ccc8f59cc?workspace=foo)
+found expired grants and held originals. A prior generation's completion
+cannot settle a receiver. For a pre-Author stop, follow the
+[enrolled owner procedure](stopped-author-recovery.md). For fresh work use
+[the ordinary approval route](native-delivery-binding.md). A count of
+skipped issues cannot prove a particular refusal. An isolated empty reply
+requires correlation to the peer's terminal record before assigning cause.

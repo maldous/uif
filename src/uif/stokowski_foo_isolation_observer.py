@@ -18,6 +18,7 @@ from .stokowski_foo_writer_barrier import SuccessorSendReadback
 
 _SCHEMA = 'uif.foo-isolation-observer/1'
 _LOG = logging.getLogger('uif.native.observer.terminal')
+_SERVER_LOG = logging.getLogger(__name__)
 _IO_WAIT = 5
 _TERMINAL_HOLDS = frozenset({
     'observer_reentrant_workspace_read', 'foo_isolation_observer_scope',
@@ -26,6 +27,14 @@ _TERMINAL_HOLDS = frozenset({
     'foo_isolation_observer_request', 'foo_isolation_observer_endpoint',
     'foo_isolation_resume_evidence', 'empty_response',
 })
+
+
+def _terminal_logger(direction):
+    """Keep client logging unchanged; use the configured server route only if needed."""
+    if direction == 'server' and not _LOG.isEnabledFor(logging.INFO):
+        if _SERVER_LOG.isEnabledFor(logging.INFO):
+            return _SERVER_LOG
+    return _LOG
 
 
 def _terminal(*, direction, role, kind, operation, request_sha256, started, error=None):
@@ -55,7 +64,7 @@ def _terminal(*, direction, role, kind, operation, request_sha256, started, erro
                  'elapsed_ms': min(2147483647, max(0, round((time.monotonic() - started) * 1000)))}
         if request_sha256 is not None:
             event['request_sha256'] = request_sha256[:16]
-        _LOG.info('%s', json.dumps(event, sort_keys=True, separators=(',', ':')))
+        _terminal_logger(direction).info('%s', json.dumps(event, sort_keys=True, separators=(',', ':')))
     except Exception:
         pass
 

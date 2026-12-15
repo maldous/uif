@@ -21,6 +21,18 @@ _PAUSE_REQUEST_LIMIT = 8192
 _PAUSE_SCHEMA = 'uif.foo-isolation-native-resume/1'
 _LANE = re.compile(r'[a-z][a-z0-9-]{0,63}\Z')
 _LOG = logging.getLogger('uif.native.handoff.context')
+_PAUSE_PROTOCOL_HOLD_CODES = frozenset({
+    # Static refusal classes emitted by the enrolled Native pause receiver.
+    # These identify protocol state only; request bytes remain unlogged.
+    'observer_reentrant_workspace_read',
+    'foo_isolation_pause_changed',
+    'foo_isolation_pause_owner',
+    'foo_isolation_resume_changed',
+    'foo_isolation_resume_disconnected',
+    'foo_isolation_resume_loop',
+    'foo_isolation_resume_request',
+    'foo_isolation_resume_size',
+})
 _LISTENER_HOLD_CODES = frozenset({
     # Workspace-read's established protocol refusals.
     'ordinary_workspace_transport_binding',
@@ -41,6 +53,7 @@ _LISTENER_HOLD_CODES = frozenset({
     'ordinary_owner_transport_socket',
     'ordinary_owner_transport_timeout',
 })
+_LISTENER_HOLD_CODES |= _PAUSE_PROTOCOL_HOLD_CODES
 _LISTENER_CONTEXT_REASONS = _LISTENER_HOLD_CODES | frozenset({
     'ordinary_listener_hold',
     'ordinary_listener_unavailable',
