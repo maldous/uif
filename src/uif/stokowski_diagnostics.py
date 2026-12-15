@@ -40,7 +40,7 @@ _REASONS = frozenset({
 })
 _STAGES |= frozenset({"handoff","eligibility","lineage","intake","admission","owner_transport",
                        "settlement","refill","publication","deployment","terminal","linear-done",
-                       "preflight","apply","rollback","reconcile_apply","reconcile_rollback"})
+                       "preflight","apply","rollback","reconcile_apply","reconcile_rollback","resume","reconcile_resume"})
 _OUTCOMES |= frozenset({"verified"})
 _REASONS |= frozenset({
     "ordinary_listener_hold", "ordinary_listener_unavailable", "ordinary_recovery_hold",
@@ -48,13 +48,14 @@ _REASONS |= frozenset({
     "batch_action_unavailable", "review_qualification_expired","review_lineage_unresolved",
     "review_sender_unenrolled", "review_input_verified", "review_custody_refused",
     "review_input_deadline", "review_input_unavailable", "review_input_invalid",
-    "review_input_cancelled", "recipient_entry_verified", "worker_entered",
+    "review_input_cancelled", "scheduler_author_pickup", "recipient_entry_verified", "worker_entered",
     "release_verified", "release_pending", "release_notice_written", "refill_wake_accepted",
     "stable-publication-deployment-probe", "stable-canonical-deployment-probe",
     "owner-attributed-destination-readback", "terminal_unresolved", "terminal_refused",
     "terminal_receipt_verified", "held_state_verified", "installer_unresolved", "installer_held",
     "foo_held_installer_admission_entered", "foo_held_cutover_custody",
-    "foo_held_installer_replay", "foo_held_installer_coverage_changed"
+    "foo_held_installer_replay", "foo_held_installer_coverage_changed",
+    "settlement_guard_invalid_json", "settlement_guard_held"
 })
 _UUID = re.compile(r"[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}")
 _SHA = re.compile(r"[0-9a-f]{64}")

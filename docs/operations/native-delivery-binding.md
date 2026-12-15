@@ -5,6 +5,9 @@ independently of the selected Author. It does not issue stage grants, prepare a
 workspace, enable intake or grant repository/Linear access. Installation retains
 the existing single rollout writer and all paused and uncertain originals.
 
+For recovery status vocabulary, receipt interpretation, and redacted read-only
+handoff investigation, see [Foo handoff recovery evidence](foo-handoff-recovery.md).
+
 The protected site supplies `FooDeliveryPorts` from
 `uif.stokowski_foo_delivery_site`. Each `FooIndependentReviewer` supplies an
 already enrolled `Adapter`, an exact selected read-only sender and an

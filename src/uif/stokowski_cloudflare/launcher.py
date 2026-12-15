@@ -154,13 +154,42 @@ async def _await_native_retirement_admission():
             raise asyncio.CancelledError
 
 
+def _observe_scheduler_pickup(owner, issue, attempt, origin, started):
+    """Only the exact Author task created by the scheduler can report pickup."""
+    try:
+        if (origin is not None and origin[0] is owner and origin[1] is issue
+                and owner.running.get(issue.id) is attempt
+                and owner._tasks.get(issue.id) is asyncio.current_task()):
+            with diagnostic_scope(issue, origin[2], assignment=True):
+                record_diagnostic("native", "handoff", "observed", "scheduler_author_pickup", started)
+    except Exception:
+        pass
+
+
 def _guard_native_effect(operation, *, held=None, wait=False, settlement=False):
     @wraps(operation)
     async def guarded(*args, **kwargs):
         while True:
-            async with _await_native_retirement_admission() as admitted:
-                if admitted:
-                    return await operation(*args, **kwargs)
+            entered = False
+            started = time.monotonic()
+            try:
+                async with _await_native_retirement_admission() as admitted:
+                    if admitted:
+                        # Once the guarded operation begins, its own exact
+                        # original/reconciliation path owns every refusal.
+                        entered = True
+                        return await operation(*args, **kwargs)
+            except Hold as error:
+                if not settlement or entered:
+                    raise
+                # An admission-reader refusal occurred before the settlement
+                # operation began. Preserve the existing retained task and
+                # let its normal retry/reconciliation path decide next work.
+                reason = ("settlement_guard_invalid_json"
+                          if error.args == ("invalid_json",)
+                          else "settlement_guard_held")
+                record_diagnostic("native", "settlement", "hold", reason, started)
+                return held
             if not wait:
                 return held
             # A dispatched gate already owns a registered task. Keep that
@@ -716,6 +745,7 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
     recipient = ContextVar('native_recipient_dispatch', default=None)
     openrouter_selection = ContextVar('native_openrouter_selection', default=None)
     polling = ContextVar('ordinary_owner_candidate_poll', default=None)
+    pickup_origin = ContextVar('scheduler_author_pickup', default=None)
     admin_assessment = ContextVar('native_admin_assessment', default=None)
     admin_author = ContextVar('native_admin_author', default=None)
     review_retry_dispatch = ContextVar('native_review_retry_dispatch', default=None)
@@ -1428,7 +1458,14 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
             with bind_author_dispatch(owner, issue, admission):
                 record_diagnostic("author", "author_admission", "authenticated", "author_opened", started)
                 owner._issue_current_state[issue.id] = 'investigate'
-                return original_dispatch(owner, issue, attempt_num)
+                scan = polling.get()
+                scheduled = (scan is not None and scan[0] is owner
+                             and scan[1] is asyncio.current_task())
+                token = pickup_origin.set((owner, issue, admission) if scheduled else None)
+                try:
+                    return original_dispatch(owner, issue, attempt_num)
+                finally:
+                    pickup_origin.reset(token)
         except (OSError, ValueError, KeyError, RuntimeError, subprocess.SubprocessError) as error:
             if issue.id in owner.running:
                 raise
@@ -1763,6 +1800,8 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
             selected = recipient.get()
             if selected is not None:
                 selected.started = True
+            if selected is None:
+                _observe_scheduler_pickup(owner, issue, attempt, pickup_origin.get(), worker_started)
             # Worker entry is distinct from admission, a provider send and its outcome.
             record_diagnostic("native", "handoff", "observed", "worker_entered", worker_started)
             return await original_worker(owner, issue, attempt)
