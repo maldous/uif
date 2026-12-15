@@ -5,6 +5,8 @@ from pathlib import Path
 from uuid import UUID
 
 from .effect_authority import pinned_sha
+import time
+from .stokowski_diagnostics import record_diagnostic
 from .handoff_store import digest, require
 from .stokowski_cloudflare.launcher import OrdinaryAdmissionCandidate
 from .stokowski_control_normal_delivery import NormalDeliveryContinuation
@@ -60,6 +62,7 @@ def bind_foo_retired_terminal_reader(*, publication, resolve_policy, read_journa
         return record, original, receipt, intent, ack, applied, actor, target, marker
 
     async def read(hint, proof):
+        started = time.monotonic()
         first = await asyncio.to_thread(local, hint, proof)
         record, original, receipt, intent, ack, applied, actor, target, marker = first
         deployed = await read_deployed_acceptance(original)
@@ -89,6 +92,7 @@ def bind_foo_retired_terminal_reader(*, publication, resolve_policy, read_journa
         await destination()
         require(await read_deployed_acceptance(original) == deployed
                 and await asyncio.to_thread(local, hint, proof) == first, 'foo_retired_terminal_changed')
+        record_diagnostic("native-linear-owner", "linear-done", "verified", "owner-attributed-destination-readback", started, operation=original.operation)
         return {'original': asdict(original), 'receipt': asdict(receipt), 'settlement_sha256': digest(record),
                 'linear_assignment_sha256': digest(applied), 'deployment_proof': deployed}
 

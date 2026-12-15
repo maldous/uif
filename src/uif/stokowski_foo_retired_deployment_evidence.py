@@ -3,6 +3,8 @@ from dataclasses import asdict
 import re
 
 from .effect_authority import pinned_sha
+import time
+from .stokowski_diagnostics import record_diagnostic
 from .handoff_store import digest, require
 from .stokowski_native_terminal_settlement import NativeTerminalOriginal
 
@@ -35,6 +37,7 @@ def bind_foo_retired_deployment_evidence(*, observe_canonical, observe_deploymen
             'foo_retired_deployment_bind')
 
     async def read(original):
+        started = time.monotonic()
         require(type(original) is NativeTerminalOriginal and original.project == 'UIF'
                 and original.repository == 'maldous/uif', 'foo_retired_deployment_original')
         canonical = _canonical_identity(original, await observe_canonical(original))
@@ -63,6 +66,7 @@ def bind_foo_retired_deployment_evidence(*, observe_canonical, observe_deploymen
         require(await deployment() == selected
                 and _canonical_identity(original, await observe_canonical(original)) == canonical,
                 'foo_retired_deployment_changed')
+        record_diagnostic("control", "deployment", "verified", "stable-canonical-deployment-probe", started, operation=original.operation)
         witness = {'schema':'uif.foo-normal-deployment-witness/1', 'original':asdict(original),
                    'deployment':selected, 'probe':probe, 'canonical_sha256':digest(canonical)}
         return {'schema':'uif.retired-terminal-deployment-evidence/1',

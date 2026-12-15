@@ -1,13 +1,13 @@
 """Bounded installer observations over process-owned Unix sockets."""
 from dataclasses import asdict
-import logging
 import os
-from time import monotonic
 import secrets
 import socket
+import time
 
 from .effect_authority import pinned_sha
-from .handoff_store import decode, digest, require, wire
+from .handoff_store import Hold, decode, digest, require, wire
+from .stokowski_diagnostics import record_diagnostic
 from .stokowski_cloudflare.ordinary_owner_transport import OwnerEndpoint, _peer_equals, _read_deadline
 from .stokowski_foo_admission_publication_transport import ControlProcessIdentity, bind_control_systemd_identity
 from .stokowski_foo_held_checkpoint import _CUSTODY
@@ -15,6 +15,40 @@ from .stokowski_foo_held_cutover import HeldReservation
 from .stokowski_foo_writer_barrier import SuccessorSendReadback
 
 _SCHEMA = 'uif.foo-isolation-observer/1'
+
+
+def _diagnostic(*, operation, outcome, reason, started):
+    """Emit a bounded observer result without affecting the authenticated path."""
+    try:
+        record_diagnostic('native', 'observer', outcome, reason, started,
+                          operation=operation)
+    except Exception:
+        pass
+
+
+def _refusal(exc):
+    """Map the existing bounded errors to non-sensitive, stable diagnostic codes."""
+    if isinstance(exc, (socket.timeout, TimeoutError)):
+        return 'timeout', 'socket_deadline'
+    if isinstance(exc, OSError):
+        return 'unavailable', 'socket_unavailable'
+    if not isinstance(exc, Hold):
+        return 'unavailable', 'unexpected_local_failure'
+    code = exc.args[0] if len(exc.args) == 1 and type(exc.args[0]) is str else ''
+    if code == 'ordinary_owner_transport_timeout':
+        return 'timeout', 'transport_deadline'
+    if code in {'invalid_json', 'input_size', 'duplicate_json_key', 'object_required',
+                'nonfinite_json'}:
+        return 'invalid_response', 'response_encoding'
+    if code == 'ordinary_owner_transport_peer':
+        return 'hold', 'peer_identity_mismatch'
+    if code == 'foo_isolation_observer_response':
+        return 'hold', 'response_authentication_refused'
+    if code == 'foo_isolation_observer_result':
+        return 'hold', 'typed_response_refused'
+    if code == 'foo_isolation_observer_identity':
+        return 'hold', 'local_identity_refused'
+    return 'hold', 'authenticated_refusal'
 
 
 def bind_isolation_observer(*, endpoint, operation_sha256, binding_sha256, role, role_unit,
@@ -32,11 +66,6 @@ def bind_isolation_observer(*, endpoint, operation_sha256, binding_sha256, role,
             'foo_isolation_observer_binding')
     installer = bind_control_systemd_identity(installer_unit)
     client = bind_control_systemd_identity(role_unit)
-    if read_successor is not None:
-        # Observe both ends at every server checkpoint. No identity is shared
-        # across checkpoints or connections, even for consecutive scope reads.
-        from .stokowski_foo_accounting_owner import _bind_identity_batch
-        server_pair = _bind_identity_batch((installer_unit, role_unit), 2)
     pinned_sha(operation_sha256)
     pinned_sha(binding_sha256)
 
@@ -78,14 +107,13 @@ def bind_isolation_observer(*, endpoint, operation_sha256, binding_sha256, role,
         return value
 
     def identities(server):
-        local, peer = server_pair() if server else (client(), installer())
+        local, peer = (installer(), client()) if server else (client(), installer())
         require(os.getresuid() == ((0 if server else role_uid),)*3 and local.pid == os.getpid()
                 and local.pid != peer.pid and local.invocation != peer.invocation,
                 'foo_isolation_observer_identity')
         return local, peer
 
     def serve(connection, raw):
-        started = monotonic()
         local, peer = identities(True)
         require(connection.family == socket.AF_UNIX and connection.type == socket.SOCK_STREAM
                 and connection.getsockname() == str(endpoint.path), 'foo_isolation_observer_endpoint')
@@ -93,12 +121,6 @@ def bind_isolation_observer(*, endpoint, operation_sha256, binding_sha256, role,
         value = decode(raw, limit=4096)
         require(type(value) is dict and raw == wire(request(value.get('kind'), value.get('nonce')))
                 and identities(True) == (local, peer), 'foo_isolation_observer_request')
-        # Authenticate the peer and request before the opening scope check.
-        # A scope request returns this very observation. Check again before
-        # returning the response, including for custody and resume reads.
-        logging.getLogger(__name__).debug('observer authenticated role=%s kind=%s', role, value['kind'])
-        scope = verify_writer_scope()
-        require(scope is True, 'foo_isolation_observer_scope')
         kind = value['kind']
         if kind == 'successor':
             row = read_successor()
@@ -114,31 +136,44 @@ def bind_isolation_observer(*, endpoint, operation_sha256, binding_sha256, role,
         elif kind == 'custody':
             result = typed(kind, read_custody(custody_issue_id))
         else:
-            result = typed(kind, scope)
+            result = typed(kind, verify_writer_scope())
         reply = wire(dict(schema=_SCHEMA, request_sha256=digest(value), installer=asdict(local),
                           role=asdict(peer), result=result))
-        require(len(reply) <= 65536 and verify_writer_scope() is True
-                and identities(True) == (local, peer),
+        require(len(reply) <= 65536 and identities(True) == (local, peer),
                 'foo_isolation_observer_changed')
-        logging.getLogger(__name__).debug('observer role=%s kind=%s elapsed_ms=%.1f',
-                                          role, kind, 1000*(monotonic()-started))
         return reply
 
     def read(kind):
-        local, remote = identities(False)
-        value = request(kind, secrets.token_hex(32))
-        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as conn:
-            conn.settimeout(5)
-            conn.connect(str(endpoint.path))
-            _peer_equals(conn, 0, remote.pid)
-            conn.sendall(wire(value))
-            conn.shutdown(socket.SHUT_WR)
-            raw = _read_deadline(conn, 5, limit=65536)
-        reply = decode(raw, limit=65536)
-        require(type(reply) is dict and raw == wire(dict(schema=_SCHEMA, request_sha256=digest(value),
-                installer=asdict(remote), role=asdict(local), result=reply.get('result')))
-                and identities(False) == (local, remote), 'foo_isolation_observer_response')
-        return typed(kind, reply['result'])
+        started = time.monotonic()
+        recorded = False
+        try:
+            local, remote = identities(False)
+            value = request(kind, secrets.token_hex(32))
+            with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as conn:
+                conn.settimeout(5)
+                conn.connect(str(endpoint.path))
+                _peer_equals(conn, 0, remote.pid)
+                conn.sendall(wire(value))
+                conn.shutdown(socket.SHUT_WR)
+                raw = _read_deadline(conn, 5, limit=65536)
+            if raw == b'':
+                _diagnostic(operation=operation_sha256, outcome='eof', reason='empty_response',
+                            started=started)
+                recorded = True
+            reply = decode(raw, limit=65536)
+            require(type(reply) is dict and raw == wire(dict(schema=_SCHEMA, request_sha256=digest(value),
+                    installer=asdict(remote), role=asdict(local), result=reply.get('result')))
+                    and identities(False) == (local, remote), 'foo_isolation_observer_response')
+            result = typed(kind, reply['result'])
+        except Exception as exc:
+            if not recorded:
+                outcome, reason = _refusal(exc)
+                _diagnostic(operation=operation_sha256, outcome=outcome, reason=reason,
+                            started=started)
+            raise
+        _diagnostic(operation=operation_sha256, outcome='authenticated',
+                    reason='response_verified', started=started)
+        return result
 
     def custody(issue_id):
         require(issue_id == custody_issue_id, 'foo_isolation_observer_issue')

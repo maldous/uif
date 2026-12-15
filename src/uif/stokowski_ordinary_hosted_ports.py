@@ -19,7 +19,16 @@ from .stokowski_trial_hosted_site import ordinary_endpoint
 from .stokowski_trial_hosted_transport import OrdinaryHostedReviewBinding
 from .stokowski_local_candidate_review import LocalCandidateReview
 from .stokowski_ordinary_openrouter import ExactOpenRouterOffer, exact_free_model
+from .stokowski_diagnostics import record_diagnostic
 from .stokowski_uif1359_composition import LocalReviewerPort, OpenRouterAuthorPort, native_review_context
+
+
+def _review_qualification_diagnostic(outcome, reason, started):
+    """Record bounded Review refresh evidence without changing qualification."""
+    try:
+        record_diagnostic("review", "qualification", outcome, reason, started)
+    except Exception:
+        pass  # A diagnostic cannot create a route, retry, or effect boundary.
 
 
 def bind_ordinary_author_port(port, scope, endpoint, publication):
@@ -238,13 +247,31 @@ def ordinary_openrouter_adapter(route, *, catalogue, account, clock, author_port
         return _offer_route_digest(offer) == route.adapter_route_sha256
 
     async def read():
-        offers = exact_openrouter_offers(catalogue() or {}, role=role, now=clock())
+        started = time.monotonic() if role == "review" else None
+        snapshot = catalogue() or {}
+        offers = exact_openrouter_offers(snapshot, role=role, now=clock())
         candidates = [offer for offer in offers if endpoint_matches(offer)]
         if len(candidates) != 1:
+            if role == "review":
+                if type(snapshot) is dict and snapshot.get("aggregate_state") not in {"observed", "partial"}:
+                    _review_qualification_diagnostic("hold", "catalogue_not_fresh", started)
+                elif not candidates:
+                    _review_qualification_diagnostic("empty", "catalogue_no_matching_offer", started)
+                else:
+                    _review_qualification_diagnostic("hold", "catalogue_ambiguous_offer", started)
             return None
         offer = candidates[0]
         row = await account(offer)
-        return (offer, row) if type(row) is dict else None
+        if type(row) is dict:
+            if role == "review":
+                _review_qualification_diagnostic("observed", "qualification_observed", started)
+            return offer, row
+        if role == "review":
+            if row is None:
+                _review_qualification_diagnostic("unavailable", "account_unavailable", started)
+            else:
+                _review_qualification_diagnostic("invalid_response", "account_response_invalid", started)
+        return None
 
     def project(evidence, request):
         offer, row = evidence

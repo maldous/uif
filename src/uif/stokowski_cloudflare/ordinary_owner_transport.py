@@ -8,10 +8,12 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 import socket
 import struct
+import time
 
 from ..effect_authority import pinned_sha
 from ..handoff_store import Hold, decode, require, wire
 from ..quota_handoff import token
+from ..stokowski_diagnostics import record_diagnostic
 from ..shared_issue_coordinator import _fence
 from .launcher import OrdinaryAdmissionCandidate
 from .native_composition import OrdinaryCompletionSignal
@@ -28,6 +30,34 @@ REVIEWER_DECISION_WAKE = 'ordinary-reviewer-decision-wake'
 CONTROL_OUTCOME_WAKE = 'ordinary-control-outcome-wake'
 _SETTLEMENT_WAKE_TYPES = frozenset((REVIEWER_DECISION_WAKE, CONTROL_OUTCOME_WAKE))
 _COMPLETION_SIGNAL_TYPES = frozenset((_COMPLETION, _REVIEW, *_SETTLEMENT_WAKE_TYPES))
+
+
+def _transport_diagnostic(outcome, reason, started):
+    """Bounded handoff observation; diagnostics never alter the transport result."""
+    try:
+        record_diagnostic('native', 'owner_transport', outcome, reason, started)
+    except Exception:
+        pass
+
+
+def _transport_refusal(exc):
+    """Map existing exceptions to literal, non-sensitive handoff observations."""
+    if isinstance(exc, (socket.timeout, TimeoutError)):
+        return 'timeout', 'socket_deadline'
+    if isinstance(exc, OSError):
+        return 'unavailable', 'socket_unavailable'
+    if not isinstance(exc, Hold):
+        return 'unavailable', 'unexpected_local_failure'
+    code = exc.args[0] if len(exc.args) == 1 and type(exc.args[0]) is str else ''
+    if code == 'ordinary_owner_transport_timeout':
+        return 'timeout', 'transport_deadline'
+    if code in {'invalid_json', 'input_size', 'duplicate_json_key', 'object_required',
+                'nonfinite_json', 'ordinary_owner_transport_no_receipt',
+                'ordinary_owner_transport_request'}:
+        return 'invalid_response', 'response_encoding'
+    if code == 'ordinary_owner_transport_peer':
+        return 'hold', 'peer_identity_mismatch'
+    return 'hold', 'authenticated_refusal'
 @dataclass(frozen=True)
 class AssessAdmissionHint:
     """Locator only. Control resolves the independently protected approval."""
@@ -145,13 +175,25 @@ class OwnerEndpoint:
 
 
 def _notify_body(endpoint, body, timeout):
-    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection:
-        connection.settimeout(timeout)
-        connection.connect(str(endpoint.path))
-        _peer_equals(connection, endpoint.uid)
-        connection.sendall(body)
-        connection.shutdown(socket.SHUT_WR)
-        require(_read_deadline(connection, timeout) == _ACK, 'ordinary_owner_transport_no_receipt')
+    started = time.monotonic()
+    recorded = False
+    try:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection:
+            connection.settimeout(timeout)
+            connection.connect(str(endpoint.path))
+            _peer_equals(connection, endpoint.uid)
+            connection.sendall(body)
+            connection.shutdown(socket.SHUT_WR)
+            receipt = _read_deadline(connection, timeout)
+        if receipt == b'':
+            _transport_diagnostic('eof', 'empty_response', started)
+            recorded = True
+        require(receipt == _ACK, 'ordinary_owner_transport_no_receipt')
+    except Exception as exc:
+        if not recorded:
+            _transport_diagnostic(*_transport_refusal(exc), started)
+        raise
+    _transport_diagnostic('authenticated', 'response_verified', started)
     # A transport ACK must never become a protected assignment or approval.
 
 
@@ -191,13 +233,25 @@ def settlement_wake_ingress(*, kind, sender_uid, release_sha256, receive, timeou
             'ordinary_settlement_wake_binding')
 
     def serve(connection):
-        with connection:
-            require(connection.family == socket.AF_UNIX and connection.type == socket.SOCK_STREAM,
-                    'ordinary_owner_transport_socket')
-            _peer_equals(connection, uid)
-            signal = _hint(_read_deadline(connection, timeout), kind, release)
-            receive(signal)
-            connection.sendall(_ACK)
+        started = time.monotonic()
+        recorded = False
+        try:
+            with connection:
+                require(connection.family == socket.AF_UNIX and connection.type == socket.SOCK_STREAM,
+                        'ordinary_owner_transport_socket')
+                _peer_equals(connection, uid)
+                body = _read_deadline(connection, timeout)
+                if body == b'':
+                    _transport_diagnostic('eof', 'empty_response', started)
+                    recorded = True
+                signal = _hint(body, kind, release)
+                receive(signal)
+                connection.sendall(_ACK)
+        except Exception as exc:
+            if not recorded:
+                _transport_diagnostic(*_transport_refusal(exc), started)
+            raise
+        _transport_diagnostic('authenticated', 'response_verified', started)
 
     return serve
 
@@ -267,19 +321,30 @@ def owner_ingress(*, kind, native_uid, release_sha256, receive, timeout=5, batch
             'ordinary_admin_assess_ingress')
 
     def serve(connection):
-        with connection:
-            require(connection.family == socket.AF_UNIX and connection.type == socket.SOCK_STREAM,
-                    'ordinary_owner_transport_socket')
-            _peer_equals(connection, uid)
-            body = _read_deadline(connection, timeout)
-            record = decode(body, limit=_LIMIT) if (batch_consume or assess_consume) else None
-            variant = record.get('kind') if type(record) is dict else None
-            if assess_consume is not None and variant == _ASSESS_ADMISSION:
-                assess_consume(_hint(body, _ASSESS_ADMISSION, release))
-            elif batch_consume is not None and variant == _ADMISSION_BATCH:
-                batch_consume(_batch_hints(body, record, release))
-            else:
-                receive(_hint(body, kind, release))
-            connection.sendall(_ACK)
+        started = time.monotonic()
+        recorded = False
+        try:
+            with connection:
+                require(connection.family == socket.AF_UNIX and connection.type == socket.SOCK_STREAM,
+                        'ordinary_owner_transport_socket')
+                _peer_equals(connection, uid)
+                body = _read_deadline(connection, timeout)
+                if body == b'':
+                    _transport_diagnostic('eof', 'empty_response', started)
+                    recorded = True
+                record = decode(body, limit=_LIMIT) if (batch_consume or assess_consume) else None
+                variant = record.get('kind') if type(record) is dict else None
+                if assess_consume is not None and variant == _ASSESS_ADMISSION:
+                    assess_consume(_hint(body, _ASSESS_ADMISSION, release))
+                elif batch_consume is not None and variant == _ADMISSION_BATCH:
+                    batch_consume(_batch_hints(body, record, release))
+                else:
+                    receive(_hint(body, kind, release))
+                connection.sendall(_ACK)
+        except Exception as exc:
+            if not recorded:
+                _transport_diagnostic(*_transport_refusal(exc), started)
+            raise
+        _transport_diagnostic('authenticated', 'response_verified', started)
 
     return serve

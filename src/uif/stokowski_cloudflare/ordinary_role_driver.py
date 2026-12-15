@@ -4,10 +4,19 @@ from threading import Event, Thread
 from time import monotonic
 
 from ..handoff_store import Hold, require
+from ..stokowski_diagnostics import record_diagnostic
 from .ordinary_completion_recovery import CompletionRecoveryPage
 from .ordinary_role_assembly import activate_enrolled_assembly, load_enrolled_assembly
 
 _ACCEPT_WAIT = 0.25
+
+
+def _handoff_diagnostic(outcome, reason, started):
+    """Bounded hold evidence that cannot affect the enrolled role."""
+    try:
+        record_diagnostic("ordinary", "handoff", outcome, reason, started)
+    except Exception:
+        pass
 
 
 def drive_enrolled_role(*, manifest, manifest_sha256, make_ports, stop, recovery_interval,
@@ -54,11 +63,16 @@ def drive_enrolled_role(*, manifest, manifest_sha256, make_ports, stop, recovery
             with connection:
                 if stop.is_set():
                     return
+                started = monotonic()
                 try:
                     handler(connection)
-                except (Hold, OSError):
+                except Hold:
                     # The exact original, rather than the notification, provides
                     # any evidence. One rejected request does not stop its peers.
+                    _handoff_diagnostic("hold", "ordinary_listener_hold", started)
+                    on_hold(lane)
+                except OSError:
+                    _handoff_diagnostic("unavailable", "ordinary_listener_unavailable", started)
                     on_hold(lane)
 
     def recover(tick):
@@ -68,14 +82,19 @@ def drive_enrolled_role(*, manifest, manifest_sha256, make_ports, stop, recovery
 
         def visit(*, wake_only=False):
             nonlocal cursor
+            started = monotonic()
             try:
                 page = tick(cursor, wake_only=True) if wake_only else tick(cursor)
                 require(type(page) is CompletionRecoveryPage, 'ordinary_role_driver_recovery_page')
                 if not wake_only:
                     cursor = page.next_cursor
-            except (Hold, OSError):
+            except Hold:
                 # Retry this read page only; enrolled recovery owns effect
                 # idempotency. Do not advance a failed cursor or spin on failure.
+                _handoff_diagnostic("hold", "ordinary_recovery_hold", started)
+                on_hold('recovery')
+            except OSError:
+                _handoff_diagnostic("unavailable", "ordinary_recovery_unavailable", started)
                 on_hold('recovery')
 
         while not stop.is_set():

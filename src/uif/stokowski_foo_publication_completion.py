@@ -7,6 +7,8 @@ from dataclasses import asdict
 import re
 
 from .effect_authority import pinned_sha
+import time
+from .stokowski_diagnostics import record_diagnostic
 from .handoff_store import digest, require
 from .stokowski_control_normal_delivery import NormalDeliveryContinuation
 from .stokowski_foo_retired_deployment_evidence import _canonical_identity
@@ -90,6 +92,7 @@ async def observe_publication_completion(proof, *, read_publication, read_deploy
     """Bracket the readback; a change never produces a completion."""
     require(all(callable(read) for read in (read_publication, read_deployment, read_probe)),
             "foo_publication_completion_readers")
+    started = time.monotonic()
     operation, canonical = await read_publication(proof)
     deployed = await read_deployment(proof)
     probe = await read_probe(proof, deployed)
@@ -98,6 +101,7 @@ async def observe_publication_completion(proof, *, read_publication, read_deploy
     require(await read_publication(proof) == (operation, canonical)
             and await read_deployment(proof) == deployed
             and await read_probe(proof, deployed) == probe, "foo_publication_completion_changed")
+    record_diagnostic("control", "publication", "verified", "stable-publication-deployment-probe", started, operation=operation)
     return record
 
 

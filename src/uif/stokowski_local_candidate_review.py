@@ -9,12 +9,22 @@ import json
 import os
 from pathlib import Path
 import re
+import time
 from typing import Awaitable, Callable
 
 from uif.native_model_adapter import ModelResult, Unavailable, UnconfirmedTurn
 from uif.provider_pool import PoolRequest, ProviderRoute, RouteAvailability, review_route_is_distinct
 from uif.stokowski_ordinary_openrouter import ExactOpenRouterOffer
 from uif.stokowski_native_provider_runner import ModelCall
+from uif.stokowski_diagnostics import record_diagnostic
+
+
+def _handoff_diagnostic(outcome: str, reason: str, started: float) -> None:
+    """Emit bounded review-handoff state without affecting its custody."""
+    try:
+        record_diagnostic("review", "handoff", outcome, reason, started)
+    except Exception:
+        pass
 
 
 @dataclass(frozen=True)
@@ -336,6 +346,7 @@ class LocalCandidateReview:
     before_send: Callable[[ModelCall, str], None] | None = None
 
     async def __call__(self, call: ModelCall) -> ModelResult:
+        started = time.monotonic()
         if (
             os.getuid() != 1000 or call.assert_current is None
             or (call.stage.role, call.stage.permission_mode) != ("review", "plan")
@@ -353,9 +364,27 @@ class LocalCandidateReview:
             await call.assert_current()
             if self.before_send is not None:
                 self.before_send(call, prompt)
-        except (OSError, ValueError, TimeoutError, TypeError) as exc:
+        except Unavailable:
+            _handoff_diagnostic("hold", "review_custody_refused", started)
+            raise
+        except TimeoutError as exc:
+            _handoff_diagnostic("timeout", "review_input_deadline", started)
             raise Unavailable(str(exc)) from None
+        except OSError as exc:
+            _handoff_diagnostic("unavailable", "review_input_unavailable", started)
+            raise Unavailable(str(exc)) from None
+        except (ValueError, TypeError) as exc:
+            _handoff_diagnostic("invalid_response", "review_input_invalid", started)
+            raise Unavailable(str(exc)) from None
+        except asyncio.CancelledError:
+            _handoff_diagnostic("cancelled", "review_input_cancelled", started)
+            raise
 
+        # This is the first point at which the exact current Core custody,
+        # candidate input and independent review receiver have all been checked.
+        # It records an authenticated handoff, not selection, author opening,
+        # reservation, dispatch, provider completion, or approval.
+        _handoff_diagnostic("authenticated", "review_input_verified", started)
         result = await self.sender(replace(call, prompt=prompt))
         try:
             await call.assert_current()

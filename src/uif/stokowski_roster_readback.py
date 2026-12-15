@@ -1,6 +1,7 @@
 """Local operator view of runtime provider observations, not dispatch proof."""
 
 import asyncio
+from .stokowski_diagnostics import record_diagnostic
 import heapq
 import json
 from math import isfinite
@@ -25,8 +26,13 @@ _SAFE_LABEL = re.compile(r"[A-Za-z0-9@][A-Za-z0-9@./_:-]{0,191}")
 _ID = re.compile(r"[0-9a-f]{32}")
 _READER_STATES = frozenset({
     "not-observed", "reader-quarantined", "reader-timeout", "reader-throttled",
-    "reader-unavailable", "evidence-missing", "observed",
+    "reader-unavailable", "reader-unmounted", "evidence-missing", "observed",
 })
+_DYNAMIC_READER_ROLE = re.compile(
+    r"^dynamic-(?:(?:stock-codex-)?(?P<stock>assess|author)-|"
+    r"(?P<review>review)-|[a-z0-9][a-z0-9-]{0,63}-(?P<author>author)-)"
+    r"[a-z0-9][a-z0-9-]{0,191}$"
+)
 
 
 def _time(value):
@@ -37,6 +43,31 @@ def _label(value):
     if type(value) is str and _SAFE_LABEL.fullmatch(value):
         return value
     return None
+
+
+def _dynamic_reader_rows(discovery):
+    """Project only enrolled dynamic reader state, never its route or evidence.
+
+    Dynamic Source rows say whether an owner has accepted qualified models.
+    They deliberately cannot distinguish an empty qualified response from a
+    reader timeout.  The discovery lifecycle already has that cached reader
+    state.  This projection exposes only its finite status and the public role
+    encoded by an enrolled dynamic diagnostic name.  It neither calls the
+    reader nor lets the diagnostic become a route, reservation, or selector.
+    """
+    rows = set()
+    for adapter in discovery.diagnostics:
+        match = _DYNAMIC_READER_ROLE.fullmatch(adapter.route_id)
+        if match is None:
+            continue
+        role = match.group("stock") or match.group("review") or match.group("author")
+        if role not in _ROLES:
+            continue
+        state = ("reader-unmounted" if adapter.read is None
+                 else discovery._state.get(adapter.route_id, "not-observed"))
+        rows.add((role, state if state in _READER_STATES else "not-observed"))
+    return tuple({"role": role, "source": "dynamic-reader", "reader_status": state}
+                 for role, state in sorted(rows))
 
 
 def _rows(roster, discovery, reserved_ids, *, now):
@@ -126,7 +157,8 @@ def snapshot(roster, discovery, reserved_ids, *, invocation_id, pid):
         rows.extend(candidates[role][:quota])
     return {"schema": _SCHEMA, "pid": pid, "invocation_id": invocation_id,
             "snapshot_at": now, "per_attempt_checked": False,
-            "truncated": total > len(rows), "routes": rows}
+            "truncated": total > len(rows), "routes": rows,
+            "dynamic_readers": _dynamic_reader_rows(discovery)}
 
 
 def _directory_fd():
@@ -233,6 +265,26 @@ def read_live(*, now):
             row["state"], row["reason"] = "held", "observation-stale"
     result["snapshot_age_seconds"] = round(age, 3)
     return result
+
+
+def record_refresh(key, status, started, result):
+    try:
+        matched = _DYNAMIC_READER_ROLE.fullmatch(key)
+        if matched is None:
+            return
+        role = matched.group("stock") or matched.group("review") or matched.group("author")
+        if status=="observed":
+            count = result.get("qualified_models") if type(result) is dict else None
+            empty = type(count) is int and count == 0
+            outcome,reason = ("empty","empty_qualification") if empty else ("observed","reader_observed")
+        elif status in _READER_STATES:
+            outcome = "timeout" if status=="reader-timeout" else "unavailable"
+            reason = status.replace("-","_")
+        else:
+            return
+        record_diagnostic(role,"refresh",outcome,reason,started)
+    except Exception:
+        return
 
 
 if __name__ == "__main__":

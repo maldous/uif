@@ -22,7 +22,16 @@ from .stokowski_foo_stock_author_site import FooStockAuthorSender,StockAuthorMet
 from .stokowski_foo_stock_model_feed import FooStockModelObservation,FooStockModelOwner,StockModelCapacity,stock_author_model_roster_ports
 from .stokowski_native_stock_author import StockNativeAuthorPort,_binary_matches,_socket_identity,_verify_private_login
 from .stokowski_foo_author_roster_site import FooAuthorSenderPorts
+from .stokowski_diagnostics import record_diagnostic
 from .quota_handoff import SHA
+
+
+def _catalogue_diagnostic(outcome, reason, started):
+    """Record bounded refresh state without changing the reader's behavior."""
+    try:
+        record_diagnostic('author', 'catalogue', outcome, reason, started)
+    except Exception:
+        pass  # Diagnostics are not a new availability, retry, or effect boundary.
 
 def class_route_pin(class_policy_sha256,model):
     return digest({'schema':'uif.stock-author-coding-class-route/1','class_policy_sha256':class_policy_sha256,'model':model})
@@ -96,13 +105,15 @@ async def read_stock_coding_class(port,*,clock):
     require(type(port) is StockNativeAuthorPort and type(port.stock) is StockCodexBinding
         and callable(clock),'stock_class_enrolled_peer')
     stock,route=port.stock,port.route
+    started=time.monotonic()
     try:
         async with asyncio.timeout(5):
             async with stock._connect(stock.socket_path,uri='ws://localhost/rpc',proxy=None,
                 max_size=256*1024,close_timeout=1) as connection:
                 pid=_socket_identity(connection,port.owner_pid)
                 if (port.credential_epoch()!=route.credential_epoch_sha256
-                    or not await asyncio.to_thread(_binary_matches,pid,route.client_build_sha256)):return None
+                    or not await asyncio.to_thread(_binary_matches,pid,route.client_build_sha256)):
+                    _catalogue_diagnostic('unavailable','peer_binding_precheck',started);return None
                 rpc=_StockRPC(connection,stock.route.plan_type)
                 await rpc.request('initialize',{'clientInfo':{'name':'uif-stock-coding-class','version':'1'},
                     'capabilities':{'experimentalApi':True}})
@@ -117,20 +128,47 @@ async def read_stock_coding_class(port,*,clock):
                     stock._verify_account(await rpc.request('account/read',{'refreshToken':False}))
                     return observed
                 before=await allowance()
-                if before is None:return None
+                if before is None:
+                    _catalogue_diagnostic('unavailable','account_precheck_unavailable',started);return None
                 rows=await _read_class_pages(rpc)
                 after=await allowance()
-                if after is None:return None
+                if after is None:
+                    _catalogue_diagnostic('unavailable','account_postcheck_unavailable',started);return None
                 await _verify_private_login(rpc,port)
                 if (port.credential_epoch()!=route.credential_epoch_sha256
                     or _socket_identity(connection,port.owner_pid)!=pid
-                    or not await asyncio.to_thread(_binary_matches,pid,route.client_build_sha256)):return None
+                    or not await asyncio.to_thread(_binary_matches,pid,route.client_build_sha256)):
+                    _catalogue_diagnostic('unavailable','peer_binding_changed',started);return None
         now=clock()
-        if type(now) not in (int,float) or not isfinite(now) or now<0:return None
+        if type(now) not in (int,float) or not isfinite(now) or now<0:
+            _catalogue_diagnostic('invalid_response','clock_invalid',started);return None
         allowed=all(observed.ordinary_usage_allowed is True and observed.spend_control_reached is False
             and all(window.used_percent<100 for window in observed.windows) for observed in (before,after))
+        if not allowed:
+            _catalogue_diagnostic('empty','ordinary_usage_inactive',started)
+        elif not rows:
+            _catalogue_diagnostic('empty','catalogue_empty',started)
+        else:
+            _catalogue_diagnostic('observed','catalogue_complete',started)
         return CodingClassSnapshot(route,rows,allowed,now,now+30,pid)
-    except (Hold,OSError,KeyError,TypeError,ValueError,TimeoutError,stock._connection_error):return None
+    except asyncio.CancelledError:
+        _catalogue_diagnostic('cancelled','catalogue_cancelled',started)
+        raise
+    except TimeoutError:
+        _catalogue_diagnostic('timeout','catalogue_deadline',started)
+        return None
+    except EOFError:
+        _catalogue_diagnostic('eof','catalogue_eof',started)
+        raise
+    except Hold:
+        _catalogue_diagnostic('hold','catalogue_hold',started)
+        return None
+    except (KeyError,TypeError,ValueError):
+        _catalogue_diagnostic('invalid_response','catalogue_response',started)
+        return None
+    except (OSError,stock._connection_error):
+        _catalogue_diagnostic('unavailable','catalogue_transport',started)
+        return None
 
 
 def build_stock_coding_class(*,seed,enrollment,class_policy_sha256,make_sender,assert_class_current,max_cold_restores=256,composition=None):

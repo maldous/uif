@@ -10,7 +10,9 @@ from dataclasses import asdict, dataclass
 from hashlib import sha256
 from pathlib import Path
 import os
-from time import time
+from time import time, monotonic
+from .stokowski_diagnostics import record_diagnostic
+from .handoff_store import Hold
 from types import MethodType
 from functools import partial
 
@@ -390,8 +392,30 @@ def bind_foo_held_installer(*, intent, expected_projects, operation_directory,
             return barrier.activate_successor(intent, manifest, selection, expected_projects=expected_projects,
                                               read_successor=read, verify_exclusion=verify)
 
-    return CoupledHeldInstaller(preflight, lambda: run(False), lambda: reconcile(False),
-                                lambda: run(True), lambda: reconcile(True),
+    def observe(stage, call):
+        started = monotonic()
+        try:
+            result = call()
+        except Hold as exc:
+            code = exc.args[0] if len(exc.args)==1 and type(exc.args[0]) is str else None
+            reason = code if code in {"foo_held_installer_admission_entered",
+                "foo_held_cutover_custody", "foo_held_installer_replay",
+                "foo_held_installer_coverage_changed"} else "installer_held"
+            record_diagnostic("installer", stage, "hold", reason, started, operation=intent.operation_sha256)
+            raise
+        except (TimeoutError, OSError) as exc:
+            record_diagnostic("installer", stage, "timeout" if isinstance(exc, TimeoutError) else "unavailable",
+                              "installer_unresolved", started, operation=intent.operation_sha256)
+            raise
+        record_diagnostic("installer", stage, "verified", "held_state_verified", started,
+                          operation=intent.operation_sha256)
+        return result
+
+    return CoupledHeldInstaller(lambda: observe("preflight", preflight),
+                                lambda: observe("apply", lambda: run(False)),
+                                lambda: observe("reconcile_apply", lambda: reconcile(False)),
+                                lambda: observe("rollback", lambda: run(True)),
+                                lambda: observe("reconcile_rollback", lambda: reconcile(True)),
                                 lambda: handoff(False), lambda: handoff(True))
 
 

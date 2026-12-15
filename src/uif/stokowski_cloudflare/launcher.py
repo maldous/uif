@@ -2,7 +2,7 @@
 
 import asyncio
 from collections import OrderedDict
-from contextlib import ExitStack, contextmanager, nullcontext
+from contextlib import ExitStack, asynccontextmanager, contextmanager, nullcontext
 from contextvars import ContextVar
 from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
@@ -20,10 +20,12 @@ import sqlite3
 import stat
 import subprocess
 import time
+from weakref import WeakKeyDictionary
 
 from ..effect_authority import pinned_sha
 from ..handoff_store import Hold, decode, digest, require
 from ..quota_handoff import token
+from ..stokowski_diagnostics import diagnostic_scope, record_diagnostic
 from ..stokowski_foo_retirement_fence import FILE_ENV, PIN_ENV, shared_retirement_fence
 from .account_admission import FreeRoute
 from .budget import BudgetRefused, PAID_ACCOUNT, PROJECTS, ProjectAccountRouter
@@ -90,11 +92,73 @@ def _native_retirement_admission():
             yield True
 
 
-def _guard_native_effect(operation, *, held=None, wait=False):
+_retirement_fence_edges = WeakKeyDictionary()
+
+
+def _retirement_fence_edge_lock():
+    """Serialize blocking successor reads on one Native event loop only."""
+    loop = asyncio.get_running_loop()
+    lock = _retirement_fence_edges.get(loop)
+    if lock is None:
+        lock = asyncio.Lock()
+        _retirement_fence_edges[loop] = lock
+    return lock
+
+
+async def _retirement_fence_edge(call, *args):
+    # This excludes only the synchronous before/after reader call. The fenced
+    # Native coroutine is outside this lock and may yield to discovery.
+    async with _retirement_fence_edge_lock():
+        return await asyncio.to_thread(call, *args)
+
+
+async def _await_retirement_fence_edge(call, *args):
+    """Complete an edge after cancellation so an entered fence cannot leak."""
+    task = asyncio.create_task(_retirement_fence_edge(call, *args))
+    cancelled = False
+    while not task.done():
+        try:
+            await asyncio.shield(task)
+        except asyncio.CancelledError:
+            cancelled = True
+    return task.result(), cancelled
+
+
+@asynccontextmanager
+async def _await_native_retirement_admission():
+    """Hold the exact retirement fence without blocking Native's event loop.
+
+    ``guard_send`` performs the authenticated successor reads on entry and
+    exit.  Those reads can wait for Native while a guarded asynchronous effect
+    is already on Native's loop.  Run only the synchronous context-manager
+    edges on a worker thread.  The yielded operation stays on its original
+    Native task while the same context, file descriptor and before/after pair
+    remain live.
+    """
+    context = _native_retirement_admission()
+    admitted, cancelled = await _await_retirement_fence_edge(context.__enter__)
+    if cancelled:
+        await _await_retirement_fence_edge(context.__exit__, None, None, None)
+        raise asyncio.CancelledError
+    try:
+        yield admitted
+    except BaseException as error:
+        suppressed, _ = await _await_retirement_fence_edge(
+            context.__exit__, type(error), error, error.__traceback__)
+        if suppressed:
+            return
+        raise
+    else:
+        _, cancelled = await _await_retirement_fence_edge(context.__exit__, None, None, None)
+        if cancelled:
+            raise asyncio.CancelledError
+
+
+def _guard_native_effect(operation, *, held=None, wait=False, settlement=False):
     @wraps(operation)
     async def guarded(*args, **kwargs):
         while True:
-            with _native_retirement_admission() as admitted:
+            async with _await_native_retirement_admission() as admitted:
                 if admitted:
                     return await operation(*args, **kwargs)
             if not wait:
@@ -103,6 +167,14 @@ def _guard_native_effect(operation, *, held=None, wait=False):
             # exact gate parked until the brief retirement section is over.
             await asyncio.sleep(0.1)
 
+    if settlement:
+        @wraps(operation)
+        async def scoped(*args, **kwargs):
+            issue = args[1] if len(args) > 1 else kwargs.get("issue")
+            attempt = args[2] if len(args) > 2 else kwargs.get("attempt")
+            with diagnostic_scope(issue, attempt):
+                return await guarded(*args, **kwargs)
+        return scoped
     return guarded
 
 
@@ -190,7 +262,8 @@ def _install_native_retirement_admission(owner_type, *, guard_reconcile=False):
         operation = getattr(owner_type, name, None)
         if iscoroutinefunction(operation):
             wait = name in ('_enter_gate', '_resolve_current_state')
-            setattr(owner_type, name, _guard_native_effect(operation, held=False, wait=wait))
+            setattr(owner_type, name, _guard_native_effect(operation, held=False, wait=wait,
+                          settlement=name == "_resume_settlement"))
 
 
 _RECIPIENT_NATIVE_REVISIONS = {
@@ -1333,6 +1406,11 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
                 owner._release_slot(issue.id)
 
     def dispatch_admin_author(owner, issue, attempt_num, admission):
+        with diagnostic_scope(issue, admission, assignment=True):
+            return dispatch_scoped_author(owner, issue, attempt_num, admission)
+
+    def dispatch_scoped_author(owner, issue, attempt_num, admission):
+        started = time.monotonic()
         if issue.id in owner.running:
             return None
         if ((attempt_num is not None and (type(attempt_num) is not int or attempt_num != 0))
@@ -1348,11 +1426,28 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
             # Only the authority can accept a matching current claim and
             # workspace. The same bound original is inherited by this task.
             with bind_author_dispatch(owner, issue, admission):
+                record_diagnostic("author", "author_admission", "authenticated", "author_opened", started)
                 owner._issue_current_state[issue.id] = 'investigate'
                 return original_dispatch(owner, issue, attempt_num)
         except (OSError, ValueError, KeyError, RuntimeError, subprocess.SubprocessError) as error:
             if issue.id in owner.running:
                 raise
+            reason = error.args[0] if isinstance(error, Hold) and len(error.args) == 1 else None
+            if type(reason) is not str:
+                reason = None
+            if isinstance(error, (TimeoutError, subprocess.TimeoutExpired)) or reason == "ordinary_owner_transport_timeout":
+                outcome, code = "timeout", "transport_deadline"
+            elif reason == "invalid_json":
+                outcome, code = "invalid_response", "invalid_json"
+            elif isinstance(error, Hold):
+                safe = {"writable_author_existing_native_original", "writable_author_claim_changed",
+                        "writable_author_already_claimed", "writable_author_admission_changed",
+                        "writable_author_retained_admission_exists", "writable_author_retained_decision_changed",
+                        "foo_isolation_observer_response"}
+                outcome, code = "hold", reason if reason in safe else "admission_refused"
+            else:
+                outcome, code = "unavailable", "admission_unavailable"
+            record_diagnostic("author", "author_admission", outcome, code, started)
             logger.warning('Native scoped Author admission held for %s (%s)',
                            issue.identifier, type(error).__name__)
             return None
@@ -1612,6 +1707,7 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
         return result
 
     async def worker(owner, issue, attempt):
+        started = time.monotonic()
         selected = recipient.get()
         if selected is not None:
             bound = False
@@ -1629,7 +1725,9 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
                 with first_entry(
                         owner, issue, selected.record['scope_sha256'], attempt, expected=selected.claim):
                     bound = True
-                    return await run_native_worker(owner, issue, attempt)
+                    with diagnostic_scope(issue, attempt):
+                        record_diagnostic("native", "handoff", "authenticated", "recipient_entry_verified", started)
+                        return await run_native_worker(owner, issue, attempt)
             except (OSError, ValueError, KeyError, RuntimeError, subprocess.SubprocessError) as error:
                 if bound:
                     raise
@@ -1651,6 +1749,7 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
                 owner.claimed.discard(issue_id)
 
     async def run_native_worker(owner, issue, attempt):
+        worker_started = time.monotonic()
         if not native_allowed(owner, issue):
             # Native dispatch already registered this task and acquired its
             # local slot. It installs no independent done/cleanup callback.
@@ -1664,6 +1763,8 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
             selected = recipient.get()
             if selected is not None:
                 selected.started = True
+            # Worker entry is distinct from admission, a provider send and its outcome.
+            record_diagnostic("native", "handoff", "observed", "worker_entered", worker_started)
             return await original_worker(owner, issue, attempt)
         finally:
             authorized.reset(authorization_token)

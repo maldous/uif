@@ -12,6 +12,8 @@ from dataclasses import asdict, dataclass, field
 from typing import Awaitable, Callable
 
 from .handoff_store import digest, require
+from .stokowski_diagnostics import record_diagnostic
+import time
 from .stokowski_native_git_publisher import _binding
 
 
@@ -221,6 +223,7 @@ def install_native_terminal_settlement(orchestrator, publication, port, *, resol
                 require(observed == original and record.get('native_terminal_original') == asdict(original),
                         'native_terminal_original_changed')
 
+            started = time.monotonic()
             receipt = await port.read_original(original)
             current()
             if receipt is None and may_submit:
@@ -234,6 +237,7 @@ def install_native_terminal_settlement(orchestrator, publication, port, *, resol
                 receipt = await port.read_original(original)
                 current()
             if receipt is None:
+                record_diagnostic("native", "terminal", "hold", "terminal_unresolved", started, operation=original.operation)
                 attempt.error = 'Native terminal original unresolved; independent owner receipt required'
                 return False
             require(type(receipt) is NativeTerminalReceipt and receipt.operation == original.operation
@@ -243,6 +247,7 @@ def install_native_terminal_settlement(orchestrator, publication, port, *, resol
                     and all(c in '0123456789abcdef' for c in receipt.receipt_sha256),
                     'native_terminal_owner_receipt')
             if receipt.outcome == 'refused':
+                record_diagnostic("native", "terminal", "hold", "terminal_refused", started, operation=original.operation)
                 attempt.error = 'Native terminal owner refused original; preserved without resubmission'
                 return False
             observed, _ = await evidence()
@@ -258,6 +263,7 @@ def install_native_terminal_settlement(orchestrator, publication, port, *, resol
             final_receipt = await port.read_original(original)
             current()
             require(final_receipt == receipt, 'native_terminal_owner_readback_changed')
+            record_diagnostic("native", "terminal", "verified", "terminal_receipt_verified", started, operation=receipt.operation)
             # Persist all independent evidence before releasing Core custody.
             record.update(phase='complete', native_terminal_receipt=asdict(receipt),
                           terminal_readback={'id': fresh.id, 'state': fresh.state}, terminal_retired=True)

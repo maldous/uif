@@ -5,9 +5,11 @@ supplies issue locators; these roles never name a successor or infer rights
 from issue state. Recovery is a distinct read, not a fresh admission.
 """
 from dataclasses import dataclass
+import time
 from typing import Callable
 
 from .handoff_store import Hold, require
+from .stokowski_diagnostics import record_diagnostic
 from .stokowski_cloudflare.launcher import OrdinaryAdmissionCandidate
 from .stokowski_foo_writable_policy import WritableAdmissionLeaves
 from .stokowski_writable_native_admission import WritableNativeAuthorAdmission
@@ -42,19 +44,32 @@ def _admission(hint, result):
     return result
 
 
-def _batch(select, action, hints):
+def _batch(select, action, hints, *, role, stage):
+    """Preserve batch results while making bounded refusal state observable."""
+    started = time.monotonic()
+    def diagnostic(outcome, reason):
+        try:
+            record_diagnostic(role, stage, outcome, reason, started)
+        except Exception:
+            pass
+
     selection = select(hints)
     allowed = frozenset(selection.ready)
     results = []
     for hint in hints:
         if hint not in allowed:
+            diagnostic("hold", "batch_candidate_not_ready")
             results.append(None)
             continue
         try:
             results.append(action(hint))
-        except (Hold, OSError):
+        except Hold:
             # None here is only a held batch row, never proof of original
             # absence. Independently eligible peers remain runnable.
+            diagnostic("hold", "batch_action_held")
+            results.append(None)
+        except OSError:
+            diagnostic("unavailable", "batch_action_unavailable")
             results.append(None)
     return tuple(results)
 
@@ -79,7 +94,8 @@ def bind_foo_normal_control_package(*, site, material, observe_issue, normal_con
         # continuation uses the separately retained plan readers below.
         return _admission(_locator(hint), observe(hint, reviewed=plan))
 
-    return FooControlIntakePorts(prepare, lambda hints: _batch(site["select_fresh_candidates"], prepare, hints),
+    return FooControlIntakePorts(prepare, lambda hints: _batch(site["select_fresh_candidates"], prepare, hints,
+                                 role="control", stage="intake"),
                                 read_original, continuation, continuation.read_original)
 
 
@@ -94,7 +110,8 @@ def bind_foo_normal_admission_publisher(*, site, admission_root, native_uid, rea
     def publish(hint):
         return _admission(_locator(hint), leaves.publish(hint))
 
-    return FooAdmissionPublisherPorts(publish, lambda hints: _batch(site["select_fresh_candidates"], publish, hints),
+    return FooAdmissionPublisherPorts(publish, lambda hints: _batch(site["select_fresh_candidates"], publish, hints,
+                                      role="publisher", stage="admission"),
                                       leaves.read)
 
 

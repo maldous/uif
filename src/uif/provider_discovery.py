@@ -1,6 +1,8 @@
 """Provider refresh in the normal service lifecycle; never an effect authority."""
 
 import asyncio
+import time
+from .stokowski_roster_readback import record_refresh
 from dataclasses import dataclass, replace
 from hashlib import sha256
 from math import isfinite
@@ -160,6 +162,7 @@ class NormalProviderDiscovery:
         delay = self.interval
         max_delay = max(self.interval, _MAX_RETRY_DELAY_SECONDS)
         while True:
+            started = time.monotonic()
             retry_after = 0
             old = self._inflight.get(key)
             if old is not None and not old.done():
@@ -188,6 +191,7 @@ class NormalProviderDiscovery:
                     else:
                         self._state[key] = ("observed" if self._evidence[key] is not None
                                             else "evidence-missing")
+            record_refresh(key, self._state[key], started, self._evidence.get(key))
             observed = self._state[key] == "observed"
             if self._roster_notice is not None:
                 try:

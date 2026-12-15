@@ -11,11 +11,21 @@ from dataclasses import asdict
 import os
 from pathlib import Path
 import re
+import time
 
 from .effect_authority import ReleaseReceipt, pinned_sha
 from .handoff_store import Hold, digest, require, wire
 from .stokowski_cloudflare.native_composition import _handoff_directory, _retain_handoff_original
 from .stokowski_native_terminal_settlement import NativeTerminalOriginal
+from .stokowski_diagnostics import record_diagnostic
+
+
+def _release_diagnostic(stage, outcome, reason, started, *, operation=None):
+    """Best-effort bounded observation; never changes release or refill behavior."""
+    try:
+        record_diagnostic("native", stage, outcome, reason, started, operation=operation)
+    except Exception:
+        pass
 
 
 async def finish_release_worker(func, *args):
@@ -112,6 +122,7 @@ class FooNativeReleaseEvents:
         """Write an existing release notice using the non-Linear completion digest."""
         from .effect_authority import pinned_sha
 
+        started = time.monotonic()
         pin = pinned_sha(completion_sha256)
         require(type(receipt) is ReleaseReceipt and receipt.completion.accepted
                 and receipt.completion.fence == proof.claim.lease.fence
@@ -119,6 +130,8 @@ class FooNativeReleaseEvents:
                 "foo_release_event_publication_receipt")
         await finish_release_worker(_retain_handoff_original, self._root, pin + ".notice",
             wire({"publication_completion_sha256": pin, "release_sha256": digest(asdict(receipt))}), 8192)
+        _release_diagnostic("settlement", "observed", "release_notice_written", started,
+                            operation=pin)
 
     def _pending(self):
         try:
@@ -140,10 +153,13 @@ class FooNativeReleaseEvents:
                 if owner.pool.is_paused("UIF"):
                     return
                 try:
+                    started = time.monotonic()
                     if operation not in self._handled:
                         if await self._consume(operation) is not True:
                             continue
                         self._handled.add(operation)
+                        _release_diagnostic("refill", "observed", "refill_wake_accepted", started,
+                                            operation=operation)
                     await asyncio.to_thread(_retain_handoff_original, self._root,
                         operation + ".delivered", wire({"terminal_operation": operation}), 8192)
                     self._handled.discard(operation)

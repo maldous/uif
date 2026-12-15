@@ -1,5 +1,6 @@
 """Existing enrolled Review recipient; no credentials, model sends or scheduler at load."""
 from pathlib import Path
+import time
 from uif.provider_pool import ProviderRoute
 from uif.stokowski_cloudflare.remote_authority import protected_record
 from uif.stokowski_ordinary_hosted_review_site import review_bindings
@@ -8,10 +9,19 @@ from uif.stokowski_trial_hosted_site import ordinary_endpoint
 from uif.stokowski_trial_hosted_transport import bind_hosted_account_reader, bind_hosted_trial_sender
 from uif.stokowski_dynamic_roster import ProviderEnrollment, QualifiedModel
 from uif.stokowski_foo_delivery_site import FooDynamicReviewer
+from uif.stokowski_diagnostics import record_diagnostic
 
 _QUALIFIED = ()
 _ADAPTERS = {}
 _RETAINED_PORTS = {}
+
+
+def _review_diagnostic(stage, outcome, reason, started):
+    """Bounded Review state that never changes a qualification decision."""
+    try:
+        record_diagnostic("review", stage, outcome, reason, started)
+    except Exception:
+        pass
 
 
 def build_review_sources(*, release, read_author, configuration_path, configuration_sha256):
@@ -44,6 +54,7 @@ def build_review_sources(*, release, read_author, configuration_path, configurat
         _QUALIFIED = ()
         rows = []
         for route, adapter in adapters.items():
+            started = time.monotonic()
             evidence = await adapter.read()
             if evidence is None:
                 continue
@@ -51,15 +62,23 @@ def build_review_sources(*, release, read_author, configuration_path, configurat
             expiry = min(offer.expires_at, row.get('expires_at', 0))
             if release.discovery.clock() < expiry:
                 rows.append(QualifiedModel(route, evidence, expiry))
+            else:
+                _review_diagnostic("eligibility", "hold", "review_qualification_expired", started)
         _QUALIFIED = tuple(rows)
         return _QUALIFIED
     def project(evidence, request):
+        started = time.monotonic()
         offer, row = evidence
         matches = [a for r,a in adapters.items() if enrolled[r].current_for('review',offer,0)]
-        return matches[0].project(evidence, request) if len(matches)==1 else None
+        if len(matches) != 1:
+            _review_diagnostic("lineage", "hold", "review_lineage_unresolved", started)
+            return None
+        return matches[0].project(evidence, request)
     async def sender(stage, choice):
+        started = time.monotonic()
         binding = enrolled.get(choice.route)
         if binding is None:
+            _review_diagnostic("lineage", "hold", "review_sender_unenrolled", started)
             return None
         return bind_hosted_trial_sender(endpoint, choice.route, 'review',
             ordinary_offer=choice.observation.openrouter_offer, enrollment=binding)
