@@ -1,4 +1,5 @@
 import asyncio
+import json
 from contextlib import contextmanager
 from dataclasses import replace
 from tempfile import TemporaryDirectory
@@ -28,6 +29,7 @@ class ScopedAuthorLauncherTests(IsolatedAsyncioTestCase):
                      self.root / "UIF-3", (2, 4), ("src/owned.py",), "9"*64)
         self.admit = Mock(return_value=self.author)
         self.terminal = AsyncMock()
+        self.continuation = self.terminal
         self.events = []
         self.publication = SimpleNamespace(scope=lambda issue: assignment.scope_sha256)
         remote = SimpleNamespace(routes={})
@@ -122,7 +124,7 @@ class ScopedAuthorLauncherTests(IsolatedAsyncioTestCase):
         author_ports = dict(author_admission=self.admit, bind_author_dispatch=self.bind,
                             settle_author_dispatch=self.terminal) if enable_author else {}
         if enable_author and not assess_only and enable_continuation:
-            author_ports['continue_author_dispatch'] = self.terminal
+            author_ports['continue_author_dispatch'] = self.continuation
             author_ports['normal_delivery_ready'] = lambda project, issue_id, scope: (
                 owners_ready and project == 'UIF' and issue_id == self.issue.id
                 and scope == self.author.assignment.scope_sha256)
@@ -202,6 +204,76 @@ class ScopedAuthorLauncherTests(IsolatedAsyncioTestCase):
         self.admit.assert_not_called()
         self.bind.assert_not_called()
         self.terminal.assert_not_called()
+
+    async def _failed_worker(self, outcome):
+        self.continuation = AsyncMock(return_value=False)
+        self.terminal.return_value = False
+        self.author = replace(self.author, assignment=replace(self.author.assignment, attempts=("c"*64,)))
+        self.admit.return_value = self.author
+        self.owner._uif_request_refill = Mock()
+        def new_record(issue, attempt):
+            attempt.settlement_record = dict(state="investigate", issue_id=issue.id,
+                original_status=attempt.status, scope_sha256=self.author.assignment.scope_sha256)
+            self.owner._save_settlement(issue, attempt.settlement_record)
+            return attempt.settlement_record
+        self.owner._new_settlement = new_record
+        async def fail(owner, issue, attempt):
+            attempt.status = "failed"
+            attempt.error = "must not log this prompt"
+            attempt.native_author_no_start = outcome
+            if outcome != "no-route":
+                record = new_record(issue, attempt)
+                if outcome == "confirmed-not-invoked":
+                    record.update(provider_intent={"role": "author"}, provider_outcome="not-invoked")
+            await owner._on_worker_exit(issue, attempt)
+        type(self.owner)._run_worker = fail
+        self.mount(assess_only=False)
+        with self.assertLogs("uif.native.observation", level="INFO") as captured:
+            self.assertEqual(self.owner._dispatch(self.issue), "registered")
+            await self.owner._tasks[self.issue.id]
+        self.assertNotIn("must not log", str(captured.output))
+        events = [json.loads(entry.getMessage()) for entry in captured.records]
+        return self.owner.running[self.issue.id], events
+
+    async def test_no_route_is_routed_to_exact_terminal_and_not_candidate_even_after_restart(self):
+        attempt, events = await self._failed_worker("no-route")
+        self.continuation.assert_not_awaited()
+        self.assertNotIn("scoped_author_no_start", attempt.settlement_record)
+        self.terminal.assert_awaited_once_with(self.owner, self.issue, attempt, self.author)
+        reasons = [event["reason"] for event in events if event.get("attempt") == "c"*64]
+        self.assertLess(reasons.index("author_exit_no_route"), reasons.index("author_no_start_observation"))
+        self.assertIn("author_settlement_pending", reasons)
+        self.owner._uif_request_refill.assert_not_called()
+        cold = SimpleNamespace(state_name="investigate", status="settling",
+                               settlement_record=json.loads(json.dumps(attempt.settlement_record)))
+        self.owner.running[self.issue.id] = cold
+        with self.assertLogs("uif.native.observation", level="INFO") as logs:
+            self.assertFalse(await self.owner._resume_settlement(self.issue, cold))
+        self.assertIn("c"*64, str(logs.output))
+        self.terminal.assert_awaited_with(self.owner, self.issue, cold, None)
+        self.assertFalse(hasattr(cold, "native_author_no_start"))
+        self.continuation.assert_not_awaited()
+
+    async def test_confirmed_not_invoked_requires_matching_intent_and_no_receipt(self):
+        attempt, events = await self._failed_worker("confirmed-not-invoked")
+        self.assertIn("author_exit_not_invoked", [e["reason"] for e in events])
+        self.terminal.assert_awaited_once_with(self.owner, self.issue, attempt, self.author)
+        for contradiction in ({"provider_receipt": {}}, {"provider_outcome": "unknown"},
+                              {"provider_intent": {"role": "review"}}):
+            saved = attempt.settlement_record
+            attempt.settlement_record = {**saved, **contradiction}
+            self.assertFalse(await self.owner._resume_settlement(self.issue, attempt))
+            attempt.settlement_record = saved
+        self.assertEqual(self.terminal.await_count, 1)
+        self.continuation.assert_not_awaited()
+
+    async def test_no_start_is_never_inferred_from_absent_intent(self):
+        attempt, events = await self._failed_worker(None)
+        self.assertNotIn("scoped_author_no_start", attempt.settlement_record)
+        self.assertIn("author_exit_failed", [e["reason"] for e in events])
+        self.terminal.assert_not_awaited()
+        self.continuation.assert_awaited_once()
+        self.owner._uif_request_refill.assert_not_called()
 
     async def test_normal_author_holds_before_spend_when_downstream_owner_is_absent(self):
         self.lifecycle.managed_codex = None

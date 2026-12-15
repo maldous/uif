@@ -1,5 +1,8 @@
 """Bounded raw-candidate evidence wire tests; no listener or host effects."""
 import socket
+import json
+from hashlib import sha256
+from pathlib import Path
 import unittest
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
@@ -80,6 +83,36 @@ class NativeEvidenceBatchWireTest(unittest.TestCase):
             current.coordinator_epoch, current.installation_sha256)
         with self.assertRaisesRegex(Hold, 'ordinary_native_evidence_issue'):
             transport._request(self.release, 'scope', expectation.hint, changed)
+
+    def test_request_and_refusal_share_digest_without_payload_or_retry(self):
+        expectation = self.expectation(6)
+        raw = transport._request(self.release, "candidates", (expectation,))
+        reader = Mock(side_effect=Hold("ordinary_native_raw_candidate_tracker_eligibility"))
+        serve = transport.bind_native_control_evidence_ingress(
+            native_uid=1000, control_uid=1001, release_sha256=self.release,
+            observe_native_scope=Mock(), observe_authority_issue=Mock(), observe_source=Mock(),
+            observe_raw_candidates=reader)
+        client = transport.bind_native_raw_candidates_client(
+            endpoint=transport.OwnerEndpoint(Path("/example.sock"), 1000),
+            control_uid=1001, release_sha256=self.release)
+        sock = SimpleNamespace(family=socket.AF_UNIX, type=socket.SOCK_STREAM, sendall=Mock())
+        with (self.assertLogs("uif.native.observation", "INFO") as logs,
+              patch.object(transport.os, "geteuid", side_effect=[1000, 1001]),
+              patch.object(transport, "_peer_equals"),
+              patch.object(transport.socket, "socket") as connect,
+              patch.object(transport, "_read_deadline", return_value=b"")):
+            with self.assertRaises(Hold):
+                serve(sock, raw, decode(raw, limit=32768))
+            with self.assertRaises(Hold):
+                client((expectation,))
+        reader.assert_called_once()
+        connect.return_value.__enter__.return_value.sendall.assert_called_once_with(raw)
+        events = [json.loads(entry.getMessage()) for entry in logs.records]
+        self.assertEqual([(e["role"], e["reason"], e["outcome"]) for e in events],
+                         [("native", "evidence_tracker_eligibility", "hold"),
+                          ("control", "evidence_empty", "eof")])
+        self.assertEqual({e["operation"] for e in events}, {sha256(raw).hexdigest()})
+        self.assertNotIn(expectation.hint.issue_id, str(events))
 
     def test_legacy_scope_request_keeps_one_argument_native_callback(self):
         expectation = self.expectation(1)

@@ -33,6 +33,13 @@ def _catalogue_diagnostic(outcome, reason, started):
     except Exception:
         pass  # Diagnostics are not a new availability, retry, or effect boundary.
 
+def _author_admission_diagnostic(outcome, reason, started, *, stage='author_admission'):
+    """Bounded observation only; it cannot change a route result."""
+    try:
+        record_diagnostic('author', stage, outcome, reason, started)
+    except Exception:
+        pass
+
 def class_route_pin(class_policy_sha256,model):
     return digest({'schema':'uif.stock-author-coding-class-route/1','class_policy_sha256':class_policy_sha256,'model':model})
 
@@ -241,19 +248,29 @@ def build_stock_coding_class(*,seed,enrollment,class_policy_sha256,make_sender,a
         holder.update(publication=publication,base=base,clock=base.discovery.clock);clock=base.discovery.clock
         peer=mount(seed,base,publication)
         async def qualified():
-            if assert_class_current() is not True:return None
+            started=time.monotonic()
+            if assert_class_current() is not True:
+                _author_admission_diagnostic('unavailable','stock_class_not_current',started);return None
             snapshot=await read_stock_coding_class(peer,clock=clock);now=clock()
             if (type(snapshot) is not CodingClassSnapshot or snapshot.route!=peer.route
                 or type(snapshot.rows) is not tuple or any(type(row) is not CodingModel for row in snapshot.rows)
                 or len(snapshot.rows)>256 or len({row.model for row in snapshot.rows})!=len(snapshot.rows)
                 or type(snapshot.ordinary_usage_allowed) is not bool
                 or any(type(value) not in (int,float) or not isfinite(value) for value in
-                    (now,snapshot.observed_at,snapshot.expires_at))
-                or not snapshot.observed_at<=now<snapshot.expires_at<=now+30
-                or peer.owner_pid()!=snapshot.peer_pid or peer.credential_epoch()!=peer.route.credential_epoch_sha256):return None
-            if assert_class_current() is not True:return None
-            if not snapshot.ordinary_usage_allowed:return ()
+                    (now,snapshot.observed_at,snapshot.expires_at))):
+                _author_admission_diagnostic('invalid_response','stock_snapshot_invalid',started);return None
+            if not snapshot.observed_at<=now<snapshot.expires_at<=now+30:
+                _author_admission_diagnostic('unavailable','stock_snapshot_stale',started);return None
+            if (peer.owner_pid()!=snapshot.peer_pid
+                    or peer.credential_epoch()!=peer.route.credential_epoch_sha256):
+                _author_admission_diagnostic('unavailable','stock_snapshot_identity_changed',started);return None
+            if assert_class_current() is not True:
+                _author_admission_diagnostic('unavailable','stock_class_not_current',started);return None
+            if not snapshot.ordinary_usage_allowed:
+                _author_admission_diagnostic('hold','stock_usage_inactive',started);return ()
             matching=[row for row in snapshot.rows if row.qualifies()]
+            _author_admission_diagnostic('empty' if not matching else 'observed',
+                'stock_no_qualified_model' if not matching else 'stock_qualification_observed',started)
             # Intake is bounded by the authenticated eight-page catalogue.
             # Keep every authentic historical identity: process memory grows
             # with distinct observed models; no lifetime admission ceiling.
@@ -279,7 +296,9 @@ def build_stock_coding_class(*,seed,enrollment,class_policy_sha256,make_sender,a
         record=read_settlement(holder['publication'],workspace)
         original=record.get(ORDINARY_FIELD) if type(record) is dict else None
         intent=original.get('intent') if type(original) is dict else None
-        if type(intent) is not dict:raise Unavailable('Retained coding-class original is unavailable')
+        if type(intent) is not dict:
+            _author_admission_diagnostic('hold','stock_retained_selector_unavailable',time.monotonic(),stage='settlement')
+            raise Unavailable('Retained coding-class original is unavailable')
         restore_selector(intent.get('model'),intent.get('route_id'))
     async def read_author(stage,review):
         try:

@@ -8,6 +8,7 @@ IsolatedStartupOwners retain their real live selection/identity/start guards.
 from collections.abc import Callable
 from dataclasses import asdict, dataclass
 from pathlib import Path
+import time
 
 from uif.effect_authority import pinned_sha
 from uif.handoff_store import decode, digest, require, wire
@@ -28,6 +29,90 @@ class PairedStartupOwners:
     forward_owners: IsolatedStartupOwners
     rollback_owners: IsolatedStartupOwners
     preflight: Callable
+
+
+def bind_successor_settlements(*, intent, read_retained, read_scoped_rows, read_partition,
+                               read_admission, workspace_root, native_uid, verify_installer_exclusion):
+    """Extend the immutable parent read with independently captured Native rows.
+
+    The retired bootstrap dashboard cannot be queried for later admissions.
+    The parent port is the existing operation-bound capture bridge. The scoped
+    port reopens the separate pinned pre-stop measurement, never a candidate
+    checkpoint. The authenticated partition and admission are read afresh on
+    both sides of a switch. No current lease or outcome is inferred here.
+    """
+    from uif.stokowski_foo_held_settlements import _row_identity
+    from uif.stokowski_foo_successor_reservations import SuccessorReservation
+    from uif.stokowski_writable_native_admission import WritableNativeAuthorAdmission
+    from tools.delivery.read_foo_bootstrap_capture import _files
+    ports = (read_retained, read_scoped_rows, read_partition, read_admission, verify_installer_exclusion)
+    require(type(intent) is HeldOverlayIntent and type(native_uid) is int and native_uid > 0
+            and all(callable(port) for port in ports)
+            and len({_port_identity(port) for port in ports}) == len(ports),
+            'foo_paired_successor_ports')
+    root = _path(str(workspace_root))
+
+    def measure(operation, invocation):
+        require(operation == intent.operation_sha256 and invocation == intent.predecessor_invocation
+                and verify_installer_exclusion() is True, 'foo_paired_successor_exclusion')
+        original, links = read_retained(operation, invocation)
+        rows = read_scoped_rows(operation, invocation)
+        require(type(rows) is list and rows and type(original) is list and type(links) is list,
+                'foo_paired_successor_rows')
+        before = wire(rows)
+        retained, extra = read_partition()
+        require(type(retained) is tuple and type(extra) is tuple
+                and all(type(item) is SuccessorReservation for item in extra),
+                'foo_paired_successor_partition')
+        verify_settlements(original, links, retained)
+        added, joined = {}, list(links)
+        require(len({item.issue_id for item in extra}) == len({item.operation_id for item in extra})
+                == len(extra), 'foo_paired_successor_partition')
+        for item in extra:
+            added[item.issue_id] = HeldReservation(item.fence_sha256, item.claim_sha256,
+                                                     item.journals_sha256, item.replay_fence_sha256)
+        claims = {item.issue_id: item for item in extra}
+        for row in rows:
+            project, issue, name, attempt = _row_identity(row)
+            require(project == 'UIF' and row['session_id'] is None, 'foo_paired_successor_rows')
+            claim = claims.get(issue)
+            require(claim is not None and claim.project == project, 'foo_paired_successor_claim')
+            require(claim.operation_id == attempt, 'foo_paired_successor_attempt')
+            admission = read_admission(claim)
+            require(type(admission) is WritableNativeAuthorAdmission
+                    and admission.project == project and admission.issue_identifier == name
+                    and admission.assignment.scope.key.issue_id == issue
+                    and admission.assignment.attempts == (attempt,)
+                    and admission.assignment.scope_sha256 == row['scoped_author_original']['scope_sha256'],
+                    'foo_paired_successor_admission')
+            require(admission.workspace == root / name
+                    and admission.placement_sha256 == row['scoped_author_original']['workspace_sha256']
+                    and digest(dict(path=str(admission.workspace), device=admission.workspace_directory[0],
+                                    inode=admission.workspace_directory[1])) == row['workspace_sha256'],
+                    'foo_paired_successor_workspace')
+            joined.append(dict(issue_id=issue, attempt_id=attempt, **asdict(added[issue])))
+        complete = sorted(original + rows, key=_row_identity)
+        joined.sort(key=lambda link: link['issue_id'])
+        verify_settlements(complete, joined, (*retained, *added.values()))
+        _files(dict(native_uid=native_uid, workspace_root=str(root)), rows)
+        require(before == wire(rows) and verify_installer_exclusion() is True,
+                'foo_paired_successor_changed')
+        return complete, joined
+    def read(operation, invocation):
+        from uif.stokowski_diagnostics import record_diagnostic, _SETTLEMENT_CHECKS
+        started = time.monotonic()
+        try:
+            result = measure(operation, invocation)
+        except Exception as error:
+            code = error.args[0] if len(error.args) == 1 else None
+            reason = code if type(code) is str and code in _SETTLEMENT_CHECKS else 'paired_settlement_read_failed'
+            record_diagnostic('installer', 'preflight', 'hold', reason, started,
+                              operation=intent.operation_sha256, error=error)
+            raise
+        record_diagnostic('installer', 'preflight', 'verified', 'paired_settlement_read_verified',
+                          started, operation=intent.operation_sha256)
+        return result
+    return read
 
 
 def bind_paired_startup(*, intent, manifest_path, manifest_sha256, projects,

@@ -2,10 +2,12 @@
 
 from dataclasses import asdict, dataclass
 from pathlib import Path
+from time import monotonic
 
 from ..effect_authority import AuthorityIdentity, Scope, SourcePin, pinned_sha, wire_seconds
 from ..handoff_store import Hold, decode, digest, require, wire
 from ..quota_handoff import token
+from ..stokowski_diagnostics import record_diagnostic
 from .native_composition import (
     _handoff_directory, _publish_private_original, _retained_handoff_bytes,
 )
@@ -70,21 +72,49 @@ class FixedOrdinaryGrantCaller:
         self._installation = pinned_sha(installation_sha256)
         self._directory = Path(original_directory)
 
+    @staticmethod
+    def _diagnostic(original, outcome, reason, started, *, operation=None):
+        """Emit a bounded local observation after a grant boundary."""
+        try:
+            correlation = (digest(original.body()) if type(original) is FirstOrdinaryGrant else operation)
+            record_diagnostic('control', 'grant', outcome, reason, started, operation=correlation)
+        except Exception:
+            pass
+
     def verify_enrolled_project(self, project, scope, source, coordinator_epoch):
         """Re-read exact enrollment from the existing authenticated Control runtime."""
-        status = self._transport.request('/v1/status')
-        require(type(status) is dict and status.get('role') == 'control'
-                and all(status.get(k) == v for k, v in asdict(self._control).items())
-                and status.get('installation_sha256') == status.get('commissioned_sha256') == self._installation
-                and status.get('coordinator_epoch') == coordinator_epoch and status.get('stopped') is False,
-                'ordinary_grant_control_status_changed')
-        result = self._transport.request('/v1/project/read', {'project': project})
-        require(type(result) is dict and result.keys() == {'binding', 'evidence_sha256'}
-                and result['binding'] == {'project': project, 'workspace_id': scope.key.workspace_id,
-                    'project_id': scope.key.project_id, 'repository_id': scope.repository_id,
-                    'repository': source.repository}, 'ordinary_grant_project_binding_changed')
-        if project != 'OffMenu' or result['evidence_sha256'] is not None:
-            pinned_sha(result['evidence_sha256'])
+        started = monotonic()
+        correlation = digest({'project': project, 'scope': asdict(scope),
+                              'source': asdict(source), 'coordinator_epoch': coordinator_epoch})
+        try:
+            status = self._transport.request('/v1/status')
+            require(type(status) is dict and status.get('role') == 'control'
+                    and all(status.get(k) == v for k, v in asdict(self._control).items())
+                    and status.get('installation_sha256') == status.get('commissioned_sha256') == self._installation
+                    and status.get('coordinator_epoch') == coordinator_epoch and status.get('stopped') is False,
+                    'ordinary_grant_control_status_changed')
+        except AuthorityUnavailable:
+            self._diagnostic(None, 'unavailable', 'grant_control_status_unavailable', started, operation=correlation)
+            raise
+        except Hold:
+            self._diagnostic(None, 'hold', 'grant_control_status_refused', started, operation=correlation)
+            raise
+        self._diagnostic(None, 'authenticated', 'grant_control_status_verified', started, operation=correlation)
+        try:
+            result = self._transport.request('/v1/project/read', {'project': project})
+            require(type(result) is dict and result.keys() == {'binding', 'evidence_sha256'}
+                    and result['binding'] == {'project': project, 'workspace_id': scope.key.workspace_id,
+                        'project_id': scope.key.project_id, 'repository_id': scope.repository_id,
+                        'repository': source.repository}, 'ordinary_grant_project_binding_changed')
+            if project != 'OffMenu' or result['evidence_sha256'] is not None:
+                pinned_sha(result['evidence_sha256'])
+        except AuthorityUnavailable:
+            self._diagnostic(None, 'unavailable', 'grant_project_unavailable', started, operation=correlation)
+            raise
+        except Hold:
+            self._diagnostic(None, 'hold', 'grant_project_refused', started, operation=correlation)
+            raise
+        self._diagnostic(None, 'authenticated', 'grant_project_verified', started, operation=correlation)
 
     def _receipt(self, original, reply):
         require(reply == {'grant_sha256': digest(original.body()['grant'])},
@@ -143,6 +173,8 @@ class FixedOrdinaryGrantCaller:
 
     def _call_verified_original(self, original, *, path="/v1/grant"):
         require(path in ("/v1/grant", "/v1/ordinary/delivery/continue"), "ordinary_grant_route")
+        started = monotonic()
+        diagnostic = lambda outcome, reason: self._diagnostic(original, outcome, reason, started)
         # Separate enrolled owner actions validate their exact approved types.
         # Public ordinary entry remains first-only.
         record = wire({'body': original.body(), 'control': asdict(self._control),
@@ -155,16 +187,37 @@ class FixedOrdinaryGrantCaller:
                 raw = None
         if raw is not None:
             require(raw == record, 'ordinary_grant_original_changed')
-            return self._after_reservation(original)
+            try:
+                reply = self._after_reservation(original)
+            except AuthorityUnavailable:
+                diagnostic('unavailable', 'grant_initial_original_unknown')
+                raise
+            diagnostic('observed', 'grant_initial_original_verified')
+            return reply
 
-        status = self._transport.request('/v1/status')
-        require(type(status) is dict and status.get('role') == 'control'
-                and all(status.get(k) == v for k, v in asdict(self._control).items())
-                and status.get('installation_sha256') == status.get('commissioned_sha256') == self._installation,
-                'ordinary_grant_control_status_changed')
-        prior = self._observe(original)
+        try:
+            status = self._transport.request('/v1/status')
+            require(type(status) is dict and status.get('role') == 'control'
+                    and all(status.get(k) == v for k, v in asdict(self._control).items())
+                    and status.get('installation_sha256') == status.get('commissioned_sha256') == self._installation,
+                    'ordinary_grant_control_status_changed')
+        except AuthorityUnavailable:
+            diagnostic('unavailable', 'grant_control_status_unavailable')
+            raise
+        except Hold:
+            diagnostic('hold', 'grant_control_status_refused')
+            raise
+        diagnostic('authenticated', 'grant_control_status_verified')
+        try:
+            prior = self._observe(original)
+        except AuthorityUnavailable:
+            diagnostic('unavailable', 'grant_initial_original_unknown')
+            raise
+        diagnostic('observed' if prior is not None else 'absent',
+                   'grant_initial_original_verified' if prior is not None else 'grant_initial_original_absent')
         with _handoff_directory(self._directory) as fd:
             try:
+                diagnostic('observed', 'grant_original_prepublish')
                 _publish_private_original(fd, _NAME, record, prefix='.ordinary-grant-')
             except FileExistsError:
                 won = False
@@ -172,18 +225,34 @@ class FixedOrdinaryGrantCaller:
                 won = True
             require(_retained_handoff_bytes(fd, _NAME, _LIMIT) == record,
                     'ordinary_grant_original_changed')
+        diagnostic('authenticated', 'grant_original_published' if won else 'grant_original_retained')
         if prior is not None:
+            diagnostic('authenticated', 'grant_acknowledged')
             return prior
         if not won:
-            return self._after_reservation(original)
+            try:
+                reply = self._after_reservation(original)
+            except AuthorityUnavailable:
+                diagnostic('unavailable', 'grant_acknowledgement_unknown')
+                raise
+            diagnostic('authenticated', 'grant_acknowledged')
+            return reply
         try:
+            diagnostic('observed', 'grant_submit')
             reply = self._transport.request(path, original.body())
         except AuthorityUnavailable:
             try:
-                return self._after_reservation(original)
+                reply = self._after_reservation(original)
             except Hold:
+                diagnostic('unavailable', 'grant_acknowledgement_unknown')
                 raise AuthorityUnavailable('ordinary_grant_original_outcome_unknown') from None
-        return self._receipt(original, reply)
+        try:
+            receipt = self._receipt(original, reply)
+        except Hold:
+            diagnostic('hold', 'grant_receipt_refused')
+            raise
+        diagnostic('authenticated', 'grant_acknowledged')
+        return receipt
 
 class StandingFirstOrdinaryGrantCaller(FixedOrdinaryGrantCaller):
     """Selected normal edition only; typed fresh absence is scope authenticated."""

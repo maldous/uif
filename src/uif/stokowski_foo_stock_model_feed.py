@@ -9,6 +9,7 @@ composition, not a new production account or sender enrollment.
 from dataclasses import asdict, dataclass, replace
 from math import isfinite
 from datetime import UTC, datetime
+import time
 from typing import Callable
 
 from .handoff_store import digest
@@ -24,6 +25,14 @@ from .stokowski_native_provider_runner import NativeStage, ReservedSender
 from .stokowski_native_stock_assessment import StockNativeAssessmentPort, reserve_stock_native_assessment
 from .stokowski_native_stock_author import StockNativeAuthorPort, reserve_stock_native_author
 from .stokowski_ordinary_route_owner import OrdinaryRouteOwner
+from .stokowski_diagnostics import record_diagnostic
+
+def _stock_diagnostic(role, outcome, reason, started):
+    """Bounded observation only; it cannot affect roster or reservation."""
+    try:
+        record_diagnostic(role, 'author_admission', outcome, reason, started)
+    except Exception:
+        pass
 
 
 class StockModelCapacity:
@@ -158,25 +167,33 @@ def _builder(owner, role):
 
         async def refresh():
             nonlocal current, last
+            started=time.monotonic()
             rows = await owner.read_qualified()
             now = roster.clock()
             if (type(rows) is not tuple or type(now) not in (int, float) or not isfinite(now)
                     or now <= last or any(not _matches(item, enrolled, base.observe_owner, role, now) for item in rows)):
-                return None
+                _stock_diagnostic(role, 'invalid_response','stock_refresh_invalid',started);return None
             if capacity is not None:
                 try:
                     for item in rows:
                         capacity.register(item.port.stock)
                 except (ValueError, AttributeError):
-                    return None
+                    _stock_diagnostic(role, 'invalid_response','stock_capacity_invalid',started);return None
             candidate = {item.port.route.route_id: item for item in rows}
             if (len(candidate) != len(rows) or len({item.port.route.model for item in rows}) != len(rows)
                     or set(candidate) & static_ids or any(item.port.route.model in static_models for item in rows)):
-                return None
+                _stock_diagnostic(role, 'invalid_response','stock_route_collision',started);return None
             accept(tuple(QualifiedModel(item.port.route, item, item.expires_at) for item in rows),
                    observed_at=now, expires_at=max((item.expires_at for item in rows), default=now + FRESH_SECONDS))
             current, last = candidate, now
+            _stock_diagnostic(role, 'empty' if not rows else 'observed',
+                'stock_qualified_empty' if not rows else 'stock_qualification_observed',started)
             return {"qualified_models": len(rows)}
+
+        async def join_refresh(installed_discovery):
+            if type(installed_discovery) is not NormalProviderDiscovery:
+                return False
+            return await installed_discovery.join_registered_refresh(diagnostic)
 
         def project(item, request):
             if (type(request) is not PoolRequest or request.role != role or request.intent != "new"
@@ -193,20 +210,23 @@ def _builder(owner, role):
             return fn(item.evidence, request) if fn is not None else None
 
         async def reserve(stage, choice, review):
-            if (busy or capacity is not None and (capacity.busy or capacity.cooling()) or review is not None or type(stage) is not NativeStage or stage.role != role
+            started=time.monotonic()
+            if busy or capacity is not None and (capacity.busy or capacity.cooling()):
+                _stock_diagnostic(role, 'hold','stock_reservation_busy',started);return None
+            if (review is not None or type(stage) is not NativeStage or stage.role != role
                     or type(choice) is not PoolSelection or type(choice.route) is not ProviderRoute):
-                return None
+                _stock_diagnostic(role, 'invalid_response','stock_reservation_context_invalid',started);return None
             item = current.get(choice.route.route_id)
             if (item is None or item.port.route != choice.route or type(choice.observation) is not RouteAvailability
                     or project(item, choice.observation.request) != choice.observation):
-                return None
+                _stock_diagnostic(role, 'unavailable','stock_reservation_evidence_changed',started);return None
             fn = reserve_stock_native_assessment if role == "assess" else reserve_stock_native_author
             selected = await fn(stage, choice, item.port)
             if (type(selected) is not ReservedSender or not callable(selected.invoke)
                     or (selected.stage, selected.route_id, selected.client, selected.model, selected.invocation)
                     != (stage, choice.route.route_id, choice.route.client, choice.route.model,
                         choice.observation.request.operation_id)):
-                return None
+                _stock_diagnostic(role, 'unavailable','stock_reservation_refused',started);return None
 
             async def invoke(call):
                 # Multiple model bindings for this enrollment share a local
@@ -231,7 +251,9 @@ def _builder(owner, role):
             discovery.adapters, clock=discovery.clock, interval=discovery.interval, timeout=discovery.timeout,
             diagnostics=(*discovery.diagnostics, MetadataAdapter(diagnostic, refresh, lambda value, **_: value)),
         ))
-        accept = roster.bind_source(EnrolledModelSource(enrolled, project, capabilities, reserve))
+        accept = roster.bind_source(EnrolledModelSource(
+            enrolled, project, capabilities, reserve, join_refresh,
+        ))
         return mounted
 
     return prepare

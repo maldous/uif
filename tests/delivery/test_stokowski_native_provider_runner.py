@@ -205,6 +205,34 @@ class ProviderRunnerTests(IsolatedAsyncioTestCase):
         (metadata / "settlement.json").write_bytes(settlement_raw)
         return issue, attempt, runner, checkpoint, checkpoint_raw, settlement, settlement_raw
 
+    async def test_no_route_keeps_assignment_identity_without_provider_session(self):
+        from uif.stokowski_diagnostics import diagnostic_scope
+        self.reserve.return_value = None
+        issue, attempt, owner = self.case("00000000-0000-0000-0000-000000000042")
+        original = SimpleNamespace(assignment=SimpleNamespace(attempts=("c"*64,)))
+        with diagnostic_scope(issue, original, assignment=True), self.assertLogs("uif.native.observation", "INFO") as logs:
+            self.assertIs(await owner._run_worker(issue, attempt), attempt)
+        self.assertIsNone(attempt.session_id)
+        self.assertEqual(attempt.native_author_no_start, "no-route")
+        self.stock.assert_not_awaited()
+        events = [json.loads(r.getMessage()) for r in logs.records]
+        self.assertEqual([e["reason"] for e in events], ["provider_scoped_entry", "provider_no_eligible_route"])
+        self.assertEqual({e["attempt"] for e in events}, {"c"*64})
+        self.assertEqual(len({e["operation"] for e in events}), 1)
+        self.assertNotIn("native prompt", str(events))
+
+    async def test_reservation_error_is_observed_without_text_or_new_send(self):
+        self.reserve.side_effect = TimeoutError("secret fixture")
+        issue, attempt, owner = self.case()
+        with self.assertLogs("uif.native.observation", "INFO") as logs, self.assertRaises(TimeoutError):
+            await owner._run_worker(issue, attempt)
+        event = json.loads(logs.records[-1].getMessage())
+        self.assertEqual(event["exception_class"], "timeout")
+        self.assertNotIn("secret fixture", str(logs.output))
+        self.assertFalse(hasattr(attempt, "native_author_no_start"))
+        self.reserve.assert_awaited_once()
+        self.stock.assert_not_awaited()
+
     async def test_different_healthy_senders_share_the_native_entry(self):
         leases = []
 

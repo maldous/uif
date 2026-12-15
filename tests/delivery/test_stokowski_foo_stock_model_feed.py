@@ -1,4 +1,5 @@
 from dataclasses import replace
+import asyncio
 from pathlib import Path
 from unittest import IsolatedAsyncioTestCase
 from unittest.mock import AsyncMock, Mock, patch
@@ -11,6 +12,7 @@ from uif.stokowski_dynamic_roster import ProviderEnrollment, QualifiedModelRoste
 from uif.stokowski_foo_stock_model_feed import (
     FooStockModelObservation, FooStockModelOwner, stock_assess_model_feed, stock_author_model_roster_ports,
 )
+from uif.stokowski_provider_observer import OwnerProviderRequest
 from uif.stokowski_mixed_routing import MixedRoutingRelease
 from uif.stokowski_native_provider_runner import NativeStage, ReservedSender
 from uif.stokowski_native_stock_assessment import StockNativeAssessmentPort
@@ -114,6 +116,56 @@ class FooStockModelFeedTest(IsolatedAsyncioTestCase):
             self.assertIs(selected.selected_route, route)
             reserve.assert_awaited_once_with(stage, choice, b.port)
             invoke.assert_not_called()
+
+    async def test_absent_author_snapshot_joins_registered_refresh_then_reserves_once(self):
+        terminal = Mock()
+        site = stock_author_model_roster_ports(self.owner("author", terminal)).prepare_release(self.release, None)
+        row = self.model("model-a", "author")
+        entered, release = asyncio.Event(), asyncio.Event()
+
+        async def read():
+            entered.set()
+            await release.wait()
+            return (row,)
+
+        self.read.side_effect = read
+        stage = NativeStage(I, "UIF-42", "investigate", "author", 1, 0,
+                            "a" * 64, "workspace-write", Path("/native/UIF-42"))
+
+        async def owner(observed_stage, routes):
+            self.assertEqual(observed_stage, stage)
+            self.assertEqual(routes, (row.port.route,))
+            request = self.request("author", row.port.route)
+            return OwnerProviderRequest(stage, request, routes, False, False,
+                                        frozenset({"test-capability"}))
+
+        observe = self.roster.bind_observer(owner, installed_discovery=site.discovery)
+        invoke = AsyncMock()
+        inner = ReservedSender(stage, row.port.route.route_id, row.port.route.client,
+                               row.port.route.model, self.request("author", row.port.route).operation_id,
+                               invoke)
+        with patch("uif.stokowski_foo_stock_model_feed.reserve_stock_native_author",
+                   new=AsyncMock(return_value=inner)) as reserve:
+            async def start():
+                await entered.wait()
+                snapshot_task = asyncio.create_task(observe(stage))
+                await asyncio.sleep(0)
+                self.assertFalse(snapshot_task.done())
+                release.set()
+                snapshot = await snapshot_task
+                choice = __import__("uif.provider_pool", fromlist=["select_route"]).select_route(
+                    snapshot.request, routes=snapshot.routes, observations=snapshot.observations,
+                    now=snapshot.now, owner_paused=snapshot.owner_paused,
+                    pending_original=snapshot.pending_original,
+                    registered_clients=snapshot.registered_clients,
+                )
+                self.assertEqual(choice.route, row.port.route)
+                selected = await self.roster.reserve(stage, choice)
+                self.assertIs(selected.selected_route, row.port.route)
+                reserve.assert_awaited_once_with(stage, choice, row.port)
+                return None
+
+            await site.discovery.run(start)
 
     async def test_expired_model_and_generation_bound_readback(self):
         site = stock_assess_model_feed(self.release, owner=self.owner("assess"))

@@ -5,6 +5,7 @@ from contextlib import contextmanager
 from dataclasses import asdict
 from hashlib import sha256
 import json
+import logging
 import os
 from pathlib import Path
 import signal
@@ -29,6 +30,25 @@ from .ordinary_workspace_transport import bind_evidenced_native_workspace_read
 
 _SITE_LIMIT = 128_000
 _ROLES = ('native', 'control', 'reviewer', 'writer')
+_OBSERVATION_LOGGER = 'uif.native.observation'
+_CONTROL_HANDLER = '_uif_control_observation_handler'
+
+
+def _enable_control_observation_logging():
+    """Make bounded Control observations visible without configuring root logging."""
+    logger = logging.getLogger(_OBSERVATION_LOGGER)
+    handler = getattr(logger, _CONTROL_HANDLER, None)
+    if handler not in logger.handlers:
+        handler = logging.StreamHandler()
+        handler.setLevel(logging.INFO)
+        handler.setFormatter(logging.Formatter('%(message)s'))
+        logger.addHandler(handler)
+        setattr(logger, _CONTROL_HANDLER, handler)
+    logger.setLevel(logging.INFO)
+    # The dedicated handler avoids relying on a standalone service's root
+    # WARNING threshold and avoids duplicate root emission.
+    logger.propagate = False
+    return logger
 
 
 def build_native_role_ports(*, assembly, evidence, journal_root, workspace_roots,
@@ -227,6 +247,8 @@ def run_role(*, role, manifest, manifest_sha256, site, site_sha256, recovery_int
              native_composition=None, listeners_ready=None):
     """Serve the independently pinned role and site sources in one owner process."""
     require(role in _ROLES, 'ordinary_role_launch_role')
+    if role == 'control':
+        _enable_control_observation_logging()
 
     def make_ports(assembly):
         require(assembly.role == role and assembly.schema in (

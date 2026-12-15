@@ -26,6 +26,7 @@ from ..effect_authority import pinned_sha
 from ..handoff_store import Hold, decode, digest, require
 from ..quota_handoff import token
 from ..stokowski_diagnostics import diagnostic_scope, record_diagnostic
+from ..stokowski_scan_diagnostics import record_skip
 from ..stokowski_foo_retirement_fence import FILE_ENV, PIN_ENV, shared_retirement_fence
 from .account_admission import FreeRoute
 from .budget import BudgetRefused, PAID_ACCOUNT, PROJECTS, ProjectAccountRouter
@@ -164,6 +165,29 @@ def _observe_scheduler_pickup(owner, issue, attempt, origin, started):
                 record_diagnostic("native", "handoff", "observed", "scheduler_author_pickup", started)
     except Exception:
         pass
+
+
+def _observe_author_exit(attempt, started):
+    """Observe the first outcome before Core can overwrite it during settlement."""
+    status = getattr(attempt, "status", None)
+    no_start = getattr(attempt, "native_author_no_start", None)
+    error = getattr(attempt, "error", None)
+    if status == "failed":
+        reason = {"no-route": "author_exit_no_route",
+                  "confirmed-not-invoked": "author_exit_not_invoked"}.get(
+                      no_start if type(no_start) is str else None)
+        if reason is None:
+            reason = {"on_stage_enter hook failed for state investigate": "author_exit_stage_hook",
+                      "before_run hook failed": "author_exit_before_run",
+                      "Original dispatch input/state changed before worker prologue":
+                          "author_exit_input_changed"}.get(
+                              error if type(error) is str else None, "author_exit_failed")
+        record_diagnostic("author", "handoff", "hold", reason, started)
+    elif status in ("input-held", "canceled", "succeeded"):
+        outcome, reason = {"input-held": ("hold", "author_exit_input_held"),
+                           "canceled": ("cancelled", "author_exit_cancelled"),
+                           "succeeded": ("observed", "author_exit_succeeded")}[status]
+        record_diagnostic("author", "handoff", outcome, reason, started)
 
 
 def _guard_native_effect(operation, *, held=None, wait=False, settlement=False):
@@ -749,6 +773,14 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
     admin_assessment = ContextVar('native_admin_assessment', default=None)
     admin_author = ContextVar('native_admin_author', default=None)
     review_retry_dispatch = ContextVar('native_review_retry_dispatch', default=None)
+
+    def scan_skip(owner, issue, check="wrapper"):
+        scan = polling.get()
+        if scan is None or scan[0] is not owner or scan[1] is not asyncio.current_task():
+            return
+        # This observes a branch already decided by the existing wrapper.  It
+        # deliberately does not inspect owner state or re-run Core eligibility.
+        record_skip(record_diagnostic, issue, check_id=check, started=time.monotonic())
     recipient_prologue = None
     if (authority_lifecycle is not None and not managed_only
             and 'prepare_turn_thread' in NativeTurnBinding.__dataclass_fields__
@@ -1325,14 +1357,22 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
                 and scan[3].get(issue.id) is issue):
             # This scan observed the exact retained original's historical hold.
             # It supplied no positive claim evidence or permission to dispatch.
+            scan_skip(owner, issue, "reservation")
             return False
-        if (owner.project_name not in projects or not native_allowed(owner, issue, selecting=True)
-                or not original_eligible(owner, issue, **kwargs)):
+        if owner.project_name not in projects:
+            scan_skip(owner, issue, "project")
+            return False
+        if not native_allowed(owner, issue, selecting=True):
+            scan_skip(owner, issue, "native_unavailable")
+            return False
+        if not original_eligible(owner, issue, **kwargs):
+            scan_skip(owner, issue, "core_ineligible")
             return False
         continuation = select_normal_delivery_stage(owner, issue)
         if continuation is not None:
             return True
         if restore_completed_successor(owner, issue, owner._issue_state_runs.get(issue.id)) is False:
+            scan_skip(owner, issue, "reservation")
             return False
         stages = admissions(owner, issue)
         assess = stages.get('assess', {})
@@ -1341,15 +1381,22 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
             allowed, _ = select_native(owner, issue, state, stage, stages.get(state),
                                        retry=kwargs.get('retry_entry'))
             if not allowed:
+                scan_skip(owner, issue, "stage")
                 return False
             if state == 'independent-review':
                 return True
-            return (state in stages
-                    and automatic_stage_allowed(owner, issue, state, stages[state], stages))
+            result = (state in stages
+                      and automatic_stage_allowed(owner, issue, state, stages[state], stages))
+            if not result:
+                scan_skip(owner, issue, "stage")
+            return result
         allowed, _ = select_native(owner, issue, None, None, None)
-        return allowed and any(record['project'] == owner.project_name
-                               and record['scope_sha256'] == publication.scope(issue)
-                               for record in stages.values())
+        result = allowed and any(record['project'] == owner.project_name
+                                 and record['scope_sha256'] == publication.scope(issue)
+                                 for record in stages.values())
+        if not result:
+            scan_skip(owner, issue, "stage")
+        return result
 
     def codex_stage(state, stage, record, selected_recipient):
         return (managed_codex is not None and selected_recipient is None
@@ -1785,6 +1832,8 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
             if issue_id not in owner.retry_attempts and issue_id not in owner._pending_gates:
                 owner.claimed.discard(issue_id)
 
+    worker_clock = ContextVar("native_worker_clock", default=None)
+
     async def run_native_worker(owner, issue, attempt):
         worker_started = time.monotonic()
         if not native_allowed(owner, issue):
@@ -1804,7 +1853,11 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
                 _observe_scheduler_pickup(owner, issue, attempt, pickup_origin.get(), worker_started)
             # Worker entry is distinct from admission, a provider send and its outcome.
             record_diagnostic("native", "handoff", "observed", "worker_entered", worker_started)
-            return await original_worker(owner, issue, attempt)
+            clock = worker_clock.set(worker_started)
+            try:
+                return await original_worker(owner, issue, attempt)
+            finally:
+                worker_clock.reset(clock)
         finally:
             authorized.reset(authorization_token)
             context.reset(context_token)
@@ -2080,13 +2133,52 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
                 authority_lifecycle._running.reset(pair)
 
         async def settle_scoped_author(owner, issue, attempt, admission):
+            scope = (diagnostic_scope(issue, admission, assignment=True) if admission is not None
+                     else diagnostic_scope(issue, attempt, retained=True))
+            with scope:
+                return await settle_original(owner, issue, attempt, admission)
+
+        async def settle_original(owner, issue, attempt, admission):
+            started = time.monotonic()
             record = getattr(attempt, 'settlement_record', None)
             delivery = type(record) is dict and record.get('scoped_author_delivery') is True
+            reason = "author_continuation_entered" if delivery else "author_terminal_entered"
+            if delivery and record.get("original_status") == "failed":
+                record_diagnostic("author", "settlement", "hold", "author_original_failed", started)
+            if delivery:
+                # During a cold read only an existing protected no-start terminal
+                # can prove the outcome. A failed settlement is just a lookup key.
+                live = getattr(attempt, "native_author_no_start", None)
+                lookup = admission is None and (
+                    record.get("original_status") == "failed"
+                    or record.get("provider_outcome") == "not-invoked"
+                    or "scoped_author_no_start" in record)
+                if lookup or live in ("no-route", "confirmed-not-invoked"):
+                    from ..stokowski_writable_author_runtime import no_start_lookup
+                    if not no_start_lookup(record, attempt):
+                        record_diagnostic("author", "settlement", "hold", "author_no_start_routing_invalid", started)
+                        return False
+                    delivery = False
+                    reason = "author_no_start_observation"
             settle = continue_author_dispatch if delivery else settle_author_dispatch
             if settle is None:
+                record_diagnostic("author", "settlement", "hold", "author_settlement_not_bound", started)
                 return False
-            settled = (await settle(owner, issue, attempt, admission, resume_native_delivery)
-                       if delivery else await settle(owner, issue, attempt, admission))
+            record_diagnostic("author", "settlement", "observed", reason, started)
+            try:
+                settled = (await settle(owner, issue, attempt, admission, resume_native_delivery)
+                           if delivery else await settle(owner, issue, attempt, admission))
+            except asyncio.CancelledError:
+                record_diagnostic("author", "settlement", "cancelled", "author_settlement_cancelled", started)
+                raise
+            except Exception as error:
+                record_diagnostic("author", "settlement", "unavailable", "author_settlement_exception",
+                                  started, error=error)
+                raise
+            if settled is True:
+                record_diagnostic("author", "settlement", "observed", "author_settlement_returned", started)
+            else:
+                record_diagnostic("author", "settlement", "hold", "author_settlement_pending", started)
             record = getattr(attempt, 'settlement_record', None)
             release_key = 'scoped_delivery_release_sha256' if delivery else 'scoped_author_release_sha256'
             request = getattr(owner, '_uif_request_refill', None)
@@ -2098,6 +2190,8 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
                 # completed Native bookkeeping. Wake the existing intake;
                 # never derive refill permission from a transport reply.
                 request()
+                record_diagnostic("author", "refill", "observed", "author_release_wake", started,
+                                  operation=record[release_key])
             return settled
 
         def save_author_settlement(owner, issue, record):
@@ -2165,6 +2259,7 @@ def configure(runner, orchestration, publication, *, policy: Path, database: Pat
                     or owner._tasks.get(issue.id) is not asyncio.current_task()
                     or attempt.state_name != 'investigate'):
                 return None
+            _observe_author_exit(attempt, worker_clock.get() or time.monotonic())
             if (getattr(attempt, 'native_author_no_start', None) == 'no-route'
                     and getattr(attempt, 'settlement_record', None) is None):
                 record = owner._new_settlement(issue, attempt)

@@ -7,11 +7,13 @@ readers. Unknown effects stay on their original lease.
 """
 
 import asyncio
+import time
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from threading import Lock
 
+from .stokowski_diagnostics import record_diagnostic, terminal_refusal
 from .effect_authority import Completion, ReleaseReceipt, pinned_sha
 from .handoff_store import Hold, decode, digest, require, wire
 from .native_model_adapter import Unavailable
@@ -42,6 +44,23 @@ class WritableAuthorRuntime:
     settle_author_dispatch: object
     resolve_author_admission: object
     observe_no_start_baseline: object
+
+
+def no_start_lookup(record, attempt):
+    """Select a reader, never certify an outcome or construct a terminal."""
+    if (record.get("provider_receipt") is not None
+            or getattr(attempt, "native_provider_receipt", None) is not None):
+        return False
+    intent = record.get("provider_intent")
+    live = getattr(attempt, "native_author_no_start", None)
+    hint = record.get("scoped_author_no_start")
+    if intent is None and record.get("provider_outcome") is None:
+        return (record.get("original_status") == "failed" and live in (None, "no-route")
+                and hint in (None, "no-route"))
+    return (type(intent) is dict and intent.get("role") == "author"
+            and record.get("provider_outcome") == "not-invoked"
+            and live in (None, "confirmed-not-invoked")
+            and hint in (None, "confirmed-not-invoked"))
 
 
 def author_no_start_record(admission, fence, baseline, reason):
@@ -79,6 +98,9 @@ def bind_writable_author_runtime(*, composition, native_uid, read_admission, obs
     # A cold start rehydrates only the matching independently enrolled
     # decision and the protected admission journal. Never use fresh admission.
     retained = {}
+    # This is the live callback's identity, not a persisted substitute for proof.
+    # On cold recovery only the independently retained terminal can be read.
+    pending_no_start = {}
     retained_lock = Lock()
 
     def resolve_author_admission(claim):
@@ -242,14 +264,31 @@ def bind_writable_author_runtime(*, composition, native_uid, read_admission, obs
 
     async def settle_author_dispatch(owner, issue, attempt, admission):
         """Reconcile only this exact Author original; never replay a provider."""
+        started = time.monotonic()
         try:
             restoring = admission is None
             record = getattr(attempt, "settlement_record", None)
             if record is None:
+                record_diagnostic("author", "terminal", "hold", "author_terminal_record_missing", started)
                 return False  # Never infer a provider outcome from missing evidence.
+            delivery = record.get("scoped_author_delivery") is True
+            live = getattr(attempt, "native_author_no_start", None)
+            if delivery:
+                require(no_start_lookup(record, attempt), "writable_author_unproven_no_start")
             if restoring:
                 admission = await asyncio.to_thread(restore_admission, owner, issue, record)
             exact_admission(owner, issue, admission)
+            pending = pending_no_start.get(issue.id)
+            if (delivery and not restoring and attempt.status == "failed"
+                    and live in ("no-route", "confirmed-not-invoked")
+                    and owner.running.get(issue.id) is attempt):
+                pending = pending_no_start[issue.id] = (attempt, record, admission, live)
+                # Core revisits only settling attempts. Preserve the positive
+                # observation across a transient pre-terminal read refusal.
+                attempt.status = "settling"
+            retrying_original = (delivery and pending is not None and pending[0] is attempt
+                                 and pending[1] is record and pending[2] == admission and pending[3] == live
+                                 and attempt.status == "settling")
             grant = admission.assignment
             require(owner.running.get(issue.id) is attempt and attempt.state_name == "investigate"
                     and (not getattr(attempt, "workspace_path", None)
@@ -269,10 +308,11 @@ def bind_writable_author_runtime(*, composition, native_uid, read_admission, obs
                     retained[issue.id] = (claim, admission)
             original = await asyncio.to_thread(read, admission, ".author-only-terminal")
             if original is None:
-                require(not restoring and claim is not None, "writable_author_terminal_not_retained")
+                require(claim is not None and (retrying_original or (not delivery and not restoring)),
+                        "writable_author_terminal_not_retained")
                 no_start = getattr(attempt, "native_author_no_start", None)
                 if no_start in ("no-route", "confirmed-not-invoked"):
-                    require(attempt.status == "failed" and not record.get("provider_receipt")
+                    require((attempt.status == "failed" or retrying_original) and not record.get("provider_receipt")
                             and not getattr(attempt, "native_provider_receipt", None)
                             and (not record.get("provider_intent") if no_start == "no-route" else
                                  record.get("provider_outcome") == "not-invoked"
@@ -316,6 +356,15 @@ def bind_writable_author_runtime(*, composition, native_uid, read_admission, obs
                         "workspace": str(admission.workspace), "candidate_sha256": candidate, "successor": None,
                     }
                 await asyncio.to_thread(retain, admission, ".author-only-terminal", original)
+            if delivery:
+                # Bind a cold lookup to the actual authenticated terminal, not
+                # to missing provider data or to an untrusted routing hint.
+                require(type(original) is dict and original.get("schema") == "uif.native-author-only-no-start/1"
+                        and original.get("no_start") in ("no-route", "confirmed-not-invoked")
+                        and (original["no_start"] == "no-route") == (record.get("provider_intent") is None),
+                        "author_terminal_no_start_binding")
+                if retrying_original:
+                    pending_no_start.pop(issue.id, None)
             attempt.status = "settling"
             require(type(original) is dict and original.get("fence") == asdict(fence)
                     and original.get("attempt_id") == grant.attempts[0]
@@ -346,8 +395,12 @@ def bind_writable_author_runtime(*, composition, native_uid, read_admission, obs
                     admission, claim, key, original_sha, resolve_terminal_route=resolve_terminal_route,
                     read_current_claim=read_current, no_start_baseline=baseline)
                 require(proof == candidate, "writable_author_terminal_readback")
+                record_diagnostic("author", "terminal", "authenticated", "author_terminal_verified",
+                                  started, operation=original_sha)
                 approved = await read_control_completion(claim, original_sha)
                 if approved is None:
+                    record_diagnostic("author", "terminal", "hold", "author_control_completion_pending",
+                                      started, operation=original_sha)
                     return False
                 require(type(approved) is AuthorControlCompletion
                         and approved.successor is None and approved.retained_original_sha256 == original_sha
@@ -391,8 +444,11 @@ def bind_writable_author_runtime(*, composition, native_uid, read_admission, obs
             attempt.status = "controller-settled"
             owner._finish_worker_bookkeeping(issue, attempt)
             owner.claimed.discard(issue.id)
+            record_diagnostic("author", "terminal", "authenticated", "author_release_verified",
+                              started, operation=record["scoped_author_release_sha256"])
             return True
-        except (Hold, OSError, TypeError, ValueError, KeyError, RuntimeError, Unavailable):
+        except (Hold, OSError, TypeError, ValueError, KeyError, RuntimeError, Unavailable) as error:
+            terminal_refusal(error, started)
             # No normal retry, report, UI transition, or mark-Done on this path.
             return False
 

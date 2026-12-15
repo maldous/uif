@@ -369,3 +369,44 @@ release a reservation, or demonstrate BAU.
 
 The evidence and incident scope are tracked on
 [UIF-1348](https://linear.app/maldous/issue/UIF-1348).
+
+## Preserve a settling Author when the provider session is null
+
+A failed scoped Author in `report-unknown` can remain in Native after the last
+installed checkpoint. Keep its original status, explicit null session, attempt
+number and settlement bytes. The scoped marker identifies the Authority
+attempt. Never write it into the provider session field. Hash the actual null
+for the session inventory. An empty effects table, a missing provider receipt
+and an expired lease do not establish whether an invocation took place.
+
+Use the installed parent capture for its original cohort. For later admissions,
+use `bind_successor_settlements` in `tools/delivery/bind_foo_paired_startup.py`
+as the paired owner's `read_settlements` port. Bind the parent read to its own
+original operation and invocation. Bind the new read to the successor operation
+and current predecessor invocation. Under installer exclusion, independently
+capture Native's extra settling rows before stop. Reopen that protected
+measurement for the inverse as well. Never derive this evidence from either
+proposed checkpoint or call the retired dashboard on cold start.
+
+Join the authenticated Authority and journal partition to the retained writable
+admission. Compare the issue UUID, original grant attempt, scope and placement
+receipt. Separately check the local directory path, device and inode, then
+reopen the exact settlement file. Compare the complete sorted cohort, claim,
+journal and replay fence in both checkpoints against those independent reads.
+Keep the occupied failed slot and paused retries unchanged. An older inverse
+that omits a later settlement cannot restore the current cohort.
+
+The preservation path creates no task, grant, retry, release or terminal.
+After admission, a failed cold lookup can only read an existing protected
+terminal. A transient read failure while the exact live no-start callback is
+still retained leaves the attempt settling. A process restart loses that
+in-memory evidence. Use the enrolled disposition procedure above for an
+expired original. Reconcile a lost release reply against its retained intent.
+
+When tracing a dispatch, correlate the scan result, workspace request, grant,
+Author entry, model snapshot, reservation and first worker exit before looking
+at settlement errors. If a current catalogue read is already running, admission
+can join that reader and recheck its result. A current empty catalogue remains
+a valid observation. Waiting neither renews a lease nor authorizes another send.
+Check the independent review, destination receipt, release readback, refill
+wake, next pickup and authorized Linear Done receipt separately.

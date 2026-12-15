@@ -273,6 +273,28 @@ class NormalProviderDiscovery:
         """Return only this lifecycle's latest owner adapter observation."""
         return self._evidence.get(route_id) if self._running else None
 
+    async def join_registered_refresh(self, route_id):
+        """Join one mounted reader already in progress, without starting a read.
+
+        This is intentionally narrower than a refresh API: only a currently
+        running, configured reader can be joined.  The caller awaits the exact
+        task without owning it, so cancelling the caller never cancels an
+        enrolled observation.  A reader's terminal outcome is reconciled by
+        its poller; this method supplies no evidence and makes no selection.
+        """
+        if (type(route_id) is not str or not self._running
+                or not any(row.route_id == route_id and row.read is not None
+                           for row in (*self.adapters, *self.diagnostics))):
+            return False
+        task = self._inflight.get(route_id)
+        if task is None or task.done():
+            return False
+        # `wait` observes completion without raising the reader's result.  The
+        # poller remains the single owner that classifies that result; cancelling
+        # this waiter does not cancel the registered reader task.
+        await asyncio.wait((task,))
+        return True
+
     def select(self, request, *, owner_paused, pending_original, required_capabilities=frozenset(),
                owner_priority=False):
         """Choose from current evidence with optional owner-supplied route priority."""

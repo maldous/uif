@@ -31,6 +31,7 @@ from uuid import UUID
 from ..effect_authority import AuthorityIdentity, ClaimFence, Completion, Operation, Scope, SourcePin, pinned_sha
 from ..handoff_store import Hold, decode, digest, require, wire
 from ..shared_issue_coordinator import _lease
+from ..stokowski_diagnostics import record_diagnostic
 from ..quota_handoff import LinearKey
 from ..codex_metadata_bridge import CodexMetadataBinding, describe_codex_metadata
 from ..provider_discovery import Adapter, MetadataAdapter, NormalProviderDiscovery
@@ -3945,6 +3946,8 @@ class _LinearClient:
 
     async def update_issue_state(self, issue_id, state_name):
         # The installed Linear issueUpdate has no atomic match-on-current-state predicate.
+        record_diagnostic("native", "handoff", "hold", "linear_state_compare_and_set_unavailable",
+                          time.monotonic())
         return False
 
     async def add_label(self, issue_id, label_id):

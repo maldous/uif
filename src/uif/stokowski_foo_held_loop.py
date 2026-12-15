@@ -220,10 +220,18 @@ class HeldNativeLoop:
                             'foo_held_loop_settlements')
                     issue_ids.add(issue_id)
                     identifiers.add(attempt.issue_identifier)
-                    rows.append(dict(project=project, issue_id=issue_id,
+                    row = dict(project=project, issue_id=issue_id,
                         issue_identifier=attempt.issue_identifier, state_name=attempt.state_name,
                         attempt=attempt.attempt, session_id=attempt.session_id, status=attempt.status,
-                        **_settlement_pins(owner, attempt)))
+                        **_settlement_pins(owner, attempt))
+                    if attempt.session_id is None:
+                        # A null-session settlement is retained only as the
+                        # exact, independently scoped original.  It is not a
+                        # no-start reconstruction or a continuation permit.
+                        from .stokowski_foo_held_settlements import scoped_settlement_original
+                        row['scoped_author_original'] = scoped_settlement_original(
+                            attempt.settlement_record)
+                    rows.append(row)
                     objects.append((project, issue_id, id(attempt)))
         return tuple(rows), tuple(objects)
 

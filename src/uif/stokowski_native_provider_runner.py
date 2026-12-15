@@ -14,6 +14,7 @@ import json
 import logging
 import os
 from pathlib import Path
+from time import monotonic
 from types import MappingProxyType
 from typing import Awaitable, Callable
 
@@ -22,6 +23,7 @@ from .provider_discovery import NormalProviderDiscovery
 from .stokowski_ordinary_openrouter import ExactOpenRouterOffer
 from .provider_pool import PoolRequest, ProviderRoute, RouteAvailability, select_route
 from .quota_handoff import TOKEN
+from .stokowski_diagnostics import pool_reason, record_diagnostic
 
 
 logger = logging.getLogger(__name__)
@@ -195,6 +197,25 @@ class NativeRunner(Enum):
 _NO_REVIEW_CAPTURE = object()
 
 
+def _provider_diagnostic(stage):
+    started = monotonic()
+    try:
+        operation = sha256(json.dumps({
+            "scope": stage.scope_sha256, "stage": stage.stage, "run": stage.run,
+            "attempt": stage.attempt, "role": stage.role,
+        }, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+    except Exception:
+        operation = None
+
+    def observe(outcome, reason, error=None):
+        try:
+            record_diagnostic("native", "provider", outcome, reason, started,
+                              operation=operation, error=error)
+        except Exception:
+            pass
+    return observe
+
+
 def provider_pool_reserver(observe, reserve_route, reserve_other_role, *, pooled_lifecycle_roles=()):
     """Distribute work within each role and current project roster.
 
@@ -210,6 +231,7 @@ def provider_pool_reserver(observe, reserve_route, reserve_other_role, *, pooled
     positions = {}
 
     async def reserve(stage, review=_NO_REVIEW_CAPTURE, *, capture_review=None, excluded=frozenset(), assess_roster=None):
+        diagnostic = _provider_diagnostic(stage)
         if (excluded or assess_roster is not None) and stage.role != "assess":
             raise Unavailable("Only Assess can exclude an exact confirmed no-start route")
         has_review_argument = review is not _NO_REVIEW_CAPTURE
@@ -230,14 +252,18 @@ def provider_pool_reserver(observe, reserve_route, reserve_other_role, *, pooled
         if snapshot is NativeRunner.CONFIGURED:
             return None if excluded else NativeRunner.CONFIGURED
         if snapshot is None:
+            diagnostic("empty", "provider_snapshot_absent")
             return None
         request = snapshot.request
         if (request.key.issue_id != stage.issue_id or request.scope_sha256 != stage.scope_sha256
                 or request.role != stage.role):
+            diagnostic("hold", "provider_selection_evidence_binding_mismatch")
             raise Unavailable("Provider observations do not bind the current native stage")
         if snapshot.pending_original is not False:
+            diagnostic("hold", "provider_selection_original_operation_reconciliation_required")
             raise UnconfirmedTurn("Original provider operation requires reconciliation")
         if not stage.required_capabilities <= snapshot.required_capabilities:
+            diagnostic("hold", "provider_capability_missing")
             raise Unavailable("Provider observations omit native stage capabilities")
         allocation = None
         if (excluded or assess_roster is not None) and request.intent != "new":
@@ -262,6 +288,14 @@ def provider_pool_reserver(observe, reserve_route, reserve_other_role, *, pooled
                 registered_clients=snapshot.registered_clients,
             )
             if choice.route is None or choice.route.route_id in attempted:
+                if choice.route is None:
+                    # Use only the decision already returned by this selection.
+                    # Never emit a provider, account, route identifier or payload.
+                    for rejection in dict.fromkeys(why for _, why in choice.rejected):
+                        diagnostic("hold", pool_reason(rejection))
+                    diagnostic("hold", pool_reason(choice.hold))
+                else:
+                    diagnostic("empty", "provider_reservations_exhausted")
                 return None
             if capture_review is not None and not has_review_argument:
                 review = await capture_review()
@@ -283,11 +317,13 @@ def provider_pool_reserver(observe, reserve_route, reserve_other_role, *, pooled
                 return replace(sender, selected_route=route, openrouter_offer=choice.observation.openrouter_offer,
                                assess_roster=(frozenset(request.route_ids) if stage.role == "assess"
                                               and request.intent == "new" else frozenset()))
+            diagnostic("hold", "provider_reservation_declined")
             attempted.add(choice.route.route_id)
             route_order = tuple(route_id for route_id in request.route_ids
                                 if route_id not in attempted) + tuple(
                                     route_id for route_id in request.route_ids
                                     if route_id in attempted)
+        diagnostic("empty", "provider_reservations_exhausted")
         return None
 
     return reserve
@@ -586,6 +622,8 @@ def install_provider_runner(orchestrator, publication, reserve, *, capture_revie
                             claude_cfg.permission_mode, workspace_path,
                             policy.required_capabilities if policy is not None else frozenset(),
                             policy is not None and not policy.legacy)
+        diagnostic = _provider_diagnostic(stage)
+        diagnostic("observed", "provider_scoped_entry")
         retry_record = None
         if (role == "review" and stage.attempt > 0 and owner.project_name == "UIF"
                 and callable(getattr(owner, "_guarded_review_retry_author", None))):
@@ -605,6 +643,7 @@ def install_provider_runner(orchestrator, publication, reserve, *, capture_revie
                     or current.id != issue.id or current.identifier != issue.identifier
                     or current.state != issue.state
                     or publication.scope(current) != scope):
+                diagnostic("hold", "provider_custody_changed")
                 raise Unavailable("Native provider custody changed before dispatch")
 
         review = None
@@ -693,7 +732,11 @@ def install_provider_runner(orchestrator, publication, reserve, *, capture_revie
                 ):
                     raise Unavailable("Prepared Author requires an exact hosted Responses sender")
         else:
-            sender = await reserve(stage)
+            try:
+                sender = await reserve(stage)
+            except Exception as error:
+                diagnostic("unavailable", "provider_reservation_exception", error)
+                raise
         if retry_record is not None and (
             type(sender) is not ReservedSender or sender.guarded_retry is not True
             or sender.invoke is None or sender.selected_route is None
@@ -709,6 +752,7 @@ def install_provider_runner(orchestrator, publication, reserve, *, capture_revie
             return await native_run(runner_type, claude_cfg, hooks_cfg, prompt, workspace_path,
                                     issue, attempt, on_event, on_pid, env)
         if sender is None:
+            diagnostic("empty", "provider_no_eligible_route")
             if role == "author":
                 attempt.native_author_no_start = "no-route"
             attempt.status = "failed"
@@ -725,7 +769,9 @@ def install_provider_runner(orchestrator, publication, reserve, *, capture_revie
                     or (sender.invoke is None and sender.client not in {"codex", "claude"})
                     or (sender.selected_route is not None
                         and not _matches_sender(sender, stage, sender.selected_route))):
+                diagnostic("hold", "provider_sender_binding_mismatch")
                 raise Unavailable("Native provider reservation does not match this attempt")
+            diagnostic("observed", "provider_reservation_selected")
 
             async def assert_reserved_current():
                 await assert_current()
@@ -746,6 +792,7 @@ def install_provider_runner(orchestrator, publication, reserve, *, capture_revie
                         restore_native_review_retry_pending(attempt, retry_record)
                         raise UnconfirmedTurn("Guarded retry retained before its prelaunch hook completed")
                     attempt.status = "failed"
+                    diagnostic("hold", "provider_preparation_refused")
                     attempt.error = "before_run hook failed"
                     return attempt
                 await assert_reserved_current()
@@ -795,6 +842,7 @@ def install_provider_runner(orchestrator, publication, reserve, *, capture_revie
                 intent = owner._new_settlement(issue, attempt)
                 intent.update(phase="report-unknown", provider_intent=binding)
                 owner._save_settlement(issue, intent)
+            diagnostic("authenticated", "provider_intent_retained")
             logger.info("Native sender reserved issue=%s run=%s stage=%s client=%s model=%s",
                         issue.identifier, stage.run, stage.stage, sender.client, sender.model,
                         extra={"linked_to": issue.identifier})
@@ -804,6 +852,7 @@ def install_provider_runner(orchestrator, publication, reserve, *, capture_revie
             try:
                 if sender.invoke is None:
                     cfg = replace(claude_cfg, model=sender.model, fallback_model=None)
+                    diagnostic("observed", "provider_invocation_entered")
                     result = await native_run(sender.client, cfg, hooks_cfg, prompt, workspace_path,
                                               issue, attempt, on_event, on_pid, env)
                     if result is not attempt or result.status != "succeeded" or not result.session_id:
@@ -874,6 +923,7 @@ def install_provider_runner(orchestrator, publication, reserve, *, capture_revie
                                      retain_assess_request if role == "assess" and callable(capture_assess) else None)
 
                     async def invoke(_key):
+                        diagnostic("observed", "provider_invocation_entered")
                         return await sender.invoke(call)
 
                     result = await run_selected_turn(key, selected=(sender.client, sender.model),
@@ -912,6 +962,7 @@ def install_provider_runner(orchestrator, publication, reserve, *, capture_revie
                     attempt.last_message = result.text[:200]
                     attempt.last_event_at = datetime.now(UTC)
                     attempt.status = "succeeded"
+                    diagnostic("authenticated", "provider_invocation_succeeded")
             except Unavailable as exc:
                 # The sender positively confirms there was no invocation.
                 if retry_record is not None and "guarded_review_request" not in intent:
@@ -942,15 +993,21 @@ def install_provider_runner(orchestrator, publication, reserve, *, capture_revie
                     attempt.native_author_no_start = "confirmed-not-invoked"
                 attempt.status = "failed"
                 attempt.error = str(exc)
+                diagnostic("hold", "provider_invocation_refused", exc)
                 return attempt
 
             except UnconfirmedTurn:
+                diagnostic("hold", "provider_invocation_unconfirmed")
                 if "assess_original" not in intent or not _owns_stage(owner, issue, attempt, task):
                     raise
                 # Retain this attempt for exact observation, never ordinary retry.
                 attempt.status = "settling"
                 attempt.error = "Observe the retained Assess original; do not replay"
                 return attempt
+
+            except Exception as error:
+                diagnostic("unavailable", "provider_invocation_exception", error)
+                raise
 
             break
 
@@ -988,7 +1045,9 @@ def install_provider_runner(orchestrator, publication, reserve, *, capture_revie
         try:
             owner._save_settlement(issue, intent)
         except Exception as exc:
+            diagnostic("unavailable", "provider_receipt_unretained", exc)
             raise UnconfirmedTurn("Provider result could not be retained on the original") from exc
+        diagnostic("authenticated", "provider_receipt_retained")
         return attempt
 
     native_settlement = orchestrator.Orchestrator._new_settlement

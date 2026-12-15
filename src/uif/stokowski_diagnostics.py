@@ -45,6 +45,8 @@ _STAGES |= frozenset({"handoff","eligibility","lineage","intake","admission","ow
                        "settlement","refill","publication","deployment","terminal","linear-done",
                        "preflight","apply","rollback","reconcile_apply","reconcile_rollback","resume","reconcile_resume"})
 _OUTCOMES |= frozenset({"verified"})
+_STAGES |= frozenset({"grant"})
+_OUTCOMES |= frozenset({"absent"})
 _REASONS |= frozenset({
     "ordinary_listener_hold", "ordinary_listener_unavailable", "ordinary_recovery_hold",
     "ordinary_recovery_unavailable", "batch_candidate_not_ready", "batch_action_held",
@@ -59,6 +61,13 @@ _REASONS |= frozenset({
     "foo_held_installer_admission_entered", "foo_held_cutover_custody",
     "foo_held_installer_replay", "foo_held_installer_coverage_changed",
     "settlement_guard_invalid_json", "settlement_guard_held"
+})
+_REASONS |= frozenset({
+    "grant_control_status_verified", "grant_control_status_refused", "grant_control_status_unavailable",
+    "grant_project_verified", "grant_project_refused", "grant_project_unavailable",
+    "grant_initial_original_verified", "grant_initial_original_absent", "grant_initial_original_unknown",
+    "grant_original_prepublish", "grant_original_published", "grant_original_retained",
+    "grant_submit", "grant_acknowledged", "grant_acknowledgement_unknown", "grant_receipt_refused",
 })
 _REASONS |= frozenset({
     "activity_type", "activity_installation", "activity_release", "activity_invocation",
@@ -99,18 +108,170 @@ _WORKSPACE_REFUSALS = frozenset({
     "writable_foo_workspace_original_scope", "ordinary_owner_transport_peer",
 })
 _REASONS |= _WORKSPACE_REFUSALS
+_REASONS |= frozenset({
+    "author_exit_no_route", "author_exit_not_invoked", "author_exit_failed",
+    "author_exit_stage_hook", "author_exit_before_run", "author_exit_input_changed",
+    "author_exit_input_held", "author_exit_cancelled", "author_exit_succeeded",
+    "author_settlement_not_bound", "author_no_start_routing_invalid",
+    "author_no_start_observation", "author_continuation_entered",
+    "author_terminal_entered", "author_settlement_pending", "author_settlement_returned",
+    "author_settlement_exception", "author_settlement_cancelled", "author_release_wake",
+    "author_terminal_record_missing", "author_control_completion_pending",
+    "author_terminal_unavailable", "author_terminal_verified", "author_release_verified",
+    "author_terminal_timeout", "author_terminal_eof", "author_terminal_malformed",
+    "writable_author_native_context", "writable_author_claim_changed",
+    "writable_author_retained_scope", "writable_author_retained_decision",
+    "writable_author_retained_admission", "writable_author_retained_fence",
+    "writable_author_terminal_owner", "writable_author_terminal_not_retained",
+    "writable_author_unproven_no_start", "writable_author_no_start_workspace_changed",
+    "writable_author_terminal_receipt", "writable_author_terminal_scope",
+    "writable_author_terminal_route", "writable_author_original_binding",
+    "writable_author_release_intent", "writable_author_missing_claim",
+    "writable_author_terminal_readback", "writable_author_completion_binding",
+    "writable_author_terminal_owner_changed", "writable_author_shared_completion",
+    "writable_author_proof_changed_before_release", "writable_author_release_realm",
+    "writable_author_release_receipt", "author_terminal_no_start_binding",
+    "author_terminal_no_start_changed",
+})
+_REASONS |= frozenset({
+    "author_original_failed",
+    "author_terminal_authority",
+    "author_terminal_checkout_head",
+    "author_terminal_checkout_moved",
+    "author_terminal_claim_request",
+    "author_terminal_current_fence",
+    "author_terminal_index_flags",
+    "author_terminal_original_binding",
+    "author_terminal_original_changed",
+    "author_terminal_original_custody",
+    "author_terminal_original_directory",
+    "author_terminal_postimage_changed",
+    "author_terminal_proof_changed",
+    "author_terminal_receipt_scope",
+    "author_terminal_route",
+    "author_terminal_staged_changes",
+    "author_terminal_unapproved_diffs",
+    "author_terminal_workspace_path",
+    "author_terminal_workspace_receipt",
+    "linear_state_compare_and_set_unavailable",
+    "writable_author_bootstrap_checkout",
+    "writable_author_bootstrap_claim",
+    "writable_author_bootstrap_owner",
+    "writable_author_original_wire",
+})
+_STAGES |= frozenset({"provider"})
+_REASONS |= frozenset({"author_refresh_joined", "author_refresh_finished",
+                       "author_refresh_absent", "author_refresh_expired"})
+_REASONS |= frozenset("evidence_" + check for check in {
+    "identity", "peer", "kind", "release", "request", "connect", "send", "receive",
+    "empty", "decode", "schema", "request_digest", "reply_kind", "shape", "result",
+    "observe", "canonical", "tracker_identity", "tracker_eligibility", "tracker_wait",
+    "tracker_read", "verified",
+})
+
+_POOL_REASONS = frozenset({
+    "allocation-position-conflicts-with-route-order",
+    "allocation-position-invalid",
+    "capacity-unproved",
+    "capped-responses-assess-only",
+    "capped-responses-budget-out-of-scope",
+    "capped-responses-owner-budget-unconfirmed",
+    "evidence-ambiguous",
+    "evidence-binding-mismatch",
+    "evidence-invalid",
+    "evidence-missing",
+    "evidence-stale",
+    "exact-openrouter-offer-unproved",
+    "included-only-routing-unproved",
+    "independent-review-required",
+    "no-admitted-route",
+    "openrouter-free-model-required",
+    "original-operation-reconciliation-required",
+    "original-route-drift",
+    "owner-paused-or-unknown",
+    "pool-input-unavailable",
+    "provider-not-allowlisted",
+    "request-not-admitted",
+    "responses-adapter-unavailable",
+    "responses-explicit-included-request-required",
+    "responses-grant-binding-mismatch",
+    "responses-included-grant-unproved",
+    "responses-typed-grant-required",
+    "route-ambiguous",
+    "route-invalid",
+    "route-order-invalid",
+    "route-out-of-scope",
+    "route-unregistered",
+    "sender-registry-invalid",
+    "sender-unregistered",
+})
+_REASONS |= frozenset("provider_selection_" + r.replace("-", "_") for r in _POOL_REASONS)
+_REASONS |= frozenset({
+    "provider_intent_retained",
+    "provider_invocation_entered",
+    "provider_invocation_exception",
+    "provider_invocation_refused",
+    "provider_invocation_succeeded",
+    "provider_invocation_unconfirmed",
+    "provider_no_eligible_route",
+    "provider_preparation_refused",
+    "provider_receipt_retained",
+    "provider_receipt_unretained",
+    "provider_reservation_declined",
+    "provider_reservation_exception",
+    "provider_reservation_selected",
+    "provider_reservations_exhausted",
+    "provider_scoped_entry", "provider_capability_missing", "provider_custody_changed",
+    "provider_sender_binding_mismatch",
+    "provider_selection_unknown",
+    "provider_snapshot_absent",
+    "scan_core_ineligible",
+    "scan_native_unavailable",
+    "scan_project",
+    "scan_reservation",
+    "scan_stage",
+    "scan_wrapper",
+    "stock_capacity_invalid",
+    "stock_class_not_current",
+    "stock_no_qualified_model",
+    "stock_qualification_observed",
+    "stock_qualified_empty",
+    "stock_refresh_invalid",
+    "stock_reservation_busy",
+    "stock_reservation_context_invalid",
+    "stock_reservation_evidence_changed",
+    "stock_reservation_refused",
+    "stock_retained_selector_unavailable",
+    "stock_route_collision",
+    "stock_snapshot_identity_changed",
+    "stock_snapshot_invalid",
+    "stock_snapshot_stale",
+    "stock_usage_inactive",
+})
+
+
+def pool_reason(reason):
+    if type(reason) is str and reason in _POOL_REASONS:
+        return "provider_selection_" + reason.replace("-", "_")
+    return "provider_selection_unknown"
+
+
 _UUID = re.compile(r"[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}")
 _SHA = re.compile(r"[0-9a-f]{64}")
 
 
 @contextmanager
-def diagnostic_scope(issue, attempt=None, *, assignment=False):
+def diagnostic_scope(issue, attempt=None, *, assignment=False, retained=False):
     # Only the canonical issue UUID and the original attempt pin can cross the
     # read boundary. Never retain owner objects, bodies, arguments or credentials.
     try:
         issue_id = getattr(issue, "id", None)
         attempt_id = (attempt.assignment.attempts[0] if assignment
                       else getattr(attempt, "session_id", None))
+        if retained:
+            record = attempt.settlement_record
+            attempt_id = (record["scoped_author_original"]["attempt_id"]
+                          if record["issue_id"] == issue_id else None)
         if type(issue_id) is not str or not _UUID.fullmatch(issue_id):
             issue_id = None
         if type(attempt_id) is not str or not _SHA.fullmatch(attempt_id):
@@ -140,20 +301,57 @@ def end_refresh_correlation(token):
         pass
 
 
-def record_diagnostic(role, stage, outcome, reason, started, *, operation=None):
+_SETTLEMENT_CHECKS = frozenset({
+    "foo_paired_successor_claim", "foo_paired_successor_exclusion", "foo_paired_successor_rows", "foo_paired_successor_partition",
+    "foo_paired_successor_attempt", "foo_paired_successor_admission", "foo_paired_successor_workspace",
+    "foo_paired_successor_changed", "foo_bootstrap_capture_scoped_author", "foo_bootstrap_capture_workspace",
+    "foo_bootstrap_capture_settlement_file", "foo_held_settlements_scoped_original",
+    "foo_held_settlements_scoped_scope", "foo_held_settlements_scoped_record", "foo_held_settlements_row",
+    "foo_held_settlements_rows", "foo_held_settlements_original", "foo_held_settlements_originals",
+    "foo_held_settlements_reservation", "foo_held_settlements_reservations", "foo_held_settlements_inventory",
+    "foo_bootstrap_settlement_directory", "foo_bootstrap_settlement_file", "foo_bootstrap_settlement_changed",
+})
+_REASONS |= _SETTLEMENT_CHECKS | {"paired_settlement_read_verified", "paired_settlement_read_failed"}
+
+
+def terminal_refusal(error, started):
+    """Map local terminal contract checks only. Never log an exception message."""
+    code = error.args[0] if len(error.args) == 1 else None
+    outcome, reason = "unavailable", "author_terminal_unavailable"
+    if isinstance(error, TimeoutError):
+        outcome, reason = "timeout", "author_terminal_timeout"
+    elif isinstance(error, EOFError):
+        outcome, reason = "eof", "author_terminal_eof"
+    elif isinstance(error, json.JSONDecodeError) or (type(code) is str and code == "invalid_json"):
+        outcome, reason = "invalid_response", "author_terminal_malformed"
+    elif type(code) is str and code.startswith(("writable_author_", "author_terminal_")) and code in _REASONS:
+        outcome, reason = "hold", code
+    record_diagnostic("author", "terminal", outcome, reason, started, error=error)
+
+
+def record_diagnostic(role, stage, outcome, reason, started, *, operation=None, error=None, kind=None):
     """Bounded local observation only. Failure here never changes an owner result."""
     try:
         if not (all(type(v) is str for v in (role,stage,outcome,reason))
                 and role in _ROLES and stage in _STAGES
                 and outcome in _OUTCOMES and reason in _REASONS):
             return
-        issue, attempt = (_CORRELATION.get() if stage in ("observer","author_admission","handoff","owner_transport","settlement","terminal","publication","deployment","linear-done","refill")
+        issue, attempt = (_CORRELATION.get() if stage in ("provider","observer","author_admission","handoff","owner_transport","settlement","terminal","publication","deployment","linear-done","refill")
                           else (None,None))
-        refresh = _REFRESH_CORRELATION.get() if stage in ("refresh", "catalogue") else None
+        refresh = _REFRESH_CORRELATION.get() if stage in ("refresh", "catalogue", "author_admission") else None
         op = (operation if type(operation) is str and _SHA.fullmatch(operation)
               else refresh if type(refresh) is str and _SHA.fullmatch(refresh) else None)
         elapsed = min(2147483647, max(0, round((time.monotonic()-started)*1000)))
-        key = (role,stage,op,issue,attempt)
+        # Only stable, local exception families. Never include text, traceback or dynamic class names.
+        family = None
+        if error is not None:
+            family = next((label for kind, label in (
+                (TimeoutError, "timeout"), (EOFError, "eof"), (json.JSONDecodeError, "malformed"),
+                (PermissionError, "permission"), (FileNotFoundError, "missing"),
+                (ConnectionError, "connection"), (OSError, "io"), (KeyError, "key"),
+                (ValueError, "value"), (TypeError, "type"), (RuntimeError, "runtime"),
+            ) if isinstance(error, kind)), "other")
+        key = (role,stage,op,issue,attempt,family,kind)
         # Repeated reads for one original emit only state transitions. Successful
         # provider refreshes retain their own lifecycle event, even if empty.
         with _SEEN_LOCK:
@@ -165,6 +363,10 @@ def record_diagnostic(role, stage, outcome, reason, started, *, operation=None):
                 _SEEN.popitem(last=False)
         event = {"event":"native_observation","role":role,"stage":stage,
                  "outcome":outcome,"reason":reason,"elapsed_ms":elapsed}
+        if type(kind) is str and kind in ("scope", "issue", "source", "candidate", "candidates", "unknown"):
+            event["request_kind"] = kind
+        if family:
+            event["exception_class"] = family
         for k,v in (("operation",op),("issue",issue),("attempt",attempt)):
             if v is not None:
                 event[k]=v

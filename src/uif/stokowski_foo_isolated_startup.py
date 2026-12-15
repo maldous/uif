@@ -29,7 +29,7 @@ def _rehydrate_settlements(owner, rows):
 
     from .handoff_store import decode
     from .stokowski_foo_held_loop import _settlement_pins
-    from .stokowski_foo_held_settlements import _row_identity
+    from .stokowski_foo_held_settlements import _row_identity, scoped_settlement_original
 
     require(type(rows) is list and not owner.running and not owner.claimed and not owner._tasks,
             'foo_isolated_startup_settlements_cold')
@@ -42,11 +42,18 @@ def _rehydrate_settlements(owner, rows):
         with _handoff_directory(workspace / '.stokowski') as directory:
             record = decode(_retained_handoff_bytes(directory, 'settlement.json', 512 * 1024),
                             limit=512 * 1024)
+        if row['session_id'] is None:
+            # Keep the exact null-session original as settling only.  Its
+            # marker proves preserved custody, never a completed result or a
+            # permission to resume before the separately admitted path.
+            require(row.get('scoped_author_original') == scoped_settlement_original(record),
+                    'foo_isolated_startup_settlement')
         attempt = RunAttempt(issue_id=row['issue_id'], issue_identifier=row['issue_identifier'],
             attempt=row['attempt'], state_name=row['state_name'], status='settling',
-            session_id=row['session_id'], report=record.get('report'),
-            result_text=record.get('result_text', ''), report_posted=record.get('report_posted', False),
-            publication_event=record.get('publication_event'))
+            session_id=row['session_id'], report=(None if row['session_id'] is None else record.get('report')),
+            result_text=('' if row['session_id'] is None else record.get('result_text', '')),
+            report_posted=(False if row['session_id'] is None else record.get('report_posted', False)),
+            publication_event=(None if row['session_id'] is None else record.get('publication_event')))
         attempt.settlement_record = record
         require(_settlement_pins(owner, attempt) == {
                     'settlement_sha256': row['settlement_sha256'],

@@ -336,6 +336,43 @@ class WritableAuthorRuntimeTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(terminal["schema"], "uif.native-author-only-no-start/1")
         self.assertNotIn("provider_receipt", terminal)
 
+    async def test_cold_full_delivery_hint_without_original_is_not_evidence(self):
+        self.enter()
+        self.attempt.status = "settling"
+        self.attempt.native_provider_receipt = None
+        record = self.attempt.settlement_record
+        record.pop("provider_receipt")
+        record.update(scoped_author_delivery=True, original_status="failed", scoped_author_no_start="no-route")
+        self.callbacks = self.restart()
+        with self.assertLogs("uif.native.observation", "INFO") as logs:
+            self.assertFalse(await self.settle(cold=True, verify=True))
+        self.assertIn("writable_author_terminal_not_retained", str(logs.output))
+        self.assertFalse(list(self.evidence.glob("*.author-only-terminal")))
+        self.read_control.assert_not_awaited()
+        self.remote.submit_journaled_historical_release.assert_not_called()
+
+    async def test_only_proven_no_start_survives_control_pause_and_cold_read(self):
+        self.enter()
+        self.attempt.status = "failed"
+        self.attempt.native_author_no_start = "no-route"
+        self.attempt.native_provider_receipt = None
+        record = self.attempt.settlement_record
+        record.pop("provider_receipt")
+        record.update(scoped_author_delivery=True, original_status="failed")
+        with self.assertLogs("uif.native.observation", "INFO") as logs:
+            self.assertFalse(await self.settle(verify=True))
+        self.assertIn("author_control_completion_pending", str(logs.output))
+        self.remote.submit_journaled_historical_release.assert_not_called()
+        self.callbacks = self.restart()
+        del self.attempt.native_author_no_start
+        record.update(scoped_author_no_start="confirmed-not-invoked")
+        self.assertFalse(await self.settle(cold=True, verify=True))
+        self.remote.submit_journaled_historical_release.assert_not_called()
+        del record["scoped_author_no_start"]
+        self.approve_exact()
+        self.assertTrue(await self.settle(cold=True, verify=True))
+        self.remote.submit_journaled_historical_release.assert_called_once()
+
     async def test_confirmed_no_start_with_checkout_change_stays_held(self):
         self.enter()
         self.attempt.status = "failed"

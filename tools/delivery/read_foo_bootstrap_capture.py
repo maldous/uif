@@ -94,6 +94,16 @@ def _files(scope, rows):
             raw,_ = _file(fd,'settlement.json',uid,512*1024)
         require(sha256(raw).hexdigest() == row['settlement_sha256']
                 and _directory(workspace,uid) == info, 'foo_bootstrap_capture_settlement_file')
+        marker = row.get('scoped_author_original')
+        if marker is not None:
+            from uif.stokowski_foo_held_settlements import scoped_settlement_original
+            record = decode(raw,limit=512*1024)
+            require(scoped_settlement_original(record) == marker
+                    and record.get('issue_id') == row['issue_id']
+                    and record.get('identifier') == row['issue_identifier']
+                    and record.get('state') == row['state_name']
+                    and 'attempt' in record and wire(record['attempt']) == wire(row['attempt']),
+                    'foo_bootstrap_capture_scoped_author')
 
 
 def render_bootstrap_capture(*, capture, read_running, read_reservations, read_direct_journal, verify_scope, **inputs):

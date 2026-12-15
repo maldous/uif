@@ -26,7 +26,7 @@ class DynamicRosterTest(unittest.IsolatedAsyncioTestCase):
         self.owner = AsyncMock(side_effect=self.owner_request)
         self.observe = self.roster.bind_observer(self.owner)
 
-    def bind(self, route):
+    def bind(self, route, join_refresh=None):
         enrolled = ProviderEnrollment(route.provider, route.client, route.client_build_sha256,
                                        route.account_sha256, route.credential_epoch_sha256,
                                        route.workspace_id, route.project_id, route.repository, route.roles)
@@ -41,7 +41,7 @@ class DynamicRosterTest(unittest.IsolatedAsyncioTestCase):
                                   choice.observation.request.operation_id, None)
         sender = AsyncMock(side_effect=send)
         return self.roster.bind_source(EnrolledModelSource(
-            enrolled, project, lambda evidence, _: evidence[3], sender)), sender
+            enrolled, project, lambda evidence, _: evidence[3], sender, join_refresh)), sender
 
     @staticmethod
     def row(route, *, paid=False, receipt="b"*64, capabilities=frozenset({"tools"})):
@@ -186,6 +186,15 @@ class DynamicRosterTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await self.observe(self.stage)).routes, (independent,))
         self.time = 120
         self.assertEqual((await self.observe(self.stage)).routes, ())
+
+    async def test_current_empty_author_snapshot_never_joins_a_reader(self):
+        route = replace(self.route, route_id="empty-author", provider="empty-provider",
+                        client="empty-client")
+        joined = AsyncMock(return_value=True)
+        accept, _ = self.bind(route, join_refresh=joined)
+        accept((), observed_at=105, expires_at=125)
+        await self.observe(self.stage)
+        joined.assert_not_awaited()
 
     async def test_raw_unbound_paid_and_foreign_rows_cannot_reserve(self):
         for row in (self.route, self.row(replace(self.route, credential_epoch_sha256="5"*64)),

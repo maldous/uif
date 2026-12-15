@@ -1,4 +1,6 @@
 from dataclasses import replace
+import io
+import logging
 from pathlib import Path
 from threading import Event
 import unittest
@@ -21,6 +23,49 @@ def native_assembly(role='native', guarded=False):
 
 
 class RoleLaunchTest(unittest.TestCase):
+    def test_control_observation_logger_is_info_visible_and_idempotent(self):
+        logger = logging.getLogger(launch._OBSERVATION_LOGGER)
+        before_handlers, before_level, before_propagate = list(logger.handlers), logger.level, logger.propagate
+        before_marker = getattr(logger, launch._CONTROL_HANDLER, None)
+        try:
+            for handler in list(logger.handlers):
+                logger.removeHandler(handler)
+            if hasattr(logger, launch._CONTROL_HANDLER):
+                delattr(logger, launch._CONTROL_HANDLER)
+            output = io.StringIO()
+            with patch.object(launch.sys, 'stderr', output):
+                configured = launch._enable_control_observation_logging()
+                again = launch._enable_control_observation_logging()
+                configured.info('{"event":"control-observation"}')
+            self.assertIs(configured, logger)
+            self.assertIs(again, logger)
+            self.assertEqual(configured.level, logging.INFO)
+            self.assertFalse(configured.propagate)
+            self.assertEqual(len(configured.handlers), 1)
+            self.assertEqual(output.getvalue(), '{"event":"control-observation"}\n')
+        finally:
+            for handler in list(logger.handlers):
+                logger.removeHandler(handler)
+            logger.handlers[:] = before_handlers
+            logger.setLevel(before_level)
+            logger.propagate = before_propagate
+            if before_marker is None:
+                if hasattr(logger, launch._CONTROL_HANDLER):
+                    delattr(logger, launch._CONTROL_HANDLER)
+            else:
+                setattr(logger, launch._CONTROL_HANDLER, before_marker)
+
+    def test_control_role_enables_only_its_observation_logger(self):
+        def drive(**binding):
+            self.assertEqual(binding['on_bound'].__name__, 'on_bound')
+
+        with (patch.object(launch, 'drive_enrolled_role', side_effect=drive),
+              patch.object(launch, '_enable_control_observation_logging') as enable):
+            launch.run_role(role='control', manifest='/protected/assembly.json',
+                            manifest_sha256='a' * 64, site='/protected/role_site.py',
+                            site_sha256='b' * 64, recovery_interval=15, stop=Event())
+        enable.assert_called_once_with()
+
     def test_role_reports_driver_failure_without_exception_payload(self):
         def drive(**binding):
             binding['on_failure']('workspace', 'ValueError')

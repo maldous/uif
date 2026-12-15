@@ -2,6 +2,7 @@
 from dataclasses import replace
 from datetime import datetime, timezone
 from hashlib import sha256
+import asyncio
 import json
 from pathlib import Path
 from types import SimpleNamespace
@@ -18,6 +19,33 @@ from uif.stokowski_cloudflare.native_composition import NativeComposition
 
 
 class ProviderCandidateTests(unittest.IsolatedAsyncioTestCase):
+    async def test_join_registered_refresh_waits_for_one_existing_reader(self):
+        entered, release = asyncio.Event(), asyncio.Event()
+        calls = 0
+
+        async def read():
+            nonlocal calls
+            calls += 1
+            entered.set()
+            await release.wait()
+            return {"qualified_models": 1}
+
+        diagnostic = MetadataAdapter("joined-reader", read, lambda *_: {})
+        discovery = NormalProviderDiscovery((), clock=lambda: 1, interval=10, timeout=2,
+                                            diagnostics=(diagnostic,))
+
+        async def start():
+            await entered.wait()
+            joined = asyncio.create_task(discovery.join_registered_refresh("joined-reader"))
+            await asyncio.sleep(0)
+            self.assertFalse(joined.done())
+            release.set()
+            self.assertTrue(await joined)
+            self.assertEqual(calls, 1)
+            self.assertFalse(await discovery.join_registered_refresh("unknown-reader"))
+
+        await discovery.run(start)
+
     def test_sanitized_family_counts_match_reviewed_inventory_without_credential_references(self):
         source = Path(__file__).parents[2] / candidates.INVENTORY_SOURCE
         raw = source.read_bytes()

@@ -9,9 +9,11 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, replace
 from math import isfinite
+import time
 from typing import Callable
 
 from .native_model_adapter import Unavailable
+from .stokowski_diagnostics import record_diagnostic
 from .provider_discovery import NormalProviderDiscovery
 from .provider_pool import PoolSelection, ProviderRoute, RouteAvailability, select_route
 from .quota_handoff import FRESH_SECONDS, TOKEN
@@ -62,6 +64,7 @@ class EnrolledModelSource:
     project: Callable
     capabilities: Callable | None
     reserve: Callable
+    join_refresh: Callable | None = None
 
 
 @dataclass(frozen=True)
@@ -118,6 +121,7 @@ class QualifiedModelRoster:
                 or not source.enrollment.roles <= {"assess", "author", "review"}
                 or not callable(source.project) or not callable(source.reserve)
                 or (source.capabilities is not None and not callable(source.capabilities))
+                or (source.join_refresh is not None and not callable(source.join_refresh))
                 or source.enrollment in self._sources):
             raise ValueError("Expected a distinct enrolled provider source")
         binding = source.enrollment
@@ -213,6 +217,39 @@ class QualifiedModelRoster:
                 results[key] = source, row
         return {key: value for key, value in results.items() if key not in collisions}
 
+    def _fresh_source_snapshot(self, binding):
+        snapshot = self._snapshots.get(binding)
+        now = self.clock()
+        return (snapshot is not None and _time(now)
+                and snapshot[0] <= now < snapshot[1])
+
+    async def _join_missing_author_refreshes(self, discovery):
+        """Wait only for an already-running enrolled Author refresh.
+
+        An accepted empty snapshot is current evidence and is never refreshed
+        here.  A missing or expired snapshot may join one exact task supplied
+        by its enrolled source; this method never starts a reader or retries a
+        reservation.
+        """
+        for binding, source in tuple(self._sources.items()):
+            if "author" not in binding.roles or source.join_refresh is None:
+                continue
+            if self._fresh_source_snapshot(binding):
+                continue
+            started = time.monotonic()
+            reason = ("author_refresh_absent" if binding not in self._snapshots
+                      else "author_refresh_expired")
+            record_diagnostic("author", "author_admission", "unavailable", reason, started)
+            joined = await source.join_refresh(discovery)
+            if joined is not True:
+                continue
+            record_diagnostic("author", "author_admission", "observed", "author_refresh_joined", started)
+            # The enrolled poller owns its result.  Rechecking the snapshot
+            # distinguishes an exact accepted empty observation from absence.
+            outcome = "observed" if self._fresh_source_snapshot(binding) else "unavailable"
+            reason = "author_refresh_finished" if outcome == "observed" else "author_refresh_absent"
+            record_diagnostic("author", "author_admission", outcome, reason, started)
+
     async def reserve(self, stage, choice, review=None, *, resolve_sender=None,
                       required_capabilities=frozenset()):
         """Reserve only against still-current exact evidence via the enrolled port."""
@@ -270,6 +307,10 @@ class QualifiedModelRoster:
         async def observe(stage):
             if type(stage) is not NativeStage:
                 raise Unavailable("Provider observer requires a native stage")
+            if (stage.role == "author" and installed_discovery is not None and not any(
+                "author" in source.enrollment.roles for source, _ in self._current().values()
+            )):
+                await self._join_missing_author_refreshes(installed_discovery)
             installed = installed_adapters()
             snapshot = {key: value for key, value in self._current().items() if key not in reserved_ids}
             routes = tuple(a.route for a in installed) + tuple(row.route for _, row in snapshot.values())

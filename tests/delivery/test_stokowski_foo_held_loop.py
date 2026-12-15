@@ -200,6 +200,25 @@ class HeldLoopTests(unittest.TestCase):
         changed, _ = self.bridge._settled_rows(self.manager)
         self.assertNotEqual(digest(list(after)), digest(list(changed)))
 
+    def test_null_session_settlement_emits_only_scoped_author_original(self):
+        attempt = self.uif.running['00000000-0000-4000-8000-000000000001']
+        marker = {key: char * 64 for key, char in zip(
+            ('attempt_id', 'scope_sha256', 'workspace_sha256'), 'abc')}
+        record = dict(issue_id=attempt.issue_id, identifier=attempt.issue_identifier,
+            state='investigate', attempt=attempt.attempt, session_id=None,
+            kind='worker', phase='report-unknown', original_status='failed',
+            scoped_author_delivery=True, scoped_author_original=marker,
+            scope_sha256=marker['scope_sha256'], report_posted=False, report=None,
+            result_text='', publication_event=None, event=None, target=None)
+        attempt.state_name, attempt.session_id, attempt.settlement_record = 'investigate', None, record
+        self.file.write_bytes(wire(record))
+        rows, _ = self.bridge._settled_rows(self.manager)
+        self.assertEqual(rows[0]['session_id'], None)
+        self.assertEqual(rows[0]['status'], 'settling')
+        self.assertEqual(rows[0]['scoped_author_original'], marker)
+        self.assertNotIn('no_start', rows[0])
+        self.assertNotIn('release', rows[0])
+
     def test_rewritten_bytes_or_workspace_replacement_changes_the_digest(self):
         before, _ = self.bridge._settled_rows(self.manager)
         self.file.write_bytes(self.file.read_bytes() + b'\n')

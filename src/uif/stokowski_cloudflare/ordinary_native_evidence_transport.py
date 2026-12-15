@@ -4,11 +4,14 @@ from dataclasses import asdict, dataclass
 from hashlib import sha256
 import os
 import socket
+from time import monotonic
+from contextlib import contextmanager
 from pathlib import Path
 import re
 
 from ..effect_authority import Scope, SourcePin, pinned_sha
 from ..handoff_store import Hold, decode, require, wire
+from ..stokowski_diagnostics import record_diagnostic
 from ..quota_handoff import LinearKey
 from .launcher import OrdinaryAdmissionCandidate
 from .ordinary_admission_evidence import CurrentOrdinaryIssue, CurrentOrdinarySource
@@ -22,6 +25,88 @@ _LIMIT = 32_768
 _KINDS = frozenset(('scope', 'issue', 'source', 'candidate', 'candidates'))
 _BATCH_LIMIT = 16
 _HOLD = re.compile(r'[a-z][a-z0-9_-]{0,127}')
+
+
+_CHECKS = frozenset({
+    "identity", "peer", "kind", "release", "request", "connect", "send", "receive",
+    "empty", "decode", "schema", "request_digest", "reply_kind", "shape", "result",
+    "observe", "canonical", "tracker_identity", "tracker_eligibility", "tracker_wait",
+    "tracker_read", "verified",
+})
+
+
+@contextmanager
+def _evidence(role, kind, request):
+    """Observe the original transaction without another read, send or decode."""
+    started = monotonic()
+    check = ["identity"]
+    try:
+        yield check
+    except Exception as error:
+        _event(role, kind, request, check[0], started, error)
+        raise
+    else:
+        _event(role, kind, request, "verified", started)
+
+
+def _event(role, kind, request, check, started, error=None):
+    try:
+        code = (error.args[0] if isinstance(error, Hold) and len(error.args) == 1
+                and type(error.args[0]) is str else None)
+        if code in {"ordinary_native_raw_candidate_tracker_" + part
+                    for part in ("identity", "eligibility", "wait", "read")}:
+            check = "tracker_" + code.rsplit("_", 1)[-1]
+        if type(kind) is not str or kind not in _KINDS:
+            kind = "unknown"
+        if check not in _CHECKS:
+            return
+        if error is None:
+            outcome = "observed"
+        elif isinstance(error, TimeoutError) or code == "ordinary_owner_transport_timeout":
+            outcome = "timeout"
+        elif check == "empty" or isinstance(error, EOFError):
+            outcome = "eof"
+        elif check in ("decode", "shape", "kind"):
+            outcome = "invalid_response"
+        elif isinstance(error, Hold):
+            outcome = "hold"
+        else:
+            outcome = "unavailable"
+        record_diagnostic(role, "owner_transport", outcome, "evidence_" + check, started,
+                          operation=sha256(request).hexdigest(), error=error, kind=kind)
+    except Exception:
+        pass
+
+
+def _exchange(endpoint, timeout, sent, check):
+    check[0] = "connect"
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock:
+        sock.settimeout(timeout)
+        sock.connect(str(endpoint.path))
+        check[0] = "peer"
+        _peer_equals(sock, endpoint.uid)
+        check[0] = "send"
+        sock.sendall(sent)
+        sock.shutdown(socket.SHUT_WR)
+        check[0] = "receive"
+        return _read_deadline(sock, timeout)
+
+
+def _decode_evidence(raw, sent, kind, check):
+    check[0] = "decode" if raw else "empty"
+    reply = decode(raw, limit=_LIMIT)
+    # The caller still verifies the complete envelope and result.
+    if type(reply) is not dict or set(reply) != {"schema", "request_sha256", "kind", "result"}:
+        check[0] = "shape"
+    elif reply["schema"] != _SCHEMA:
+        check[0] = "schema"
+    elif reply["request_sha256"] != sha256(sent).hexdigest():
+        check[0] = "request_digest"
+    elif reply["kind"] != kind:
+        check[0] = "reply_kind"
+    else:
+        check[0] = "result"
+    return reply
 
 
 @dataclass(frozen=True)
@@ -249,74 +334,86 @@ def bind_native_control_evidence_ingress(*, native_uid, control_uid, release_sha
     def serve(sock, raw, record):
         if type(record) is not dict or record.get('schema') != _SCHEMA:
             return False
-        require(os.geteuid() == native_uid and sock.family == socket.AF_UNIX
-                and sock.type == socket.SOCK_STREAM, 'ordinary_native_evidence_role')
-        _peer_equals(sock, control_uid)
         kind = record.get('kind')
-        require(kind in _KINDS and record.get('release_sha256') == release,
-                'ordinary_native_evidence_request')
-        if kind == 'source':
-            require(set(record) == {'schema', 'release_sha256', 'kind', 'source'},
+        with _evidence("native", kind, raw) as check:
+            require(os.geteuid() == native_uid and sock.family == socket.AF_UNIX
+                    and sock.type == socket.SOCK_STREAM, 'ordinary_native_evidence_role')
+            check[0] = "peer"
+            _peer_equals(sock, control_uid)
+            check[0] = 'kind' if type(kind) is not str or kind not in _KINDS else 'release'
+            require(kind in _KINDS and record.get('release_sha256') == release,
                     'ordinary_native_evidence_request')
-            source = _source(record['source'])
-            require(raw == _request(release, kind, source), 'ordinary_native_evidence_request')
-            result = observe_source(source)
-            require(type(result) is CurrentOrdinarySource and result.source == source,
-                    'ordinary_native_evidence_source')
-        elif kind == 'candidates':
-            require(set(record) == {'schema', 'release_sha256', 'kind', 'expectations'}
-                    and callable(observe_raw_candidates), 'ordinary_native_evidence_candidates')
-            expectations = _candidate_expectations(record['expectations'], release)
-            require(raw == _request(release, kind, expectations),
-                    'ordinary_native_evidence_candidates')
-            result = observe_raw_candidates(expectations)
-            require(type(result) is tuple and len(result) == len(expectations)
-                    and all(type(item) is RawOrdinaryCandidateResult for item in result)
-                    and all(item.expectation == expected for item, expected in zip(result, expectations)),
-                    'ordinary_native_evidence_candidates')
-        else:
-            expected = None
-            expected_keys = {'schema', 'release_sha256', 'kind', 'hint'}
-            if kind == 'scope' and 'expected_issue' in record:
-                expected_keys.add('expected_issue')
-                expected = _current_issue(record.get('expected_issue'))
-            elif kind == 'issue':
-                expected_keys.add('expected')
-                expected = _expected(record.get('expected'))
-            elif kind == 'candidate':
-                expected_keys.add('source')
-                expected = _source(record.get('source'))
-                require(callable(observe_raw_candidate), 'ordinary_native_evidence_candidate')
-            require(set(record) == expected_keys,
-                    'ordinary_native_evidence_request')
-            hint = _hint(wire(record['hint']), _ADMISSION, release)
-            if kind == 'scope' and expected is not None:
-                require((expected.project, expected.scope.key.issue_id, expected.scope_sha256) ==
-                        (hint.project, hint.issue_id, pinned_sha(hint.scope_sha256)),
-                        'ordinary_native_evidence_issue')
-            require(raw == _request(release, kind, hint, expected), 'ordinary_native_evidence_request')
-            result = (observe_native_scope(hint, expected) if kind == 'scope' and expected is not None
-                      else observe_native_scope(hint) if kind == 'scope'
-                      else observe_authority_issue(hint, expected) if kind == 'issue'
-                      else observe_raw_candidate(hint, expected))
-            if kind == 'scope':
-                require(type(result) is dict and set(result) == {'issue_id', 'identifier', 'scope_sha256'}
-                        and result['issue_id'] == hint.issue_id
-                        and result['scope_sha256'] == pinned_sha(hint.scope_sha256)
-                        and (expected is None or result['identifier'] == expected.issue_identifier),
-                        'ordinary_native_evidence_scope')
+            check[0] = 'request'
+            if kind == 'source':
+                require(set(record) == {'schema', 'release_sha256', 'kind', 'source'},
+                        'ordinary_native_evidence_request')
+                source = _source(record['source'])
+                require(raw == _request(release, kind, source), 'ordinary_native_evidence_request')
+                check[0] = "observe"
+                result = observe_source(source)
+                check[0] = "result"
+                require(type(result) is CurrentOrdinarySource and result.source == source,
+                        'ordinary_native_evidence_source')
+            elif kind == 'candidates':
+                require(set(record) == {'schema', 'release_sha256', 'kind', 'expectations'}
+                        and callable(observe_raw_candidates), 'ordinary_native_evidence_candidates')
+                expectations = _candidate_expectations(record['expectations'], release)
+                require(raw == _request(release, kind, expectations),
+                        'ordinary_native_evidence_candidates')
+                check[0] = "observe"
+                result = observe_raw_candidates(expectations)
+                check[0] = "result"
+                require(type(result) is tuple and len(result) == len(expectations)
+                        and all(type(item) is RawOrdinaryCandidateResult for item in result)
+                        and all(item.expectation == expected for item, expected in zip(result, expectations)),
+                        'ordinary_native_evidence_candidates')
             else:
-                require(type(result) is CurrentOrdinaryIssue
-                        and (result.project, result.scope.key.issue_id, result.scope_sha256) ==
-                        (hint.project, hint.issue_id, pinned_sha(hint.scope_sha256)),
-                        'ordinary_native_evidence_issue')
-                if kind == 'issue':
-                    require(result.scope == expected.scope
-                            and result.installation_sha256 == expected.installation_sha256
-                            and result.coordinator_epoch == expected.coordinator_epoch
-                            and result.eligible == expected.eligible,
+                expected = None
+                expected_keys = {'schema', 'release_sha256', 'kind', 'hint'}
+                if kind == 'scope' and 'expected_issue' in record:
+                    expected_keys.add('expected_issue')
+                    expected = _current_issue(record.get('expected_issue'))
+                elif kind == 'issue':
+                    expected_keys.add('expected')
+                    expected = _expected(record.get('expected'))
+                elif kind == 'candidate':
+                    expected_keys.add('source')
+                    expected = _source(record.get('source'))
+                    require(callable(observe_raw_candidate), 'ordinary_native_evidence_candidate')
+                require(set(record) == expected_keys,
+                        'ordinary_native_evidence_request')
+                hint = _hint(wire(record['hint']), _ADMISSION, release)
+                if kind == 'scope' and expected is not None:
+                    require((expected.project, expected.scope.key.issue_id, expected.scope_sha256) ==
+                            (hint.project, hint.issue_id, pinned_sha(hint.scope_sha256)),
                             'ordinary_native_evidence_issue')
-        sock.sendall(_reply(raw, kind, result))
+                require(raw == _request(release, kind, hint, expected), 'ordinary_native_evidence_request')
+                check[0] = "observe"
+                result = (observe_native_scope(hint, expected) if kind == 'scope' and expected is not None
+                          else observe_native_scope(hint) if kind == 'scope'
+                          else observe_authority_issue(hint, expected) if kind == 'issue'
+                          else observe_raw_candidate(hint, expected))
+                check[0] = 'result'
+                if kind == 'scope':
+                    require(type(result) is dict and set(result) == {'issue_id', 'identifier', 'scope_sha256'}
+                            and result['issue_id'] == hint.issue_id
+                            and result['scope_sha256'] == pinned_sha(hint.scope_sha256)
+                            and (expected is None or result['identifier'] == expected.issue_identifier),
+                            'ordinary_native_evidence_scope')
+                else:
+                    require(type(result) is CurrentOrdinaryIssue
+                            and (result.project, result.scope.key.issue_id, result.scope_sha256) ==
+                            (hint.project, hint.issue_id, pinned_sha(hint.scope_sha256)),
+                            'ordinary_native_evidence_issue')
+                    if kind == 'issue':
+                        require(result.scope == expected.scope
+                                and result.installation_sha256 == expected.installation_sha256
+                                and result.coordinator_epoch == expected.coordinator_epoch
+                                and result.eligible == expected.eligible,
+                                'ordinary_native_evidence_issue')
+            reply = _reply(raw, kind, result)
+            check[0] = "send"
+            sock.sendall(reply)
         return True
 
     return serve
@@ -331,55 +428,51 @@ def bind_native_control_evidence_client(*, endpoint, control_uid, release_sha256
     def read(kind, value, expected=None):
         require(os.geteuid() == control_uid, 'ordinary_native_evidence_role')
         sent = _request(release, kind, value, expected)
-        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock:
-            sock.settimeout(timeout)
-            sock.connect(str(endpoint.path))
-            _peer_equals(sock, endpoint.uid)
-            sock.sendall(sent)
-            sock.shutdown(socket.SHUT_WR)
-            raw = _read_deadline(sock, timeout)
-        reply = decode(raw, limit=_LIMIT)
-        require(type(reply) is dict and set(reply) == {'schema', 'request_sha256', 'kind', 'result'}
-                and reply['schema'] == _SCHEMA and reply['request_sha256'] == sha256(sent).hexdigest()
-                and reply['kind'] == kind, 'ordinary_native_evidence_reply')
-        result = reply['result']
-        if kind == 'scope':
-            require(type(result) is dict and set(result) == {'issue_id','identifier','scope_sha256'}
-                    and result['issue_id'] == value.issue_id
-                    and result['scope_sha256'] == pinned_sha(value.scope_sha256)
-                    and (expected is None or (type(expected) is CurrentOrdinaryIssue
-                        and result['identifier'] == expected.issue_identifier)),
-                    'ordinary_native_evidence_scope')
-            parsed = result
-        elif kind in ('issue', 'candidate'):
-            try:
-                parsed = CurrentOrdinaryIssue(result['project'], _scope(result['scope']),
-                    result['issue_identifier'], result['scope_sha256'], result['eligible'],
-                    result['claim_disposition'], result['coordinator_epoch'], result['installation_sha256'])
-            except (KeyError, TypeError, ValueError):
-                raise Hold('ordinary_native_evidence_issue') from None
-            require(_issue_record(parsed) == result and
-                    (parsed.project, parsed.scope.key.issue_id, parsed.scope_sha256) ==
-                    (value.project, value.issue_id, pinned_sha(value.scope_sha256)),
-                    'ordinary_native_evidence_issue')
-            if kind == 'issue':
-                require(type(expected) is ApprovedNativeScope and parsed.scope == expected.scope
-                        and parsed.installation_sha256 == expected.installation_sha256
-                        and parsed.coordinator_epoch == expected.coordinator_epoch
-                        and parsed.eligible == expected.eligible,
+        with _evidence("control", kind, sent) as check:
+            raw = _exchange(endpoint, timeout, sent, check)
+            reply = _decode_evidence(raw, sent, kind, check)
+            require(type(reply) is dict and set(reply) == {'schema', 'request_sha256', 'kind', 'result'}
+                    and reply['schema'] == _SCHEMA and reply['request_sha256'] == sha256(sent).hexdigest()
+                    and reply['kind'] == kind, 'ordinary_native_evidence_reply')
+            result = reply['result']
+            if kind == 'scope':
+                require(type(result) is dict and set(result) == {'issue_id','identifier','scope_sha256'}
+                        and result['issue_id'] == value.issue_id
+                        and result['scope_sha256'] == pinned_sha(value.scope_sha256)
+                        and (expected is None or (type(expected) is CurrentOrdinaryIssue
+                            and result['identifier'] == expected.issue_identifier)),
+                        'ordinary_native_evidence_scope')
+                parsed = result
+            elif kind in ('issue', 'candidate'):
+                try:
+                    parsed = CurrentOrdinaryIssue(result['project'], _scope(result['scope']),
+                        result['issue_identifier'], result['scope_sha256'], result['eligible'],
+                        result['claim_disposition'], result['coordinator_epoch'], result['installation_sha256'])
+                except (KeyError, TypeError, ValueError):
+                    raise Hold('ordinary_native_evidence_issue') from None
+                require(_issue_record(parsed) == result and
+                        (parsed.project, parsed.scope.key.issue_id, parsed.scope_sha256) ==
+                        (value.project, value.issue_id, pinned_sha(value.scope_sha256)),
                         'ordinary_native_evidence_issue')
+                if kind == 'issue':
+                    require(type(expected) is ApprovedNativeScope and parsed.scope == expected.scope
+                            and parsed.installation_sha256 == expected.installation_sha256
+                            and parsed.coordinator_epoch == expected.coordinator_epoch
+                            and parsed.eligible == expected.eligible,
+                            'ordinary_native_evidence_issue')
+                else:
+                    require(type(expected) is SourcePin and parsed.claim_disposition == 'claim_absent'
+                            and parsed.eligible is True, 'ordinary_native_evidence_issue')
             else:
-                require(type(expected) is SourcePin and parsed.claim_disposition == 'claim_absent'
-                        and parsed.eligible is True, 'ordinary_native_evidence_issue')
-        else:
-            try:
-                parsed = CurrentOrdinarySource(_source(result['source']), result['current_develop'],
-                    Path(result['bundle']), result['bundle_sha256'])
-            except (KeyError, TypeError, ValueError):
-                raise Hold('ordinary_native_evidence_source') from None
-            require(_source_record(parsed) == result and parsed.source == value,
-                    'ordinary_native_evidence_source')
-        require(raw == _reply(sent, kind, parsed), 'ordinary_native_evidence_reply')
+                try:
+                    parsed = CurrentOrdinarySource(_source(result['source']), result['current_develop'],
+                        Path(result['bundle']), result['bundle_sha256'])
+                except (KeyError, TypeError, ValueError):
+                    raise Hold('ordinary_native_evidence_source') from None
+                require(_source_record(parsed) == result and parsed.source == value,
+                        'ordinary_native_evidence_source')
+            check[0] = "canonical"
+            require(raw == _reply(sent, kind, parsed), 'ordinary_native_evidence_reply')
         return parsed
 
     return (lambda hint, current=None: read('scope', hint, current),
@@ -442,22 +535,21 @@ def bind_native_raw_candidate_client(*, endpoint, control_uid, release_sha256, t
         require(type(hint) is OrdinaryAdmissionCandidate and type(source) is SourcePin,
                 'ordinary_native_evidence_candidate')
         sent = _request(release, 'candidate', hint, source)
-        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock:
-            sock.settimeout(timeout); sock.connect(str(endpoint.path)); _peer_equals(sock, endpoint.uid)
-            sock.sendall(sent); sock.shutdown(socket.SHUT_WR); raw = _read_deadline(sock, timeout)
-        reply = decode(raw, limit=_LIMIT)
-        require(type(reply) is dict and reply.get('schema') == _SCHEMA
-                and reply.get('request_sha256') == sha256(sent).hexdigest()
-                and reply.get('kind') == 'candidate' and set(reply) == {'schema','request_sha256','kind','result'},
-                'ordinary_native_evidence_reply')
-        result = reply['result']
-        parsed = CurrentOrdinaryIssue(result['project'], _scope(result['scope']), result['issue_identifier'],
-            result['scope_sha256'], result['eligible'], result['claim_disposition'],
-            result['coordinator_epoch'], result['installation_sha256'])
-        require(_issue_record(parsed) == result and parsed.project == hint.project
-                and parsed.scope.key.issue_id == hint.issue_id and parsed.scope_sha256 == hint.scope_sha256
-                and parsed.eligible is True and parsed.claim_disposition == 'claim_absent',
-                'ordinary_native_evidence_candidate')
+        with _evidence("control", 'candidate', sent) as check:
+            raw = _exchange(endpoint, timeout, sent, check)
+            reply = _decode_evidence(raw, sent, 'candidate', check)
+            require(type(reply) is dict and reply.get('schema') == _SCHEMA
+                    and reply.get('request_sha256') == sha256(sent).hexdigest()
+                    and reply.get('kind') == 'candidate' and set(reply) == {'schema','request_sha256','kind','result'},
+                    'ordinary_native_evidence_reply')
+            result = reply['result']
+            parsed = CurrentOrdinaryIssue(result['project'], _scope(result['scope']), result['issue_identifier'],
+                result['scope_sha256'], result['eligible'], result['claim_disposition'],
+                result['coordinator_epoch'], result['installation_sha256'])
+            require(_issue_record(parsed) == result and parsed.project == hint.project
+                    and parsed.scope.key.issue_id == hint.issue_id and parsed.scope_sha256 == hint.scope_sha256
+                    and parsed.eligible is True and parsed.claim_disposition == 'claim_absent',
+                    'ordinary_native_evidence_candidate')
         return parsed
     return candidate
 
@@ -477,19 +569,19 @@ def bind_native_raw_candidates_client(*, endpoint, control_uid, release_sha256, 
         require(len(keys) == len(set(keys)) and os.geteuid() == control_uid,
                 'ordinary_native_evidence_candidates')
         sent = _request(release, 'candidates', expectations)
-        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock:
-            sock.settimeout(timeout); sock.connect(str(endpoint.path)); _peer_equals(sock, endpoint.uid)
-            sock.sendall(sent); sock.shutdown(socket.SHUT_WR); raw = _read_deadline(sock, timeout)
-        reply = decode(raw, limit=_LIMIT)
-        require(type(reply) is dict and set(reply) == {'schema', 'request_sha256', 'kind', 'result'}
-                and reply['schema'] == _SCHEMA and reply['request_sha256'] == sha256(sent).hexdigest()
-                and reply['kind'] == 'candidates' and type(reply['result']) is dict
-                and set(reply['result']) == {'results'} and type(reply['result']['results']) is list
-                and len(reply['result']['results']) == len(expectations),
-                'ordinary_native_evidence_candidates')
-        results = tuple(_candidate_result(item, expected, release)
-                        for item, expected in zip(reply['result']['results'], expectations))
-        require(raw == _reply(sent, 'candidates', results), 'ordinary_native_evidence_candidates')
+        with _evidence("control", 'candidates', sent) as check:
+            raw = _exchange(endpoint, timeout, sent, check)
+            reply = _decode_evidence(raw, sent, 'candidates', check)
+            require(type(reply) is dict and set(reply) == {'schema', 'request_sha256', 'kind', 'result'}
+                    and reply['schema'] == _SCHEMA and reply['request_sha256'] == sha256(sent).hexdigest()
+                    and reply['kind'] == 'candidates' and type(reply['result']) is dict
+                    and set(reply['result']) == {'results'} and type(reply['result']['results']) is list
+                    and len(reply['result']['results']) == len(expectations),
+                    'ordinary_native_evidence_candidates')
+            results = tuple(_candidate_result(item, expected, release)
+                            for item, expected in zip(reply['result']['results'], expectations))
+            check[0] = "canonical"
+            require(raw == _reply(sent, 'candidates', results), 'ordinary_native_evidence_candidates')
         return results
 
     return read_raw
