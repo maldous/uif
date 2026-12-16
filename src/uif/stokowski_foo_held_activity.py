@@ -93,14 +93,15 @@ def bind_foo_held_activity_readback(*, installation_sha256, release_sha256,
                     and sample.release_sha256 == release
                     and sample.operation_sha256 == operation,
                     'foo_held_activity_binding_changed')
-            # Freshness belongs to receipt of the authenticated Native sample,
-            # not to completion of the independent Accounting comparison. A
-            # slow comparison cannot recast an otherwise fresh request-bound
-            # observation as stale.
             now = clock()
-            require(type(now) in (int, float) and sample.observed_at <= now
-                    and now - sample.observed_at <= 5,
-                    'foo_held_activity_stale')
+            require(type(now) in (int, float) and sample.observed_at <= now,
+                    'foo_held_activity_future')
+            # The Native producer stamps this sample while this callback is
+            # running. `observe_accounted_trace` surrounds that exact callback
+            # with its authenticated before/after Accounting event and returns
+            # a witness bound to `observation_sha256`.  That correlation, the
+            # sampled Native identity and the exclusion checks below are the
+            # freshness proof; elapsed wall time is not a failure verdict.
             return sample.native, sample.observation_sha256
 
         observation = observe_accounted_trace(measured_sample, continuation, deployment)

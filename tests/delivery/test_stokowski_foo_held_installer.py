@@ -76,21 +76,20 @@ class HeldInstallerTests(TestCase):
             observe_installer_original=lambda op, phase: self.receipts.get((op, phase)),
             quiesce_effects=lambda i, p: nullcontext(lambda: self.locked),
             switch=lambda *args: self.restart(False, *args), restore=lambda *args: self.restart(True, *args),
-            clock=lambda: 101)
+            clock=lambda: 100)
         return bind_foo_held_installer(**(kwargs | overrides))
 
-    def test_accounted_resume_activity_refresh_requires_new_unchanged_projection(self):
-        """The resume reader may replace stale evidence, never state or custody."""
-        stale = replace(self.current, observed_at=90)
-        fresh = replace(self.current, observed_at=100)
-        samples = iter((stale, fresh))
-        self.assertIs(installer._fresh_readback(lambda: next(samples), clock=lambda: 101,
-                                                 max_age=5,
-                                                 refusal='foo_held_installer_return_stale'), fresh)
-        repeated = iter((stale, stale))
+    def test_accounted_resume_activity_uses_two_read_bound_observations(self):
+        """A long consistent authenticated read is not an elapsed-time failure."""
+        samples = iter((self.current,))
+        ticks = iter((100.1, 145.9))
+        self.assertIs(installer._fresh_readback(lambda: next(samples), clock=lambda: next(ticks),
+                                                 refusal='foo_held_installer_return_stale'), self.current)
+        repeated = iter((replace(self.current, observed_at=99),))
+        ticks = iter((100, 100))
         with self.assertRaisesRegex(Hold, 'foo_held_installer_return_stale'):
-            installer._fresh_readback(lambda: next(repeated), clock=lambda: 101,
-                                      max_age=5, refusal='foo_held_installer_return_stale')
+            installer._fresh_readback(lambda: next(repeated), clock=lambda: next(ticks),
+                                      refusal='foo_held_installer_return_stale')
 
     def multi_owner_binding(self):
         """Build a protected one-role enrollment from the existing Native port."""
@@ -423,10 +422,17 @@ class HeldInstallerTests(TestCase):
             reader.row = dict(operation_sha256=self.intent.operation_sha256,
                 installation_sha256=self.intent.installation_sha256,
                 selection_sha256=digest({'release': release}), release_sha256=release)
+            reader.pin = digest(reader.row)
             reader.destination = SimpleNamespace(selection_path=self.live)
             reader.units = ('native.service', 'probe.service', 'installer.service')
             reader.uids = (1000, 0, 0)
             reader.verify = lambda: self.locked
+
+            def current(_role):
+                return (ports.ControlProcessIdentity(100, self.current.invocation),
+                        ports.ControlProcessIdentity(101, 'd' * 32),
+                        ports.ControlProcessIdentity(102, 'e' * 32))
+            reader.current = current
 
             def read(role):
                 self.assertEqual(role, 1)
@@ -438,7 +444,6 @@ class HeldInstallerTests(TestCase):
 
         readers = tuple(direction(release) for release in self.images)
         self.enterContext(patch.object(ports, 'protected_record', side_effect=select))
-        self.enterContext(patch.object(ports, 'time', return_value=101))
         with self.assertRaisesRegex(Hold, 'installer_activity_binding'):
             self.bind(**binding, activity_bindings=readers)
         binding.update(read_activity=None, activity_bindings=readers)

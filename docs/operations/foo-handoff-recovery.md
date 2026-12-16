@@ -329,3 +329,41 @@ alone misses this transition. Keep the prior permit and terminal immutable.
 If the enrolled owner lacks a distinct maintenance action, report that
 capability gap. Repeating the dashboard request, toggling a pause or
 replaying the cold action cannot repair the missing transition.
+
+## Verifying a slow coupled replacement
+
+On 16 December 2026 the [failed relay](https://windmill.aldous.info/run/01a27cda-698e-39e3-90fb-09d0b4fbcdf3?workspace=foo)
+reported `foo_isolation_artifact_effective_stale` before transfer. The
+verifier in [25eaa1a9](https://github.com/maldous/uif/commit/25eaa1a9bc833b36ab43c392098a594328f7b66a)
+read the installed selection, verified 11,933 staged files and then rejected
+the earlier read once it was over five seconds old. The package and checkout
+also had different rollback readers. Inspect the actual imports in each
+direction, including the controller archive, launchers and selected owners.
+
+Read the effective selection before and after full package verification.
+Both reads must match the approved direction and come from the current
+authenticated reader. Integer timestamps must belong to the individual read
+interval, which may last any length. Compare identities, operation, epoch,
+custody, journal and replay evidence under the same exclusion. A changed
+projection, future stamp or cached observation outside its read interval
+requires reconciliation. Use the manager job result and original durable
+receipt for start or stop. A timer can prompt another observation. It cannot
+decide a transition, authorize another send or replace a missing reply.
+Retain owner lease and authorization checks.
+
+When auditing timing, search beyond literal `5` for freshness constants,
+millisecond conversions, caller budgets, waits, socket and subprocess
+timeouts, and deadline arithmetic. Trace the caller's reaction. Distinguish
+a liveness refresh on the same channel from a timeout that drops an
+unresolved request. Exercise slow unchanged evidence, owner drift, lost
+acknowledgements and duplicate refusal in both directions.
+
+The [predecessor inspection](https://windmill.aldous.info/run/01a27ce4-7a93-76ba-266b-3e0953422f39?workspace=foo)
+verified the failed invocation, prior archive, action, journal and empty
+transaction before a separately recorded continuation. The
+[isolated rehearsal](https://windmill.aldous.info/run/01a27ce3-b4c3-2fb9-cce3-f84b5c67a0af?workspace=foo)
+used real staged files and simulated service management and peers.
+[Commissioning the relay](https://windmill.aldous.info/run/01a27ce5-2c24-7401-b1a5-55dd05be1c51?workspace=foo)
+proves only that the continuation was accepted. Verify the live selector,
+paired coverage and preserved claims before reporting intake. Record actual
+automatic pickup, delivery, release, refill and Linear Done separately.

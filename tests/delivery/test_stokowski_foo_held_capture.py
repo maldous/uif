@@ -85,6 +85,12 @@ class HeldCaptureTests(TestCase):
         self.assertEqual(capture.owners.read_captures(self.intent.predecessor_invocation), (self.failed,))
         with self.assertRaises(Hold): capture.capture()
 
+    def test_capture_accepts_stable_event_evidence_after_forty_five_seconds(self):
+        later = replace(self.observation, activity=replace(self.activity, observed_at=self.activity.observed_at + 45))
+        capture = self.bind(samples=(self.observation, later))
+        self.assertIsNone(capture.capture())
+        self.assertEqual(capture.reconcile(), self.observation)
+
     def test_lost_reply_keeps_original_but_refuses_replay_or_changed_bytes(self):
         from uif import stokowski_foo_held_capture as subject
         capture = self.bind()
@@ -121,5 +127,7 @@ class HeldCaptureTests(TestCase):
                 self.bind(samples=(self.observation, changed)).capture()
             self.assertFalse((self.operation / "held-capture.json").exists())
         changed = HeldObservation(self.activity, HeldNativeFailedCheckpoint(dict(self.failed.row, error="changed")), self.retrying)
+        with self.assertRaises(Hold): self.bind(samples=(self.observation, changed)).capture()
+        changed = replace(self.observation, activity=replace(self.activity, active_writes=1, observed_at=self.activity.observed_at + 45))
         with self.assertRaises(Hold): self.bind(samples=(self.observation, changed)).capture()
         with self.assertRaises(Hold): self.bind(selection={"selected": "changed"}).capture()

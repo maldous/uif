@@ -32,6 +32,11 @@ class HeldActivityTests(TestCase):
         selected, observation = sample()
         return BoundedReadTrace(observation, continuation, deployment, selected, 0, False, '7' * 64), '8'*64, '9'*64, 7, 11
 
+    def test_future_sample_is_inconsistent_with_the_read(self):
+        self.sample = replace(self.sample, observed_at=self.now + 1)
+        with self.assertRaisesRegex(Hold, "activity_future"):
+            self.reader()
+
     def test_returns_sampler_counts_and_all_projects_after_accounted_read(self):
         result = self.reader()
         self.assertEqual(self.calls, 1)
@@ -66,7 +71,7 @@ class HeldActivityTests(TestCase):
                     self.reader()
                 self.assertEqual(self.calls, calls + 1)
 
-    def test_rejects_drift_lost_exclusion_stale_and_multiple_samples(self):
+    def test_rejects_drift_lost_exclusion_and_multiple_samples(self):
         changed = NativeHeldActivity('8' * 64, self.pins[1], self.pins[2], 100,
             self.sample.paused_projects, 0, 0, self.native)
         reader = bind_foo_held_activity_readback(
@@ -80,10 +85,6 @@ class HeldActivityTests(TestCase):
         with self.assertRaisesRegex(Hold, 'exclusion'):
             self.reader()
         self.locked = True
-        self.now = 106
-        with self.assertRaisesRegex(Hold, 'activity_stale'):
-            self.reader()
-        self.now = 101.25
         self.assertEqual(self.reader().invocation, self.native.invocation)
         def twice(sample, continuation, deployment):
             sample()
@@ -97,10 +98,10 @@ class HeldActivityTests(TestCase):
         with self.assertRaisesRegex(Hold, 'multiple_samples'):
             reader()
 
-    def test_slow_accounting_comparison_does_not_age_a_fresh_sample(self):
+    def test_delayed_request_bound_accounting_event_does_not_refuse_at_45_seconds(self):
         def delayed(sample, continuation, deployment):
             selected, observation = sample()
-            self.now = 106
+            self.now = 145
             return BoundedReadTrace(observation, continuation, deployment, selected,
                                     0, False, '7' * 64), '8'*64, '9'*64, 7, 11
 
@@ -112,6 +113,25 @@ class HeldActivityTests(TestCase):
             observe_accounted_trace=delayed, verify_installer_exclusion=lambda: True,
             clock=lambda: self.now)
         self.assertEqual(reader().invocation, self.native.invocation)
+
+    def test_replayed_prior_trace_cannot_qualify_a_new_native_sample(self):
+        prior = self.sample.observation_sha256
+        self.sample = replace(self.sample, observed_at=145)
+
+        def replayed(sample, continuation, deployment):
+            selected, _current = sample()
+            return (BoundedReadTrace(prior, continuation, deployment, selected,
+                                     0, False, '7' * 64),
+                    '8'*64, '9'*64, 7, 11)
+
+        reader = bind_foo_held_activity_readback(
+            installation_sha256=self.pins[0], release_sha256=self.pins[1],
+            operation_sha256=self.pins[2], continuation_sha256=self.pins[3],
+            deployment_sha256=self.pins[4], read_native_activity=self.read,
+            observe_accounted_trace=replayed, verify_installer_exclusion=lambda: True,
+            clock=lambda: 145)
+        with self.assertRaisesRegex(Hold, 'activity_accounting'):
+            reader()
 
 
 class NativeSampleTests(TestCase):

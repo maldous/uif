@@ -1,5 +1,6 @@
 """Read the paused forward cohort before entering the reviewed inverse."""
 from dataclasses import asdict, replace
+from math import floor
 from time import time
 import os
 
@@ -58,10 +59,11 @@ def bind_read_foo_bootstrap_rollback(*, intent, manifest_sha256, operation_direc
     def invocation():
         return forward()[0].invocation
 
-    def read(_reobserve=True):
+    def once():
         identity,terminal = forward()
         require(native()==identity, 'foo_bootstrap_rollback_invocation')
         pending = operation_directory/'held-rollback.json'
+        before = clock()
         if not os.path.lexists(pending):
             _,observe = bind_foo_isolated_startup_reads(intent=intent,manifest_sha256=manifest_sha256,
                 operation_directory=operation_directory,projects=projects,owners=forward_owners,
@@ -94,6 +96,7 @@ def bind_read_foo_bootstrap_rollback(*, intent, manifest_sha256, operation_direc
             require(entries()==(first,) and value.accounting_epoch==current['accounting_epoch']
                     and value.accounting_baseline==current['accounting_baseline'],
                     'foo_bootstrap_rollback_changed')
+        after = clock()
         require(type(value) is HeldReadback and value.invocation==identity.invocation
                 and value.installation_sha256==intent.installation_sha256
                 and value.release_sha256==intent.successor_release_sha256
@@ -102,23 +105,22 @@ def bind_read_foo_bootstrap_rollback(*, intent, manifest_sha256, operation_direc
                 and value.accounting_epoch is not None and value.accounting_baseline is not None
                 and forward()==(identity,terminal) and native()==identity,
                 'foo_bootstrap_rollback_readback')
+        require(type(before) in (int, float) and type(after) in (int, float)
+                and floor(before) <= value.observed_at <= floor(after),
+                'foo_bootstrap_rollback_readback')
         proof = asdict(value)
         proof.pop('observed_at')
         result = IsolationStopEvidence(capture,intent.custody_sha256,value.invocation,value.observed_at,
             projects,value.accounting_epoch,value.accounting_baseline,None,digest([terminal,proof]),
             value.active_workers,value.active_writes,value.release_sha256)
-        if _reobserve:
-            observed_now = clock()
-            require(type(observed_now) in (int, float) and result.observed_at <= observed_now,
-                    'foo_bootstrap_rollback_readback')
-            current = read(False)
-            current_now = clock()
-            require(type(current_now) in (int, float) and current.observed_at <= current_now
-                    and (current.observed_at > result.observed_at
-                         if observed_now - result.observed_at > 5 else current.observed_at >= result.observed_at)
-                    and replace(current, observed_at=result.observed_at) == result,
-                    'foo_bootstrap_rollback_readback')
-            return current
         return result
+
+    def read():
+        result = once()
+        current = once()
+        require(current.observed_at >= result.observed_at
+                and replace(current, observed_at=result.observed_at) == result,
+                'foo_bootstrap_rollback_readback')
+        return current
 
     return read,invocation

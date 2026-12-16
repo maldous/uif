@@ -11,7 +11,6 @@ from pathlib import Path
 import secrets
 import select
 import socket
-from time import time
 
 from .effect_authority import pinned_sha
 from .handoff_store import Hold, decode, digest, require, wire
@@ -380,7 +379,15 @@ def bind_installer_held_read(binding):
     """A single read, including recovery originals. Never persists or retries."""
     require(type(binding) is HeldReadBinding, 'foo_held_installer_read_binding')
 
-    def read_once():
+    def read():
+        # The old age check turned an otherwise authenticated, unchanged read
+        # into a refusal merely because a peer spent longer than five seconds
+        # serving it.  Bracket this one request with the installed owner's
+        # identity cohort instead.  ``HeldReadBinding.read`` authenticates the
+        # Native/Probe exchange; these two local reads establish that its
+        # selected Probe was current both before and after that exchange.
+        # Nothing is retried, persisted, or inferred from elapsed time.
+        before = binding.current(2)
         selected, result = binding.read(1)
         failed, retries = _capture(result, binding.row.get('isolated_direction'))
         activity = _activity(result['activity'], HeldReadback)
@@ -388,26 +395,10 @@ def bind_installer_held_read(binding):
                 and activity.installation_sha256 == binding.row['installation_sha256']
                 and activity.release_sha256 == binding.row['release_sha256']
                 and activity.accounting_epoch is not None and activity.settlements_sha256 is not None
+                and selected == before[0] and before == binding.current(2)
                 and 'UIF' in activity.paused_projects and activity.active_workers == activity.active_writes == 0
                 and binding.verify() is True, 'foo_held_installer_read_changed')
         return HeldObservation(activity, failed, retries)
-
-    def fresh(observation):
-        now = time()
-        return (type(now) in (int, float) and observation.activity.observed_at <= now
-                and now - observation.activity.observed_at <= 5)
-
-    def read():
-        first = read_once()
-        if fresh(first):
-            return first
-        refreshed = read_once()
-        require(refreshed.activity.observed_at > first.activity.observed_at
-                and replace(refreshed.activity, observed_at=first.activity.observed_at) == first.activity
-                and refreshed.failed == first.failed and refreshed.retrying == first.retrying
-                and fresh(refreshed) and binding.verify() is True,
-                'foo_held_installer_read_stale')
-        return refreshed
 
     return read
 

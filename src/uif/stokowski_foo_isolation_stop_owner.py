@@ -113,7 +113,7 @@ def _read_native_unit(unit, group):
               'ControlGroup','KillMode','SendSIGKILL','Restart','TimeoutStopUSec','Job')
     raw = subprocess.check_output(('/usr/bin/systemctl','show',unit,
         '--property='+','.join(fields),'--no-pager','--all'), text=True,
-        stdin=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=5,
+        stdin=subprocess.DEVNULL,stderr=subprocess.DEVNULL,
         env={'PATH':'/usr/bin:/bin','LANG':'C','LC_ALL':'C'})
     require(0 < len(raw) <= 16384, 'foo_isolation_native_manager')
     rows = {}
@@ -132,10 +132,10 @@ def _read_native_unit(unit, group):
 
 
 def _stop_native_unit(unit):
-    # Qualified manager timeouts are at most 90s. Allow transport/manager margin
-    # while preserving one request even if this client eventually times out.
+    # The enrolled manager owns stop deadlines. Wait for that job result.
+    # A lost reply still requires reconciliation against the original.
     subprocess.run(('/usr/bin/systemctl','stop','--job-mode=fail',unit), check=True,
-                   stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=120,
+                   stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,
                    env={'PATH':'/usr/bin:/bin','LANG':'C','LC_ALL':'C'})
 
 

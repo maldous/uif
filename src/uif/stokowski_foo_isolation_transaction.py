@@ -5,6 +5,7 @@ service or selector operations itself and never interprets absence as success.
 """
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, replace
+from math import floor
 import os
 from time import time
 
@@ -166,20 +167,23 @@ def bind_foo_isolation_transaction(*, isolation_installer, intent, manifest_sha2
                     and row.accounting_epoch is not None and row.accounting_baseline is not None,
                     'foo_isolation_transaction_preservation')
             return row
+        before = clock()
         row = valid(observe())
-        observed_now = clock()
-        require(type(observed_now) in (int, float) and row.observed_at <= observed_now,
+        after = clock()
+        require(type(before) in (int, float) and type(after) in (int, float)
+                and floor(before) <= row.observed_at <= floor(after),
                 'foo_isolation_transaction_preservation')
         require(observe_start(intent.operation_sha256, direction, digest(record)) == start
                 and (lineage is None or lineage(start)==invocation)
                 and verify_persistent_exclusion(intent, manifest, record['stop_entry_sha256']) is True,
                 'foo_isolation_transaction_changed')
         checked()
+        current_before = clock()
         current = valid(observe())
-        current_now = clock()
-        require(type(current_now) in (int, float) and current.observed_at <= current_now
-                and (current.observed_at > row.observed_at
-                     if observed_now - row.observed_at > 5 else current.observed_at >= row.observed_at)
+        current_after = clock()
+        require(type(current_before) in (int, float) and type(current_after) in (int, float)
+                and floor(current_before) <= current.observed_at <= floor(current_after)
+                and current.observed_at >= row.observed_at
                 and replace(current, observed_at=row.observed_at) == row
                 and observe_start(intent.operation_sha256, direction, digest(record)) == start
                 and verify_persistent_exclusion(intent, manifest, record['stop_entry_sha256']) is True,

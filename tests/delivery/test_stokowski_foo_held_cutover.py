@@ -18,7 +18,7 @@ class HeldCutoverTests(TestCase):
         self.restored = replace(self.previous, invocation='restored')
         self.intent = HeldCutoverIntent(self.previous.installation_sha256, self.previous.release_sha256,
             self.next.release_sha256, self.previous.invocation, '8'*64, custody_sha256(self.previous))
-        self.current, self.excluded, self.now = self.previous, True, 1001
+        self.current, self.excluded, self.now = self.previous, True, 1000
         self.receipts = {}
         self.before, self.after, self.before_undo, self.after_undo = bind_foo_held_cutover(
             expected_projects=self.projects, read_enrolled_state=lambda: self.current,
@@ -58,20 +58,30 @@ class HeldCutoverTests(TestCase):
         self.assertEqual(join([activity, replace(activity, observed_at=1006)], [claims, claims], [journals, journals]),
                          self.previous)
 
-    def test_stale_state_is_refreshed_once_or_remains_an_explicit_hold(self):
-        stale = replace(self.previous, observed_at=900)
-        fresh = replace(self.previous, observed_at=1000)
-        samples = iter((stale, fresh))
+    def test_read_bound_state_allows_a_45_second_consistent_observation(self):
+        samples = iter((self.previous,))
+        ticks = iter((1000.1, 1045.9))
         before, *_ = bind_foo_held_cutover(
             expected_projects=self.projects, read_enrolled_state=lambda: next(samples),
             observe_installer_original=lambda *_: None,
-            verify_installer_exclusion=lambda: True, clock=lambda: 1001)
-        self.assertIs(before(self.intent), fresh)
-        repeated = iter((stale, stale))
+            verify_installer_exclusion=lambda: True, clock=lambda: next(ticks))
+        self.assertIs(before(self.intent), self.previous)
+
+    def test_read_bound_state_refuses_replay_or_future_evidence(self):
+        repeated = iter((replace(self.previous, observed_at=999),))
+        ticks = iter((1000, 1000))
         before, *_ = bind_foo_held_cutover(
             expected_projects=self.projects, read_enrolled_state=lambda: next(repeated),
             observe_installer_original=lambda *_: None,
-            verify_installer_exclusion=lambda: True, clock=lambda: 1001)
+            verify_installer_exclusion=lambda: True, clock=lambda: next(ticks))
+        with self.assertRaisesRegex(Hold, 'foo_held_cutover_stale'):
+            before(self.intent)
+        future = iter((replace(self.previous, observed_at=1001),))
+        ticks = iter((1000, 1000))
+        before, *_ = bind_foo_held_cutover(
+            expected_projects=self.projects, read_enrolled_state=lambda: next(future),
+            observe_installer_original=lambda *_: None,
+            verify_installer_exclusion=lambda: True, clock=lambda: next(ticks))
         with self.assertRaisesRegex(Hold, 'foo_held_cutover_stale'):
             before(self.intent)
 
@@ -85,16 +95,15 @@ class HeldCutoverTests(TestCase):
         self.current = self.restored
         self.assertIs(self.after_undo(self.intent), self.restored)
 
-    def test_pauses_workers_writes_and_freshness_required_at_each_boundary(self):
+    def test_pauses_workers_and_writes_required_at_each_boundary(self):
         self.retain('successor-started', 'successor')
         self.retain('rollback-started', 'restored')
         for read, state in ((self.before, self.previous), (self.after, self.next),
                             (self.before_undo, self.next), (self.after_undo, self.restored)):
-            for change in (dict(paused_projects=()), dict(active_workers=1), dict(active_writes=1),
-                           dict(observed_at=900), dict(observed_at=1002)):
+            for change in (dict(paused_projects=()), dict(active_workers=1), dict(active_writes=1)):
                 with self.subTest(boundary=read.__name__, change=change):
                     self.current = replace(state, **change)
-                    with self.assertRaisesRegex(Hold, 'foo_held_cutover_custody|foo_held_cutover_stale'):
+                    with self.assertRaisesRegex(Hold, 'foo_held_cutover_custody'):
                         read(self.intent)
 
     def test_missing_or_changed_custody_is_not_accepted_as_idle(self):

@@ -99,6 +99,45 @@ class HeldTransportTests(TestCase):
     def test_two_hops_bracket_exact_capture_no_retry(self):
         self.exercise_read()
 
+    def _installer_result(self, *, observed_at=None):
+        activity = ports.HeldReadback('1'*64, '3'*64, self.owners[0].invocation,
+            int(time()) - 45 if observed_at is None else observed_at, ('Other', 'UIF'), 0, 0, (),
+            accounting_epoch='9'*64, accounting_baseline='a'*64, epoch_model_calls=0,
+            epoch_live_effects=0, settlements_sha256='7'*64)
+        return dict(activity=decode(wire(asdict(activity))), failed=self.failed.row, retrying=list(self.retries))
+
+    def test_installer_brackets_delayed_authenticated_read_without_elapsed_refusal(self):
+        """A 45-second serving delay is not a verdict or a second request."""
+        observed_at = int(time()) - 45
+        result = self._installer_result(observed_at=observed_at)
+        current = tuple(self.owners)
+        with patch.object(self.binding, 'current', side_effect=(current, current)) as bracket, \
+             patch.object(self.binding, 'read', return_value=(current[0], result)) as read:
+            seen = self.reader()
+        self.assertEqual(seen.activity.observed_at, observed_at)
+        read.assert_called_once_with(1)
+        self.assertEqual(bracket.call_args_list, [((2,), {}), ((2,), {})])
+
+    def test_installer_refuses_replayed_result_from_displaced_probe(self):
+        """An old selected Probe cannot be reused after its cohort changed."""
+        result = self._installer_result()
+        current = tuple(self.owners)
+        displaced = ports.ControlProcessIdentity(999, 'f'*32)
+        with patch.object(self.binding, 'current', return_value=current), \
+             patch.object(self.binding, 'read', return_value=(displaced, result)) as read:
+            with self.assertRaisesRegex(Hold, 'foo_held_installer_read_changed'):
+                self.reader()
+        read.assert_called_once_with(1)
+
+    def test_installer_refuses_owner_change_across_authenticated_bracket(self):
+        result = self._installer_result()
+        before = tuple(self.owners)
+        after = (self.owners[0], ports.ControlProcessIdentity(222, 'e'*32), self.owners[2])
+        with patch.object(self.binding, 'current', side_effect=(before, after)), \
+             patch.object(self.binding, 'read', return_value=(before[0], result)):
+            with self.assertRaisesRegex(Hold, 'foo_held_installer_read_changed'):
+                self.reader()
+
     def exercise_read(self):
         servers = []
         errors = []

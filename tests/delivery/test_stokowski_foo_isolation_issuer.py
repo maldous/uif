@@ -8,6 +8,7 @@ from unittest import TestCase
 from unittest.mock import patch
 import json
 from functools import partial
+from itertools import chain, repeat
 
 from uif.handoff_store import Hold, digest
 from uif.stokowski_foo_held_cutover import HeldOverlayIntent
@@ -56,7 +57,7 @@ class IsolationIssuerTests(TestCase):
         self.persistent = True
         self.ports = dict(verify_installer_exclusion=lambda: self.excluded,
                           verify_reviewed_packages=lambda *a: self.packages,
-                          read_project_inventory=lambda: self.inventory, clock=lambda: 101)
+                          read_project_inventory=lambda: self.inventory, clock=lambda: 100)
         self.evidence = IsolationStopEvidence('c'*64, '4'*64, 'old', 100, self.projects,
                                               None, None, 'd'*64, 'e'*64, 0, 0, '2'*64)
         self.receipts, self.calls = {}, []
@@ -195,20 +196,29 @@ class IsolationIssuerTests(TestCase):
         self.assertFalse(self.barrier.sealed_value)
         self.assertEqual(self.calls, [])
 
-    def test_old_monotonic_reobservations_pass_without_elapsed_gate(self):
-        observations = iter((1,2,3,4,5,6))
-        self.bind(read_pre_stop=lambda d: replace(self.evidence, observed_at=next(observations)),
-                  clock=lambda: 104).apply()
+    def test_slow_consistent_observations_pass_by_read_bounds_not_elapsed_age(self):
+        stamp = [100]
+        observations = chain((100,145), repeat(145))
+        def read(_direction):
+            stamp[0] = next(observations)
+            return replace(self.evidence, observed_at=stamp[0])
+        self.bind(read_pre_stop=read, clock=lambda: stamp[0],
+                  read_project_inventory=lambda: replace(self.inventory, observed_at=stamp[0])).apply()
         self.assertEqual(self.calls, ['forward'])
 
-    def test_stale_equal_or_future_evidence_never_authorizes_stop(self):
-        for observed_at, now in ((1, 104), (105, 104)):
+    def test_cached_or_future_evidence_never_authorizes_stop(self):
+        for observed_at, now in ((1, 100), (105, 104)):
             with self.subTest(observed_at=observed_at), self.assertRaisesRegex(Hold, 'evidence'):
                 self.bind(read_pre_stop=lambda d, observed_at=observed_at:
                           replace(self.evidence, observed_at=observed_at),
-                          clock=lambda now=now: now).apply()
+                          clock=lambda now=now: now,
+                          read_project_inventory=lambda now=now: replace(self.inventory, observed_at=now)).apply()
             self.assertFalse((self.directory/'held-apply.json').exists())
             self.assertEqual(self.calls, [])
+
+    def test_equal_timestamp_distinct_read_events_are_accepted(self):
+        self.bind(read_pre_stop=lambda d: self.evidence, clock=lambda: 100).apply()
+        self.assertEqual(self.calls, ['forward'])
 
     def test_wrong_successor_release_invocation_and_receipt_refused(self):
         self.bind().apply()
@@ -231,7 +241,8 @@ class IsolationIssuerTests(TestCase):
         observations = iter((101,100))
         with self.assertRaisesRegex(Hold, 'evidence'):
             self.bind(read_pre_stop=lambda d: replace(self.evidence, observed_at=next(observations)),
-                      clock=lambda: 104).apply()
+                      clock=lambda: 104,
+                      read_project_inventory=lambda: replace(self.inventory, observed_at=104)).apply()
         self.assertFalse((self.directory/'held-apply.json').exists())
         self.assertEqual(self.calls, [])
 

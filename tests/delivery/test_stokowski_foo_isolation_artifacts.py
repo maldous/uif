@@ -64,6 +64,7 @@ class IsolationArtifactsTests(TestCase):
         self.live = Mock(side_effect=self.observe)
         self.live_direction = 'predecessor'
         self.now = 100
+        self.clock_values = None
 
     def add(self, direction, role, kind, raw):
         # Reuse one target across all three images, retaining exact preimages.
@@ -89,6 +90,11 @@ class IsolationArtifactsTests(TestCase):
     def authenticate_review(self, request):
         return request == self.authenticated_request
 
+    def clock(self):
+        if self.clock_values is not None:
+            return self.clock_values.pop(0)
+        return self.now
+
     def bind(self, enroll=True):
         raw = wire(self.manifest)
         self.pin = sha256(raw).hexdigest()
@@ -107,7 +113,7 @@ class IsolationArtifactsTests(TestCase):
             manifest_sha256=self.pin, review_path=Path('/protected/review.json'),
             review_sha256=sha256(review_raw).hexdigest(), observe_effective=self.live,
             installer_enrollment_sha256=self.enrollment, verify_enrolled_review=self.authenticate_review,
-            clock=lambda: self.now)
+            clock=self.clock)
 
     def observe(self, direction):
         selected = self.manifest['directions'][self.live_direction]
@@ -122,6 +128,19 @@ class IsolationArtifactsTests(TestCase):
             result['unchanged_anchor_service_plans'] = {
                 role: anchor['service_plan_sha256']
                 for role, anchor in self.manifest['unchanged_anchors'].items()}
+        return result
+
+    def effective_observation(self, direction, observed_at, *, release=None):
+        """Return a synthetic authenticated effective read without elapsed time."""
+        previous = self.live_direction
+        try:
+            self.live_direction = direction
+            result = self.observe(direction)
+        finally:
+            self.live_direction = previous
+        result['observed_at'] = observed_at
+        if release is not None:
+            result['release_sha256'] = release
         return result
 
     def unchanged_anchor(self, role):
@@ -219,7 +238,7 @@ class IsolationArtifactsTests(TestCase):
         for direction in DIRECTIONS:
             self.live_direction = direction
             self.assertTrue(ports.verify_effective_state(self.intent, self.original, direction))
-        self.assertEqual(self.live.call_count, 3)
+        self.assertEqual(self.live.call_count, 6)
 
     def test_every_preimage_and_inverse_artifact_is_read_and_pin_checked(self):
         ports = self.bind()
@@ -289,6 +308,53 @@ class IsolationArtifactsTests(TestCase):
         with self.assertRaisesRegex(Hold, 'effective'):
             ports.verify_effective_state(self.intent, self.original, 'forward')
         self.assertTrue(ports.verify_reviewed_packages(self.intent, self.original))
+
+    def test_delayed_effective_check_uses_two_read_bound_observations_in_every_direction(self):
+        ports = self.bind()
+        for direction in DIRECTIONS:
+            with self.subTest(direction=direction):
+                # Four clock samples bracket independent A and B observations.
+                # Both reads and the intervening review take over 30 simulated seconds.
+                self.clock_values = [100.4, 145.2, 190.1, 235.9]
+                self.live.reset_mock()
+                self.live.side_effect = [
+                    self.effective_observation(direction, 100),
+                    self.effective_observation(direction, 190),
+                ]
+                self.assertTrue(ports.verify_effective_state(self.intent, self.original, direction))
+                self.assertEqual([call.args for call in self.live.call_args_list], [(direction,), (direction,)])
+                self.assertEqual(self.clock_values, [])
+        self.clock_values = None
+
+    def test_same_second_distinct_observations_are_accepted(self):
+        ports = self.bind()
+        self.clock_values = [100.1, 100.4, 100.5, 100.9]
+        self.live.side_effect = [self.effective_observation('forward', 100),
+                                 self.effective_observation('forward', 100)]
+        self.assertTrue(ports.verify_effective_state(self.intent, self.original, 'forward'))
+        self.assertEqual([call.args for call in self.live.call_args_list], [('forward',), ('forward',)])
+        self.assertEqual(self.clock_values, [])
+        self.clock_values = None
+
+    def test_second_observation_refuses_replay_future_nonmonotonic_or_drift(self):
+        ports = self.bind()
+        cases = (
+            ('replay', [100, 100, 106, 106], self.effective_observation('forward', 100)),
+            ('future', [100, 100, 106, 106], self.effective_observation('forward', 107)),
+            ('nonmonotonic', [106, 106, 106, 106], self.effective_observation('forward', 100)),
+            ('drift', [100, 100, 106, 106], self.effective_observation('forward', 106, release='f'*64)),
+        )
+        for name, samples, refresh in cases:
+            with self.subTest(name=name):
+                first_at = samples[0]
+                self.clock_values = list(samples)
+                self.live.reset_mock()
+                self.live.side_effect = [self.effective_observation('forward', first_at), refresh]
+                with self.assertRaisesRegex(Hold, 'effective_refresh'):
+                    ports.verify_effective_state(self.intent, self.original, 'forward')
+                self.assertEqual([call.args for call in self.live.call_args_list], [('forward',), ('forward',)])
+                self.assertEqual(self.clock_values, [])
+        self.clock_values = None
 
     def test_manifest_must_stay_outside_its_payload_graph(self):
         self.members['/opt/test/control/code']['forward']['artifact']['path'] = '/protected/manifest.json'

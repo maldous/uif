@@ -54,7 +54,7 @@ class RollbackBridgeTests(TestCase):
             'native-start-forward.json':action,'native-started-forward.json':self.terminal,
             'held-rollback.json':self.rollback}
         self.lookup = self.enterContext(patch.object(M,'protected_record',side_effect=lambda path:records[path.name]))
-        self.clock = [2]
+        self.clock = [1]
         self.read,self.invocation = M.bind_read_foo_bootstrap_rollback(intent=intent,manifest_sha256=manifest,
             operation_directory=self.directory,capture_sha256=apply['capture_sha256'],projects=f.projects,
             forward_owners=owner,verify_installer_exclusion=lambda:True,clock=lambda:self.clock[0])
@@ -67,6 +67,7 @@ class RollbackBridgeTests(TestCase):
         self.assertEqual(before.capture_sha256,'5'*64)
         self.assertEqual(self.invocation(),self.identity.invocation)
         self.observe.return_value = replace(self.value,observed_at=2)
+        self.clock[0] = 2
         self.assertEqual(self.read(),replace(before,observed_at=2))
 
     def test_strictly_read_only_final_check_on_entered_inverse(self):
@@ -94,7 +95,7 @@ class RollbackBridgeTests(TestCase):
         with self.assertRaisesRegex(Hold,'terminal'):
             self.invocation()
 
-    def test_stale_equal_or_future_readback_refuses(self):
+    def test_cached_or_future_readback_refuses(self):
         self.clock[0] = 102
         with self.assertRaisesRegex(Hold, 'readback'):
             self.read()

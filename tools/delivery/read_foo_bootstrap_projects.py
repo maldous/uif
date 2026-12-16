@@ -30,7 +30,7 @@ class NativeManagerState:
 def _manager(unit):
     raw = subprocess.check_output(('/usr/bin/systemctl', 'show', unit,
         '--property=MainPID,InvocationID,ActiveState', '--no-pager', '--all'), text=True,
-        stdin=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5,
+        stdin=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
         env={'PATH':'/usr/bin:/bin', 'LANG':'C', 'LC_ALL':'C'})
     rows = dict(line.split('=', 1) for line in raw.splitlines() if '=' in line)
     require(set(rows) == {'MainPID','InvocationID','ActiveState'}

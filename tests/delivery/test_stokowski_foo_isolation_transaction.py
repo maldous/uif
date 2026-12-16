@@ -144,20 +144,25 @@ class IsolationTransactionTests(TestCase):
         with self.assertRaises(Hold):
             self.transaction(continue_placed=self.switch)
 
-    def test_old_stable_start_observation_is_reobserved_not_age_refused(self):
-        self.current = replace(self.current, observed_at=1)
+    def test_slow_consistent_start_observation_is_accepted_by_read_bounds(self):
+        self.current = replace(self.current, observed_at=100)
         self.transaction().stop()
-        observations = iter((1, 2))
+        stamp = [100]
+        observations = iter((100, 145))
+        def observe():
+            stamp[0] = next(observations)
+            return replace(self.current, observed_at=stamp[0])
         with patch('uif.stokowski_foo_isolation_transaction.bind_foo_isolated_startup_reads',
-                   return_value=(lambda:'cold', lambda:replace(self.current, observed_at=next(observations)) )):
-            self.assertEqual(self.transaction().apply(),
-                             replace(self.current, invocation='forward', observed_at=2))
+                   return_value=(lambda:'cold', observe)):
+            self.assertEqual(self.transaction(clock=lambda: stamp[0],
+                                              read_project_inventory=lambda: replace(self.inventory, observed_at=stamp[0])).apply(),
+                             replace(self.current, invocation='forward', observed_at=145))
         self.assertEqual(self.switches, ['forward'])
 
-    def test_stale_equal_start_observation_does_not_accept_or_replay_switch(self):
+    def test_cached_start_observation_does_not_accept_or_replay_switch(self):
         self.current = replace(self.current, observed_at=1)
         self.transaction().stop()
-        with self.assertRaisesRegex(Hold, 'transaction_changed'):
+        with self.assertRaisesRegex(Hold, 'preservation'):
             self.transaction().apply()
         # The start effect has an original before its readback; stale evidence
         # cannot accept it or permit a second start.

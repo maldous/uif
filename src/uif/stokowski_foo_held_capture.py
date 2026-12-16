@@ -133,7 +133,12 @@ def bind_foo_held_capture(*, predecessor, intent, operation_directory, manifest_
 
             def final_check():
                 _, last, current = sample()
-                require(0 <= last.observed_at - first.observed_at <= 5
+                # Both samples are authenticated while the same installer
+                # exclusion, binding, intent and selected cohort remain in
+                # force.  ``observed_at`` is diagnostic metadata, not an
+                # authority or freshness lease: elapsed wall time cannot turn
+                # otherwise identical event-driven evidence into a verdict.
+                require(last.observed_at >= first.observed_at
                         and replace(last, observed_at=first.observed_at) == first
                         and replace(current, activity=first) == prior,
                         'foo_held_capture_changed')

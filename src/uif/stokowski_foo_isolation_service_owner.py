@@ -65,7 +65,7 @@ def _read_unit(unit):
     if unit.endswith('.service'):
         fields += ('MainPID',)
     raw = subprocess.check_output(('/usr/bin/systemctl','show',unit,
-        '--property='+','.join(fields),'--no-pager','--all'), text=True, timeout=5,
+        '--property='+','.join(fields),'--no-pager','--all'), text=True,
         stdin=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     return _observed_unit(unit,fields,raw)
 
@@ -77,7 +77,7 @@ def read_service_group(units):
             'foo_isolation_service_manager')
     fields=('Id','InvocationID','ActiveState','SubState','ControlGroup','Job','PartOf','MainPID')
     raw=subprocess.check_output(('/usr/bin/systemctl','show',*units,
-        '--property='+','.join(fields),'--no-pager','--all'), text=True, timeout=5,
+        '--property='+','.join(fields),'--no-pager','--all'), text=True,
         stdin=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
     blocks=raw.strip().split('\n\n')
     require(len(blocks)==len(units),'foo_isolation_service_manager')
@@ -97,17 +97,18 @@ def _observed_unit(unit,fields,raw):
 
 
 def _stop(unit):
-    subprocess.run(('/usr/bin/systemctl','stop','--job-mode=fail',unit), check=True, timeout=120,
+    # Await the manager job. A second local deadline can lose its outcome.
+    subprocess.run(('/usr/bin/systemctl','stop','--job-mode=fail',unit), check=True,
                    stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
 def _reload():
-    subprocess.run(('/usr/bin/systemctl','daemon-reload'), check=True, timeout=30,
+    subprocess.run(('/usr/bin/systemctl','daemon-reload'), check=True,
                    stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
 def _start(unit):
-    subprocess.run(('/usr/bin/systemctl','start','--job-mode=fail',unit), check=True, timeout=120,
+    subprocess.run(('/usr/bin/systemctl','start','--job-mode=fail',unit), check=True,
                    stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 

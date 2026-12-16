@@ -44,7 +44,7 @@ def _default_read_unit(unit):
     raw = subprocess.check_output(
         ('/usr/bin/systemctl', 'show', unit,
          '--property=' + ','.join(properties), '--no-pager', '--all'),
-        text=True, stderr=subprocess.DEVNULL, timeout=5)
+        text=True, stderr=subprocess.DEVNULL)
     require(type(raw) is str and 0 < len(raw) <= 65536, 'foo_isolation_effective_manager')
     rows = {}
     for line in raw.splitlines():

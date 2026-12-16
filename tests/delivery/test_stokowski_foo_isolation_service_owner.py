@@ -221,6 +221,17 @@ class IsolationServiceOwnerTests(TestCase):
             self.owner.reconcile_start()
         self.assertEqual(self.calls, calls)
 
+    def test_manager_jobs_have_one_request_each_and_await_their_result(self):
+        with patch.object(service_owner.subprocess, 'run') as run:
+            service_owner._stop('feed.service')
+            service_owner._reload()
+            service_owner._start('feed.service')
+        self.assertEqual([call.args[0][1] for call in run.call_args_list],
+                         ['stop', 'daemon-reload', 'start'])
+        for call in run.call_args_list:
+            self.assertTrue(call.kwargs['check'])
+            self.assertNotIn('timeout', call.kwargs)
+
     def test_socket_manager_read_does_not_invent_main_pid(self):
         raw = ('Id=feed.socket\nInvocationID=' + 'a'*32 + '\nActiveState=active\n'
                'SubState=running\nControlGroup=/system.slice/feed.socket\nJob=\n'
@@ -236,8 +247,9 @@ class IsolationServiceOwnerTests(TestCase):
         raw = ('Id=feed.service\nInvocationID=' + 'a'*32 + '\nActiveState=failed\n'
                'SubState=failed\nControlGroup=\nJob=\nPartOf=stokowski-foo.service\nMainPID=0\n')
         with patch('uif.stokowski_foo_isolation_service_owner.subprocess.check_output',
-                   return_value=raw):
+                   return_value=raw) as show:
             row = _read_unit('feed.service')
+            self.assertNotIn('timeout', show.call_args.kwargs)
         self.assertEqual((row.active,row.sub,row.pid,row.group,row.invocation,row.part_of),
                          ('failed','failed',0,'','a'*32,(self.native_unit,)))
 

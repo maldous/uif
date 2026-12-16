@@ -7,6 +7,7 @@ observation pinned. An entered action is never retried, even after a lost reply.
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, replace
 from hashlib import sha256
+from math import floor
 import os
 from pathlib import Path
 from time import time
@@ -60,16 +61,17 @@ def _inventory(read, intent, projects, clock):
                 and len(inventory.projects) == 6 and inventory.admission_closed is True,
                 'foo_isolation_inventory')
         return inventory
-    first = checked(read())
-    first_now = clock()
-    require(type(first_now) in (int, float) and first.observed_at <= first_now,
-            'foo_isolation_inventory')
-    current = checked(read())
-    current_now = clock()
-    require(type(current_now) in (int, float) and current.observed_at <= current_now
-            and (current.observed_at > first.observed_at
-                 if first_now - first.observed_at > 5 else current.observed_at >= first.observed_at)
-            and current.pin == first.pin,
+    def observed():
+        before = clock()
+        value = checked(read())
+        after = clock()
+        require(type(before) in (int, float) and type(after) in (int, float)
+                and floor(before) <= value.observed_at <= floor(after),
+                'foo_isolation_inventory')
+        return value
+    first = observed()
+    current = observed()
+    require(current.observed_at >= first.observed_at and current.pin == first.pin,
             'foo_isolation_inventory')
     return current.pin
 
@@ -312,17 +314,19 @@ def bind_foo_isolation_installer(*, verify_installer_exclusion, verify_reviewed_
                                   token(read_successor_invocation())),
                     'foo_isolation_evidence')
             return value
-        checked()
-        value = valid(read_pre_stop(direction))
-        observed_now = clock()
-        require(type(observed_now) in (int, float) and value.observed_at <= observed_now,
-                'foo_isolation_evidence')
-        checked()
-        current = valid(read_pre_stop(direction))
-        current_now = clock()
-        require(type(current_now) in (int, float) and current.observed_at <= current_now
-                and (current.observed_at > value.observed_at
-                     if observed_now - value.observed_at > 5 else current.observed_at >= value.observed_at)
+        def observed():
+            checked()
+            before = clock()
+            value = valid(read_pre_stop(direction))
+            after = clock()
+            require(type(before) in (int, float) and type(after) in (int, float)
+                    and floor(before) <= value.observed_at <= floor(after),
+                    'foo_isolation_evidence')
+            checked()
+            return value
+        value = observed()
+        current = observed()
+        require(current.observed_at >= value.observed_at
                 and replace(current, observed_at=value.observed_at) == value,
                 'foo_isolation_evidence')
         checked()

@@ -246,10 +246,10 @@ class NativeStopOwnerTests(TestCase):
         self.assertFalse((self.directory/'native-stopped-forward.json').exists())
         self.assertEqual(self.controller_calls,[self.unit])
 
-    def test_stop_client_covers_ninety_second_manager_window_without_retry(self):
+    def test_stop_client_defers_to_manager_job_without_retry(self):
         with patch('uif.stokowski_foo_isolation_stop_owner.subprocess.run',
                    side_effect=TimeoutError) as effect:
             with self.assertRaises(TimeoutError):
                 _stop_native_unit(self.unit)
             effect.assert_called_once()
-            self.assertEqual(effect.call_args.kwargs['timeout'],120)
+            self.assertNotIn('timeout', effect.call_args.kwargs)

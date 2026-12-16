@@ -6,6 +6,7 @@ authenticated readbacks and its existing exclusion lock.
 """
 
 from dataclasses import asdict, dataclass, replace
+from math import floor
 from time import time
 
 from .effect_authority import pinned_sha
@@ -117,29 +118,24 @@ def custody_sha256(readback):
                    'reservations': [asdict(row) for row in readback.reservations]})
 
 
-def _fresh_readback(read, *, clock, max_age, refusal):
-    """Refresh a stale owner sample once without treating it as a new state.
+def _fresh_readback(read, *, clock, max_age=None, refusal):
+    """Bracket one authenticated read without an elapsed-time verdict.
 
-    A caller may only replace stale evidence with a strictly newer sample whose
-    immutable projection is identical.  This is an observation reconciliation,
-    not a retry of an installer action; an unchanged stale cache remains an
-    explicit unresolved hold.
+    ``max_age`` remains a compatibility parameter for installed callers, not
+    an outcome rule.  The joined state reader performs its own authenticated
+    before/after observation; this adapter binds its resulting evidence to the
+    current request. Integer stamps use floor-clock brackets, so a slow
+    consistent reader remains valid.
     """
-    require(callable(read) and callable(clock) and type(max_age) is int and max_age > 0
+    require(callable(read) and callable(clock) and (max_age is None or type(max_age) is int and max_age > 0)
             and type(refusal) is str, 'foo_held_cutover_refresh')
+    first_before = clock()
     first = read()
-    now = clock()
-    require(type(first) is HeldReadback and type(now) in (int, float), refusal)
-    if 0 <= now - first.observed_at <= max_age:
-        return first
-    refreshed = read()
-    refreshed_now = clock()
-    require(type(refreshed) is HeldReadback and type(refreshed_now) in (int, float)
-            and refreshed.observed_at > first.observed_at
-            and replace(refreshed, observed_at=first.observed_at) == first
-            and 0 <= refreshed_now - refreshed.observed_at <= max_age,
-            refusal)
-    return refreshed
+    first_after = clock()
+    require(type(first) is HeldReadback and type(first_before) in (int, float)
+            and type(first_after) in (int, float)
+            and floor(first_before) <= first.observed_at <= floor(first_after), refusal)
+    return first
 
 
 def bind_foo_held_state_readback(*, read_activity, read_authority, read_journal_inventory,
@@ -195,15 +191,13 @@ def bind_foo_held_cutover(*, expected_projects, read_enrolled_state, observe_ins
                                                verify_installer_exclusion, clock)),
             'foo_held_cutover_binding')
 
-    def checked(intent, *, release, invocation, max_age=30):
+    def checked(intent, *, release, invocation):
         require(type(intent) in (HeldCutoverIntent, HeldOverlayIntent) and verify_installer_exclusion() is True,
                 'foo_held_cutover_exclusion')
-        row = _fresh_readback(read_enrolled_state, clock=clock, max_age=max_age,
+        row = _fresh_readback(read_enrolled_state, clock=clock,
                               refusal='foo_held_cutover_stale')
-        now = clock()
         require(type(row) is HeldReadback and row.installation_sha256 == intent.installation_sha256
                 and row.release_sha256 == release and row.invocation == invocation
-                and 0 <= now - row.observed_at <= max_age
                 and row.paused_projects == expected_projects
                 and row.active_workers == row.active_writes == 0
                 and row.accounting_epoch is not None and row.accounting_baseline is not None

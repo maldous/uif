@@ -366,7 +366,7 @@ def bind_foo_held_installer(*, intent, expected_projects, operation_directory,
                             invocation=invocation, project='UIF', selection_sha256=selection,
                             accounting_epoch=original_resume['accounting_epoch'], user_stop=False)),
                         'foo_held_installer_return_unverified')
-                activity = _fresh_readback(control.read_accounted_activity, clock=clock, max_age=5,
+                activity = _fresh_readback(control.read_accounted_activity, clock=clock,
                                            refusal='foo_held_installer_return_stale')
                 require(type(activity) is HeldReadback
                         and activity.installation_sha256 == intent.installation_sha256

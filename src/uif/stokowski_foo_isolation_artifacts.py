@@ -214,8 +214,8 @@ def bind_foo_isolation_artifacts(*, manifest_path, manifest_sha256,
 
     observe_effective(direction) is a separately enrolled authenticated reader,
     not a filesystem argument. Its exact response is documented by expected in
-    verify_effective_state below, plus observed_at (UTC epoch seconds, at most
-    five seconds old). It must report actual disk/manager role/socket
+    verify_effective_state below, plus observed_at (whole UTC epoch seconds, measured during
+    each authenticated read). It must report actual disk/manager role/socket
     selection, never echo this manifest. Package verification never calls it.
     """
     manifest_path, review_path = _path(str(manifest_path)), _path(str(review_path))
@@ -401,13 +401,33 @@ def bind_foo_isolation_artifacts(*, manifest_path, manifest_sha256,
             require(direction == 'forward', 'foo_repair_direction')
             expected['members'] = repair.project(expected['members'])
             expected['repair_sha256'] = pinned_sha(repair.terminal_sha256)
+        # An observation timestamp is only useful when tied to the actual
+        # authenticated read that returned it.  Bracket each read; never turn
+        # elapsed verification time into an outcome or a retry decision.
+        first_before = clock()
         observed = observe_effective(direction)
+        first_after = clock()
         require(type(observed) is dict and type(observed.get('observed_at')) is int
-                and 0 <= clock() - observed['observed_at'] <= 5
+                and type(first_before) in (int, float) and type(first_after) in (int, float)
+                and int(first_before) <= observed['observed_at'] <= first_after
                 and {k: v for k, v in observed.items() if k != 'observed_at'} == expected,
                 'foo_isolation_artifact_effective')
         verify(intent, original)
-        require(0 <= clock() - observed['observed_at'] <= 5, 'foo_isolation_artifact_effective_stale')
+        # Take an unconditional second event-bound observation after complete
+        # package verification.  Equal timestamps are valid at integer-second
+        # resolution, so the authenticated observer must actually
+        # run twice. Timestamps alone cannot distinguish same-tick reads.
+        refresh_before = clock()
+        refreshed = observe_effective(direction)
+        refresh_after = clock()
+        require(type(refreshed) is dict and type(refreshed.get('observed_at')) is int
+                and type(refresh_before) in (int, float) and type(refresh_after) in (int, float)
+                and int(refresh_before) <= refreshed['observed_at'] <= refresh_after
+                and refreshed['observed_at'] >= observed['observed_at']
+                and {key: value for key, value in refreshed.items() if key != 'observed_at'} == expected
+                and {key: value for key, value in refreshed.items() if key != 'observed_at'}
+                    == {key: value for key, value in observed.items() if key != 'observed_at'},
+                'foo_isolation_artifact_effective_refresh')
         return True
 
     return IsolationArtifacts(verify_reviewed_packages, verify_effective_state)
