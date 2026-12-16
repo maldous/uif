@@ -5,6 +5,7 @@ failures, and publish a barrier only after draining their lossless observations.
 A barrier is affirmative evidence, never inferred from silence or elapsed time.
 """
 from dataclasses import asdict
+import errno
 from hashlib import sha256
 import logging
 import os
@@ -27,6 +28,36 @@ INGEST = 'uif.foo-effect-accounting-observation/2'
 COVERAGE = ['model-admission', 'external-effect-attempt']
 COUNTERS = ('model_calls', 'live_effects', 'pending_model_calls', 'pending_live_effects')
 _STARTUP = struct.Struct('!cQQ')
+
+
+class _ManagerObservationUnavailable(Hold):
+    """A read-only manager observation can be retried before ingest commits."""
+
+    def __init__(self, kind, *, retryable):
+        self.kind = kind
+        self.retryable = retryable
+        super().__init__('accounting_manager_observation_unavailable')
+
+
+def _manager_failure_kind(exc):
+    """Return a bounded diagnostic category, never manager output or exception text."""
+    if isinstance(exc, subprocess.TimeoutExpired):
+        return 'timeout'
+    if isinstance(exc, UnicodeError):
+        return 'unicode_error'
+    if isinstance(exc, OSError):
+        return 'os_error_{}'.format(exc.errno if type(exc.errno) is int else 'unknown')
+    if isinstance(exc, subprocess.CalledProcessError):
+        return 'manager_exit_{}'.format(exc.returncode)
+    return 'subprocess_error'
+
+
+def _manager_observation_failure(exc):
+    """Classify only proven transient manager reads as refreshable."""
+    transient = isinstance(exc, (subprocess.TimeoutExpired, BlockingIOError, InterruptedError))
+    if isinstance(exc, OSError):
+        transient = transient or exc.errno in (errno.EAGAIN, errno.EWOULDBLOCK, errno.EINTR)
+    return _ManagerObservationUnavailable(_manager_failure_kind(exc), retryable=transient)
 
 
 def _startup_sha256(subject, selected, started):
@@ -53,7 +84,9 @@ def _bind_identity_batch(units, size):
         try:
             result = subprocess.check_output(args, timeout=1, text=True, stdin=subprocess.DEVNULL)
         except (OSError, subprocess.SubprocessError, UnicodeError) as exc:
-            raise Hold('accounting_manager_observation_unavailable') from exc
+            # The caller may refresh this observation for the same, not-yet
+            # committed packet.  Malformed rows below remain hard refusals.
+            raise _manager_observation_failure(exc) from exc
         require(len(result) <= 8192, 'accounting_manager_observation')
         rows = {}
         for block in result.strip().split('\n\n'):
@@ -132,10 +165,11 @@ class FooAccountingOwner:
             changed = identities != self.generation
             if changed:
                 if self.pending_generation != identities:
-                    self.pending_generation, self.pending_rows = identities, {}
-                old = self.pending_rows.get(packet['subject'])
+                    pending_generation, pending_rows = identities, {}
+                else:
+                    pending_generation, pending_rows = self.pending_generation, self.pending_rows
+                old = pending_rows.get(packet['subject'])
             else:
-                self.pending_generation, self.pending_rows = None, {}
                 old = self.rows.get(packet['subject'])
             if old is None:
                 # A replacement Feed cannot replay the old sequence-one frame
@@ -154,7 +188,12 @@ class FooAccountingOwner:
                         and all(packet[k] >= old[k] for k in ('model_calls', 'live_effects', 'lost_events')),
                         'accounting_feed_discontinuity')
             require(self._identities() == identities, 'accounting_identity_changed')
-            target = self.pending_rows if changed else self.rows
+            if changed:
+                self.pending_generation, self.pending_rows = pending_generation, pending_rows
+                target = self.pending_rows
+            else:
+                self.pending_generation, self.pending_rows = None, {}
+                target = self.rows
             target[packet['subject']] = dict(packet, _feed=asdict(feed))
             if changed and set(self.pending_rows) == {'native', 'probe'}:
                 self.generation, self.rows = identities, self.pending_rows
@@ -163,6 +202,38 @@ class FooAccountingOwner:
                 self.epoch = secrets.token_hex(32)
                 self.sequence = 0
             self.progress.notify_all()
+
+    def _ingest_while_observable(self, packet, peer, stopped):
+        """Refresh a transient manager read without resending or mutating `packet`.
+
+        `ingest` performs its final identity verification before changing rows, so
+        retrying after this specific read-only failure cannot commit a stale or
+        partial observation. A permanent error or a lifecycle stop refuses it.
+        The short wait avoids spinning while the manager recovers.
+        """
+        require(stopped is None or (callable(getattr(stopped, 'is_set', None))
+                and callable(getattr(stopped, 'wait', None))), 'accounting_ingest_stop')
+        logged = False
+        while True:
+            try:
+                self.ingest(packet, peer)
+                return True
+            except _ManagerObservationUnavailable as exc:
+                if not exc.retryable or stopped is None or stopped.is_set():
+                    logging.getLogger(__name__).warning(
+                        'Foo accounting ingest refused reason=%s packet_sha256=%s',
+                        exc.kind, digest(packet))
+                    return False
+                if not logged:
+                    logging.getLogger(__name__).warning(
+                        'Foo accounting ingest refresh reason=%s packet_sha256=%s',
+                        exc.kind, digest(packet))
+                    logged = True
+                # This is a re-observation cadence, never a coverage verdict or
+                # permission to replay the sender's packet.
+                stopped.wait(0.1)
+                if stopped.is_set():
+                    return False
 
     def snapshot(self, request, peer, *, cancelled=None):
         with self.lock:
@@ -245,8 +316,10 @@ class FooAccountingOwner:
             packet = decode(raw, limit=8192)
             require(raw == wire(packet), 'accounting_canonical_packet')
             if ingest:
-                self.ingest(packet, (pid, uid))
-                reply = {'schema': INGEST, 'request_sha256': digest(packet)}
+                accepted = self._ingest_while_observable(packet, (pid, uid), stopped)
+                reply = ({'schema': INGEST, 'request_sha256': digest(packet)} if accepted else
+                         {'schema': INGEST, 'request_sha256': digest(packet),
+                          'refused': 'accounting_manager_observation_unavailable'})
             else:
                 require(stopped is None or callable(getattr(stopped, 'is_set', None)),
                         'accounting_snapshot_cancel')

@@ -4,8 +4,11 @@ import multiprocessing
 import os
 from pathlib import Path
 import socket
+import subprocess
 import tempfile
+from threading import Event
 from time import monotonic_ns
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
@@ -14,6 +17,8 @@ from uif.stokowski_foo_accounting_owner import FooAccountingOwner, INGEST, COVER
 from uif.stokowski_foo_admission_publication_transport import ControlProcessIdentity as Identity
 from uif.stokowski_foo_independent_observers import bind_foo_accounted_read_trace
 from uif.stokowski_foo_production_readbacks import FooSelectedDestination
+from uif.stokowski_foo_effect_feed import _forward_packet
+from uif.stokowski_foo_accounting_owner import _manager_observation_failure
 
 
 def observation(subject, selected, start, through, sequence=1, calls=7, effects=11):
@@ -52,6 +57,52 @@ def synthetic_server(path, pipe, probe_pid, effect):
             service.serve_connection(conn)
 
 
+def _paired_ingest_server(path, report, feed_pid):
+    """Real Unix peer. Lose the second ACK only after both streams commit."""
+    owner = Identity(os.getpid(), 'a'*32)
+    native, probe = Identity(901, 'b'*32), Identity(902, 'c'*32)
+    feed = Identity(feed_pid, 'd'*32)
+    calls = 0
+
+    def observe():
+        nonlocal calls
+        calls += 1
+        if calls == 2:
+            raise _manager_observation_failure(subprocess.TimeoutExpired('systemctl', 1))
+        return owner, native, probe, feed
+
+    class LostReply(socket.socket):
+        def sendall(self, data):
+            raise BrokenPipeError()
+
+    service = FooAccountingOwner(owner=lambda: owner, native=lambda: native,
+        probe=lambda: probe, feed=lambda: feed, probe_uid=os.getuid(), feed_uid=os.getuid(),
+        check_enrollment=lambda: None, observe_identities=observe)
+    initial = service.epoch
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as server:
+        server.bind(path)
+        server.listen()
+        report.send(owner)
+        first, _ = server.accept()
+        service.serve_connection(first, ingest=True, stopped=Event())
+        report.send((initial == service.epoch, sorted(service.pending_rows)))
+        second, _ = server.accept()
+        try:
+            service.serve_connection(LostReply(fileno=second.detach()), ingest=True, stopped=Event())
+        except BrokenPipeError:
+            report.send((initial != service.epoch, {k: v['sequence'] for k, v in service.rows.items()}))
+        # Wait for the sender to observe EOF before looking for an unsolicited replay.
+        report.recv()
+        server.setblocking(False)
+        try:
+            extra, _ = server.accept()
+        except BlockingIOError:
+            report.send(False)
+        else:
+            extra.close()
+            report.send(True)
+
+
 class AccountingOwnerTests(unittest.TestCase):
     def setUp(self):
         self.owner = Identity(os.getpid(), 'a'*32)
@@ -72,6 +123,35 @@ class AccountingOwnerTests(unittest.TestCase):
             with self.subTest(change=change), self.assertRaises(Hold):
                 self.service.ingest(dict(row, **change), (self.feed.pid, 2))
         self.assertEqual(self.service.pending_rows['native']['model_calls'], 7)
+
+    def test_pair_survives_manager_refresh_and_lost_second_ack_is_never_replayed(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = str(Path(directory) / 'ingest.sock')
+            parent, child = multiprocessing.Pipe()
+            server = multiprocessing.Process(target=_paired_ingest_server,
+                                             args=(path, child, os.getpid()))
+            server.start()
+            child.close()
+            try:
+                identity = parent.recv()
+                def send(subject, selected):
+                    packet = observation(subject, selected, self.start, monotonic_ns())
+                    _forward_packet(None, packet, endpoint=SimpleNamespace(path=path, uid=os.getuid()),
+                                    owner=lambda: identity, selected=identity, stopped=Event())
+                send('native', self.native)
+                self.assertEqual(parent.recv(), (True, ['native']))
+                with self.assertRaisesRegex(Hold, 'effect_reader_ingest_eof'):
+                    send('probe', self.probe)
+                self.assertEqual(parent.recv(), (True, {'native': 1, 'probe': 1}))
+                parent.send('observed')
+                self.assertFalse(parent.recv())
+                server.join(5)
+                self.assertEqual(server.exitcode, 0)
+            finally:
+                parent.close()
+                if server.is_alive():
+                    server.terminate()
+                    server.join()
 
     def test_startup_evidence_is_required_distinct_and_continuous(self):
         peer = self.feed.pid, 2

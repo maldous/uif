@@ -10,6 +10,7 @@ from contextlib import contextmanager
 from dataclasses import asdict
 from functools import wraps
 from hashlib import sha256
+import logging
 import os
 import socket
 import struct
@@ -19,12 +20,13 @@ from subprocess import SubprocessError
 from time import monotonic, monotonic_ns
 
 from .handoff_store import Hold, decode, digest, require, wire
-from .stokowski_cloudflare.ordinary_owner_transport import _peer_equals, _read_deadline
-from .stokowski_foo_accounting_owner import INGEST, COUNTERS, COVERAGE
+from .stokowski_cloudflare.ordinary_owner_transport import _peer_equals
+from .stokowski_foo_accounting_owner import INGEST, COUNTERS, COVERAGE, _manager_observation_failure
 
 _FRAME = struct.Struct("!cQQ")
 _BEGIN = {b"M": "model_calls", b"W": "live_effects"}
 _stream = None
+_LOG = logging.getLogger(__name__)
 
 
 class EventStream:
@@ -271,39 +273,125 @@ class EventReader:
         return packet
 
 
+def _ingest_observation(packet, reason):
+    """Record only a redacted correlation for one failed ingest read."""
+    _LOG.warning("Foo effect-feed ingest observation reason=%s packet_sha256=%s",
+                 reason, digest(packet))
+
+
+def _ingest_hold(packet, reason):
+    _ingest_observation(packet, reason)
+    raise Hold("effect_reader_ingest_" + reason)
+
+
+def _observe_manager(read, stopped, *, role="accounting", packet=None):
+    """Refresh only a read. Never put a transport send or frame read here."""
+    logged = False
+    while not stopped.is_set():
+        try:
+            return read()
+        except (SubprocessError, OSError, UnicodeError) as exc:
+            failure = _manager_observation_failure(exc)
+            if not logged or not failure.retryable:
+                _LOG.warning("Foo effect-feed manager role=%s reason=%s refresh=%s packet_sha256=%s",
+                             role, failure.kind, failure.retryable, digest(packet) if packet else "-")
+                logged = True
+            if not failure.retryable:
+                raise Hold("effect_reader_manager_unavailable") from None
+            stopped.wait(0.1)
+    raise Hold("effect_reader_ingest_cancelled")
+
+
+def _await_ingest_reply(connection, packet, *, owner, selected, stopped, ready=select):
+    """Read one Accounting reply without converting socket idleness into a verdict.
+
+    An idle socket only causes another authenticated manager observation.  It
+    cannot create a second request or change an uncertain request into a
+    refusal.  Accounting closes after its one canonical reply; EOF is the
+    framing event for this local stream protocol.
+    """
+    raw = bytearray()
+    delayed = False
+    while True:
+        if stopped.is_set():
+            _ingest_hold(packet, "cancelled")
+        readable, _, _ = ready([connection], [], [], 0.25)
+        if not readable:
+            # Idle is an observation point, not a request deadline. Refresh
+            # the same enrolled manager identity before waiting again.
+            require(_observe_manager(owner, stopped, packet=packet) == selected, "effect_reader_accounting_changed")
+            if not delayed:
+                _ingest_observation(packet, "ack_pending")
+                delayed = True
+            continue
+        try:
+            chunk = connection.recv(min(4096, 1025 - len(raw)))
+        except socket.timeout:
+            require(_observe_manager(owner, stopped, packet=packet) == selected, "effect_reader_accounting_changed")
+            if not delayed:
+                _ingest_observation(packet, "ack_pending")
+                delayed = True
+            continue
+        except BlockingIOError:
+            continue
+        except OSError:
+            _ingest_hold(packet, "lost_reply")
+        if not chunk:
+            if not raw:
+                _ingest_hold(packet, "eof")
+            try:
+                reply = decode(bytes(raw), limit=1024)
+            except Hold:
+                _ingest_hold(packet, "malformed")
+            expected = {"schema": INGEST, "request_sha256": digest(packet)}
+            refused = {**expected, "refused": "accounting_manager_observation_unavailable"}
+            require(_observe_manager(owner, stopped, packet=packet) == selected, "effect_reader_accounting_changed")
+            if reply == refused:
+                _ingest_hold(packet, "accounting_unavailable")
+            if reply != expected:
+                _ingest_hold(packet, "unknown")
+            return
+        raw.extend(chunk)
+        if len(raw) > 1024:
+            _ingest_hold(packet, "malformed")
+
+
 def _forward_packet(reader, packet, *, endpoint, owner, selected, stopped):
     """Forward one already-read watermark under its pre-read owner identity."""
     if stopped.is_set():
         return
-    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as conn:
-        conn.settimeout(4)
-        conn.connect(str(endpoint.path))
-        _peer_equals(conn, endpoint.uid, selected.pid)
-        require(owner() == selected, "effect_reader_accounting_changed")
-        conn.sendall(wire(packet))
-        conn.shutdown(socket.SHUT_WR)
-        reply = _read_deadline(conn, 4, limit=1024)
-        require(decode(reply, limit=1024) == {"schema": INGEST, "request_sha256": digest(packet)}
-                and owner() == selected, "effect_reader_ingest_unknown")
+    sending = False
+    try:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as conn:
+            # Do not attach an elapsed deadline to a request that has not been
+            # sent. A real connect error remains a pre-send transport refusal.
+            conn.connect(str(endpoint.path))
+            _peer_equals(conn, endpoint.uid, selected.pid)
+            require(_observe_manager(owner, stopped, packet=packet) == selected, "effect_reader_accounting_changed")
+            sending = True
+            conn.sendall(wire(packet))
+            conn.shutdown(socket.SHUT_WR)
+            _await_ingest_reply(conn, packet, owner=owner, selected=selected, stopped=stopped)
+    except OSError:
+        _ingest_hold(packet, "lost_reply" if sending else "unavailable")
 
 
 def forward_one(reader, *, endpoint, owner, stopped):
     """Forward measured watermarks only. An unacknowledged ingest ends coverage."""
-    selected = owner()
+    selected = _observe_manager(owner, stopped)
     packet = reader.read()
     _forward_packet(reader, packet, endpoint=endpoint, owner=owner, selected=selected, stopped=stopped)
 
 
 def _drain_streams(streams, *, endpoint, owner, stopped, ready=select, clock=monotonic):
-    """Fairly drain one ready frame per enrolled peer with independent deadlines."""
+    """Fairly drain one ready frame per enrolled peer without idle failure verdicts."""
     readers = tuple(streams.values())
-    deadlines = {reader: clock() + 4 for reader in readers}
     owners = {}
     while not stopped.is_set():
-        now = clock()
-        require(all(now < deadline for deadline in deadlines.values()), 'effect_reader_timeout')
-        timeout = min(deadlines.values()) - now
-        readable, _, _ = ready([reader.connection for reader in readers], [], [], timeout)
+        # Quiet peers are normal between watermark pulses. Identity is checked
+        # on each received heartbeat/frame by EventReader; an idle poll must
+        # not create manager churn or turn elapsed time into an outage verdict.
+        readable, _, _ = ready([reader.connection for reader in readers], [], [], 0.25)
         if not readable:
             continue
         # Every ready peer gets at most one frame per turn.  A Native backlog
@@ -313,10 +401,9 @@ def _drain_streams(streams, *, endpoint, owner, stopped, ready=select, clock=mon
                 continue
             selected = owners.get(reader)
             if selected is None:
-                selected = owner()
+                selected = _observe_manager(owner, stopped)
                 owners[reader] = selected
             packet = reader.read_ready()
-            deadlines[reader] = clock() + 4
             if packet is not None:
                 del owners[reader]
                 _forward_packet(reader, packet, endpoint=endpoint, owner=owner,
@@ -373,8 +460,11 @@ def serve_feed(reference, listener, stopped):
     from .stokowski_cloudflare.ordinary_owner_transport import OwnerEndpoint
     from .stokowski_foo_admission_publication_transport import bind_control_systemd_identity
     row = read_stream_profile(reference)
-    identities = {role:bind_control_systemd_identity(row[role]["unit"])
-                  for role in ("native", "probe", "feed", "accounting")}
+    def bind_peer(role):
+        read = bind_control_systemd_identity(row[role]["unit"])
+        return lambda: _observe_manager(read, stopped, role=role)
+    identities = {role: bind_peer(role) for role in ("native", "probe", "feed")}
+    identities["accounting"] = bind_control_systemd_identity(row["accounting"]["unit"])
     require(listener.family == socket.AF_UNIX and listener.type == socket.SOCK_SEQPACKET
             and listener.getsockname() == row["socket"]
             and listener.getsockopt(socket.SOL_SOCKET, socket.SO_ACCEPTCONN)
