@@ -7,12 +7,15 @@ installer process, current selection and successor receipt are checked live.
 """
 from dataclasses import asdict, fields, replace
 from contextlib import contextmanager
+import json
+import logging
 import os
 from pathlib import Path
+from time import monotonic
 from uuid import UUID
 
 from .effect_authority import pinned_sha
-from .handoff_store import digest, require
+from .handoff_store import Hold, digest, require
 from .quota_handoff import token
 from .stokowski_cloudflare.ordinary_owner_transport import OwnerEndpoint
 from .stokowski_cloudflare.remote_authority import protected_record
@@ -21,10 +24,46 @@ from .stokowski_foo_held_cutover import HeldOverlayIntent
 from .stokowski_foo_held_transport import HeldReadBinding, _path
 from .stokowski_foo_isolation_observer import bind_isolation_observer
 from .stokowski_foo_isolation_roles import IsolatedRoleLaunch
+from .stokowski_diagnostics import record_diagnostic
 
 ROLES = ('control', 'custody', 'native', 'probe', 'publisher', 'source')
 _SITE = 'uif.foo-isolation-site/1'
 _HANDOFF = 'uif.foo-isolation-handoff/1'
+_LOG = logging.getLogger(__name__)
+
+
+def _listener_refusal(role, stage, exc, started):
+    """Emit bounded local evidence; a bad read must not terminate its listener."""
+    try:
+        if isinstance(exc, Hold):
+            known = ('relay_retirement_unavailable', 'relay_writer_unavailable',
+                     'relay_controller_identity', 'relay_controller_boot',
+                     'foo_isolation_control_changed', 'foo_held_transport_exclusion',
+                     'relay_start_already_recorded', 'foo_held_transport_identity')
+            code = exc.args[0] if len(exc.args) == 1 and exc.args[0] in known else 'held'
+            kind = 'hold'
+        elif isinstance(exc, AssertionError):
+            code, kind = 'AssertionError', 'assertion'
+        else:
+            code, kind = type(exc).__name__, 'local_error'
+        trace = exc.__traceback__
+        while trace and trace.tb_next:
+            trace = trace.tb_next
+        check = 'unknown'
+        if trace:
+            source = Path(trace.tb_frame.f_code.co_filename).stem
+            if source.isidentifier() and len(source) <= 80:
+                check = f'{source}:{trace.tb_lineno}'
+        _LOG.warning('%s', json.dumps({'event': 'foo_isolation_listener_refusal',
+            'role': role, 'stage': stage, 'kind': kind, 'code': code, 'check': check},
+            sort_keys=True, separators=(',', ':')))
+        # This existing bounded diagnostic intentionally carries no request or
+        # response material. The structured local line above holds the stable
+        # role/stage/code needed to correlate the closed connection.
+        record_diagnostic('installer', 'held_read', 'hold', 'installer_unresolved', started,
+                          error=exc)
+    except Exception:
+        pass
 
 
 def role_enrollment(*, role, role_unit, role_uid, installer_unit, observer_socket,
@@ -228,7 +267,6 @@ def serve_installer_observations(*, handlers, peer_gid, startup=None, control_di
     from contextlib import ExitStack
     from threading import Event, Thread
 
-    from .handoff_store import Hold
     from .stokowski_cloudflare.ordinary_owner_transport import _read_deadline
     from .stokowski_foo_process_listener import owner_listener
 
@@ -245,13 +283,14 @@ def serve_installer_observations(*, handlers, peer_gid, startup=None, control_di
                     'foo_isolation_start_listener')
         stop = Event()
 
-        def listen(server, handle, cold):
+        def listen(server, role, handle, cold):
             while not stop.is_set():
                 try:
                     conn, _ = server.accept()
                 except TimeoutError:
                     continue
                 with conn:
+                    started = monotonic()
                     try:
                         if cold:
                             handle(conn)
@@ -259,19 +298,22 @@ def serve_installer_observations(*, handlers, peer_gid, startup=None, control_di
                             reply = handle(conn, _read_deadline(conn, 5, limit=4096))
                             conn.settimeout(5)
                             conn.sendall(reply)
-                    except (Hold, OSError, ValueError, TypeError, KeyError):
+                    except (Hold, OSError, ValueError, TypeError, KeyError, AssertionError) as exc:
+                        _listener_refusal(role, 'cold' if cold else 'read', exc, started)
                         continue
 
         with ExitStack() as stack:
-            spec = list(handlers.values()) + ([startup] if startup is not None else [])
+            spec = [(role, *value) for role, value in handlers.items()]
+            if startup is not None:
+                spec.append(('startup', *startup))
             listeners = []
-            for endpoint, handler in spec:
+            for role, endpoint, handler in spec:
                 if endpoint == handlers['control'][0] and control_directory is not None:
                     server = stack.enter_context(_control_listener(endpoint, control_directory))
                 else:
                     server = stack.enter_context(owner_listener(endpoint, peer_gid))
                 server.settimeout(0.1)
-                listeners.append(Thread(target=listen, args=(server, handler,
+                listeners.append(Thread(target=listen, args=(server, role, handler,
                     startup is not None and endpoint == startup[0]), daemon=True))
             started = []
             try:
