@@ -5,12 +5,13 @@ pins the accounting enrollment independently of Native status. No final
 selection verifier is consumed and no absence is converted to a zero count.
 """
 from dataclasses import asdict
+from hashlib import sha256
 from pathlib import Path
 import os
 import re
 import secrets
 import socket
-from time import monotonic_ns
+from time import monotonic, monotonic_ns
 
 from .effect_authority import pinned_sha
 from .handoff_store import Hold, decode, digest, require, wire
@@ -21,6 +22,7 @@ from .stokowski_foo_admission_publication_transport import ControlProcessIdentit
 from .stokowski_foo_independent_health import BoundedReadTrace
 from .stokowski_foo_independent_probe import InstalledSourceObservation
 from .stokowski_foo_production_readbacks import FooSelectedDestination, bind_foo_live_destination_observer
+from .stokowski_diagnostics import held_read_diagnostic, held_read_refusal_reason
 
 
 def _absolute(value):
@@ -29,7 +31,15 @@ def _absolute(value):
     return Path(value)
 
 
-def _read_accounting_reply(connection, *, limit=8192):
+class _AccountingReplyFailure(Hold):
+    """Keep the established unknown result with its local transport class."""
+
+    def __init__(self, outcome, reason, error=None):
+        self.outcome, self.reason, self.error = outcome, reason, error
+        super().__init__('foo_accounting_snapshot_unavailable')
+
+
+def _read_accounting_reply(connection, *, limit=8192, started=None, operation=None):
     """Read one canonical accounting reply until its authenticated peer closes.
 
     Accounting coverage advances on Feed events, not a wall-clock budget.  A
@@ -43,11 +53,19 @@ def _read_accounting_reply(connection, *, limit=8192):
         while len(out) <= limit:
             chunk = connection.recv(min(4096, limit + 1 - len(out)))
             if not chunk:
-                require(out, 'foo_accounting_snapshot_unavailable')
+                if not out:
+                    if started is not None:
+                        held_read_diagnostic('probe', 'eof', 'evidence_missing', started,
+                                             operation=operation)
+                    raise _AccountingReplyFailure('eof', 'evidence_missing')
                 return bytes(out)
             out.extend(chunk)
     except OSError as exc:
-        raise Hold('foo_accounting_snapshot_unavailable') from exc
+        outcome, reason = ('timeout', 'reader_timeout') if isinstance(exc, socket.timeout) else (
+            'unavailable', 'reader_unavailable')
+        if started is not None:
+            held_read_diagnostic('probe', outcome, reason, started, operation=operation, error=exc)
+        raise _AccountingReplyFailure(outcome, reason, exc) from exc
     raise Hold('foo_accounting_snapshot_unavailable')
 
 
@@ -153,17 +171,22 @@ def bind_foo_accounted_read_trace(*, enrollment_path, enrollment_sha256, destina
             request = {'schema': SNAPSHOT, 'nonce': nonce, 'phase': phase,
                 'continuation_sha256': continuation, 'deployment_sha256': deployment,
                 'selected': asdict(target[0]), 'probe_pid': os.getpid(), 'through_ns': barrier}
-            require(witness() == owner and protected_record(enrollment_path) == row,
-                    'foo_accounting_owner_changed')
-            with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection:
-                connection.connect(str(endpoint.path))
-                _peer_equals(connection, endpoint.uid, owner.pid)
-                connection.sendall(wire(request))
-                connection.shutdown(socket.SHUT_WR)
-                raw = _read_accounting_reply(connection, limit=8192)
-            observed_at = monotonic_ns()
-            value = decode(raw, limit=8192)
-            require(type(value) is dict and set(value) == {'schema', 'request_sha256', 'owner', 'selected', 'probe', 'probe_pid',
+            raw_request = wire(request)
+            operation = sha256(raw_request).hexdigest()
+            started = monotonic()
+            try:
+                require(witness() == owner and protected_record(enrollment_path) == row,
+                        'foo_accounting_owner_changed')
+                with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection:
+                    connection.connect(str(endpoint.path))
+                    _peer_equals(connection, endpoint.uid, owner.pid)
+                    connection.sendall(raw_request)
+                    connection.shutdown(socket.SHUT_WR)
+                    raw = _read_accounting_reply(connection, limit=8192, started=started,
+                                                  operation=operation)
+                observed_at = monotonic_ns()
+                value = decode(raw, limit=8192)
+                require(type(value) is dict and set(value) == {'schema', 'request_sha256', 'owner', 'selected', 'probe', 'probe_pid',
                     'coverage', 'epoch', 'sequence', 'coverage_start_ns', 'covered_through_ns',
                     'native_startup_sha256', 'probe_startup_sha256',
                     'lost_events', 'model_calls', 'live_effects', 'pending_model_calls', 'pending_live_effects'}
@@ -174,17 +197,35 @@ def bind_foo_accounted_read_trace(*, enrollment_path, enrollment_sha256, destina
                     and ControlProcessIdentity(**value['probe']).invocation != target[0].invocation
                     and value['probe_pid'] == os.getpid() and value['selected'] == asdict(target[0]) and value['coverage'] == row['coverage'],
                     'foo_accounting_snapshot')
-            pinned_sha(value['epoch'])
-            pinned_sha(value['native_startup_sha256'])
-            pinned_sha(value['probe_startup_sha256'])
-            numbers = ('sequence', 'coverage_start_ns', 'covered_through_ns', 'lost_events', 'model_calls',
-                       'live_effects', 'pending_model_calls', 'pending_live_effects')
-            require(all(type(value[k]) is int and value[k] >= 0 for k in numbers)
-                    and value['coverage_start_ns'] <= barrier <= value['covered_through_ns'] <= observed_at
-                    and value['lost_events'] == value['pending_model_calls'] == value['pending_live_effects'] == 0
-                    and value['native_startup_sha256'] != value['probe_startup_sha256']
-                    and witness() == owner, 'foo_accounting_coverage')
-            return value
+                pinned_sha(value['epoch'])
+                pinned_sha(value['native_startup_sha256'])
+                pinned_sha(value['probe_startup_sha256'])
+                numbers = ('sequence', 'coverage_start_ns', 'covered_through_ns', 'lost_events', 'model_calls',
+                           'live_effects', 'pending_model_calls', 'pending_live_effects')
+                require(all(type(value[k]) is int and value[k] >= 0 for k in numbers)
+                        and value['coverage_start_ns'] <= barrier <= value['covered_through_ns'] <= observed_at
+                        and value['lost_events'] == value['pending_model_calls'] == value['pending_live_effects'] == 0
+                        and value['native_startup_sha256'] != value['probe_startup_sha256']
+                        and witness() == owner, 'foo_accounting_coverage')
+            except _AccountingReplyFailure:
+                raise
+            except Hold as exc:
+                reason = str(exc)
+                if reason in {'invalid_json', 'input_size', 'object_required', 'duplicate_json_key', 'nonfinite_json'}:
+                    outcome, reason = 'invalid_response', 'response_encoding'
+                else:
+                    outcome, reason = 'hold', held_read_refusal_reason(reason)
+                held_read_diagnostic('probe', outcome, reason, started, operation=operation, error=exc)
+                raise
+            except OSError as exc:
+                outcome, reason = ('timeout', 'reader_timeout') if isinstance(exc, socket.timeout) else (
+                    'unavailable', 'reader_unavailable')
+                held_read_diagnostic('probe', outcome, reason, started, operation=operation, error=exc)
+                raise
+            else:
+                held_read_diagnostic('probe', 'authenticated', 'response_verified', started,
+                                     operation=operation)
+                return value
 
         start = monotonic_ns()
         before = snapshot('before', start)

@@ -11,11 +11,12 @@ import secrets
 from hashlib import sha256
 
 _ROLES=frozenset({"native","review","author","assess","installer","control","publisher",
-                  "ordinary","native-linear-owner"})
+                  "ordinary","native-linear-owner", "probe", "accounting", "feed"})
 # Only closed, bounded diagnostics. Never use this projection for admission.
 
 _CORRELATION = ContextVar("native_diagnostic_correlation", default=(None, None))
 _REFRESH_CORRELATION = ContextVar("native_refresh_correlation", default=None)
+_HELD_READ_PARENT = ContextVar("held_read_parent", default=None)
 _SEEN = OrderedDict()
 _SEEN_LOCK = threading.Lock()
 _LOG = logging.getLogger("uif.native.observation")
@@ -185,6 +186,19 @@ _HELD_READ_REFUSALS = frozenset({
 })
 _WORKSPACE_REFUSALS |= _HELD_READ_REFUSALS
 _REASONS |= _WORKSPACE_REFUSALS
+_HELD_READ_OUTCOMES = frozenset({"observed", "eof", "timeout", "invalid_response", "hold",
+                                 "authenticated", "unavailable"})
+_HELD_READ_REASONS = _HELD_READ_REFUSALS | frozenset({
+    "reader_refresh",
+    "reader_timeout", "reader_unavailable", "evidence_missing", "response_encoding",
+    "response_authentication_refused", "response_verified", "workspace_server_refused",
+    "foo_accounting_owner_changed", "foo_accounting_snapshot_unavailable",
+    "accounting_unix_socket", "accounting_snapshot_request", "accounting_probe_peer",
+    "accounting_snapshot_cancel", "accounting_missing_coverage",
+    "accounting_incomplete_coverage", "accounting_startup_pair", "accounting_bracket",
+    "accounting_identity_changed", "accounting_canonical_packet",
+})
+_REASONS |= _HELD_READ_REASONS
 _REASONS |= frozenset({
     "resume_pause_original_mismatch", "resume_pause_terminal_mismatch",
     "resume_pause_changed_mid_read", "resume_pause_expected_successor_all_paused",
@@ -346,6 +360,49 @@ _SHA = re.compile(r"[0-9a-f]{64}")
 
 
 @contextmanager
+def held_read_parent(parent):
+    """Bind one already-verified opaque parent digest to local held-read events.
+
+    This carries no request bytes and does not create a cross-process causal
+    assertion.  A receiver that lacks a verified parent simply emits without
+    one; it must not guess from a distinct child request nonce.
+    """
+    value = parent if type(parent) is str and _SHA.fullmatch(parent) else None
+    token = _HELD_READ_PARENT.set(value)
+    try:
+        yield
+    finally:
+        _HELD_READ_PARENT.reset(token)
+
+
+def held_read_diagnostic(role, outcome, reason, started, *, operation=None, parent=None,
+                         error=None, kind=None):
+    """Emit one bounded sender/receiver held-read observation.
+
+    ``operation`` is the SHA-256 of this endpoint's verified frame.  ``parent``
+    is optional and only accepted as a SHA-256 of an independently verified
+    enclosing frame.  This helper never hashes or retains caller input.
+    """
+    if (role not in {"native", "installer", "probe", "accounting", "feed"}
+            or outcome not in _HELD_READ_OUTCOMES):
+        return
+    if reason not in _HELD_READ_REASONS:
+        reason = "workspace_server_refused"
+    if parent is None:
+        record_diagnostic(role, "held_read", outcome, reason, started,
+                          operation=operation, error=error, kind=kind)
+    else:
+        with held_read_parent(parent):
+            record_diagnostic(role, "held_read", outcome, reason, started,
+                              operation=operation, error=error, kind=kind)
+
+
+def held_read_refusal_reason(reason):
+    """Retain only a closed contract refusal in held-read diagnostics."""
+    return reason if type(reason) is str and reason in _HELD_READ_REASONS else "workspace_server_refused"
+
+
+@contextmanager
 def diagnostic_scope(issue, attempt=None, *, assignment=False, retained=False):
     # Only the canonical issue UUID and the original attempt pin can cross the
     # read boundary. Never retain owner objects, bodies, arguments or credentials.
@@ -414,7 +471,8 @@ def terminal_refusal(error, started):
     record_diagnostic("author", "terminal", outcome, reason, started, error=error)
 
 
-def record_diagnostic(role, stage, outcome, reason, started, *, operation=None, error=None, kind=None):
+def record_diagnostic(role, stage, outcome, reason, started, *, operation=None, parent=None,
+                      error=None, kind=None):
     """Bounded local observation only. Failure here never changes an owner result."""
     try:
         if not (all(type(v) is str for v in (role,stage,outcome,reason))
@@ -426,6 +484,8 @@ def record_diagnostic(role, stage, outcome, reason, started, *, operation=None, 
         refresh = _REFRESH_CORRELATION.get() if stage in ("refresh", "catalogue", "author_admission") else None
         op = (operation if type(operation) is str and _SHA.fullmatch(operation)
               else refresh if type(refresh) is str and _SHA.fullmatch(refresh) else None)
+        parent = (parent if type(parent) is str and _SHA.fullmatch(parent)
+                  else _HELD_READ_PARENT.get() if stage == "held_read" else None)
         elapsed = min(2147483647, max(0, round((time.monotonic()-started)*1000)))
         # Only stable, local exception families. Never include text, traceback or dynamic class names.
         family = None
@@ -436,7 +496,7 @@ def record_diagnostic(role, stage, outcome, reason, started, *, operation=None, 
                 (ConnectionError, "connection"), (OSError, "io"), (KeyError, "key"),
                 (ValueError, "value"), (TypeError, "type"), (RuntimeError, "runtime"),
             ) if isinstance(error, kind)), "other")
-        key = (role,stage,op,issue,attempt,family,kind)
+        key = (role,stage,op,parent,issue,attempt,family,kind)
         # Repeated reads for one original emit only state transitions. Successful
         # provider refreshes retain their own lifecycle event, even if empty.
         with _SEEN_LOCK:
@@ -452,6 +512,8 @@ def record_diagnostic(role, stage, outcome, reason, started, *, operation=None, 
             event["request_kind"] = kind
         if family:
             event["exception_class"] = family
+        if parent is not None:
+            event["parent"] = parent
         for k,v in (("operation",op),("issue",issue),("attempt",attempt)):
             if v is not None:
                 event[k]=v

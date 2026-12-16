@@ -5,15 +5,16 @@ import multiprocessing
 import os
 from pathlib import Path
 import socket
+import struct
 import subprocess
 import tempfile
 from threading import Event
 from time import monotonic_ns
 from types import SimpleNamespace
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
-from uif.handoff_store import Hold, digest
+from uif.handoff_store import Hold, digest, wire
 from uif.stokowski_foo_accounting_owner import FooAccountingOwner, INGEST, COVERAGE, SNAPSHOT, _startup_sha256
 from uif.stokowski_foo_admission_publication_transport import ControlProcessIdentity as Identity
 from uif.stokowski_foo_independent_observers import bind_foo_accounted_read_trace
@@ -124,6 +125,56 @@ class AccountingOwnerTests(unittest.TestCase):
             with self.subTest(change=change), self.assertRaises(Hold):
                 self.service.ingest(dict(row, **change), (self.feed.pid, 2))
         self.assertEqual(self.service.pending_rows['native']['model_calls'], 7)
+
+    def test_snapshot_socket_diagnostics_use_the_canonical_request_digest(self):
+        module = 'uif.stokowski_foo_accounting_owner.'
+        request = dict(schema=SNAPSHOT, nonce='a'*32, phase='before',
+            continuation_sha256='1'*64, deployment_sha256='2'*64, selected=asdict(self.native),
+            probe_pid=self.probe.pid, through_ns=self.start)
+        raw = wire(request)
+        connection = Mock()
+        connection.__enter__ = Mock(return_value=connection)
+        connection.__exit__ = Mock(return_value=False)
+        connection.family, connection.type = socket.AF_UNIX, socket.SOCK_STREAM
+        connection.getsockopt.return_value = struct.pack('iII', self.probe.pid, 1, 0)
+        with patch(module+'_read_deadline', return_value=raw), \
+             patch.object(self.service, 'snapshot', return_value={'schema': SNAPSHOT}), \
+             patch(module+'held_read_diagnostic') as observed:
+            self.service.serve_connection(connection)
+        observed.assert_called_once()
+        self.assertEqual(observed.call_args.args[:3], ('accounting', 'authenticated', 'response_verified'))
+        from hashlib import sha256
+        self.assertEqual(observed.call_args.kwargs['operation'], sha256(raw).hexdigest())
+
+    def test_snapshot_socket_eof_is_observed_once_without_a_frame_digest(self):
+        module = 'uif.stokowski_foo_accounting_owner.'
+        connection = Mock()
+        connection.__enter__ = Mock(return_value=connection)
+        connection.__exit__ = Mock(return_value=False)
+        connection.family, connection.type = socket.AF_UNIX, socket.SOCK_STREAM
+        connection.getsockopt.return_value = struct.pack('iII', self.probe.pid, 1, 0)
+        with patch(module+'_read_deadline', return_value=b''), \
+             patch(module+'held_read_diagnostic') as observed:
+            with self.assertRaises(Hold):
+                self.service.serve_connection(connection)
+        observed.assert_called_once()
+        self.assertEqual(observed.call_args.args[:3], ('accounting', 'eof', 'evidence_missing'))
+        self.assertIsNone(observed.call_args.kwargs['operation'])
+
+    def test_snapshot_socket_malformed_frame_is_redacted_as_encoding(self):
+        module = 'uif.stokowski_foo_accounting_owner.'
+        connection = Mock()
+        connection.__enter__ = Mock(return_value=connection)
+        connection.__exit__ = Mock(return_value=False)
+        connection.family, connection.type = socket.AF_UNIX, socket.SOCK_STREAM
+        connection.getsockopt.return_value = struct.pack('iII', self.probe.pid, 1, 0)
+        with patch(module+'_read_deadline', return_value=b'{not-json'), \
+             patch(module+'held_read_diagnostic') as observed:
+            with self.assertRaises(Hold):
+                self.service.serve_connection(connection)
+        self.assertEqual(observed.call_args.args[:3],
+                         ('accounting', 'invalid_response', 'response_encoding'))
+        self.assertIsNone(observed.call_args.kwargs['operation'])
 
     def test_paired_telemetry_requires_two_successful_acks_and_post_pair_progress(self):
         peer = self.feed.pid, 2

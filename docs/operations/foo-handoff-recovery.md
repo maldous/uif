@@ -367,3 +367,42 @@ used real staged files and simulated service management and peers.
 proves only that the continuation was accepted. Verify the live selector,
 paired coverage and preserved claims before reporting intake. Record actual
 automatic pickup, delivery, release, refill and Linear Done separately.
+
+### Reconcile a held-read EOF before replacing a controller
+
+At 14:31 AEDT on 16 December 2026 the [retained refusal](https://windmill.aldous.info/run/01a27ce8-6b4a-114b-f1d2-b5f282254444?workspace=foo)
+showed zero bytes received by the installer from Probe. Probe logged a nested
+`foo_held_transport_unresolved`. A nearby Native refusal had no shared
+request identifier. Timing alone cannot join the two. Read the protected
+[transaction and custody records](https://windmill.aldous.info/run/01a27cec-2d90-c601-a7f2-8b3df19bb392?workspace=foo)
+first. Preserve the intent, refusal, lock holder and writer. Never issue an
+entered action again to obtain better logs.
+
+Trace a canonical request by its SHA-256 at sender and receiver. Within
+Probe, join each child request to the authenticated enclosing request via
+`parent`. Keep the distinct Native and Accounting operations separate.
+Missing or malformed input may have no authenticated identifier. A quiet
+socket prompts peer verification on the same connection. Log that as
+`reader_refresh`. Verify peer credentials again while the descriptor is
+still open. Exercise the real Unix socket and `SO_PEERCRED` in tests.
+An empty reply leaves the request unresolved. A successful local response
+construction still requires verification at the caller.
+
+For an authorised direct observation, check every participant's listener
+and connected queues, including Feed, Accounting and the Authority child.
+Read complete owner membership and active stacks under the current exclusion.
+A Feed waiting for Accounting to acknowledge ingest is busy. Its idle
+stream selector, both Accounting accept loops, Authority server polls and
+the pinned child wait state must be distinguished from work in progress.
+Discard a busy sample and obtain a complete new one. Check for active frames
+before opening source files, then verify the complete expected stack and
+source hashes. Never accept a partial match. Bracket Native activity with
+these observations and repeat the claim, reservation, journal and replay
+checks. Record the Accounting gap explicitly. A switch still needs fresh
+paired coverage from the successor before admission. A quiet queue alone
+cannot rule out a detached write.
+
+The [owner samples](https://windmill.aldous.info/run/01a27cf8-9654-f943-d41b-5857e3cf7dc8?workspace=foo)
+and [queue observation](https://windmill.aldous.info/run/01a27d00-1867-7e29-d833-40f3c83b2d69?workspace=foo)
+are scoped to the predecessor. Bind operational pins to the particular
+protected operation. Never reuse them as defaults for another installation.

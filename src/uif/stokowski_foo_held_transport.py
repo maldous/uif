@@ -6,11 +6,13 @@ No request handler here creates an original or changes an admission decision.
 """
 from dataclasses import asdict, dataclass, fields, replace
 import errno
+from hashlib import sha256
 import os
 from pathlib import Path
 import secrets
 import select
 import socket
+from time import monotonic
 
 from .effect_authority import pinned_sha
 from .handoff_store import Hold, decode, digest, require, wire
@@ -28,6 +30,7 @@ from .stokowski_foo_writer_barrier import WriterBarrier
 from .stokowski_foo_independent_observers import bind_foo_accounted_read_trace
 from .stokowski_foo_install_notice import _peer
 from .stokowski_foo_production_readbacks import FooSelectedDestination
+from .stokowski_diagnostics import held_read_diagnostic, held_read_parent
 
 _NATIVE = 'uif.foo-held-native-read/1'
 _PROBE = 'uif.foo-held-probe-read/1'
@@ -37,7 +40,19 @@ _PINS = ('installation_sha256', 'operation_sha256', 'release_sha256', 'selection
          'continuation_sha256', 'deployment_sha256', 'accounting_sha256')
 
 
-def _read_reply(connection, *, limit, pending):
+def _held_read_event(role, outcome, reason, started, *, raw=None, error=None):
+    """Emit a redacted observation for an already-locally-known frame.
+
+    ``raw`` is used solely after it is either our canonical outgoing request or
+    an inbound frame that this endpoint has already authenticated and checked.
+    The diagnostics helper hashes it; no request material is retained.
+    """
+    held_read_diagnostic(role, outcome, reason, started,
+                         operation=sha256(raw).hexdigest() if type(raw) is bytes else None,
+                         error=error)
+
+
+def _read_reply(connection, *, limit, pending, observe=None):
     """Read one complete authenticated observation without an elapsed verdict.
 
     This path carries no command or acknowledgement that could authorize an
@@ -53,15 +68,21 @@ def _read_reply(connection, *, limit, pending):
             try:
                 chunk = connection.recv(min(4096, limit + 1 - len(output)))
             except socket.timeout:
+                if observe is not None:
+                    observe('observed', 'reader_refresh', None)
                 pending()
                 continue
             if not chunk:
+                if not output and observe is not None:
+                    observe('eof', 'evidence_missing', None)
                 require(output, 'foo_held_transport_unresolved')
                 return bytes(output)
             output.extend(chunk)
     except Hold:
         raise
     except (OSError, TimeoutError) as exc:
+        if observe is not None:
+            observe('unavailable', 'reader_unavailable', exc)
         raise Hold('foo_held_transport_unresolved') from exc
     raise Hold('foo_held_transport_size')
 
@@ -192,43 +213,119 @@ class HeldReadBinding:
                     owners=[asdict(p) for p in cohort])
 
     def serve(self, role, conn, raw, observe):
-        cohort = self.current(role)
-        self._authenticate(conn, role, role+1, cohort)
-        request = decode(raw, limit=4096)
-        require(type(request) is dict and raw == wire(self._request(role, cohort, request.get('nonce'))),
-                'foo_held_transport_request')
-        result = observe(cohort[0])
-        response = wire(dict(schema=request['schema'], request_sha256=digest(request), result=result))
-        require(len(response) <= _LIMIT, 'foo_held_transport_size')
-        self._authenticate(conn, role, role+1, cohort)
+        started = monotonic()
+        server = ('native', 'probe')[role]
+        verified = False
+        terminal = False
+        try:
+            cohort = self.current(role)
+            self._authenticate(conn, role, role+1, cohort)
+            try:
+                request = decode(raw, limit=4096)
+            except Hold as exc:
+                _held_read_event(server, 'invalid_response', 'response_encoding', started, error=exc)
+                terminal = True
+                raise
+            try:
+                require(type(request) is dict
+                        and raw == wire(self._request(role, cohort, request.get('nonce'))),
+                        'foo_held_transport_request')
+            except Hold as exc:
+                _held_read_event(server, 'invalid_response', 'response_encoding', started, error=exc)
+                terminal = True
+                raise
+            # Only a canonical, identity-authenticated request may become a
+            # correlation digest.  The nested Probe->Native read retains it
+            # as a parent rather than claiming its distinct nonce is equal.
+            verified = True
+            with held_read_parent(sha256(raw).hexdigest()):
+                result = observe(cohort[0])
+            response = wire(dict(schema=request['schema'], request_sha256=digest(request), result=result))
+            require(len(response) <= _LIMIT, 'foo_held_transport_size')
+            self._authenticate(conn, role, role+1, cohort)
+        except Hold as exc:
+            if not terminal:
+                _held_read_event(server, 'hold', exc.args[0] if len(exc.args) == 1 else '', started,
+                                 raw=raw if verified else None, error=exc)
+            raise
+        except (socket.timeout, TimeoutError) as exc:
+            _held_read_event(server, 'timeout', 'reader_timeout', started,
+                             raw=raw if verified else None, error=exc)
+            raise
+        except OSError as exc:
+            _held_read_event(server, 'unavailable', 'reader_unavailable', started,
+                             raw=raw if verified else None, error=exc)
+            raise
+        _held_read_event(server, 'authenticated', 'response_verified', started, raw=raw)
         return response
 
     def read(self, role):
         cohort = self.current(role+1)
         request = self._request(role, cohort, secrets.token_hex(32))
-        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as conn:
-            _connect_until_ready(conn, self.endpoints[role],
-                                 lambda: require(self.current(role+1) == cohort,
-                                                 'foo_held_transport_identity'))
-            self._authenticate(conn, role+1, role, cohort)
+        request_raw = wire(request)
+        started = monotonic()
+        sender = ('probe', 'installer')[role]
+        terminal = False
+
+        def observed(outcome, reason, error):
+            nonlocal terminal
+            terminal = terminal or outcome in ('eof', 'unavailable')
+            _held_read_event(sender, outcome, reason, started, raw=request_raw, error=error)
+
+        try:
+            with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as conn:
+                _connect_until_ready(conn, self.endpoints[role],
+                                     lambda: require(self.current(role+1) == cohort,
+                                                     'foo_held_transport_identity'))
+                self._authenticate(conn, role+1, role, cohort)
+                try:
+                    # The request is small and immutable. Once connected, only
+                    # the reply path owns liveness ticks; do not turn a delayed
+                    # same-original send into an elapsed outcome.
+                    conn.settimeout(None)
+                    conn.sendall(request_raw)
+                    conn.shutdown(socket.SHUT_WR)
+                    raw = _read_reply(conn, limit=_LIMIT,
+                                      pending=lambda: self._authenticate(conn, role+1, role, cohort),
+                                      observe=observed)
+                except OSError as exc:
+                    if not terminal:
+                        timed = isinstance(exc, TimeoutError)
+                        observed('timeout' if timed else 'unavailable',
+                                 'reader_timeout' if timed else 'reader_unavailable', exc)
+                    raise Hold('foo_held_transport_unresolved') from exc
+                require(type(raw) is bytes and raw, 'foo_held_transport_unresolved')
+                self._authenticate(conn, role+1, role, cohort)
             try:
-                # The request is small and immutable. Once connected, only
-                # the reply path owns liveness ticks; do not turn a delayed
-                # same-original send into an elapsed outcome.
-                conn.settimeout(None)
-                conn.sendall(wire(request))
-                conn.shutdown(socket.SHUT_WR)
-                raw = _read_reply(conn, limit=_LIMIT,
-                                  pending=lambda: self._authenticate(conn, role+1, role, cohort))
-            except OSError as exc:
-                raise Hold('foo_held_transport_unresolved') from exc
-            require(type(raw) is bytes and raw, 'foo_held_transport_unresolved')
-            self._authenticate(conn, role+1, role, cohort)
-        reply = decode(raw, limit=_LIMIT)
-        require(set(reply) == {'schema','request_sha256','result'} and raw == wire(reply)
-                and reply['schema'] == request['schema'] and reply['request_sha256'] == digest(request)
-                and type(reply['result']) is dict and set(reply['result']) == {'activity','failed','retrying'},
-                'foo_held_transport_response')
+                reply = decode(raw, limit=_LIMIT)
+            except Hold as exc:
+                _held_read_event(sender, 'invalid_response', 'response_encoding', started,
+                                 raw=request_raw, error=exc)
+                terminal = True
+                raise
+            try:
+                require(set(reply) == {'schema','request_sha256','result'} and raw == wire(reply)
+                        and reply['schema'] == request['schema'] and reply['request_sha256'] == digest(request)
+                        and type(reply['result']) is dict and set(reply['result']) == {'activity','failed','retrying'},
+                        'foo_held_transport_response')
+            except Hold as exc:
+                _held_read_event(sender, 'invalid_response', 'response_encoding', started,
+                                 raw=request_raw, error=exc)
+                terminal = True
+                raise
+        except Hold as exc:
+            if not terminal:
+                _held_read_event(sender, 'hold', exc.args[0] if len(exc.args) == 1 else '', started,
+                                 raw=request_raw, error=exc)
+            raise
+        except (socket.timeout, TimeoutError) as exc:
+            _held_read_event(sender, 'timeout', 'reader_timeout', started, raw=request_raw, error=exc)
+            raise
+        except OSError as exc:
+            _held_read_event(sender, 'unavailable', 'reader_unavailable', started,
+                             raw=request_raw, error=exc)
+            raise
+        _held_read_event(sender, 'authenticated', 'response_verified', started, raw=request_raw)
         return cohort[0], reply['result']
 
 

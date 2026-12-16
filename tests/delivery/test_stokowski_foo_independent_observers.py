@@ -1,4 +1,5 @@
 from dataclasses import asdict
+from hashlib import sha256
 import os
 from pathlib import Path
 import unittest
@@ -6,7 +7,7 @@ from unittest.mock import Mock, patch
 
 from uif.handoff_store import Hold, digest, decode, wire
 from uif.stokowski_foo_independent_observers import (
-    bind_foo_installed_source_observer, bind_foo_accounted_read_trace,
+    _read_accounting_reply, bind_foo_installed_source_observer, bind_foo_accounted_read_trace,
 )
 from uif.stokowski_foo_independent_probe_service import bind_foo_probe_observation_callbacks
 from uif.stokowski_foo_admission_publication_transport import ControlProcessIdentity
@@ -82,6 +83,7 @@ class ProductionObservers(unittest.TestCase):
             return self.clock
         self.enterContext(patch(M+'monotonic_ns', side_effect=clock))
         connection = Mock()
+        self.connection = connection
         connection.__enter__ = Mock(return_value=connection)
         connection.__exit__ = Mock(return_value=False)
         self.enterContext(patch(M+'socket.socket', return_value=connection))
@@ -116,6 +118,37 @@ class ProductionObservers(unittest.TestCase):
         self.assertEqual([r['phase'] for r in self.requests], ['before', 'after'])
         self.assertEqual(self.requests[0]['nonce'], self.requests[1]['nonce'])
         self.assertEqual(self.peer.call_args.args[1:], (103, self.owner.pid))
+
+    def test_accounting_trace_records_only_canonical_request_correlations(self):
+        trace = self.accounting_fixture()
+        with patch(M+'held_read_diagnostic') as observed:
+            trace(lambda: (self.selected, '7'*64), '8'*64, '9'*64)
+        calls = [call for call in observed.call_args_list if call.args[:3] ==
+                 ('probe', 'authenticated', 'response_verified')]
+        self.assertEqual(len(calls), 2)
+        self.assertEqual([call.kwargs['operation'] for call in calls],
+                         [sha256(wire(request)).hexdigest() for request in self.requests])
+        self.assertTrue(all('parent' not in call.kwargs for call in calls))
+
+    def test_accounting_trace_classifies_lost_reply_without_resending(self):
+        trace = self.accounting_fixture()
+        self.connection.recv.return_value = b''
+        with patch(M+'held_read_diagnostic') as observed, \
+             patch(M+'_read_accounting_reply', side_effect=_read_accounting_reply):
+            with self.assertRaisesRegex(Hold, 'snapshot_unavailable'):
+                trace(lambda: (self.selected, '7'*64), '8'*64, '9'*64)
+        observed.assert_called_once()
+        self.assertEqual(observed.call_args.args[:3], ('probe', 'eof', 'evidence_missing'))
+        self.assertEqual(self.requests, [])
+
+    def test_accounting_trace_retains_allowlisted_owner_refusal_only(self):
+        trace = self.accounting_fixture()
+        self.peer.side_effect = Hold('foo_accounting_owner_changed')
+        with patch(M+'held_read_diagnostic') as observed:
+            with self.assertRaisesRegex(Hold, 'owner_changed'):
+                trace(lambda: (self.selected, '7'*64), '8'*64, '9'*64)
+        self.assertEqual(observed.call_args.args[:3],
+                         ('probe', 'hold', 'foo_accounting_owner_changed'))
 
     def test_coverage_baseline_commits_paired_startup_digests(self):
         trace = self.accounting_fixture(include_coverage=True)

@@ -1,5 +1,6 @@
 """Offline exercise of the two Unix reads with isolated role identities."""
 from dataclasses import asdict, replace
+from hashlib import sha256
 from pathlib import Path
 import socket
 from tempfile import TemporaryDirectory
@@ -138,6 +139,14 @@ class HeldTransportTests(TestCase):
             with self.assertRaisesRegex(Hold, 'foo_held_installer_read_changed'):
                 self.reader()
 
+    def test_post_read_identity_is_checked_on_open_descriptors(self):
+        def live_peer(conn, uid, observe):
+            self.assertGreaterEqual(conn.fileno(), 0)
+            conn.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12)
+            return observe()
+        self.peer.side_effect = live_peer
+        self.exercise_read()
+
     def exercise_read(self):
         servers = []
         errors = []
@@ -255,9 +264,11 @@ class HeldTransportTests(TestCase):
                 return reply
 
         delayed = DelayedConnection((socket.timeout, socket.timeout, b'{"a":1}', b''))
-        pending = Mock()
-        self.assertEqual(ports._read_reply(delayed, limit=32, pending=pending), b'{"a":1}')
+        pending, refresh = Mock(), Mock()
+        self.assertEqual(ports._read_reply(delayed, limit=32, pending=pending, observe=refresh), b'{"a":1}')
         self.assertEqual(pending.call_count, 2)
+        self.assertEqual([row.args for row in refresh.call_args_list],
+                         [('observed', 'reader_refresh', None)] * 2)
         self.assertTrue(all(value == ports._IDLE_LIVENESS_SECONDS for value in delayed.timeouts))
         changed = DelayedConnection((socket.timeout,))
         with self.assertRaisesRegex(Hold, 'identity'):
@@ -268,7 +279,7 @@ class HeldTransportTests(TestCase):
         connection.__enter__ = Mock(return_value=connection)
         connection.__exit__ = Mock(return_value=False)
 
-        def quiet_then_eof(_, *, limit, pending):
+        def quiet_then_eof(_, *, limit, pending, observe=None):
             pending()
             pending()
             return b''
@@ -280,6 +291,50 @@ class HeldTransportTests(TestCase):
                 self.reader()
         connection.sendall.assert_called_once()
         connect.assert_called_once()
+
+    def test_empty_reply_is_redacted_eof_for_the_canonical_request(self):
+        """EOF is observable, but it neither resends nor exposes the frame."""
+        connection = Mock(family=socket.AF_UNIX, type=socket.SOCK_STREAM)
+        connection.__enter__ = Mock(return_value=connection)
+        connection.__exit__ = Mock(return_value=False)
+        connection.recv.return_value = b''
+        with patch.object(ports.socket, 'socket', return_value=connection), \
+             patch.object(ports, '_connect_until_ready'), \
+             patch.object(ports, 'held_read_diagnostic') as diagnostic:
+            with self.assertRaisesRegex(Hold, 'unresolved'):
+                self.binding.read(1)
+        connection.sendall.assert_called_once()
+        eof = [call for call in diagnostic.call_args_list if call.args[:3] ==
+               ('installer', 'eof', 'evidence_missing')]
+        self.assertEqual(len(eof), 1)
+        self.assertRegex(eof[0].kwargs['operation'], r'^[0-9a-f]{64}$')
+
+    def test_native_server_uses_only_verified_frame_as_nested_parent(self):
+        self.state.role = 0
+        cohort = self.binding.current(0)
+        raw = wire(self.binding._request(0, cohort, 'e'*64))
+        connection = Mock(family=socket.AF_UNIX, type=socket.SOCK_STREAM)
+        with patch.object(ports, 'held_read_diagnostic') as diagnostic, \
+             patch.object(ports, 'held_read_parent', wraps=ports.held_read_parent) as parent:
+            response = self.binding.serve(0, connection, raw,
+                lambda native: dict(activity={}, failed={}, retrying=[]))
+        self.assertEqual(decode(response)['request_sha256'], digest(decode(raw)))
+        parent.assert_called_once_with(sha256(raw).hexdigest())
+        authenticated = [call for call in diagnostic.call_args_list if call.args[:3] ==
+                         ('native', 'authenticated', 'response_verified')]
+        self.assertEqual(len(authenticated), 1)
+        self.assertEqual(authenticated[0].kwargs['operation'], sha256(raw).hexdigest())
+
+    def test_malformed_server_frame_has_no_request_digest(self):
+        self.state.role = 0
+        connection = Mock(family=socket.AF_UNIX, type=socket.SOCK_STREAM)
+        with patch.object(ports, 'held_read_diagnostic') as diagnostic:
+            with self.assertRaisesRegex(Hold, 'invalid_json'):
+                self.binding.serve(0, connection, b'{', lambda _: {})
+        malformed = [call for call in diagnostic.call_args_list if call.args[:3] ==
+                     ('native', 'invalid_response', 'response_encoding')]
+        self.assertEqual(len(malformed), 1)
+        self.assertIsNone(malformed[0].kwargs['operation'])
 
     def test_connect_revalidates_without_retrying_or_elapsed_refusal(self):
         class Connection:

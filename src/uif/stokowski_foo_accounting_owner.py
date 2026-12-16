@@ -15,13 +15,14 @@ import socket
 import struct
 import subprocess
 from threading import Condition, RLock
-from time import monotonic_ns
+from time import monotonic, monotonic_ns
 
 from .handoff_store import Hold, decode, digest, require, wire
 from .effect_authority import pinned_sha
 from .stokowski_cloudflare.ordinary_owner_transport import _read_deadline
 from .stokowski_cloudflare.remote_authority import protected_record
 from .stokowski_foo_admission_publication_transport import ControlProcessIdentity, bind_control_systemd_identity
+from .stokowski_diagnostics import held_read_diagnostic, held_read_refusal_reason
 
 SNAPSHOT = 'uif.foo-effect-accounting-snapshot/2'
 INGEST = 'uif.foo-effect-accounting-observation/2'
@@ -368,30 +369,64 @@ class FooAccountingOwner:
 
     def serve_connection(self, connection, *, ingest=False, stopped=None):
         """Serve one real Unix peer on separately mounted read or ingest sockets."""
-        with connection:
-            require(connection.family == socket.AF_UNIX and connection.type == socket.SOCK_STREAM,
-                    'accounting_unix_socket')
-            connection.settimeout(5)
-            pid, uid, _ = struct.unpack('iII', connection.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12))
-            raw = _read_deadline(connection, 5, limit=8192)
-            packet = decode(raw, limit=8192)
-            require(raw == wire(packet), 'accounting_canonical_packet')
-            if ingest:
-                accepted = self._ingest_while_observable(packet, (pid, uid), stopped)
-                reply = ({'schema': INGEST, 'request_sha256': digest(packet)} if accepted else
-                         {'schema': INGEST, 'request_sha256': digest(packet),
-                          'refused': 'accounting_manager_observation_unavailable'})
+        started, operation, reported = monotonic(), None, False
+
+        def observed(outcome, reason, *, error=None):
+            # Ingest is Feed's write-side protocol, not the Probe held read.
+            nonlocal reported
+            reported = True
+            if not ingest:
+                held_read_diagnostic('accounting', outcome, reason, started,
+                                     operation=operation, error=error)
+
+        try:
+            with connection:
+                require(connection.family == socket.AF_UNIX and connection.type == socket.SOCK_STREAM,
+                        'accounting_unix_socket')
+                connection.settimeout(5)
+                pid, uid, _ = struct.unpack('iII', connection.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12))
+                raw = _read_deadline(connection, 5, limit=8192)
+                if not raw:
+                    observed('eof', 'evidence_missing')
+                packet = decode(raw, limit=8192)
+                require(raw == wire(packet), 'accounting_canonical_packet')
+                operation = sha256(raw).hexdigest()
+                if ingest:
+                    accepted = self._ingest_while_observable(packet, (pid, uid), stopped)
+                    reply = ({'schema': INGEST, 'request_sha256': digest(packet)} if accepted else
+                             {'schema': INGEST, 'request_sha256': digest(packet),
+                              'refused': 'accounting_manager_observation_unavailable'})
+                else:
+                    require(stopped is None or callable(getattr(stopped, 'is_set', None)),
+                            'accounting_snapshot_cancel')
+                    # Preserve the established two-argument owner-port contract
+                    # for embedded/synthetic owners.  The optional cancellation
+                    # hook is only supplied by the real supervised server.
+                    reply = (self.snapshot(packet, (pid, uid)) if stopped is None else
+                             self.snapshot(packet, (pid, uid), cancelled=stopped.is_set))
+                connection.sendall(wire(reply))
+                if ingest and 'refused' not in reply:
+                    self._acknowledge_ingest(packet)
+        except Hold as exc:
+            reason = str(exc)
+            if reason == 'ordinary_owner_transport_timeout':
+                outcome, reason = 'timeout', 'reader_timeout'
+            elif reason in {'invalid_json', 'input_size', 'object_required', 'duplicate_json_key', 'nonfinite_json',
+                            'ordinary_owner_transport_size'}:
+                outcome, reason = 'invalid_response', 'response_encoding'
             else:
-                require(stopped is None or callable(getattr(stopped, 'is_set', None)),
-                        'accounting_snapshot_cancel')
-                # Preserve the established two-argument owner-port contract
-                # for embedded/synthetic owners.  The optional cancellation
-                # hook is only supplied by the real supervised server.
-                reply = (self.snapshot(packet, (pid, uid)) if stopped is None else
-                         self.snapshot(packet, (pid, uid), cancelled=stopped.is_set))
-            connection.sendall(wire(reply))
-            if ingest and 'refused' not in reply:
-                self._acknowledge_ingest(packet)
+                outcome, reason = 'hold', held_read_refusal_reason(reason)
+            if not reported:
+                observed(outcome, reason, error=exc)
+            raise
+        except OSError as exc:
+            outcome, reason = ('timeout', 'reader_timeout') if isinstance(exc, socket.timeout) else (
+                'unavailable', 'reader_unavailable')
+            if not reported:
+                observed(outcome, reason, error=exc)
+            raise
+        else:
+            observed('authenticated', 'response_verified')
 
     def serve(self, listener, *, ingest=False, stopped):
         """Run on an already bound owner socket; no installation or service control."""
