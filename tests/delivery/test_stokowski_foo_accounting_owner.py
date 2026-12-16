@@ -1,5 +1,6 @@
 """Synthetic instrumentation only; no host service or model calls."""
 from dataclasses import asdict
+import json
 import multiprocessing
 import os
 from pathlib import Path
@@ -123,6 +124,58 @@ class AccountingOwnerTests(unittest.TestCase):
             with self.subTest(change=change), self.assertRaises(Hold):
                 self.service.ingest(dict(row, **change), (self.feed.pid, 2))
         self.assertEqual(self.service.pending_rows['native']['model_calls'], 7)
+
+    def test_paired_telemetry_requires_two_successful_acks_and_post_pair_progress(self):
+        peer = self.feed.pid, 2
+        start = monotonic_ns()
+        initial = {}
+        for subject, identity in (('native', self.native), ('probe', self.probe)):
+            row = observation(subject, identity, start, monotonic_ns())
+            self.service.ingest(row, peer)
+            self.service._acknowledge_ingest(row)
+            initial[subject] = row
+        observed = self.service.pair_observed_ns
+        self.assertIsNotNone(observed)
+        self.assertEqual(self.service.pair_acknowledged, {'native', 'probe'})
+        self.assertIsNone(self.service.pair_logged_epoch)
+
+        native = observation('native', self.native, start, monotonic_ns(), sequence=2,
+                             calls=12, effects=17)
+        native.update(from_ns=initial['native']['through_ns'], pending_model_calls=2,
+                      pending_live_effects=3, lost_events=4)
+        self.service.ingest(native, peer)
+        self.service._acknowledge_ingest(native)
+        self.assertIsNone(self.service.pair_logged_epoch)
+
+        probe = observation('probe', self.probe, start, monotonic_ns(), sequence=2,
+                            calls=13, effects=19)
+        probe.update(from_ns=initial['probe']['through_ns'], pending_model_calls=5,
+                     pending_live_effects=7, lost_events=11)
+        with self.assertLogs('uif.stokowski_foo_accounting_owner', 'INFO') as logs:
+            self.service.ingest(probe, peer)
+            self.service._acknowledge_ingest(probe)
+        self.assertEqual(len(logs.output), 1)
+        prefix, raw = logs.output[0].split('UIF_ACCOUNTING_PAIR ', 1)
+        self.assertIn('WARNING:uif.stokowski_foo_accounting_owner:', prefix)
+        record = json.loads(raw)
+        self.assertEqual(record, {
+            'schema': 'uif.accounting-pair/1', 'epoch': self.service.epoch,
+            'peers_sha256': digest([asdict(self.owner), asdict(self.native),
+                                    asdict(self.probe), asdict(self.feed)]),
+            'native_startup_sha256': native['startup_sha256'],
+            'probe_startup_sha256': probe['startup_sha256'],
+            'coverage_start_ns': start, 'observed_ns': observed,
+            'covered_through_ns': min(native['through_ns'], probe['through_ns']),
+            'model_calls': 25, 'live_effects': 36, 'pending_model_calls': 7,
+            'pending_live_effects': 10, 'lost_events': 15,
+        })
+        self.assertEqual(self.service.pair_logged_epoch, self.service.epoch)
+        # A later acknowledged update cannot emit another row for this epoch.
+        later = dict(probe, sequence=3, from_ns=probe['through_ns'], through_ns=monotonic_ns(),
+                     model_calls=14, live_effects=20)
+        with self.assertNoLogs('uif.stokowski_foo_accounting_owner', 'INFO'):
+            self.service.ingest(later, peer)
+            self.service._acknowledge_ingest(later)
 
     def test_pair_survives_manager_refresh_and_lost_second_ack_is_never_replayed(self):
         with tempfile.TemporaryDirectory() as directory:

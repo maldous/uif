@@ -126,6 +126,10 @@ class FooAccountingOwner:
         self.generation = None
         self.pending_generation = None
         self.pending_rows = {}
+        self.pending_acknowledged = set()
+        self.pair_acknowledged = set()
+        self.pair_observed_ns = None
+        self.pair_logged_epoch = None
         self.sequence = 0
         self.lock = RLock()
         self.progress = Condition(self.lock)
@@ -165,9 +169,10 @@ class FooAccountingOwner:
             changed = identities != self.generation
             if changed:
                 if self.pending_generation != identities:
-                    pending_generation, pending_rows = identities, {}
+                    pending_generation, pending_rows, pending_acknowledged = identities, {}, set()
                 else:
                     pending_generation, pending_rows = self.pending_generation, self.pending_rows
+                    pending_acknowledged = self.pending_acknowledged
                 old = pending_rows.get(packet['subject'])
             else:
                 old = self.rows.get(packet['subject'])
@@ -190,18 +195,74 @@ class FooAccountingOwner:
             require(self._identities() == identities, 'accounting_identity_changed')
             if changed:
                 self.pending_generation, self.pending_rows = pending_generation, pending_rows
+                self.pending_acknowledged = pending_acknowledged
+                self.pending_acknowledged.discard(packet['subject'])
                 target = self.pending_rows
             else:
                 self.pending_generation, self.pending_rows = None, {}
+                self.pair_acknowledged.discard(packet['subject'])
                 target = self.rows
             target[packet['subject']] = dict(packet, _feed=asdict(feed))
             if changed and set(self.pending_rows) == {'native', 'probe'}:
                 self.generation, self.rows = identities, self.pending_rows
                 self.pending_generation, self.pending_rows = None, {}
+                self.pair_acknowledged, self.pending_acknowledged = self.pending_acknowledged, set()
+                self.pair_observed_ns = monotonic_ns()
+                self.pair_logged_epoch = None
                 self.brackets.clear()
                 self.epoch = secrets.token_hex(32)
                 self.sequence = 0
             self.progress.notify_all()
+
+    @staticmethod
+    def _matches_packet(row, packet):
+        return (row is not None and all(row.get(key) == value for key, value in packet.items()))
+
+    def _acknowledge_ingest(self, packet):
+        """Record only a completed wire ACK, then emit paired telemetry once.
+
+        This runs after `sendall` returned. A failed response therefore cannot
+        qualify either reporter for the diagnostic, and the diagnostic remains
+        strictly observational.
+        """
+        with self.lock:
+            subject = packet['subject']
+            if self.pending_generation is not None:
+                if self._matches_packet(self.pending_rows.get(subject), packet):
+                    self.pending_acknowledged.add(subject)
+                return
+            if self.generation is None or not self._matches_packet(self.rows.get(subject), packet):
+                return
+            self.pair_acknowledged.add(subject)
+            observed = self.pair_observed_ns
+            if (self.pair_logged_epoch == self.epoch or observed is None
+                    or self.pair_acknowledged != {'native', 'probe'}
+                    or set(self.rows) != {'native', 'probe'}
+                    or not all(row['through_ns'] >= observed for row in self.rows.values())):
+                return
+            owner, native, probe, feed = self.generation
+            if (self.rows['native']['selected'] != asdict(native)
+                    or self.rows['probe']['selected'] != asdict(probe)
+                    or any(row['_feed'] != asdict(feed) for row in self.rows.values())):
+                return
+            rows = (self.rows['native'], self.rows['probe'])
+            body = dict(schema='uif.accounting-pair/1', epoch=self.epoch,
+                        peers_sha256=digest([asdict(owner), asdict(native), asdict(probe), asdict(feed)]),
+                        native_startup_sha256=rows[0]['startup_sha256'],
+                        probe_startup_sha256=rows[1]['startup_sha256'],
+                        coverage_start_ns=max(row['coverage_start_ns'] for row in rows),
+                        observed_ns=observed,
+                        covered_through_ns=min(row['through_ns'] for row in rows),
+                        **{key: sum(row[key] for row in rows) for key in COUNTERS},
+                        lost_events=sum(row['lost_events'] for row in rows))
+            self.pair_logged_epoch = self.epoch
+            try:
+                # The isolated service has no logging configuration. Use its
+                # default journal threshold for this one epoch transition.
+                logging.getLogger(__name__).warning('UIF_ACCOUNTING_PAIR %s', wire(body).decode('ascii'))
+            except Exception:
+                # Journal availability cannot affect the authenticated ingest.
+                pass
 
     def _ingest_while_observable(self, packet, peer, stopped):
         """Refresh a transient manager read without resending or mutating `packet`.
@@ -329,6 +390,8 @@ class FooAccountingOwner:
                 reply = (self.snapshot(packet, (pid, uid)) if stopped is None else
                          self.snapshot(packet, (pid, uid), cancelled=stopped.is_set))
             connection.sendall(wire(reply))
+            if ingest and 'refused' not in reply:
+                self._acknowledge_ingest(packet)
 
     def serve(self, listener, *, ingest=False, stopped):
         """Run on an already bound owner socket; no installation or service control."""
