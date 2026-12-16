@@ -109,6 +109,14 @@ _WORKSPACE_REFUSALS = frozenset({
 })
 _REASONS |= _WORKSPACE_REFUSALS
 _REASONS |= frozenset({
+    "resume_pause_original_mismatch", "resume_pause_terminal_mismatch",
+    "resume_pause_changed_mid_read", "resume_pause_expected_successor_all_paused",
+    "resume_pause_roster_discrepancy", "resume_pause_eof",
+    "resume_pause_invalid_response", "resume_pause_timeout",
+    "resume_pause_transport", "resume_pause_overflow",
+    "resume_pause_journal_unreadable",
+})
+_REASONS |= frozenset({
     "author_exit_no_route", "author_exit_not_invoked", "author_exit_failed",
     "author_exit_stage_hook", "author_exit_before_run", "author_exit_input_changed",
     "author_exit_input_held", "author_exit_cancelled", "author_exit_succeeded",

@@ -15,6 +15,7 @@ import re
 import select
 import socket
 import threading
+import time as _time
 from time import monotonic, time
 
 from .effect_authority import pinned_sha
@@ -30,6 +31,7 @@ from .stokowski_foo_held_cutover import (
 )
 from .stokowski_foo_install_notice import _peer
 from .stokowski_foo_held_installer import _port_identity
+from .stokowski_diagnostics import record_diagnostic
 
 SCHEMA = 'uif.foo-isolation-native-resume/1'
 LIMIT = 16384
@@ -361,6 +363,7 @@ def bind_native_isolation_resume_owner(*, manager, loop, enrollment_path, enroll
         # An admitted send can be waiting synchronously on the Native event
         # loop. Sample Core's actual pause set in the read-only ingress thread.
         # No coroutine, callback to the installer or new action is allowed here.
+        started = _time.monotonic()
         entry = _entry(request['entry'],request['entry_sha256'],profile,intent)
         action = dict(schema='uif.foo-native-resume-action/1',enrollment_sha256=enrollment_sha256,
             operation_sha256=intent.operation_sha256,entry_sha256=request['entry_sha256'],entry=entry,
@@ -378,11 +381,33 @@ def bind_native_isolation_resume_owner(*, manager, loop, enrollment_path, enroll
                     'foo_isolation_pause_owner')
             return tuple(sorted(pool.paused.copy()))
 
-        paused = sample()
-        with _handoff_directory(directory) as fd:
-            require(read(fd,leaf) == action and read(fd,result_leaf) == terminal
-                    and paused == sample() == tuple(p for p in projects if p != 'UIF'),
-                    'foo_isolation_pause_changed')
+        # Keep both samples and the journal checks in their original order.
+        # The directory identity is verified on exit, after the second sample.
+        reason = 'resume_pause_roster_discrepancy'
+        try:
+            paused = sample()
+            reason = 'resume_pause_journal_unreadable'
+            with _handoff_directory(directory) as fd:
+                original = read(fd,leaf)
+                reason = 'resume_pause_original_mismatch'
+                require(original == action, 'foo_isolation_pause_changed')
+                reason = 'resume_pause_journal_unreadable'
+                completed = read(fd,result_leaf)
+                reason = 'resume_pause_terminal_mismatch'
+                require(completed == terminal, 'foo_isolation_pause_changed')
+                reason = 'resume_pause_roster_discrepancy'
+                later = sample()
+                reason = 'resume_pause_changed_mid_read'
+                require(paused == later, 'foo_isolation_pause_changed')
+                reason = ('resume_pause_expected_successor_all_paused' if paused == projects
+                          else 'resume_pause_roster_discrepancy')
+                require(paused == tuple(p for p in projects if p != 'UIF'),
+                        'foo_isolation_pause_changed')
+                reason = 'resume_pause_journal_unreadable'
+        except (Hold, OSError, ValueError, TypeError, KeyError) as error:
+            record_diagnostic('native', 'resume', 'hold', reason, started,
+                              operation=intent.operation_sha256, error=error)
+            raise
         return dict(invocation=selected.invocation,paused_projects=list(paused))
 
     def receive(peer,raw,record):
@@ -476,6 +501,7 @@ def bind_isolation_resume_client(*, enrollment_path,enrollment_sha256,intent,man
     installer = observe_installer or bind_control_systemd_identity(profile['installer_unit'])
     require(type(separate_observation) is bool and callable(monotonic_clock),'foo_isolation_resume_binding')
     def exchange(action,entry_pin=None):
+        diagnostic_started = _time.monotonic()
         event_driven = separate_observation
         deadline = None if event_driven else monotonic_clock() + _WORK_BUDGET + _REPLY_BUDGET
         caller = installer()
@@ -508,14 +534,39 @@ def bind_isolation_resume_client(*, enrollment_path,enrollment_sha256,intent,man
             peer.sendall(wire(request));peer.shutdown(socket.SHUT_WR)
             if event_driven:
                 peer.settimeout(_REPLY_BUDGET)
-            raw = (_read_event_reply(peer,limit=LIMIT) if event_driven
-                   else _read_deadline(peer,_remaining(deadline,monotonic_clock),limit=LIMIT))
+            try:
+                raw = (_read_event_reply(peer,limit=LIMIT) if event_driven
+                       else _read_deadline(peer,_remaining(deadline,monotonic_clock),limit=LIMIT))
+            except (Hold, EOFError, OSError, ValueError) as error:
+                if action == 'pauses':
+                    code = str(error) if isinstance(error, Hold) else None
+                    if isinstance(error, (socket.timeout, TimeoutError)) or code in {
+                            'ordinary_owner_transport_timeout', 'foo_isolation_resume_budget'}:
+                        outcome, reason = 'timeout', 'resume_pause_timeout'
+                    elif code in {'ordinary_owner_transport_size', 'foo_isolation_resume_size'}:
+                        outcome, reason = 'invalid_response', 'resume_pause_overflow'
+                    elif isinstance(error, EOFError):
+                        outcome, reason = 'eof', 'resume_pause_eof'
+                    elif isinstance(error, OSError):
+                        outcome, reason = 'unavailable', 'resume_pause_transport'
+                    else:
+                        outcome, reason = 'invalid_response', 'resume_pause_invalid_response'
+                    record_diagnostic('installer', 'resume', outcome, reason, diagnostic_started,
+                                      operation=intent.operation_sha256, error=error)
+                raise
             require(_peer(peer,endpoint.uid,native) == selected and installer() == caller,
                     'foo_isolation_resume_changed')
-        reply = decode(raw,limit=LIMIT)
-        require(type(reply) is dict and set(reply) == {'schema','request_sha256','value'}
-                and raw == wire(reply) and reply['schema'] == SCHEMA
-                and reply['request_sha256'] == digest(request),'foo_isolation_resume_reply')
+        try:
+            reply = decode(raw,limit=LIMIT)
+            require(type(reply) is dict and set(reply) == {'schema','request_sha256','value'}
+                    and raw == wire(reply) and reply['schema'] == SCHEMA
+                    and reply['request_sha256'] == digest(request),'foo_isolation_resume_reply')
+        except Hold as error:
+            if action == 'pauses':
+                record_diagnostic('installer', 'resume', 'eof' if raw == b'' else 'invalid_response',
+                                  'resume_pause_eof' if raw == b'' else 'resume_pause_invalid_response',
+                                  diagnostic_started, operation=intent.operation_sha256, error=error)
+            raise
         value = reply['value']
         if action == 'resume-local':
             require(separate_observation and selected.invocation == entry['retained']['invocation']

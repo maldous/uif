@@ -292,3 +292,40 @@ cannot settle a receiver. For a pre-Author stop, follow the
 [the ordinary approval route](native-delivery-binding.md). A count of
 skipped issues cannot prove a particular refusal. An isolated empty reply
 requires correlation to the peer's terminal record before assigning cause.
+
+## Reopening after handback
+
+On 16 December 2026 the [controller census](https://windmill.aldous.info/run/01a27c74-097e-8259-5075-754ecc54f608?workspace=foo)
+showed a live process with seven sockets and only six serving threads. The
+Native request was waiting for a guard read. Check both ends of a queued
+connection, the actual handler and the worker stack before attributing a
+write. If a helper enters or exits during a sample, wait for its authenticated
+exit and resample the complete state. Never infer an outcome from elapsed
+time, empty queues or the absence of a reply.
+
+The [first paired attempt](https://windmill.aldous.info/run/01a27c8c-f392-b747-49c6-e9ac729ab8b8?workspace=foo)
+refused both Probe starts with `foo_writer_busy`. Probe verifies the seal
+using a shared lock before opening its service socket. Exercise that exact
+startup path in both directions. Retain installer custody and the pause
+throughout placement and startup. Finish and verify the exclusive placement
+phase before the Probe reader takes its shared lock. The separate
+[rollback completion](https://windmill.aldous.info/run/01a27c90-ee75-2239-6471-9ed89cd42b48?workspace=foo)
+verified the three running owners. [Effective selection](https://windmill.aldous.info/run/01a27c9e-5fe3-c4da-15c3-c3d9f1818864?workspace=foo)
+also includes a separately selected observer launcher and its import tree.
+
+The [fresh paired Accounting receipt](https://windmill.aldous.info/run/01a27c98-9b69-b6b6-f138-67a1c00315d5?workspace=foo)
+established coverage for Native and Probe. All six projects remained paused.
+The [Native traceback](https://windmill.aldous.info/run/01a27c9d-6ef6-75b7-9775-236ddd45d0cf?workspace=foo)
+shows that the ordinary resume request reached the manager guard and failed
+before the pause mutation. The successor reader required UIF to be open
+already. The receiver closed the connection, so the caller reported an empty
+reply. The [original Native terminal](https://windmill.aldous.info/run/01a27c9b-7033-d532-b131-b81de1a9709c?workspace=foo)
+belonged to the earlier epoch and had already consumed that cold resume.
+
+When qualifying a maintenance release, start with an admitted successor,
+pause it, and exercise reopening from that state. Include a lost reply,
+a duplicate refusal and a second maintenance cycle. A cold startup test
+alone misses this transition. Keep the prior permit and terminal immutable.
+If the enrolled owner lacks a distinct maintenance action, report that
+capability gap. Repeating the dashboard request, toggling a pause or
+replaying the cold action cannot repair the missing transition.

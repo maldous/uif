@@ -9,7 +9,7 @@ import socket
 from tempfile import TemporaryDirectory
 import threading
 from unittest import IsolatedAsyncioTestCase
-from unittest.mock import Mock,patch
+from unittest.mock import ANY,Mock,patch
 
 from uif import stokowski_foo_isolation_resume_owner as resume
 from uif.handoff_store import Hold,digest,wire
@@ -157,6 +157,76 @@ class NativeResumeOwnerTests(IsolatedAsyncioTestCase):
             with self.assertRaises(FileNotFoundError):
                 await self.invoke('pauses')
         self.assertEqual(self.resume_calls,['UIF'])
+
+    async def test_pause_read_reports_all_paused_successor_without_changing_refusal(self):
+        await self.invoke('resume')
+        self.paused.add('UIF')
+        with patch.object(resume, 'record_diagnostic') as diagnostic:
+            with self.assertRaisesRegex(Hold, 'foo_isolation_pause_changed'):
+                await self.invoke('pauses')
+        diagnostic.assert_called_once_with(
+            'native', 'resume', 'hold', 'resume_pause_expected_successor_all_paused', ANY,
+            operation=self.intent.operation_sha256, error=ANY)
+        self.assertEqual(self.resume_calls, ['UIF'])
+
+    async def test_repaused_diagnostic_is_emitted_with_safe_operation_only(self):
+        from uif import stokowski_diagnostics as diagnostics
+        await self.invoke('resume')
+        self.paused.add('UIF')
+        with patch.object(diagnostics, '_SEEN', diagnostics.OrderedDict()), \
+             self.assertLogs('uif.native.observation', level='INFO') as logs:
+            with self.assertRaisesRegex(Hold, 'foo_isolation_pause_changed'):
+                await self.invoke('pauses', event=True)
+        self.assertEqual(len(logs.records), 1)
+        event = json.loads(logs.records[0].getMessage())
+        self.assertEqual(event['operation'], self.intent.operation_sha256)
+        self.assertEqual(event['reason'], 'resume_pause_expected_successor_all_paused')
+        self.assertEqual(set(event), {'event', 'role', 'stage', 'operation', 'outcome',
+                                     'reason', 'elapsed_ms', 'exception_class'})
+        self.assertEqual(self.resume_calls, ['UIF'])
+
+    async def test_pause_client_empty_reply_is_observed_as_eof_without_changing_hold(self):
+        peer = Mock()
+        peer.__enter__ = Mock(return_value=peer)
+        peer.__exit__ = Mock(return_value=False)
+        caller = ControlProcessIdentity(os.getpid(), 'b'*32)
+        with patch.object(resume.socket, 'socket', return_value=peer), \
+             patch.object(resume.os, 'getresuid', return_value=(0,0,0)), \
+             patch.object(resume, '_read_deadline', return_value=b''), \
+             patch.object(resume, 'record_diagnostic') as diagnostic:
+            client = resume.bind_isolation_resume_client(
+                enrollment_path=self.path, enrollment_sha256=digest(self.profile), intent=self.intent,
+                manifest_sha256='0'*64, operation_directory=self.operation,
+                endpoint=OwnerEndpoint(self.root/'native.sock',1000),
+                observe_native=lambda:self.native, observe_installer=lambda:caller)
+            with self.assertRaisesRegex(Hold, 'invalid_json'):
+                client.read_paused_projects()
+        diagnostic.assert_called_once_with('installer', 'resume', 'eof', 'resume_pause_eof', ANY,
+                                            operation=self.intent.operation_sha256, error=ANY)
+
+    async def test_pause_client_classifies_timeout_transport_and_overflow_without_rewriting_errors(self):
+        caller = ControlProcessIdentity(os.getpid(), 'b'*32)
+        cases = ((socket.timeout(), 'timeout', 'resume_pause_timeout'),
+                 (ConnectionResetError(), 'unavailable', 'resume_pause_transport'),
+                 (Hold('ordinary_owner_transport_size'), 'invalid_response', 'resume_pause_overflow'))
+        for error, outcome, reason in cases:
+            with self.subTest(reason=reason):
+                peer = Mock()
+                peer.__enter__ = Mock(return_value=peer)
+                peer.__exit__ = Mock(return_value=False)
+                with patch.object(resume.socket, 'socket', return_value=peer), \
+                     patch.object(resume.os, 'getresuid', return_value=(0,0,0)), \
+                     patch.object(resume, '_read_deadline', side_effect=error), \
+                     patch.object(resume, 'record_diagnostic') as diagnostic:
+                    client = resume.bind_isolation_resume_client(
+                        enrollment_path=self.path, enrollment_sha256=digest(self.profile), intent=self.intent,
+                        manifest_sha256='0'*64, operation_directory=self.operation,
+                        endpoint=OwnerEndpoint(self.root/'native.sock',1000),
+                        observe_native=lambda:self.native, observe_installer=lambda:caller)
+                    with self.assertRaises(type(error)):
+                        client.read_paused_projects()
+                diagnostic.assert_called_once_with('installer', 'resume', outcome, reason, ANY,
+                                                    operation=self.intent.operation_sha256, error=error)
 
     async def test_actual_manager_resume_on_native_loop_once_and_reconstructed_observation(self):
         receipt = await self.invoke('resume')
