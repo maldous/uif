@@ -27,8 +27,11 @@ from .stokowski_foo_production_readbacks import FooSelectedDestination, bind_foo
 
 
 def _start_native_unit(unit):
+    # The enrolled systemd manager owns start deadlines.  A locally imposed
+    # subprocess budget can cut off an accepted manager job and turn its
+    # acknowledgement into an avoidable ambiguous original.
     subprocess.run(('/usr/bin/systemctl','start','--job-mode=fail',unit),check=True,
-        stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=120,
+        stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,
         env={'PATH':'/usr/bin:/bin','LANG':'C','LC_ALL':'C'})
 
 

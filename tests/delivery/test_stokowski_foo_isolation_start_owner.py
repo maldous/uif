@@ -156,13 +156,13 @@ class NativeStartOwnerTests(TestCase):
         with self.assertRaisesRegex(Hold,'claims'):
             self.start_owner.observe_start(self.intent.operation_sha256,'forward',self.switch_pin)
 
-    def test_default_start_has_one_bounded_fixed_native_command(self):
+    def test_default_start_uses_one_manager_bounded_fixed_native_command(self):
         with patch('uif.stokowski_foo_isolation_start_owner.subprocess.run',side_effect=TimeoutError) as effect:
             with self.assertRaises(TimeoutError):
                 _start_native_unit(self.unit)
             effect.assert_called_once()
             self.assertEqual(effect.call_args.args[0],('/usr/bin/systemctl','start','--job-mode=fail',self.unit))
-            self.assertEqual(effect.call_args.kwargs['timeout'],120)
+            self.assertNotIn('timeout',effect.call_args.kwargs)
 
     def test_controller_alias_and_switch_tamper_refused_before_effect(self):
         from functools import partial

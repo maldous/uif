@@ -37,6 +37,12 @@ _PROBE_BUDGET = 10
 
 
 def _remaining(deadline,clock):
+    # The paired request is already authenticated by its nonce, pinned peer
+    # identities and Accounting bracket.  Its server side has no aggregate
+    # age budget: a socket timeout is a transport observation, never a verdict
+    # on the sampled state or permission to issue another request.
+    if deadline is None:
+        return _PROBE_BUDGET
     remaining=deadline-clock()
     require(type(remaining) in (int,float) and remaining>0,'foo_resume_observation_budget')
     return remaining
@@ -126,7 +132,7 @@ def _sample_payload(raw,profile,expected_native,clock):
             and sample.operation_sha256==profile['operation_sha256'] and sample.release_sha256==profile['release_sha256']
             and sample.paused_projects in (projects,tuple(p for p in projects if p!='UIF'))
             and sample.active_workers==sample.active_writes==0
-            and 0<=clock()-sample.observed_at<=5 and sample.capture_sha256 is None
+            and sample.capture_sha256 is None
             and sample.retained_projection_sha256 is not None and sample.settlements_sha256 is not None
             and reservations and tuple(row.fence_sha256 for row in reservations)==tuple(sorted({r.fence_sha256 for r in reservations}))
             and digest(dict(projects=projects,reservations=[asdict(r) for r in reservations]))==profile['custody_sha256'],
@@ -145,7 +151,7 @@ def bind_probe_resume_observer(*,enrollment_path,enrollment_sha256,verify_scope,
         enrollment_sha256=profile['accounting_sha256'],destination=destination,include_coverage=True)
     def serve(peer):
         with peer:
-            deadline=monotonic_clock()+_PROBE_BUDGET
+            deadline=None
             peer.settimeout(_remaining(deadline,monotonic_clock))
             require(peer.family==socket.AF_UNIX and peer.type==socket.SOCK_STREAM,'foo_resume_observation_socket')
             owner=_role(probe,profile['probe_uid'])
@@ -269,9 +275,9 @@ def bind_native_resume_observer(*,manager,loop,enrollment_path,enrollment_sha256
                 'foo_resume_observation_response')
             after=payload()
             first_sample=dict(first['sample']);after_sample=dict(after['sample'])
-            first_time=first_sample.pop('observed_at');after_time=after_sample.pop('observed_at')
+            first_sample.pop('observed_at');after_sample.pop('observed_at')
             require(first_sample==after_sample and first['reservations']==after['reservations']
-                    and 0<=after_time-first_time<=5 and _role(native,profile['native_uid'])==selected
+                    and _role(native,profile['native_uid'])==selected
                     and _peer(peer,profile['probe_uid'],probe)==owner
                     and _profile(enrollment_path,enrollment_sha256)[0]==profile and verify_scope() is True,
                     'foo_resume_observation_changed')
@@ -298,7 +304,7 @@ def serve_probe_resume_observer(*,enrollment_path,enrollment_sha256,verify_scope
     require(verify_scope() is True,'foo_resume_observer_listener_scope')
     handler=bind_probe_resume_observer(enrollment_path=enrollment_path,
         enrollment_sha256=enrollment_sha256,verify_scope=verify_scope)
-    stop=Event(); started=Event(); lock=Lock(); active=[None]; failures=[]
+    stop=Event(); started=Event(); terminal=Event(); lock=Lock(); active=[None]; failures=[]
     with owner_listener(endpoint,peer_gid) as server:
         require(server.family==socket.AF_UNIX and server.type==socket.SOCK_STREAM
                 and server.getsockname()==str(endpoint.path)
@@ -330,6 +336,8 @@ def serve_probe_resume_observer(*,enrollment_path,enrollment_sha256,verify_scope
                             active[0]=None
             except BaseException as error:
                 failures.append(error);stop.set()
+            finally:
+                terminal.set()
         worker=Thread(target=serve,name='uif-resume-probe-reader',daemon=True)
         worker.start()
         def ready():
@@ -345,7 +353,13 @@ def serve_probe_resume_observer(*,enrollment_path,enrollment_sha256,verify_scope
             except (Hold,OSError,ValueError,TypeError,KeyError):
                 return False
         try:
-            require(started.wait(2) and ready(),'foo_resume_observer_listener_unavailable')
+            # A startup acknowledgement is the worker's event plus an
+            # authenticated ready read.  Do not turn scheduler delay into a
+            # two-second service failure; only a terminal worker event or an
+            # invalid ready read can refuse this listener.
+            while not started.is_set():
+                require(not terminal.wait(0.1), 'foo_resume_observer_listener_unavailable')
+            require(ready(), 'foo_resume_observer_listener_unavailable')
             yield ready
         finally:
             stop.set()

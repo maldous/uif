@@ -47,6 +47,7 @@ class ResumeObservationTests(IsolatedAsyncioTestCase):
             native_uid=1000,probe_uid=0,probe_unit='probe.service',socket=str(self.socket),projects=list(self.projects))
         self.path.write_bytes(wire(self.profile))
         self.bracket=False;self.events=[];self.effects=0;self.scope=True;self.drift=False
+        self.sample_times=[]
         self.enterContext(patch.object(observation,'protected_record',side_effect=lambda path:
             self.selection if str(path)=='/selection' else self.profile))
         self.enterContext(patch.object(observation,'bind_control_systemd_identity',
@@ -67,7 +68,8 @@ class ResumeObservationTests(IsolatedAsyncioTestCase):
     def sample(self):
         self.assertIs(asyncio.get_running_loop(),self.loop)
         self.events.append('sample-in-bracket' if self.bracket else 'sample-after-bracket')
-        return NativeHeldActivity('1'*64,'3'*64,'2'*64,100,self.paused,0,0,self.native,'8'*64)
+        observed = self.sample_times.pop(0) if self.sample_times else 100
+        return NativeHeldActivity('1'*64,'3'*64,'2'*64,observed,self.paused,0,0,self.native,'8'*64)
 
     def trace(self,sample,continuation,deployment):
         self.events.append('before');self.bracket=True
@@ -116,6 +118,18 @@ class ResumeObservationTests(IsolatedAsyncioTestCase):
             self.exchange()
         self.assertTrue(self.server_errors)
         self.effects=0;self.drift=True
+        with self.assertRaises(Hold):
+            self.exchange()
+
+    async def test_authenticated_pair_accepts_45_second_sample_span_but_refuses_content_drift(self):
+        self.loop = asyncio.get_running_loop()
+        self.sample_times = [100, 145]
+        result = self.exchange()
+        self.assertEqual(result.observed_at, 100)
+        self.assertEqual(self.server_errors, [])
+        self.events = []
+        self.sample_times = [100, 145]
+        self.drift = True
         with self.assertRaises(Hold):
             self.exchange()
 
