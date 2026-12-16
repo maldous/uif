@@ -12,17 +12,59 @@ import re
 from pathlib import Path
 import secrets
 import socket
+from time import monotonic
 
 from .effect_authority import pinned_sha
-from .handoff_store import decode, digest, require, wire
-from .stokowski_cloudflare.ordinary_owner_transport import _peer_equals, _read_deadline
+from .handoff_store import Hold, decode, digest, require, wire
+from .stokowski_cloudflare.ordinary_owner_transport import _peer_equals
 from .stokowski_cloudflare.remote_authority import protected_record
 from .stokowski_cloudflare.retained_retry_holds import bind_retained_startup
 from .stokowski_foo_admission_publication_transport import bind_control_systemd_identity
 from .stokowski_foo_held_checkpoint import HeldNativeFailedCheckpoint, bind_foo_held_failed_verifier
+from .stokowski_diagnostics import record_diagnostic
 
 _SCHEMA = 'uif.foo-held-startup-read/1'
 _LIMIT = 4096
+
+
+_REFRESH_SECONDS = 5
+
+
+def _frame(connection, role, identities, pair, uid, correlation, started, limit, exclusion=None):
+    """One bounded frame. Quiet periods refresh the enrolled peer, never resend."""
+    peer = pair[0] if role == 'native' else pair[1]
+    data = bytearray()
+    connection.settimeout(_REFRESH_SECONDS)
+    while len(data) <= limit:
+        try:
+            chunk = connection.recv(limit + 1 - len(data))
+        except socket.timeout as exc:
+            record_diagnostic(role, 'held_read', 'timeout', 'reader_timeout', started,
+                              operation=correlation, error=exc)
+            require(pair == identities(), 'foo_held_startup_changed')
+            _peer_equals(connection, uid, peer.pid)
+            if exclusion is not None:
+                require(exclusion() is True, 'foo_held_startup_changed')
+            continue
+        if not chunk:
+            return bytes(data)
+        data.extend(chunk)
+    raise Hold('foo_held_startup_unverified')
+
+
+def _failure(role, correlation, started, exc, reason):
+    if isinstance(exc, BrokenPipeError):
+        outcome, reason = 'unavailable', 'socket_unavailable'
+    elif isinstance(exc, OSError):
+        outcome, reason = 'unavailable', 'reader_unavailable'
+    elif reason == 'evidence_missing':
+        outcome = 'eof'
+    elif reason == 'response_encoding':
+        outcome = 'invalid_response'
+    else:
+        outcome = 'hold'
+    record_diagnostic(role, 'held_read', outcome, reason, started,
+                      operation=correlation, error=exc)
 
 
 def _binding(path, pin):
@@ -148,23 +190,40 @@ def bind_held_startup_read(*, checkpoint_path, checkpoint_sha256, operation_sha2
 
 def _startup_server(record, identities, checkpoint_sha256, verify_exclusion, check_original):
     def serve(connection):
-        with connection:
-            pair = identities()
-            require(os.geteuid() == 0 and pair[0].pid == os.getpid()
-                    and connection.family == socket.AF_UNIX and connection.type == socket.SOCK_STREAM
-                    and connection.getsockname() == record['socket'], 'foo_held_startup_server')
-            _peer_equals(connection, record['native_uid'], pair[1].pid)
-            raw = _read_deadline(connection, 5, limit=_LIMIT)
-            packet = decode(raw, limit=_LIMIT)
-            require(type(packet) is dict and raw == wire(_request(checkpoint_sha256, pair, packet.get('nonce')))
-                    and verify_exclusion() is True, 'foo_held_startup_request')
-            check_original(pair)
-            require(pair == identities() and verify_exclusion() is True,
-                    'foo_held_startup_changed')
-            connection.settimeout(5)
-            connection.sendall(wire(dict(schema=_SCHEMA, request_sha256=digest(packet),
-                                         failed_sha256=record['failed_sha256'],
-                                         retrying_sha256=record['retrying_sha256'])))
+        started = monotonic()
+        correlation = record['operation_sha256']
+        reason = 'peer_identity_mismatch'
+        try:
+            with connection:
+                pair = identities()
+                require(os.geteuid() == 0 and pair[0].pid == os.getpid()
+                        and connection.family == socket.AF_UNIX and connection.type == socket.SOCK_STREAM
+                        and connection.getsockname() == record['socket'], 'foo_held_startup_server')
+                _peer_equals(connection, record['native_uid'], pair[1].pid)
+                reason = 'response_encoding'
+                raw = _frame(connection, 'installer', identities, pair, record['native_uid'],
+                             correlation, started, _LIMIT, verify_exclusion)
+                if not raw:
+                    reason = 'evidence_missing'
+                    raise Hold('foo_held_startup_request')
+                packet = decode(raw, limit=_LIMIT)
+                require(type(packet) is dict and raw == wire(_request(checkpoint_sha256, pair, packet.get('nonce')))
+                        and verify_exclusion() is True, 'foo_held_startup_request')
+                correlation = digest(packet)
+                reason = 'response_authentication_refused'
+                check_original(pair)
+                reason = 'peer_identity_mismatch'
+                require(pair == identities() and verify_exclusion() is True,
+                        'foo_held_startup_changed')
+                connection.settimeout(None)
+                connection.sendall(wire(dict(schema=_SCHEMA, request_sha256=digest(packet),
+                                             failed_sha256=record['failed_sha256'],
+                                             retrying_sha256=record['retrying_sha256'])))
+                record_diagnostic('installer', 'held_read', 'observed', 'response_verified',
+                                  started, operation=correlation)
+        except Exception as error:
+            _failure('installer', correlation, started, error, reason)
+            raise
 
     return serve
 
@@ -196,18 +255,37 @@ def bind_verified_held_startup(path, expected_sha256, *, checkpoint_path, checkp
 
 
 def _confirm_startup(record, identities, checkpoint_sha256, path, profile):
-    pair = identities()
-    require(pair[1].pid == os.getpid(), 'foo_held_startup_native')
-    packet = _request(checkpoint_sha256, pair, secrets.token_hex(32))
-    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection:
-        connection.settimeout(5)
-        connection.connect(record['socket'])
-        _peer_equals(connection, 0, pair[0].pid)
-        connection.sendall(wire(packet))
-        connection.shutdown(socket.SHUT_WR)
-        raw = _read_deadline(connection, 5, limit=_LIMIT)
-    require(raw == wire(dict(schema=_SCHEMA, request_sha256=digest(packet),
+    started = monotonic()
+    correlation = record['operation_sha256']
+    reason = 'local_identity_refused'
+    try:
+        pair = identities()
+        require(pair[1].pid == os.getpid(), 'foo_held_startup_native')
+        packet = _request(checkpoint_sha256, pair, secrets.token_hex(32))
+        correlation = digest(packet)
+        expected = wire(dict(schema=_SCHEMA, request_sha256=correlation,
                              failed_sha256=record['failed_sha256'],
                              retrying_sha256=record['retrying_sha256']))
-            and pair == identities() and wire(protected_record(path)) == wire(profile),
-            'foo_held_startup_unverified')
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection:
+            connection.settimeout(None)
+            connection.connect(record['socket'])
+            reason = 'peer_identity_mismatch'
+            _peer_equals(connection, 0, pair[0].pid)
+            connection.sendall(wire(packet))
+            connection.shutdown(socket.SHUT_WR)
+            raw = _frame(connection, 'native', identities, pair, 0,
+                         correlation, started, len(expected))
+        if len(raw) < len(expected):
+            reason = 'evidence_missing'
+            raise Hold('foo_held_startup_unverified_eof')
+        reason = 'response_authentication_refused'
+        require(raw == expected, 'foo_held_startup_unverified')
+        reason = 'peer_identity_mismatch'
+        require(pair == identities(), 'foo_held_startup_unverified')
+        reason = 'local_identity_refused'
+        require(wire(protected_record(path)) == wire(profile), 'foo_held_startup_unverified')
+    except Exception as error:
+        _failure('native', correlation, started, error, reason)
+        raise
+    record_diagnostic('native', 'held_read', 'authenticated', 'response_verified',
+                      started, operation=correlation)

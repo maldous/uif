@@ -4,13 +4,13 @@ This is a distinct commissioning journal under the original exclusion. All
 ten previous originals stay immutable. No start or stop is ever reissued.
 """
 from dataclasses import asdict
-from pathlib import Path
 import os
+import subprocess
 from threading import Event, Lock
 from time import monotonic, sleep
-import traceback
 
 from uif.handoff_store import Hold, digest, require
+from uif.stokowski_diagnostics import record_diagnostic
 from uif.stokowski_cloudflare.remote_authority import protected_record
 from uif.stokowski_foo_admission_publication_transport import bind_control_systemd_identity
 from uif.stokowski_foo_isolation_service_owner import _read_unit,_start,read_service_group
@@ -118,17 +118,53 @@ class ColdRecovery:
             return self._records() and self.group.verify(self.phase,self.live,self.parked) and self.scope() is True
         return self._records() and self.group.verify(self.phase,self.live) and self.scope() is True
 
+    def _await_probe(self, state):
+        while not self.probe_started.wait(1):
+            try:
+                observed=_read_unit(state.unit)
+            except subprocess.TimeoutExpired:
+                self._pending_observation()
+                continue
+            # A short-lived service helper is neither the role owner nor a
+            # quiescent substitute. Re-sample the exact unit; never accept it
+            # merely because the main PID/invocation still happens to match.
+            if set(observed.processes)-{observed.pid}:
+                self._pending_observation()
+                sleep(.25)
+                continue
+            require(self._records() and self.scope()
+                    and observed.unit == state.unit and observed.active == state.active
+                    and observed.sub == state.sub and observed.pid == state.pid
+                    and observed.invocation == state.invocation and observed.job == state.job
+                    and observed.processes == (observed.pid,),
+                    'foo_cold_probe_changed')
+        require('probe' not in self.parked, 'foo_cold_probe_wait')
+
+    def _pending_observation(self):
+        """Revalidate while a read-only system-manager observation is unresolved."""
+        require(self._records() and self.scope() is True and self.exclusion() is True
+                and self.barrier() is True, 'foo_cold_observation_changed')
+        return True
+
+    def _read_pending_unit(self, unit):
+        while True:
+            try:
+                return _read_unit(unit)
+            except subprocess.TimeoutExpired:
+                self._pending_observation()
+                sleep(.25)
+
     def probe(self,state,old):
         require(tuple(old)==self.group.previous['probe'] and state.unit==self.group.units['probe']
                 and self._records(),'foo_cold_probe')
         if 'probe' in self.parked:
             if state.active=='active':
-                require(self.probe_started.wait(4) and 'probe' not in self.parked,'foo_cold_probe_wait')
+                self._await_probe(state)
             else:
                 return (state.active=='inactive' and state.sub=='dead' and not state.pid and not state.processes
                         and not state.job and state.invocation==self.parked['probe'][1])
         if state.active=='active' and self.phase=='feed' and 'start-probe' in self.pins:
-            require(self.probe_started.wait(3),'foo_cold_probe_wait')
+            self._await_probe(state)
         if self.phase in ('initial','probe','native'):
             return (state.active=='active' and state.sub=='running' and not state.job
                     and state.pid in state.processes
@@ -210,11 +246,26 @@ class ColdRecovery:
         if hasattr(self,'held_resume_pin'):
             require(self.qualified and self._records(),'foo_cold_qualified_scope')
             expected.add('held-resume.json')
-        require(self.coverage() and self.exclusion() is True and self.verify() is True
-                and self.check_claims() is True and self.barrier() is True
-                and set(os.listdir(self.directory))==expected,
-                'foo_cold_exclusion')
-        return True
+        while True:
+            try:
+                covered=self.coverage()
+                verified=self.verify()
+            except subprocess.TimeoutExpired:
+                # A service-manager read may be late while an already-recorded
+                # group action settles.  Revalidate immutable originals and
+                # the same custody only; never turn that observation into a
+                # second stop/start request.
+                require(self._records() and self.scope() is True and self.exclusion() is True
+                        and self.check_claims() is True and self.barrier() is True
+                        and set(os.listdir(self.directory))==expected,
+                        'foo_cold_observation_changed')
+                sleep(.25)
+                continue
+            require(covered and self.exclusion() is True and verified
+                    and self.check_claims() is True and self.barrier() is True
+                    and set(os.listdir(self.directory))==expected,
+                    'foo_cold_exclusion')
+            return True
 
     def _save(self,name,value):
         require(name not in self.pins,'foo_cold_replay')
@@ -235,9 +286,8 @@ class ColdRecovery:
             self.passed=True
             print('cold peer authenticated',self.native(),monotonic()-start,flush=True)
         except BaseException as error:
-            print('cold peer refusal',type(error).__name__,str(error)[:96],
-                  [(Path(f.filename).name,f.name,f.lineno) for f in traceback.extract_tb(error.__traceback__)][-12:],
-                  monotonic()-start,flush=True)
+            record_diagnostic('installer', 'held_read', 'hold', 'response_authentication_refused',
+                              start, operation=self.pin, error=error)
             raise
         finally:
             self.done.set()
@@ -261,11 +311,11 @@ class ColdRecovery:
             require(self._guard() and check_old() and self.observe(self.destination)[0]==self.native(),
                     'foo_cold_predecessor')
             _,pair=_binding(owners.checkpoint_path,owners.checkpoint_sha256)
-            tick=monotonic()
             owners._check(intent,manifest,projects,'forward',pair())
-            elapsed=monotonic()-tick
-            print('cold original check seconds',elapsed,flush=True)
-            require(elapsed<5,'foo_cold_handshake_budget')
+            # A successful authenticated owner check is evidence in itself.
+            # Its duration is observation-only and cannot turn the same
+            # protected original into a refusal or permission to replay.
+            print('cold original check complete',flush=True)
             ready=self.attach(self._cold)
             require(ready() and self._guard() and check_old(),'foo_cold_observers')
             self.folder.mkdir(mode=0o700)
@@ -279,9 +329,11 @@ class ColdRecovery:
             stop(self.group.units['native'])
             # PartOf stop jobs may finish after the Native job. Wait for all
             # manager results without submitting another request.
-            for _ in range(120):
+            while True:
+                require(self._records() and self.scope() and self.exclusion()
+                        and self.barrier(), 'foo_cold_stop_changed')
                 try:
-                    states = [_read_unit(self.group.units[k]) for k in ORDER]
+                    states = [self._read_pending_unit(self.group.units[k]) for k in ORDER]
                     if all(not v.pid and not v.job and not v.processes and v.active in ('inactive','failed')
                            for v in states):
                         break
@@ -289,8 +341,6 @@ class ColdRecovery:
                     if str(error) != 'foo_isolation_service_state':
                         raise
                 sleep(.25)
-            else:
-                raise Hold('foo_cold_stop_timeout')
             self.phase='stopped'
             self._save('stopped',dict(action=self.pins['stop'],previous=self.old['process']))
         for role in ORDER:
@@ -299,14 +349,30 @@ class ColdRecovery:
                 previous=list(self.group.previous[role]),receipts=digest(self.pins)))
             require(self._guard() and ready(),'foo_cold_start')
             start(unit)
-            current=_read_unit(unit)
+            current=self._read_pending_unit(unit)
             require(current.active=='active' and current.pid and current.invocation,'foo_cold_start')
             self.live[role]=[current.pid,current.invocation]
             self.phase=role
             if role=='probe':
                 self.probe_started.set()
             if role=='native':
-                require(self.done.wait(40) and self.passed,'foo_cold_no_handshake')
+                # A slow peer is unresolved, not a second-start authorization.
+                # Poll the same Native identity and guard while waiting; only
+                # an authenticated completion, explicit refusal, or confirmed
+                # owner exit decides the original start.
+                while not self.done.wait(1):
+                    try:
+                        observed=_read_unit(unit)
+                    except subprocess.TimeoutExpired:
+                        self._pending_observation()
+                        continue
+                    if (observed.active in ('inactive','failed') and not observed.pid
+                            and not observed.processes and not observed.job):
+                        raise Hold('foo_cold_peer_exit')
+                    require(observed.active=='active' and observed.sub=='running'
+                            and [observed.pid,observed.invocation]==self.live['native']
+                            and self._guard(),'foo_cold_handshake_changed')
+                require(self.passed,'foo_cold_no_handshake')
             require(wait_ready(role,current) and ready(),'foo_cold_owner_unready')
             self._save('started-'+role,dict(action=self.pins['start-'+role],owner=self.live[role]))
         selected,argv,launcher=self.observe(self.destination)

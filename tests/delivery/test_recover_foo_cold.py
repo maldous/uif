@@ -1,4 +1,5 @@
 from pathlib import Path
+import subprocess
 from types import SimpleNamespace as NS
 from unittest import TestCase
 from unittest.mock import Mock,patch
@@ -35,7 +36,8 @@ class ColdRecoveryTests(TestCase):
         self.enterContext(patch.object(m,'bind_foo_live_destination_observer',
             return_value=lambda d:(self.owner,'a'*64,'b'*64)))
         self.enterContext(patch.object(m,'_read_unit',side_effect=lambda u:NS(
-            pid=self.new.pid if u in self.calls else 0,job='',processes=(),active='active' if u in self.calls else 'inactive',invocation=self.new.invocation)))
+            pid=self.new.pid if u in self.calls else 0,job='',processes=(),active='active' if u in self.calls else 'inactive',
+            sub='running' if u in self.calls else 'dead',invocation=self.new.invocation)))
         self.c=m.ColdRecovery(directory=self.op,folder=self.folder,approval=approval,
             pin=digest(approval),scope=lambda:True)
         self.c.verify=lambda:True
@@ -122,6 +124,113 @@ class ColdRecoveryTests(TestCase):
         with patch.object(m,'sleep',side_effect=wait):
             self.c.run(**self.args)
         self.assertEqual(self.calls,['stop',*m.ORDER])
+
+    def test_systemctl_timeout_while_stopping_revalidates_without_resend(self):
+        observe=m._read_unit.side_effect
+        reads=0
+        def read(unit):
+            nonlocal reads
+            reads += 1
+            if reads == 1: raise subprocess.TimeoutExpired('systemctl',5)
+            return observe(unit)
+        m._read_unit.side_effect=read
+        with patch.object(m,'sleep'):
+            self.c.run(**self.args)
+        self.assertEqual(self.calls,['stop',*m.ORDER])
+
+    def test_coverage_timeout_after_role_start_reobserves_without_resend(self):
+        original=self.c.group.verify
+        raised=False
+        def verify(*args, **kwargs):
+            nonlocal raised
+            if 'accounting' in self.calls and not raised:
+                raised=True
+                raise subprocess.TimeoutExpired('systemctl',5)
+            return original(*args, **kwargs)
+        self.c.group.verify=verify
+        with patch.object(m,'sleep'):
+            self.c.run(**self.args)
+        self.assertTrue(raised)
+        self.assertEqual(self.calls,['stop',*m.ORDER])
+
+    def test_probe_timeout_is_only_an_observation_refresh(self):
+        class Signal:
+            def __init__(self): self.calls=0
+            def wait(self, _): self.calls+=1; return self.calls > 1
+        state=NS(unit='probe',active='active',sub='running',pid=31,invocation='p'*32,job='',processes=(31,))
+        self.c.probe_started=Signal()
+        self.c.exclusion=self.c.barrier=lambda:True
+        with patch.object(m,'_read_unit',side_effect=subprocess.TimeoutExpired('systemctl',5)):
+            self.c._await_probe(state)
+        self.assertEqual(self.c.probe_started.calls,2)
+        self.assertFalse(self.calls)
+
+    def test_delayed_authenticated_cold_completion_keeps_one_native_start(self):
+        class Completion:
+            def __init__(self, recovery): self.recovery=recovery; self.count=0
+            def wait(self, _interval):
+                self.count += 1
+                if self.count == 3:
+                    self.recovery._cold(None)
+                    return True
+                return False
+            def set(self): pass
+        self.c.done=Completion(self.c)
+        def start(role):
+            self.calls.append(role)
+            if role == 'native': self.owner=self.new
+        self.args['start']=start
+        self.c.run(**self.args)
+        self.assertEqual(self.calls,['stop',*m.ORDER])
+        self.assertEqual(self.c.done.count,3)
+        self.assertTrue(self.c.passed)
+
+    def test_confirmed_native_owner_exit_refuses_without_restarting(self):
+        original=m._read_unit.side_effect
+        native_reads=0
+        def read(unit):
+            nonlocal native_reads
+            if unit == 'native' and unit in self.calls:
+                native_reads += 1
+                if native_reads > 1:
+                    return NS(pid=0,job='',processes=(),active='failed',sub='dead',invocation=self.new.invocation)
+            return original(unit)
+        def start(role):
+            self.calls.append(role)
+            if role == 'native': self.owner=self.new
+        self.args['start']=start
+        with patch.object(m,'_read_unit',side_effect=read):
+            with self.assertRaisesRegex(Hold,'peer_exit'):
+                self.c.run(**self.args)
+        self.assertEqual(self.calls.count('native'),1)
+
+    def test_native_read_timeout_revalidates_same_start_until_completion(self):
+        original=m._read_unit.side_effect
+        native_reads=0
+        def read(unit):
+            nonlocal native_reads
+            if unit == 'native' and unit in self.calls:
+                native_reads += 1
+                if native_reads == 2:
+                    raise subprocess.TimeoutExpired('systemctl',5)
+            return original(unit)
+        class Completion:
+            def __init__(self, recovery): self.recovery=recovery;self.calls=0
+            def wait(self, _):
+                self.calls += 1
+                if self.calls == 3: self.recovery._cold(None);return True
+                return False
+            def set(self): pass
+        self.c.done=Completion(self.c)
+        def start(role):
+            self.calls.append(role)
+            if role=='native': self.owner=self.new
+        self.args['start']=start
+        with patch.object(m,'_read_unit',side_effect=read): self.c.run(**self.args)
+        self.assertEqual(self.calls,['stop',*m.ORDER])
+        self.assertEqual(self.calls.count('native'),1)
+        with self.assertRaises(Hold): self.c.run(**self.args)
+        self.assertEqual(self.calls.count('native'),1)
 
     def test_rebound_observer_has_no_second_handshake(self):
         self.c.run(**self.args)

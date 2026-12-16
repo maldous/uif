@@ -279,6 +279,37 @@ class HeldStartupTests(TestCase):
             with self.assertRaisesRegex(Hold, 'installer_missing'):
                 self.reads_port()
 
+    def test_slow_custody_check_keeps_one_original_and_correlates_both_peers(self):
+        from threading import Event
+        from dataclasses import replace
+
+        self.isolated('forward')
+        refresh = Event()
+        original = self.ports.verify_reviewed_start
+
+        def slow(*args):
+            self.assertTrue(refresh.wait(5))
+            return original(*args)
+
+        self.ports = replace(self.ports, verify_reviewed_start=slow)
+        self.handler, self.observe = self.reads_port()
+        events = []
+
+        def capture(role, stage, outcome, reason, started, **kw):
+            events.append((role, outcome, kw['operation']))
+            if role == 'native' and outcome == 'timeout':
+                refresh.set()
+
+        with patch.object(startup, '_REFRESH_SECONDS', 0.02), \
+             patch.object(startup, 'record_diagnostic', side_effect=capture):
+            self.start_isolated('forward')
+        self.assertTrue(refresh.is_set())
+        self.assertFalse(self.errors)
+        self.assertIn(('installer', 'observed'), [e[:2] for e in events])
+        self.assertEqual(events[-1][:2], ('native', 'authenticated'))
+        self.assertEqual(len({e[2] for e in events}), 1)
+        self.assertEqual(self.owner.pool.total_running(), 1)
+
     def test_isolated_forward(self):
         self.check_isolated('forward')
 
