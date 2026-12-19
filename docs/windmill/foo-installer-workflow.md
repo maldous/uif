@@ -4,6 +4,40 @@ Use this runbook to resume an existing Foo release without confusing a staged
 artifact, a maintenance receipt and an installed application. It documents the
 existing boundaries; it adds no approval or runtime condition.
 
+
+## Start here: first install, routine restart, or cold recovery
+
+| State on Foo | Procedure |
+| --- | --- |
+| No prior installation or retained service state | Use [normal commissioning](#commission-the-normal-stokowski-release) with the complete runtime and the verified first-install action. A checkout or a built wheel alone is not an installed service. |
+| The intended release is already commissioned and its observer answers the authenticated read | Use the [routine restart contract](../operations/business-as-usual.md#commissioning-and-routine-restarts). Verify the selected release and the new invocation's startup receipt. |
+| A prior installation or retained state exists, but the observer or its dependent services cannot start | Use [cold recovery](#cold-recovery). A removed unit is not proof that the prior state is gone. Do not attempt a fresh install over retained originals. |
+
+### Cold recovery
+
+The [18 December incident](https://linear.app/maldous/issue/UIF-1348#comment-548163a1-794d-4e7f-9017-825838672020)
+showed Control and Probe unable to read the observer, Native unable to
+start, and the ordinary Installer waiting on dependent services. The normal
+installer procedure is not a recovery route for that state.
+
+- Record the exact selected release, observed service failures and existing
+  holds. Keep dispatch paused. Read the terminal result of any uncertain
+  original instead of retrying it.
+- Verify that the installed release has a documented recovery action and
+  that the observer can answer an authenticated read for the current boot
+  while Control, Probe and Native are stopped. A prepared wheel, an idle
+  instance or a listening socket is not that proof. If no recovery action
+  can be verified, record **cold recovery unavailable**; this guide does not
+  assert that a cold installer is installed or operational.
+- Verify Control and Probe against the observer, then Native after both
+  authenticated readbacks, then the ordinary Installer. Reconcile retained
+  receipts before dispatch: preserve terminal results and leave unresolved
+  originals held rather than replaying them.
+- For the UIF-only incident scope, restore only UIF. Preserve sibling
+  project holds. Record an eligible UIF job completing and the next eligible
+  job being picked up automatically before reporting recovery. The
+  historical combined hosted and OffMenu rollout is a separate scope.
+
 ## Select and reconcile the exact operation
 
 1. Read [current Windmill routing](../agents/windmill-workspace.md). Discover
