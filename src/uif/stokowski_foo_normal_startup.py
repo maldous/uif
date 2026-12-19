@@ -18,6 +18,7 @@ class FooNormalStartup:
     delivery_ports: FooDeliveryPorts
     native_site: object
     restart_pause: object = None
+    held_native: object = None
 
 
 def bind_foo_normal_native_startup(*, config, composition, publication, mounted_author_site,
@@ -25,7 +26,8 @@ def bind_foo_normal_native_startup(*, config, composition, publication, mounted_
         deployment_endpoint, deployment_unit, custody_unit, journal_root, event_root, evidence_root,
         observe_refresh, refresh_source, select_standing_source, can_refill, request_refill,
         normal_workspace_reference=None, source_owner_unit=None,
-        plan_ready_outbox=None, plan_ready_ack_root=None, restart_units=None, install_notice=None, probe_unit=None):
+        plan_ready_outbox=None, plan_ready_ack_root=None, restart_units=None, install_notice=None, probe_unit=None,
+        held_native=None):
     """Bind every ordinary delivery owner before a Native runtime selects the site.
 
     This binds existing Author and independent Review ports. It does not invent
@@ -86,6 +88,12 @@ def bind_foo_normal_native_startup(*, config, composition, publication, mounted_
             composition=composition, publication=publication, config=config,
             fence=publisher.publish_fence, native_unit=restart_units[0], installer_unit=restart_units[1],
             restart_pause=restart_pause)
+    if held_native is not None:
+        from .stokowski_foo_held_transport import HeldNativePort
+        require(type(held_native) is HeldNativePort and restart_units is not None and probe_unit is not None,
+                "foo_normal_held_native")
+        held_native.check_roles(config=config, native_unit=restart_units[0], probe_unit=probe_unit,
+                                installer_unit=restart_units[1])
     require((restart_units is None) == (publisher.publish_fence is None),
             "foo_normal_restart_enrollment")
     install_ingress = None
@@ -162,6 +170,8 @@ def bind_foo_normal_native_startup(*, config, composition, publication, mounted_
         if restart_ingress is not None:
             prior_evidence = inputs["root_publisher_evidence"]
             def with_restart(peer, raw, record, fallback):
+                if held_native is not None and held_native.ingress(peer, raw, record) is True:
+                    return True
                 if probe_unit is not None and (observe_status(peer, raw, record)
                                                or attest_install(peer, raw, record)):
                     return True
@@ -175,7 +185,7 @@ def bind_foo_normal_native_startup(*, config, composition, publication, mounted_
 
     return FooNormalStartup(FooDeliveryPorts(reviewers=reviewers,publisher=publisher,
         reviewer_sources=reviewer_sources,refill=refill,publication_only=settlement),select_site(site),
-        restart_pause)
+        restart_pause, held_native)
 
 
 class FooNormalLauncherHooks:
@@ -218,6 +228,8 @@ class FooNormalLauncherHooks:
                 and callable(selected.native_site), "foo_normal_launcher_delivery_binding")
         if selected.restart_pause is not None:
             selected.restart_pause.install(orchestration.MultiOrchestrator)
+        if selected.held_native is not None:
+            selected.held_native.install(orchestration.MultiOrchestrator)
         self._startup = selected
         return selected.delivery_ports
 
@@ -250,7 +262,8 @@ def bind_foo_normal_selected_delivery(*, config, composition, publication, autho
         deployment_endpoint, deployment_unit, custody_unit, journal_root, event_root, evidence_root,
         observe_refresh, refresh_source, select_standing_source, can_refill, request_refill,
         normal_workspace_reference=None, source_owner_unit=None,
-        plan_ready_outbox=None, plan_ready_ack_root=None, restart_units=None, install_notice=None, probe_unit=None):
+        plan_ready_outbox=None, plan_ready_ack_root=None, restart_units=None, install_notice=None, probe_unit=None,
+        held_native=None):
     """Use the very same Author original for Review, custody and candidate readback."""
     from .stokowski_foo_normal_author_startup import FooNormalAuthorStartup
     from .stokowski_foo_normal_review_owner import build_review_sources
@@ -269,4 +282,5 @@ def bind_foo_normal_selected_delivery(*, config, composition, publication, autho
         select_standing_source=select_standing_source, can_refill=can_refill, request_refill=request_refill,
         normal_workspace_reference=normal_workspace_reference, source_owner_unit=source_owner_unit,
         plan_ready_outbox=plan_ready_outbox, plan_ready_ack_root=plan_ready_ack_root,
-        restart_units=restart_units, install_notice=install_notice, probe_unit=probe_unit)
+        restart_units=restart_units, install_notice=install_notice, probe_unit=probe_unit,
+        held_native=held_native)

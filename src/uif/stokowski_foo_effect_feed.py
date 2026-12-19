@@ -3,8 +3,8 @@
 The independent feed counts begin events, never caller-reported totals. An
 ordered watermark is sent under the same lock as each begin/end. It covers
 only earlier events on that uninterrupted stream. Failure to observe must
-not retry, deny, or alter a business operation. A failed stream goes silent
-and cannot produce a new watermark for this invocation.
+not retry, deny, or alter a business operation. After loss only a replacement
+feed may open a new interval, with no continuity across the gap.
 """
 from contextlib import contextmanager
 from dataclasses import asdict
@@ -13,7 +13,8 @@ import os
 import socket
 import struct
 import threading
-from time import monotonic_ns
+from subprocess import SubprocessError
+from time import monotonic, monotonic_ns
 
 from .handoff_store import Hold, decode, digest, require, wire
 from .stokowski_cloudflare.ordinary_owner_transport import _peer_equals, _read_deadline
@@ -26,33 +27,119 @@ _stream = None
 
 class EventStream:
     """One stream per process from startup, before any worker can enter."""
-    def __init__(self, connection):
+    def __init__(self, connection, *, path=None, feed=None, feed_uid=None, selected=None):
         require(connection.family == socket.AF_UNIX and connection.type == socket.SOCK_SEQPACKET,
                 "effect_stream_socket")
+        require((path is feed is feed_uid is selected is None)
+                or (isinstance(path, str) and path and callable(feed)
+                    and type(feed_uid) is int and feed_uid >= 0 and selected is not None),
+                "effect_stream_reconnect_binding")
         self.pid = os.getpid()
         self.connection = connection
+        self.path, self.feed, self.feed_uid, self.selected = path, feed, feed_uid, selected
         self.lock = threading.Lock()
         self.sequence = 0
+        self.pending = 0
+        self.reconnecting = False
+        self.retry_at, self.retry_delay = 0.0, 0.25
         connection.setblocking(False)
         self.emit(b"S")
+
+    def _send_locked(self, code):
+        if self.connection is None or self.pid != os.getpid():
+            return False
+        self.sequence += 1
+        try:
+            if self.connection.send(_FRAME.pack(code, self.sequence, monotonic_ns())) == _FRAME.size:
+                return True
+        except OSError:
+            pass
+        self._disconnect_locked()
+        return False
+
+    def _disconnect_locked(self):
+        if self.connection is not None:
+            self.connection.close()
+            self.connection = None
+
+    def reconnect_if_idle(self):
+        """Reconnect from the background after a genuine feed replacement.
+
+        Business attempts never call this method.  Their begin/end accounting
+        stays local while disconnected, so a new feed cannot mistake a late
+        end for an event in its clean epoch.
+        """
+        with self.lock:
+            if (self.path is None or self.connection is not None or self.pending
+                    or self.reconnecting or self.pid != os.getpid()
+                    or monotonic() < self.retry_at):
+                return False
+            self.reconnecting = True
+            previous = self.selected
+        conn = None
+        connected = False
+        try:
+            selected = self.feed()
+            if selected == previous:
+                return False
+            conn = socket.socket(socket.AF_UNIX, socket.SOCK_SEQPACKET)
+            conn.settimeout(3)
+            conn.connect(self.path)
+            _peer_equals(conn, self.feed_uid, selected.pid)
+            if self.feed() != selected:
+                return False
+            conn.setblocking(False)
+            with self.lock:
+                if self.pending or self.connection is not None or self.pid != os.getpid():
+                    return False
+                self.connection, self.sequence = conn, 0
+                conn = None
+                connected = self._send_locked(b"S")
+                if connected:
+                    self.selected = selected
+                return connected
+        except (Hold, OSError, TimeoutError, SubprocessError):
+            return False
+        finally:
+            if conn is not None:
+                conn.close()
+            with self.lock:
+                self.reconnecting = False
+                if connected:
+                    self.retry_at, self.retry_delay = 0.0, 0.25
+                else:
+                    self.retry_at = monotonic() + self.retry_delay
+                    self.retry_delay = min(self.retry_delay * 2, 5.0)
+
+    def begin(self, code):
+        with self.lock:
+            if self.pid != os.getpid():
+                return False
+            self.pending += 1
+            return self._send_locked(code)
+
+    def finish(self, code):
+        with self.lock:
+            if self.pid != os.getpid():
+                return False
+            require(self.pending > 0, "effect_stream_unmatched_end")
+            self.pending -= 1
+            return self._send_locked(code)
+
+    def pulse(self, stopped=None):
+        stopped = threading.Event() if stopped is None else stopped
+        while self.pid == os.getpid() and not stopped.is_set():
+            if not self.emit(b"T"):
+                if self.path is None:
+                    return
+                self.reconnect_if_idle()
+            stopped.wait(0.25)
 
     def emit(self, code):
         with self.lock:
             if self.connection is None or self.pid != os.getpid():
                 return False
-            self.sequence += 1
-            try:
-                if self.connection.send(_FRAME.pack(code, self.sequence, monotonic_ns())) == _FRAME.size:
-                    return True
-            except OSError:
-                pass
-            self.connection.close()
-            self.connection = None
-            return False
-
-    def pulse(self):
-        while self.emit(b"T"):
-            threading.Event().wait(0.25)
+            return self._send_locked(code)
 
 
 @contextmanager
@@ -63,11 +150,11 @@ def observe_attempt(model=False):
         yield
         return
     code = b"M" if model else b"W"
-    stream.emit(code)
+    stream.begin(code)
     try:
         yield
     finally:
-        stream.emit(code.lower())
+        stream.finish(code.lower())
 
 
 def _measured_write(method):
@@ -93,7 +180,7 @@ def start_reporting(*, path, feed, feed_uid, tracker=None):
         conn.connect(str(path))
         _peer_equals(conn, feed_uid, selected.pid)
         require(feed() == selected, "effect_stream_changed")
-        stream = EventStream(conn)
+        stream = EventStream(conn, path=str(path), feed=feed, feed_uid=feed_uid, selected=selected)
         require(stream.connection is not None, "effect_stream_unavailable")
     except BaseException:
         conn.close()

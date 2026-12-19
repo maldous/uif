@@ -1,0 +1,252 @@
+"""Held branch of the coupled installer. No standalone service control.
+
+The protected owner supplies the existing operation directory and lock, the
+reviewed switch and rollback actions, and authenticated role-local readers.
+Journal reads run as their enrolled UID. Neither an RPC caller nor the installer
+can substitute a dashboard snapshot, a receipt file argument or a worker count.
+"""
+from collections.abc import Callable
+from dataclasses import asdict, dataclass
+from hashlib import sha256
+from pathlib import Path
+from time import time
+
+from .effect_authority import pinned_sha
+from .handoff_store import decode, digest, require, wire
+from .stokowski_cloudflare.remote_authority import protected_record
+from .stokowski_cloudflare.native_composition import (
+    _handoff_directory, _publish_private_original, _retained_handoff_bytes,
+)
+from .stokowski_foo_held_authority_readback import bind_foo_held_authority_readback
+from .stokowski_foo_held_capture import HeldCapture
+from .stokowski_foo_held_startup import HeldStartupOwners
+from .stokowski_foo_held_journal_owners import bind_foo_held_journal_owners
+from .stokowski_foo_held_cutover import (
+    HeldCutoverIntent, HeldOverlayIntent, HeldReadback, bind_foo_held_cutover, bind_foo_held_state_readback,
+)
+
+
+@dataclass(frozen=True)
+class CoupledHeldInstaller:
+    preflight: Callable[[], HeldReadback]
+    apply: Callable[[], HeldReadback]
+    reconcile_apply: Callable[[], HeldReadback]
+    rollback: Callable[[], HeldReadback]
+    reconcile_rollback: Callable[[], HeldReadback]
+
+
+def bind_foo_held_installer(*, intent, expected_projects, operation_directory,
+                            manifest_sha256, authority_path, authority_sha256,
+                            observe_authority, read_journal_inventory, read_activity,
+                            verify_installer_exclusion, verify_artifacts,
+                            observe_installer_original, quiesce_effects, switch, restore, clock=time,
+                            journal_owners_path=None, journal_owners_sha256=None,
+                            journal_owner_readers=None, held_capture=None, activity_bindings=None):
+    """Bind one reviewed operation under the existing global exclusion.
+
+    verify_artifacts checks the selected direction's effective files, manifest
+    and retained inverse bytes. The coupled owner, not this adapter, records
+    the actual started invocation and enforces its independent review. The
+    journal and activity ports are authenticated clients of the enrolled
+    journal/replay reader and Probe, respectively.
+
+    quiesce_effects holds the owner's write exclusion from the final
+    accounting barrier through the switch. Its verifier checks continued
+    exclusion. Each start receipt must bind the last observed old-epoch
+    totals immediately before stop, including after a lost reply.
+
+    For an inverse with a held-startup overlay, both switch callbacks
+    receive one final argument, the startup read handler. The enrolled root
+    installer serves it on its own socket during the guarded start only.
+
+    A durable entry precedes each possible effect. Even a lost reply before
+    the start receipt exists permits only readback under the original.
+    """
+    require(type(intent) in (HeldCutoverIntent, HeldOverlayIntent) and isinstance(operation_directory, Path)
+            and operation_directory.is_absolute() and operation_directory != Path('/')
+            and all(callable(port) for port in (verify_artifacts, observe_installer_original,
+                                               quiesce_effects, switch, restore))
+            and switch is not restore, 'foo_held_installer_binding')
+    manifest = pinned_sha(manifest_sha256)
+    authority = bind_foo_held_authority_readback(
+        enrollment_path=authority_path, enrollment_sha256=authority_sha256,
+        observe_authority=observe_authority, verify_installer_exclusion=verify_installer_exclusion,
+        installation_sha256=intent.installation_sha256)
+    owner_binding = (journal_owners_path, journal_owners_sha256, journal_owner_readers)
+    has_legacy_reader = read_journal_inventory is not None
+    has_owner_binding = all(value is not None for value in owner_binding)
+    require(has_legacy_reader != has_owner_binding
+            and (has_owner_binding or not any(value is not None for value in owner_binding)),
+            'foo_held_installer_journal_binding')
+    require(type(intent) is not HeldOverlayIntent or has_owner_binding,
+            'foo_held_installer_overlay_journal_owners')
+    require((type(intent) is HeldOverlayIntent and type(held_capture) is HeldCapture
+             and held_capture.operation_directory == operation_directory
+             and type(held_capture.owners) is HeldStartupOwners)
+            or (type(intent) is HeldCutoverIntent and held_capture is None),
+            'foo_held_installer_startup_owners')
+    startup_owners = held_capture.owners if held_capture else None
+    if read_journal_inventory is None:
+        require(isinstance(journal_owners_path, Path) and type(journal_owners_sha256) is str
+                and type(journal_owner_readers) is tuple and journal_owner_readers,
+                'foo_held_installer_journal_binding')
+
+        read_journal_inventory = bind_foo_held_journal_owners(
+            custody_path=journal_owners_path, custody_sha256=journal_owners_sha256,
+            installation_sha256=intent.installation_sha256, read_authority=authority,
+            owner_readers=journal_owner_readers,
+            verify_installer_exclusion=verify_installer_exclusion)
+    else:
+        require(callable(read_journal_inventory), 'foo_held_installer_journal_binding')
+    if type(intent) is HeldOverlayIntent:
+        require(read_activity is None and activity_bindings is not None,
+                'foo_held_installer_activity_binding')
+    if activity_bindings is not None:
+        from .stokowski_foo_held_transport import bind_measured_held_activity
+        require(read_activity is None, 'foo_held_installer_activity_binding')
+        read_activity = bind_measured_held_activity(intent=intent, startup_owners=startup_owners,
+                                                    bindings=activity_bindings)
+    state = bind_foo_held_state_readback(
+        read_activity=read_activity, read_authority=authority,
+        read_journal_inventory=read_journal_inventory,
+        verify_installer_exclusion=verify_installer_exclusion)
+    directory = operation_directory.stat()
+    original = protected_record(operation_directory / 'intent.json')
+    require(type(original) is dict and original.get('operation') == operation_directory.name
+            and original.get('manifest') == manifest
+            and original.get('held_intent_sha256') == digest(asdict(intent))
+            and sha256(operation_directory.name.encode()).hexdigest() == intent.operation_sha256,
+            'foo_held_installer_operation')
+
+    def excluded():
+        current = operation_directory.lstat()
+        require(verify_installer_exclusion() is True
+                and (current.st_dev, current.st_ino, current.st_mode, current.st_uid)
+                == (directory.st_dev, directory.st_ino, directory.st_mode, directory.st_uid)
+                and wire(protected_record(operation_directory / 'intent.json')) == wire(original),
+                'foo_held_installer_exclusion')
+
+    def capture_pin():
+        receipt = held_capture.reconcile()
+        require(receipt.activity.invocation == intent.predecessor_invocation
+                and receipt.activity.release_sha256 == intent.predecessor_release_sha256
+                and receipt.activity.installation_sha256 == intent.installation_sha256
+                and receipt.activity.paused_projects == expected_projects,
+                'foo_held_installer_capture')
+        return digest(dict(checkpoint_sha256=startup_owners.checkpoint_sha256,
+                           receipt=asdict(receipt)))
+
+    def marker(direction, epoch, baseline):
+        value = dict(schema='uif.foo-coupled-held-intent/1', direction=direction,
+                    manifest_sha256=manifest, intent=asdict(intent), original_sha256=digest(original),
+                    accounting_epoch=pinned_sha(epoch), accounting_baseline=pinned_sha(baseline))
+        if held_capture is not None:
+            value['capture_sha256'] = capture_pin()
+        return value
+
+    def entry(fd, direction):
+        excluded()
+        try:
+            raw = _retained_handoff_bytes(fd, 'held-' + direction + '.json', 4096)
+        except FileNotFoundError:
+            return None
+        value = decode(raw, limit=4096)
+        require(type(value) is dict and {'accounting_epoch', 'accounting_baseline'} <= value.keys()
+                and raw == wire(marker(direction, value['accounting_epoch'], value['accounting_baseline'])),
+                'foo_held_installer_intent')
+        return value
+
+    def started(operation, phase):
+        receipt = observe_installer_original(operation, phase)
+        require(type(receipt) is dict, 'foo_held_cutover_original')
+        direction = 'apply' if phase == 'successor-started' else 'rollback'
+        with _handoff_directory(operation_directory) as fd:
+            prior = entry(fd, direction)
+        require(prior is not None and receipt.get('before_stop') == {
+            'epoch': prior['accounting_epoch'], 'baseline': prior['accounting_baseline'],
+            'entry_sha256': digest(prior)}, 'foo_held_installer_stop_barrier')
+        return {key: value for key, value in receipt.items() if key != 'before_stop'}
+
+    before, after, undo, restored = bind_foo_held_cutover(
+        expected_projects=expected_projects, read_enrolled_state=state,
+        observe_installer_original=started,
+        verify_installer_exclusion=verify_installer_exclusion, clock=clock)
+
+    def check(fd, rollback, *, entered):
+        excluded()
+        prior = entry(fd, 'apply')
+        replacement = entry(fd, 'rollback')
+        require((prior is not None) == (rollback or entered)
+                and (replacement is not None) == (rollback and entered),
+                'foo_held_installer_replay' if not entered else 'foo_held_installer_original')
+        successor = rollback != entered
+        release = (intent.successor_release_sha256 if successor else
+                   intent.inverse_release if rollback else intent.predecessor_release_sha256)
+        require(verify_artifacts(intent, manifest, release) is True, 'foo_held_installer_artifacts')
+        check_state = (restored if rollback else after) if entered else (undo if rollback else before)
+        row = check_state(intent)
+        if startup_owners is not None:
+            pin = capture_pin()
+            startup_owners.check(intent, row, verify_installer_exclusion)
+            require(capture_pin() == pin, 'foo_held_installer_capture_changed')
+        require(row.accounting_epoch is not None and all(
+            row.accounting_epoch != record['accounting_epoch'] for record in (prior, replacement) if record),
+                'foo_held_installer_epoch')
+        # A replacement starts paused. Its first bracket must also account
+        # for completed effects since startup, before the bracket opened.
+        # The running predecessor can have a genuine nonzero history.
+        if entered or rollback:
+            require(row.epoch_model_calls == row.epoch_live_effects == 0,
+                    'foo_held_installer_startup_activity')
+        excluded()
+        return row
+
+    def preflight():
+        with _handoff_directory(operation_directory) as fd:
+            return check(fd, False, entered=False)
+
+    def reconcile(rollback):
+        with _handoff_directory(operation_directory) as fd:
+            return check(fd, rollback, entered=True)
+
+    def run(rollback):
+        with _handoff_directory(operation_directory) as fd:
+            previous = check(fd, rollback, entered=False)
+            direction = 'rollback' if rollback else 'apply'
+            record = marker(direction, previous.accounting_epoch, previous.accounting_baseline)
+
+            def final_check():
+                # The bytes are fsynced but still private. A pre-effect
+                # refusal here must not poison the original as entered.
+                current = check(fd, rollback, entered=False)
+                require(record == marker(direction, previous.accounting_epoch, previous.accounting_baseline)
+                        and fenced() is True and current.accounting_epoch == previous.accounting_epoch
+                        and current.accounting_baseline == previous.accounting_baseline,
+                        'foo_held_installer_coverage_changed')
+
+            with quiesce_effects(intent, previous) as fenced:
+                require(callable(fenced) and fenced() is True, 'foo_held_installer_exclusion')
+                _publish_private_original(fd, 'held-' + direction + '.json', wire(record),
+                                          prefix='.held-', before_publish=final_check)
+                require(entry(fd, direction) == record and fenced() is True, 'foo_held_installer_intent')
+                excluded()
+                change = restore if rollback else switch
+                if startup_owners is None:
+                    change(intent, manifest, previous, digest(record))
+                else:
+                    active = True
+
+                    def still_fenced():
+                        return active and verify_installer_exclusion() is True and fenced() is True
+
+                    try:
+                        serve = startup_owners.bind(intent, still_fenced)
+                        change(intent, manifest, previous, digest(record), serve)
+                    finally:
+                        active = False
+                result = check(fd, rollback, entered=True)
+                require(fenced() is True, 'foo_held_installer_exclusion')
+            return result
+
+    return CoupledHeldInstaller(preflight, lambda: run(False), lambda: reconcile(False),
+                                lambda: run(True), lambda: reconcile(True))

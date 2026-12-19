@@ -64,6 +64,20 @@ class QuiesceTests(unittest.TestCase):
             self.drain()
         self.owner._release_slot.assert_not_called()
 
+    def test_failed_author_with_no_worker_cannot_use_sealed_publish_drain(self):
+        self.attempt.status = 'failed'
+        self.attempt.settlement_record = {}
+        self.owner._issue_current_state[self.key] = 'investigate'
+        self.owner._tasks.clear()
+        with self.assertRaisesRegex(Hold, 'foo_quiesce_custody'):
+            self.drain()
+        self.owner._release_slot.assert_not_called()
+        self.assertEqual(self.owner.pool.snapshot()['global_running'], 1)
+        self.assertEqual(self.owner.claimed, {self.key})
+        self.assertIs(self.owner.running[self.key], self.attempt)
+        self.assertEqual(self.attempt.status, 'failed')
+        self.assertFalse(self.owner.pool.is_paused('UIF'))
+
     def test_restore_and_quiesce_are_distinct_wire_requests(self):
         pin = self.proof.installation_sha256
         raw = wire(_request(pin, self.request, _QUIESCE))

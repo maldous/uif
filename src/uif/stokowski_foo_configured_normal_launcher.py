@@ -75,7 +75,7 @@ def _recovery(profile, config):
     return fence, ports
 
 
-def bind_configured_normal_launcher(*, profile_path, profile_sha256):
+def bind_configured_normal_launcher(*, profile_path, profile_sha256, held_native=None):
     profile = protected_record(profile_path)
     require(type(profile) is dict and set(profile) - {"publish_recovery", "effect_stream"} == {"schema","owner","publisher","source","review",
             "author_manifest","author_manifest_sha256","stock","stock_metadata","stock_class",
@@ -86,6 +86,13 @@ def bind_configured_normal_launcher(*, profile_path, profile_sha256):
     reference = _reference(profile,"owner")
     config = read_foo_normal_owner_configuration(*reference)
     fence, recovery = _recovery(profile, config)
+    if held_native is not None:
+        from .stokowski_foo_held_transport import HeldNativePort
+        require(type(held_native) is HeldNativePort and 'effect_stream' in profile
+                and 'probe_unit' in recovery and 'restart_units' in recovery, 'foo_held_launcher_binding')
+        held_native.check_roles(config=config, native_unit=recovery['restart_units'][0],
+            installer_unit=recovery['restart_units'][1], probe_unit=recovery['probe_unit'])
+        recovery['held_native'] = held_native
     publisher_path,publisher_pin = _reference(profile,"publisher")
     source_path,source_pin = _reference(profile,"source")
     review_path,review_pin = _reference(profile,"review")
