@@ -52,6 +52,44 @@ class InstallSite(TestCase):
         return bind_foo_install_site(config=self.config, profile_path=self.path,
             profile_sha256=digest(self.row), **kw)
 
+    def cold_site(self, peer):
+        import os
+        module = 'uif.stokowski_foo_install_site.'
+        self.enterContext(patch(module+'os.getresuid', return_value=(0,0,0)))
+        self.enterContext(patch(module+'os.fstat',return_value=SimpleNamespace(st_dev=1,st_ino=2)))
+        self.enterContext(patch(module+'bind_protected_probe_original_reader',return_value=Mock()))
+        owners={'installer.service':lambda: ControlProcessIdentity(os.getpid(),'1'*32),
+                'native.service':peer,
+                'probe.service':lambda: ControlProcessIdentity(os.getpid()+2,'3'*32)}
+        self.enterContext(patch(module+'bind_control_systemd_identity',side_effect=owners.__getitem__))
+        return self.bind(bindings=InstallSiteBindings(Mock(),Mock(),Mock()))
+
+    def test_park_until_native_and_recheck_before_serving(self):
+        import os
+        owner=ControlProcessIdentity(os.getpid()+1,'2'*32)
+        peer=Mock(side_effect=[Hold('foo_admission_control_process'),owner,owner])
+        site=self.cold_site(peer)
+        peer.assert_not_called()
+        module='uif.stokowski_foo_install_site.'
+        with patch(module+'run_install_notice_owner') as serve, patch(module+'asyncio.sleep'):
+            asyncio.run(site.run(asyncio.Event()))
+            self.assertEqual(peer.call_count,3)
+            serve.assert_awaited_once()
+
+    def test_no_notice_on_stop_or_unexpected_hold(self):
+        peer=Mock(side_effect=Hold('foo_admission_control_process'))
+        site=self.cold_site(peer)
+        module='uif.stokowski_foo_install_site.'
+        stop=asyncio.Event()
+        with patch(module+'run_install_notice_owner') as serve, patch(
+                module+'asyncio.sleep',side_effect=lambda _:stop.set()):
+            asyncio.run(site.run(stop))
+            self.assertTrue(stop.is_set())
+            peer.side_effect=Hold('different')
+            with self.assertRaisesRegex(Hold,'different'):
+                asyncio.run(site.run(asyncio.Event()))
+            serve.assert_not_awaited()
+
     def test_check_does_not_import_peers_or_observe_processes(self):
         with patch('uif.stokowski_foo_install_site._bindings', side_effect=AssertionError), patch(
                 'uif.stokowski_foo_install_site.bind_control_systemd_identity', side_effect=AssertionError):

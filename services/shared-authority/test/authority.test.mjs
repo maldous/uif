@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { Authority } from '../authority.mjs';
+import { bindStoppedAuthorEnrollment } from '../stopped-author-enrollment.mjs';
 import { canonical, digest, digestBytes, models, wire, day, identity } from '../protocol.mjs';
 
 import { prepareChatToolCall, prepareChatToolResult } from '../chat-tool-envelope.mjs';
@@ -4710,6 +4711,48 @@ async function stoppedFixture({renew = false, reason = 'confirmed-not-invoked'} 
   const issue = scope.key.workspace_id + ':' + scope.key.issue_id;
   return {ctx, issue, hint, first, lookup, intent, result, evidence, send, restart, read, submit, observe};
 }
+
+test('the locally enrolled loader binds the Authority transaction and its exact packets', async () => {
+  const {ctx, issue, evidence, restart, read, submit, result, hint, intent, send} = await stoppedFixture();
+  const binding = ctx.stoppedAuthor.binding;
+  const observations = [evidence.control, evidence.native, evidence.quiet];
+  const roles = ['control', 'native', 'workspace'];
+  const sessions = [binding.control_session, binding.fence.owner_session, binding.workspace_observer.session_id];
+  const records = {};
+  for (const [index, role] of roles.entries())
+    records[role] = {schema:'uif.foo-stopped-author-observation/1', role, session_id:sessions[index],
+      installation_sha256:binding.installation_sha256, admission_original_sha256:binding.admission_original_sha256,
+      payload:observations[index]};
+  const release = {request_id:await digest({release:result.completion}), completion:result.completion};
+  const releasePath = 'ordinary/delivery/stopped-author/release';
+  const lookupPath = releasePath + '-original';
+  const manifest = {schema:'uif.foo-stopped-author-enrollment/1', binding,
+    evidence:Object.fromEntries(await Promise.all(roles.map(async role => [role, await digest(records[role])]))),
+    read_sha256:await digest(hint), attest_sha256:await digest(intent),
+    native_release_sha256:await digest(release)};
+  const stored = {enrollment:manifest, ...records};
+  const pins = {enrollment:await digest(manifest), ...manifest.evidence};
+  ctx.stoppedAuthor = bindStoppedAuthorEnrollment('/fixture', pins.enrollment, (path, expected) => {
+    const role = path.split('/').at(-1).slice('stopped-author-'.length, -'.json'.length);
+    assert.equal(expected, pins[role]);
+    return structuredClone(stored[role]);
+  });
+  await restart();
+  await assert.rejects(send('control', stoppedRead, {...hint, scope_sha256:hex('f')}), /enrollment_request/);
+  assert.equal((await read()).claim.lease.fence.generation, 1);
+  await assert.rejects(send('native', releasePath, release), /release_unattested/);
+  assert.deepEqual(await submit(), result);
+  await assert.rejects(send('control', releasePath, release), /peer_role_not_granted/);
+  await assert.rejects(send('native', releasePath, {...release, request_id:hex('f')}), /enrollment_request/);
+  await assert.rejects(send('native', lookupPath, release), /original_transition_absent/);
+  assert.equal(ctx.a.row('SELECT state FROM claims WHERE issue=?', issue).state, 'active');
+  const released = await send('native', releasePath, release);
+  assert.equal(ctx.a.row('SELECT state FROM claims WHERE issue=?', issue).state, 'released');
+  await restart();
+  assert.deepEqual(await send('native', lookupPath, release), released);
+  assert.deepEqual(await send('native', releasePath, release), released);
+  assert.equal(ctx.a.row('SELECT count(*) AS n FROM completions').n, 1);
+});
 
 test('stopped Author is unmounted by default and only the enrolled Control original is eligible', async () => {
   const {ctx, hint, intent, lookup, send, restart, read, submit, observe} = await stoppedFixture();

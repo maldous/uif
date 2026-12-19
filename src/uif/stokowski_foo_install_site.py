@@ -137,6 +137,13 @@ def bind_foo_install_site(*, config, profile_path, profile_sha256, check_only=Fa
     native = bind_control_systemd_identity(row['native_unit'])
     probe_owner = bind_control_systemd_identity(probe['owner_unit'])
 
+    # The installer and independent Probe are the cold-start prerequisites.
+    # Native deliberately starts later, so its identity is checked only when
+    # a request, readiness check, or service loop actually needs it.
+    principal, independent = installer(), probe_owner()
+    require(os.getresuid() == (0, 0, 0) and principal.pid == os.getpid()
+            and principal.pid != independent.pid, 'foo_install_site_changed')
+
     def current_site():
         principal, peer, independent = installer(), native(), probe_owner()
         require(os.getresuid() == (0, 0, 0) and principal.pid == os.getpid()
@@ -146,7 +153,6 @@ def bind_foo_install_site(*, config, profile_path, profile_sha256, check_only=Fa
                 and _trigger_enrollment(probe) == trigger, 'foo_install_site_changed')
         return DeploymentOwnerIdentity(row['install_enrollment_sha256'], principal)
 
-    current_site()
     with _protected_directory(roots['fence_root'], 0) as fd:
         info = os.fstat(fd)
     fence = PublishFence(roots['fence_root'], config.installation_sha256, info.st_dev, info.st_ino)
@@ -220,6 +226,21 @@ def bind_foo_install_site(*, config, profile_path, profile_sha256, check_only=Fa
         return result
 
     async def run(stop):
+        # Cold installer/Probe may be healthy before Native has an invocation.
+        # Wait only for the documented systemd identity refusal; do not turn
+        # arbitrary custody or profile failures into retryable startup state.
+        while not stop.is_set():
+            try:
+                native()
+                break
+            except Hold as exc:
+                if str(exc) != 'foo_admission_control_process':
+                    raise
+                if stop.is_set():
+                    return
+                await asyncio.sleep(.5)
+        if stop.is_set():
+            return
         current_site()
         await run_install_notice_owner(config=config, native_unit=row['native_unit'],
             installer_unit=row['installer_unit'], endpoint=endpoint, native_gid=row['native_gid'],

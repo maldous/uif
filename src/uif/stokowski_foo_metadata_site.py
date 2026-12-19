@@ -123,6 +123,11 @@ class FooSourceMetadataSite(FooMetadataOwner):
                 return self._rotation_original(subject)
 
             def retire():
+                from .stokowski_foo_writer_barrier import guard_send
+                with guard_send():
+                    return retire_guarded()
+
+            def retire_guarded():
                 rotation = read_rotation()
                 if rotation is None:
                     return False

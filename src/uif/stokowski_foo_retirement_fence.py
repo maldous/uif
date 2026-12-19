@@ -83,6 +83,8 @@ def shared_retirement_fence():
     from contextlib import ExitStack
     with ExitStack() as stack:
         try:
+            from .stokowski_foo_writer_barrier import guard_send
+            stack.enter_context(guard_send())
             stack.enter_context(retirement_lock(exclusive=False))
         except OSError as exc:
             raise Hold('foo_retirement_fence_unavailable') from exc

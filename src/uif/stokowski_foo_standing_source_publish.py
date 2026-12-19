@@ -127,7 +127,8 @@ def bind_standing_source_publisher(*, project, authority, source_root, journal_r
                 and approved.current_develop == receipt.source.base, "standing_source_publisher_approval")
         pinned_sha(approved.bundle_sha256)
         operation = receipt.operation
-        with _owner_lock(root) as fd:
+        from .stokowski_foo_writer_barrier import guard_send
+        with guard_send(), _owner_lock(root) as fd:
             previous = protected_record(selected)
             parse_standing_source(previous, project, authority)
             expected = pinned_sha(expected_predecessor)

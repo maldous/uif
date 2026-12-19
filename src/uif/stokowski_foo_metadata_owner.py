@@ -148,7 +148,9 @@ class FooMetadataOwner:
                     existing = self.matched_heads(hint)
                     if terminal is None and existing == 2:
                         continue
-                    await self.adopt(terminal, hint)
+                    from .stokowski_foo_writer_barrier import guard_send
+                    with guard_send():
+                        await self.adopt(terminal, hint)
                     if verify_initial is not None:
                         verify_initial()
                     selected = await self.selected('UIF', hint.issue_id, hint.scope_sha256)

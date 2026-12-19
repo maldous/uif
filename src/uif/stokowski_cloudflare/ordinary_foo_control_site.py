@@ -296,7 +296,7 @@ def verify_control_startup(material):
             'approved_entries': len(envelope['entries'])}
 
 
-def get_inputs(*, assembly, stop, normal_owner=None):
+def get_inputs(*, assembly, stop, normal_owner=None, successor=None):
     """Return Control launch inputs from the fixed enrolled Foo host adapter.
 
     The adapter is fixed in the installed package rather than selected by a
@@ -304,6 +304,7 @@ def get_inputs(*, assembly, stop, normal_owner=None):
     non-secret material plus the real Native/authority callbacks above.
     """
     del stop
+    require(successor is None or normal_owner is not None, 'ordinary_foo_successor_owner')
     from .ordinary_foo_control_host_binding import load_control_host_binding
 
     material, sources = load_control_host_binding(assembly=assembly)
@@ -362,6 +363,39 @@ def get_inputs(*, assembly, stop, normal_owner=None):
         binding = build_foo_configured_normal_control(
             config=config, assembly=assembly, material=material, binding=binding,
             observe_source=sources.observe_source, publication_only=mode,
-            **ports,
+            **ports, **({} if successor is None else {'successor': successor}),
         )
     return {'binding': binding}
+
+
+def bind_stopped_author_owner(*, assembly, binding, read_retained_plan,
+                              read_native_no_start, workspace_observer,
+                              read_quiescence, clock, expected_fence_sha256=None):
+    """Mount only under the selected Control owner, outside normal intake.
+
+    The fixed owner site supplies these readers from the enrolled custody
+    bindings. A maintenance request cannot select them or supply evidence.
+    """
+    from .ordinary_role_assembly import EnrolledAssembly
+    from ..stokowski_control_stopped_author import bind_enrolled_stopped_author_control
+
+    def verify_owner():
+        require(type(assembly) is EnrolledAssembly and type(binding) is ControlLaunchBinding
+                and assembly.role == 'control'
+                and os.getuid() == os.geteuid() == assembly.uid == binding.control_uid
+                and os.getegid() == assembly.gid
+                and (assembly.release_sha256, assembly.installation_sha256) ==
+                    (binding.release_binding_sha256, binding.installation_sha256),
+                'foo_stopped_author_control_owner')
+
+    verify_owner()
+    attest = bind_enrolled_stopped_author_control(
+        binding=binding, read_retained_plan=read_retained_plan,
+        read_native_no_start=read_native_no_start, workspace_observer=workspace_observer,
+        read_quiescence=read_quiescence, clock=clock, expected_fence_sha256=expected_fence_sha256)
+
+    def process(hint, attempt, claim_request, admission_original):
+        verify_owner()
+        return attest(hint, attempt, claim_request, admission_original)
+
+    return process

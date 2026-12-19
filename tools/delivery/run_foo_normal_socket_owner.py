@@ -78,7 +78,7 @@ def repository_receipt_reader(config, enrollment):
     return read
 
 
-def main():
+def main(*, successor=None):
     p = argparse.ArgumentParser()
     p.add_argument("role", choices=["publisher", "custody"])
     p.add_argument("--configuration", type=Path, required=True)
@@ -89,7 +89,7 @@ def main():
     require(os.getresuid() == (0, 0, 0), "foo_socket_owner_root")
     if args.role == "publisher":
         asyncio.run(run_foo_configured_admission_publisher(configuration_path=args.configuration,
-                    configuration_sha256=args.configuration_sha256))
+                    configuration_sha256=args.configuration_sha256, successor=successor))
         return
     config = read_foo_normal_owner_configuration(args.configuration, args.configuration_sha256)
     profile = protected_record(args.custody_profile)
@@ -119,6 +119,8 @@ def main():
         resolve_writer = bind_foo_custody_writer_proof(configuration=config,
             launcher_profile=Path(profile["writer_launcher_profile"]),
             launcher_sha256=profile["writer_launcher_profile_sha256"])
+    from uif.stokowski_foo_normal_owner_configuration import enroll_configured_writer
+    enroll_configured_writer(config, successor)
     asyncio.run(run_ordinary_custody_site(custody_endpoint=OwnerEndpoint(Path(profile["socket"]),0),
         native_uid=config.native_workspace_endpoint.uid, native_gid=profile["native_gid"],
         native_endpoint=config.native_workspace_endpoint, release_sha256=config.release_sha256,

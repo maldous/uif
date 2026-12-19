@@ -10,7 +10,7 @@ import unittest
 from unittest.mock import patch
 
 from uif.handoff_store import Hold, digest
-from uif.stokowski_foo_accounting_owner import FooAccountingOwner, INGEST, COVERAGE
+from uif.stokowski_foo_accounting_owner import FooAccountingOwner, INGEST, COVERAGE, SNAPSHOT, _startup_sha256
 from uif.stokowski_foo_admission_publication_transport import ControlProcessIdentity as Identity
 from uif.stokowski_foo_independent_observers import bind_foo_accounted_read_trace
 from uif.stokowski_foo_production_readbacks import FooSelectedDestination
@@ -19,6 +19,7 @@ from uif.stokowski_foo_production_readbacks import FooSelectedDestination
 def observation(subject, selected, start, through, sequence=1, calls=7, effects=11):
     return dict(schema=INGEST, subject=subject, selected=asdict(selected), sequence=sequence,
                 coverage=list(COVERAGE), coverage_start_ns=start, from_ns=start, through_ns=through,
+                startup_sha256=_startup_sha256(subject, selected, start),
                 lost_events=0, model_calls=calls, live_effects=effects,
                 pending_model_calls=0, pending_live_effects=0)
 
@@ -70,7 +71,30 @@ class AccountingOwnerTests(unittest.TestCase):
                        {'sequence': 2, 'from_ns': row['through_ns'], 'live_effects': False}):
             with self.subTest(change=change), self.assertRaises(Hold):
                 self.service.ingest(dict(row, **change), (self.feed.pid, 2))
-        self.assertEqual(self.service.rows['native']['model_calls'], 7)
+        self.assertEqual(self.service.pending_rows['native']['model_calls'], 7)
+
+    def test_startup_evidence_is_required_distinct_and_continuous(self):
+        peer = self.feed.pid, 2
+        self.probe = Identity(self.probe.pid, self.native.invocation)
+        native = observation('native', self.native, self.start, monotonic_ns())
+        missing = dict(native)
+        del missing['startup_sha256']
+        with self.assertRaisesRegex(Hold, 'feed_shape'):
+            self.service.ingest(missing, peer)
+        with self.assertRaisesRegex(Hold, 'feed_shape'):
+            self.service.ingest(dict(native, schema='uif.foo-effect-accounting-observation/1'), peer)
+        self.service.ingest(native, peer)
+        changed = dict(native, sequence=2, from_ns=native['through_ns'], through_ns=monotonic_ns(),
+                       startup_sha256='f'*64)
+        with self.assertRaisesRegex(Hold, 'startup_frame'):
+            self.service.ingest(changed, peer)
+        probe = observation('probe', self.probe, self.start, monotonic_ns())
+        self.service.ingest(probe, peer)
+        request = dict(schema=SNAPSHOT, nonce='b'*32, phase='before',
+            continuation_sha256='1'*64, deployment_sha256='2'*64, selected=asdict(self.native),
+            probe_pid=self.probe.pid, through_ns=self.start)
+        with self.assertRaisesRegex(Hold, 'startup_pair'):
+            self.service.snapshot(request, (self.probe.pid, 1))
 
     def test_actual_client_before_after_and_detects_effect(self):
         with tempfile.TemporaryDirectory() as check_dir:
@@ -98,18 +122,21 @@ class AccountingOwnerTests(unittest.TestCase):
                      patch(module+'bind_control_systemd_identity', return_value=lambda: owner), \
                      patch(module+'bind_foo_live_destination_observer', return_value=lambda _: (selected, 'e'*64, 'f'*64)):
                     trace = bind_foo_accounted_read_trace(enrollment_path=Path('/fixture/enrollment'),
-                        enrollment_sha256=digest(enrollment), destination=destination)
+                        enrollment_sha256=digest(enrollment), destination=destination, include_coverage=True)
                     if effect:
                         with self.assertRaisesRegex(Hold, 'discontinuous_or_effect'):
                             trace(lambda: (selected, '1'*64), '2'*64, '3'*64)
                     else:
-                        result = trace(lambda: (selected, '1'*64), '2'*64, '3'*64)
+                        result, epoch, baseline, calls, effects = trace(lambda: (selected, '1'*64), '2'*64, '3'*64)
+                        self.assertEqual((calls, effects), (14, 22))
+                        self.assertRegex(epoch, '^[a-f0-9]{64}$')
+                        self.assertRegex(baseline, '^[a-f0-9]{64}$')
                         self.assertEqual((result.model_calls, result.live_effects), (0, False))
                 process.join(3)
                 self.assertEqual(process.exitcode, 0)
 
     def test_missing_lost_and_pending_coverage(self):
-        request = dict(schema='uif.foo-effect-accounting-snapshot/1', nonce='a'*32, phase='before',
+        request = dict(schema=SNAPSHOT, nonce='a'*32, phase='before',
             continuation_sha256='1'*64, deployment_sha256='2'*64, selected=asdict(self.native),
             probe_pid=self.probe.pid, through_ns=self.start)
         with self.assertRaisesRegex(Hold, 'missing_coverage'):
@@ -123,10 +150,11 @@ class AccountingOwnerTests(unittest.TestCase):
             self.service.snapshot(request, (self.probe.pid, 1))
         self.service.rows['native']['lost_events'] = 0
         self.service.rows['probe']['pending_model_calls'] = 1
-        self.assertEqual(self.service.snapshot(request, (self.probe.pid, 1))['pending_model_calls'], 1)
+        with self.assertRaisesRegex(Hold, 'incomplete_coverage'):
+            self.service.snapshot(request, (self.probe.pid, 1))
 
     def test_snapshot_preserves_measured_nonzero_baselines_and_identity(self):
-        request = dict(schema='uif.foo-effect-accounting-snapshot/1', nonce='e'*32, phase='before',
+        request = dict(schema=SNAPSHOT, nonce='e'*32, phase='before',
             continuation_sha256='1'*64, deployment_sha256='2'*64, selected=asdict(self.native),
             probe_pid=self.probe.pid, through_ns=self.start)
         for subject, selected in [('native', self.native), ('probe', self.probe)]:
@@ -145,7 +173,7 @@ class AccountingOwnerTests(unittest.TestCase):
     def test_native_restart_requires_two_fresh_coverage_streams(self):
         peer = self.feed.pid, 2
         reader = self.probe.pid, 1
-        request = dict(schema='uif.foo-effect-accounting-snapshot/1', nonce='a'*32, phase='before',
+        request = dict(schema=SNAPSHOT, nonce='a'*32, phase='before',
             continuation_sha256='1'*64, deployment_sha256='2'*64, selected=asdict(self.native),
             probe_pid=self.probe.pid, through_ns=self.start)
         for name, identity in [('native', self.native), ('probe', self.probe)]:
@@ -169,3 +197,48 @@ class AccountingOwnerTests(unittest.TestCase):
         new = self.service.snapshot(fresh, reader)
         self.assertNotEqual(new['epoch'], previous['epoch'])
         self.assertEqual(self.service.snapshot(dict(fresh, phase='after'), reader)['epoch'], new['epoch'])
+
+    def test_feed_replacement_with_same_native_probe_requires_paired_sequence_one(self):
+        peer, reader = (self.feed.pid, 2), (self.probe.pid, 1)
+        request = dict(schema=SNAPSHOT, nonce='a'*32, phase='before',
+            continuation_sha256='1'*64, deployment_sha256='2'*64, through_ns=self.start,
+            selected=asdict(self.native), probe_pid=self.probe.pid)
+        for subject, identity in [('native', self.native), ('probe', self.probe)]:
+            self.service.ingest(observation(subject, identity, self.start, monotonic_ns()), peer)
+        prior = self.service.snapshot(request, reader)
+        old_feed = self.feed
+        self.feed = Identity(self.feed.pid + 1, 'd'*31 + 'e')
+        fresh_peer = self.feed.pid, 2
+        start = monotonic_ns()
+        native = observation('native', self.native, start, monotonic_ns())
+        probe = observation('probe', self.probe, start, monotonic_ns())
+        with self.assertRaisesRegex(Hold, 'feed_peer'):
+            self.service.ingest(native, (old_feed.pid, 2))
+        with self.assertRaisesRegex(Hold, 'feed_initial'):
+            self.service.ingest(dict(native, sequence=2), fresh_peer)
+        with self.assertRaisesRegex(Hold, 'startup_replayed'):
+            self.service.ingest(observation('native', self.native, self.start, monotonic_ns()), fresh_peer)
+        self.service.ingest(native, fresh_peer)
+        self.assertEqual(self.service.generation[3], old_feed)
+        self.assertEqual(self.service.epoch, prior['epoch'])
+        with self.assertRaisesRegex(Hold, 'missing_coverage'):
+            self.service.snapshot(request, reader)
+        with self.assertRaisesRegex(Hold, 'feed_initial'):
+            self.service.ingest(dict(probe, sequence=2), fresh_peer)
+        self.service.ingest(probe, fresh_peer)
+        current = self.service.snapshot(dict(request, nonce='b'*32, through_ns=start), reader)
+        self.assertNotEqual(current['epoch'], prior['epoch'])
+        self.assertEqual(self.service.generation[1:3], (self.native, self.probe))
+
+    def test_paired_epoch_with_unresolved_work_never_qualifies(self):
+        peer, reader = (self.feed.pid, 2), (self.probe.pid, 1)
+        start = monotonic_ns()
+        for subject, identity in [('native', self.native), ('probe', self.probe)]:
+            row = observation(subject, identity, start, monotonic_ns())
+            row['pending_live_effects'] = 1
+            self.service.ingest(row, peer)
+        request = dict(schema=SNAPSHOT, nonce='a'*32, phase='before',
+            continuation_sha256='1'*64, deployment_sha256='2'*64, through_ns=start,
+            selected=asdict(self.native), probe_pid=self.probe.pid)
+        with self.assertRaisesRegex(Hold, 'incomplete_coverage'):
+            self.service.snapshot(request, reader)

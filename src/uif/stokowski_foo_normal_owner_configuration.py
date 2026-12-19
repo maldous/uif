@@ -7,6 +7,7 @@ from dataclasses import dataclass, fields
 from pathlib import Path
 
 from .effect_authority import pinned_sha
+from .stokowski_foo_writer_barrier import WriterBarrier, enroll_writer
 from .handoff_store import digest, require
 from .stokowski_cloudflare.ordinary_foo_control_site import FooControlMaterial
 from .stokowski_cloudflare.ordinary_owner_transport import OwnerEndpoint
@@ -41,12 +42,25 @@ class FooNormalOwnerConfiguration:
     control_endpoint: OwnerEndpoint
     native_workspace_endpoint: OwnerEndpoint
     control_unit: str
+    writer_barrier: WriterBarrier | None = None
+    # release_sha256 remains the original owner protocol binding. Only v3
+    # separates the physical selection from the existing authority grant.
+    physical_release_sha256: str | None = None
 
     def __post_init__(self):
         pinned_sha(self.installation_sha256)
         pinned_sha(self.release_sha256)
+        if self.physical_release_sha256 is not None:
+            require(self.writer_barrier is not None
+                    and pinned_sha(self.physical_release_sha256) != self.release_sha256,
+                    'foo_normal_physical_release')
         roots = (self.workspace_root, self.plan_heads, self.plan_records,
                  self.stage_policies, self.admission_leaves, self.publisher_journal)
+        if self.writer_barrier is not None:
+            require(type(self.writer_barrier) is WriterBarrier
+                    and self.writer_barrier.installation_sha256 == self.installation_sha256,
+                    'foo_normal_writer_installation')
+            roots += (self.writer_barrier.directory,)
         require(all(isinstance(root, Path) and root.is_absolute()
                     and root != Path("/") and ".." not in root.parts for root in roots),
                 "foo_normal_owner_configuration_roots")
@@ -62,11 +76,23 @@ class FooNormalOwnerConfiguration:
 
 def read_foo_normal_owner_configuration(path, expected_sha256):
     record = protected_record(path)
-    require(type(record) is dict and set(record) == {"schema", *(f.name for f in fields(FooNormalOwnerConfiguration))}
-            and record["schema"] == "uif.foo-normal-owner-configuration/1"
+    names = {"schema", *(f.name for f in fields(FooNormalOwnerConfiguration))}
+    require(type(record) is dict and (
+            record.get("schema") == "uif.foo-normal-owner-configuration/1"
+            and set(record) == names - {"writer_barrier", "physical_release_sha256"}
+            or record.get("schema") == "uif.foo-normal-owner-configuration/2" and set(record) == names - {"physical_release_sha256"}
+            or record.get("schema") == "uif.foo-normal-owner-configuration/3"
+            and set(record) == names and type(record["physical_release_sha256"]) is str)
             and digest(record) == pinned_sha(expected_sha256), "foo_normal_owner_configuration_pin")
     values = dict(record)
     del values["schema"]
+    if "writer_barrier" in values:
+        gate = values["writer_barrier"]
+        require(type(gate) is dict and set(gate) == {"directory","device","inode","operation_sha256"}
+                and type(gate["directory"]) is str and str(Path(gate["directory"])) == gate["directory"],
+                "foo_normal_writer_binding")
+        values["writer_barrier"] = WriterBarrier(Path(gate["directory"]), gate["device"],
+            gate["inode"], record["installation_sha256"], gate["operation_sha256"])
     for name in ("workspace_root", "plan_heads", "plan_records", "stage_policies",
                  "admission_leaves", "publisher_journal"):
         require(type(values[name]) is str, "foo_normal_owner_configuration_path")
@@ -79,6 +105,31 @@ def read_foo_normal_owner_configuration(path, expected_sha256):
     return FooNormalOwnerConfiguration(**values)
 
 
+def enroll_configured_writer(config, successor=None):
+    """Only the reviewed process wrapper may supply the scoped successor ports."""
+    if successor is None:
+        if config.writer_barrier is not None:
+            enroll_writer(config.writer_barrier)
+        return
+    from .stokowski_foo_held_transport import HeldReadBinding
+    from .stokowski_foo_writer_barrier import DeferredSuccessor
+    require(type(successor) is tuple and len(successor) == 2
+            and type(successor[0]) is HeldReadBinding
+            and (successor[1] is None or type(successor[1]) is DeferredSuccessor),
+            'foo_configured_writer_ports')
+    binding, deferred = successor
+    if deferred is None:
+        from .stokowski_foo_writer_barrier import selected_owner_release
+        require(binding.row.get('isolated_direction') == 'rollback'
+                and binding.barrier == config.writer_barrier
+                and binding.row['installation_sha256'] == config.installation_sha256
+                and binding.row['release_sha256'] == selected_owner_release(binding, config),
+                'foo_configured_inverse_writer')
+    else:
+        deferred.check_scope(binding, config)
+    enroll_writer(config.writer_barrier, deferred=deferred)
+
+
 def _site(config, observe_source):
     require(type(config) is FooNormalOwnerConfiguration, "foo_normal_owner_configuration")
     return bind_foo_writable_site_policy(policy_path=None, policy_sha256=None,
@@ -89,7 +140,7 @@ def _site(config, observe_source):
 
 def build_foo_configured_normal_control(*, config, assembly, material, binding, observe_issue, observe_source,
         resolve_delivery_policy_pin, observe_candidate, clock, read_retained_plan, pin_retained_plan,
-        observe_retained_source, read_terminal=None, publication_only=False):
+        observe_retained_source, read_terminal=None, publication_only=False, successor=None):
     require(type(config) is FooNormalOwnerConfiguration and type(assembly) is EnrolledAssembly
             and type(material) is FooControlMaterial and assembly.role == "control"
             and assembly.uid == material.control_uid == config.control_endpoint.uid
@@ -99,6 +150,7 @@ def build_foo_configured_normal_control(*, config, assembly, material, binding, 
             and material.native_workspace_endpoint == config.native_workspace_endpoint
             and material.workspace_roots.get("UIF") == config.workspace_root,
             "foo_normal_control_configuration_selection")
+    enroll_configured_writer(config, successor)
     site = _site(config, observe_source)
     control = bind_foo_normal_control_package(site=site, material=material, observe_issue=observe_issue,
         normal_context={"delivery_policy_root": config.stage_policies,
@@ -171,7 +223,7 @@ def build_foo_configured_admission_publisher(*, config, observe_source):
         admission_root=config.admission_leaves)
 
 async def run_foo_configured_admission_publisher(*, configuration_path, configuration_sha256,
-                                                  observe_source=None):
+                                                  observe_source=None, successor=None):
     """Entry point for a protected, socket-activated admission Publisher.
 
     The owner startup source supplies the enrolled observer. Neither an
@@ -182,6 +234,7 @@ async def run_foo_configured_admission_publisher(*, configuration_path, configur
             and os.environ.get("LISTEN_FDS") == "1"
             and (observe_source is None or callable(observe_source)), "foo_normal_publisher_activation")
     config = read_foo_normal_owner_configuration(configuration_path, configuration_sha256)
+    enroll_configured_writer(config, successor)
     if observe_source is None:
         observe_source = bind_native_publisher_source_client(endpoint=config.native_workspace_endpoint,
                                                             release_sha256=config.release_sha256)

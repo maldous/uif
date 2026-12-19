@@ -1,4 +1,5 @@
 from pathlib import Path
+from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock,patch
 
@@ -70,10 +71,12 @@ class Startup(unittest.TestCase):
         author = FooNormalAuthorStartup(ports, Mock(), Mock(), Mock(), Mock())
         delivery = FooDeliveryPorts(refill=Mock(), publication_only=Mock())
         site = Mock(return_value={'normal_workspace': True})
-        compose, orchestration, publication = object(), object(), object()
+        compose, orchestration, publication = object(), SimpleNamespace(MultiOrchestrator=object()), object()
         startup_args = dict(composition=compose, orchestration=orchestration, publication=publication)
         release = object.__new__(MixedRoutingRelease)
-        build_author, build_delivery = Mock(return_value=author), Mock(return_value=FooNormalStartup(delivery,site))
+        held = Mock()
+        build_author, build_delivery = Mock(return_value=author), Mock(return_value=FooNormalStartup(delivery,site,
+                                                                               held_native=held))
         hooks = FooNormalLauncherHooks(config=config, build_author=build_author, build_delivery=build_delivery)
         with self.assertRaisesRegex(Hold, 'original'):
             hooks.build_foo_delivery_ports(**startup_args, release=release)
@@ -83,6 +86,7 @@ class Startup(unittest.TestCase):
         with self.assertRaisesRegex(Hold, 'original'):
             hooks.build_foo_delivery_ports(**(startup_args | {'composition': object()}), release=release)
         self.assertIs(hooks.build_foo_delivery_ports(**startup_args, release=release), delivery)
+        held.install.assert_called_once_with(orchestration.MultiOrchestrator)
         self.assertIs(build_delivery.call_args.kwargs['author'], author)
         with self.assertRaisesRegex(Hold, 'delivery_binding'):
             hooks.verify_startup_hooks(compose)
@@ -92,6 +96,23 @@ class Startup(unittest.TestCase):
         site.assert_called_once_with(assembly=assembly, stop=stop, composition=compose)
         with self.assertRaisesRegex(Hold, 'original'):
             hooks.get_inputs(assembly=assembly, stop=stop, composition=object())
+
+    def test_held_native_requires_trusted_type_probe_and_restart_roles(self):
+        from uif.stokowski_foo_held_transport import HeldNativePort
+        config=FooNormalOwnerConfiguration('1'*64,'2'*64,
+            *(Path('/example')/x for x in ('work','heads','records','stages','leaves','publisher')),
+            OwnerEndpoint(Path('/run/p.sock'),0),OwnerEndpoint(Path('/run/c.sock'),983),
+            OwnerEndpoint(Path('/run/n.sock'),1000),'control.service')
+        publisher=FooGitPublisher(Mock(),Mock(uid=1000,workspace_root=config.workspace_root),Mock(),Mock())
+        args=dict(config=config,composition=Mock(),publication=Mock(),mounted_author_site=Mock(),
+            observe_author_original=Mock(),observe_delivery_candidate=Mock(),publisher=publisher,
+            reviewers=(FooIndependentReviewer(Mock(),Mock(),Mock()),),
+            deployment_endpoint=OwnerEndpoint(Path('/run/d.sock'),0),deployment_unit='deploy.service',
+            custody_unit='custody.service',journal_root=Path('/journal'),event_root=Path('/event'),
+            evidence_root=Path('/evidence'),observe_refresh=Mock(),refresh_source=Mock(),
+            select_standing_source=Mock(),can_refill=Mock(),request_refill=Mock(),held_native=object.__new__(HeldNativePort))
+        with self.assertRaisesRegex(Hold, 'held_native'):
+            bind_foo_normal_native_startup(**args)
 
     def test_native_site_accepts_the_same_reviewed_workspace_without_rewriting_host(self):
         from types import SimpleNamespace

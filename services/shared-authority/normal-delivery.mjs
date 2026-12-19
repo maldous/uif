@@ -2,6 +2,9 @@ import { need, fields, sha, token, uint, canonical, equal, digest, identity, sco
 
 const stoppedRead = '/v1/ordinary/delivery/stopped-author/read';
 const stoppedAttest = '/v1/ordinary/delivery/stopped-author/attest';
+const stoppedRelease = '/v1/ordinary/delivery/stopped-author/release';
+const stoppedReleaseOriginal = '/v1/ordinary/delivery/stopped-author/release-original';
+export const isStoppedAuthorRelease = path => path === stoppedRelease || path === stoppedReleaseOriginal;
 const stoppedSchema = 'uif.claimed-author-stopped-completion/1';
 export const isStoppedAuthorRoute = path => path === stoppedRead || path === stoppedAttest;
 
@@ -14,8 +17,9 @@ function stoppedMount(a, peer) {
     [m.readControl, m.readNative, m.readWorkspace].every(fn => typeof fn === 'function') &&
     new Set([m.readControl, m.readNative, m.readWorkspace]).size === 3,
     'stopped_author_unbound', 503);
-  need(peer.role === 'control' && peer.session_id === b.control_session &&
-    peer.session_id !== b.fence.owner_session, 'peer_role_not_granted', 403);
+  if (peer !== undefined)
+    need(peer.role === 'control' && peer.session_id === b.control_session &&
+      peer.session_id !== b.fence.owner_session, 'peer_role_not_granted', 403);
   return m;
 }
 
@@ -87,6 +91,10 @@ export async function normalDeliveryScope(a,path,body,peer) {
   need(normalDeliverySelected(a),'normal_delivery_edition_unselected',503);
   need((peer.role==='native' && peer.session_id===a.normalDelivery.native_session) ||
     (peer.role==='control' && peer.session_id===a.normalDelivery.control_session),'normal_delivery_selected_owner',403);
+  if (isStoppedAuthorRelease(path)) {
+    stoppedReleaseMount(a, path, body, peer);
+    return null;
+  }
   if (isStoppedAuthorRoute(path)) {
     stoppedMount(a, peer);
     return null; // The disposition reserves its original inside the completion transaction.
@@ -332,6 +340,10 @@ async function stoppedEvidence(a, {binding, control, native, quiet}) {
 
 export async function stoppedAuthorAction(a, path, body, peer, { readOnly = false } = {}) {
   need(!readOnly || path === stoppedRead, 'stopped_author_read_only', 403);
+  const mount = stoppedMount(a, peer);
+  if (mount.permits !== undefined)
+    need(typeof mount.permits === 'function' && mount.permits(path, body) === true,
+      'stopped_author_enrollment_request', 403);
   const snapshot = stoppedSnapshot(a, peer), evidence = JSON.parse(snapshot);
   const {stopped, claim, original, project, requestSHA} = await stoppedEvidence(a, evidence);
   const {fence, attempt_id, claim_request_id, grant_sha256} = stopped;
@@ -413,4 +425,48 @@ export async function stoppedAuthorAction(a, path, body, peer, { readOnly = fals
     a.put('INSERT INTO normal_delivery_receipts VALUES (?,?,?,?)', peer.session_id, request_id, issue, fingerprint);
     return {completion};
   }, false, verify);
+}
+
+
+function stoppedReleaseMount(a, path, body, peer) {
+  const mount = stoppedMount(a);
+  need(peer.role === 'native' && peer.session_id === mount.binding.fence.owner_session,
+    'peer_role_not_granted', 403);
+  need(typeof mount.permits === 'function' && mount.permits(path, body) === true,
+    'stopped_author_enrollment_request', 403);
+  return mount.binding;
+}
+
+export async function stoppedAuthorReleaseAction(a, path, body, peer, {readOnly = false} = {}) {
+  need(!readOnly || path === stoppedReleaseOriginal, 'stopped_author_read_only', 403);
+  const binding = stoppedReleaseMount(a, path, body, peer);
+  const {fence, control_session: control} = binding;
+  fields(body, 'request_id', 'completion');
+  fields(body.completion, 'fence', 'accepted', 'receipt_sha256');
+  need(body.completion.accepted === false && equal(body.completion.fence, fence) &&
+      sha(body.completion.receipt_sha256) && body.request_id === await digest({release: body.completion}),
+    'stopped_author_release_original');
+  const operation = await digest({schema: stoppedSchema, fence});
+  const issue = fence.scope.key.workspace_id + ':' + fence.scope.key.issue_id;
+  function verifyRelease() {
+    stoppedReleaseMount(a, path, body, peer);
+    const selected = a.row('SELECT issue,fingerprint FROM normal_delivery_receipts WHERE peer=? AND id=?',
+      control, operation);
+    const proved = selected?.issue === issue &&
+      a.originalReceipt({session_id: control}, operation, selected.fingerprint);
+    need(proved && equal(proved, {completion: body.completion}),
+      'stopped_author_release_unattested', 409);
+  }
+  if (path === stoppedReleaseOriginal) {
+    const fingerprint = await digest({path:'/v1/release', body});
+    return a.store.transactionSync(() => {
+      verifyRelease();
+      const receipt = a.originalReceipt(peer, body.request_id, fingerprint);
+      need(receipt !== undefined, 'original_transition_absent', 404);
+      return receipt;
+    });
+  }
+  // Use the existing release transaction and recheck provenance within its
+  // apply/replay callback after asynchronous hashes, under the receipt lock.
+  return a.transition('/v1/release', body, peer, undefined, verifyRelease);
 }
