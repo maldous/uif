@@ -54,6 +54,20 @@ class EvidenceLookupTests(unittest.TestCase):
         self.assertEqual(self.query("--run", "git", "--sha256", self.entry.sha256)["state"], "hit")
         self.assertEqual(self.query("--run", "git", "--source-revision", "c" * 40)["state"], "miss")
 
+    def test_origin_round_trip_after_scope_advance(self):
+        first = self.baseline()
+        later = self.index.apply(Manifest("core", "c" * 40, "2026-12-20T00:01:00Z",
+                                          "next-run", base=first.snapshot))
+        result = self.query("--receipt-key", self.entry.path)
+        hit, = result["hits"]
+        self.assertNotEqual(first.snapshot, later.snapshot)
+        self.assertEqual(result["snapshot"], later.snapshot)
+        self.assertEqual((hit["provenance"], hit["source_revision"]), ("git", "b" * 40))
+        reverse = self.query("--run", hit["provenance"], "--source-revision", hit["source_revision"])
+        self.assertEqual(reverse["snapshot"], later.snapshot)
+        self.assertFalse(reverse["truncated"])
+        self.assertEqual([row["path"] for row in reverse["hits"]], [self.entry.path])
+
     def test_receipt_key(self):
         self.baseline()
         key = ("--receipt-key", self.entry.path)
