@@ -106,8 +106,7 @@ are not invented. `execution_authorized` and `runtime_readiness_verified` stay f
 
 The stock incomplete declaration continues to fail preflight even when both access
 observations succeed. Do not dispatch from this adapter or the comparator's exit
-code. The existing harness must authenticate original receipts, resolve current
-ownership/checkpoints/effects and perform its supported atomic admission.
+code. Check the original receipts, current ownership and pending effects separately.
 
 ## Composition at the ownership boundary
 
@@ -126,14 +125,8 @@ bind an origin checkpoint to current ownership; the origin's evidence is retaine
 A missing checkpoint requires verified absence in the registered thread/namespace.
 This source adapter is not a state-migration or replay command.
 
-The result is a scoped recovery receipt for the integrating authority, which must
-hold its ownership lock and independently validate effect fences. It is not a new
-network endpoint or a claim that connectors/native/publisher hooks are installed.
-No command exit code or saved JSON can substitute for the authenticated boundary.
-The current normal contract requires off-Foo authority and a durably scheduled
-logical Morgan lifecycle independent of this chat. This reader implements neither
-that adapter nor its scheduling/session-control integration; it is evidence
-reconstruction, not proof of installed autonomous outage recovery.
+The result describes only the evidence compared. An issue assignment or a
+saved report cannot establish permission to change source or publish.
 
 ## Verification
 
@@ -145,8 +138,5 @@ New tests inject connector fakes and deterministic clocks. They cover exact read
 wrong target/response identities, changing branch/PR/scope/owner/dependencies,
 unmerged/diverged/partial source evidence, missing metadata, access refusal,
 timeout, bounds, secret-like extra fields, and no invented recovery authority.
-These are **adapter contract tests**, not live connector end-to-end tests or actual
-restart/failover evidence. The original adapter was cloud-only; the explicit
-scope/composition extension still requires live qualification of concrete
-connectors, custody, dependency declarations and native/publisher hooks before
-operational use. No service binding is changed by these tests.
+These tests use simulated responses. Verify current permissions and connector
+identity separately.

@@ -1,6 +1,6 @@
 # Skills, plugins and execution capabilities
 
-This is the policy 2.0.1 capability map, not an installation manifest. Discover
+This is the source policy 2.1.0 capability map, not an installation manifest. Discover
 actual tools and granted scopes in each environment; names in a registry or a
 skill do not prove availability, authorization, deployment or successful work.
 Load only the relevant skill and contained references for the selected task.
@@ -9,31 +9,23 @@ Load only the relevant skill and contained references for the selected task.
 
 | Capability | Correct use and evidence |
 | --- | --- |
-| UIF supervision and durable coordination | Conversation controls remain start/stop/report; the durably scheduled logical Morgan/harness lifecycle independently coordinates and self-heals under the agreed policy. Its absence triggers fenced reconstruction, not waiting for this chat. Verify skill and runtime adoption separately. |
 | GitHub/native Git | Read source and review/merge outcomes; project owners may use native Git in their own environment. Preserve current branch/source, publication controls and one integration writer. |
-| Native Linear | Sole live issue intake, dependencies, scope, acceptance and durable coordination. Read immutable workspace/project/issue identity; comments/status are not atomic claims. |
-| Off-Foo control authority/lifecycle | Required independent coordinator election/leases, task claims and original-operation fences; durable scheduling/event triggers ensure Morgan and configured project executions. Concrete platform/adapter remains unimplemented and unqualified, not an installed capability. |
-| Foo Workspace MCP | Discover workspace, script schema, current revision and terminal run receipts. Use the supported user/root execution route for deterministic commands with explicit host/project/source bindings. |
-| Foo root jobs guidance | Privileged host-transport rules, immutable job identity and reconciliation. The fixed wrapper may have a stale workspace/disabled label; do not invoke it based on the generic connector's availability. |
+| Native Linear | Sole live issue intake, dependencies, scope, acceptance and durable coordination. Read immutable workspace/project/issue identity; verify current ownership separately. |
+| Foo Workspace MCP | Verify the actual workspace, supported schema, grants and terminal receipts. Bind any authorized host operation to its intended user, host, project and source. |
 | Foo Codex controls | Use only the supported session-control interface actually exposed to its authorized owner. MCP shell execution is not an implied grant to create/resume sessions. |
-| LangChain/LangGraph | Use only the workflow/persistence actually selected by the project. Bind compatible checkpoint/source/stage/claim/operations; do not introduce another queue or assume hosted products are required. |
-| Assistant collaboration | Finite independent reasoning or exact-candidate review within an existing role. These subagents are not additional durable cloud roles or Foo Codex sessions. |
+| Assistant collaboration | Use only when authorized for bounded work or independent review of an exact candidate. Preserve existing roles and ownership. |
 
 A required capability missing from a selected lane blocks that dependent step.
 Use another already-authorized independent lane only after ownership and earlier
 effects are reconciled. Do not bypass a denial, invent an endpoint, install
 credentials or weaken host/security controls to make a capability appear present.
 Use existing authorized capacity and account grants only; no new paid provider,
-plugin installation or spending follows from this inventory. The agreed durable
-lifecycle requires a qualified independent schedule/event trigger, with original
-operation reconciliation and explicit user-stop preservation. Its declaration is
-not proof that one has been installed.
+plugin installation or spending follows from this inventory.
 
 ## Caller-local documentation tools
 
 Tool visibility belongs to the actual executing session, not merely its host or
-parent. A successful root-session connector query does not prove that the six
-project collaborators inherit that connector. Record source installation,
+parent. Check access separately for each caller. Record source installation,
 caller-catalog visibility and a successful applicable invocation separately in
 the existing operation-scoped environment alignment evidence.
 
@@ -54,7 +46,7 @@ actual session/mount change; keep unrelated work moving.
 
 | Role | Source-owned capability and boundary |
 | --- | --- |
-| UIF | This environment policy, current operating procedure and project integration profiles. Supervision and host guidance are operational overlays, not product dependencies. |
+| UIF | Shared environment policy, host guidance and project profiles. Preserve independent product builds and runtime requirements. |
 | OffMenu | `.agents/skills/offmenu-impeccable/SKILL.md` is pinned documentation-only frontend guidance. It installs no engine/hooks/server and does not authorize UI resumption or backend/data work. Preserve existing design, stack, brand and task restrictions. |
 | CircularQuay | `integrations/skills/cq/SKILL.md` and `agents/openai.yaml` describe portable product operations/UI metadata. Select the authenticated executable and real MCP catalog. No client-plugin manifest, verified App binding or registry publication is established by these files. |
 | ANQR | Follow current product AGENTS.md, toolchain pins and conformance contracts. No separate repository-owned AI skill/plugin package was found in the 14 November source inspection; discover later additions rather than inventing them. |

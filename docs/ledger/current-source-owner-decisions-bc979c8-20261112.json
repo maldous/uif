@@ -150,7 +150,7 @@
   "holds": {
     "neutral_ec6_packet": "approved ec6 packet unchanged; five accounts and original Pool transfer staged and verified; finite proof authentication blocked before admission; temporary key/sudo access withdrawn; persistent route not enabled",
     "five_epoch1_restart_rows": "unknown original effect; held; ready=0",
-    "live_Stokowski": "held",
+    "live_activation": "held",
     "ledger_pickup_refill": "held",
     "native_roles": "held",
     "combined_shared_effects": "held",

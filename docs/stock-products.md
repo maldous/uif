@@ -1,0 +1,83 @@
+# Stock product qualification on Foo
+
+20 December 2026 · UIF-1348 · Source baseline `de84a1decacf0d56761c7ce704e6d2eef18fee9e`
+
+**Decision pending.** No evaluated combination has demonstrated the required
+unattended lifecycle under the existing permissions and funding constraints.
+The complete production configuration diff is empty. No workflow, daemon,
+provider route, hook, credential or grant was added. No issue was dispatched.
+The local evaluation used isolated downloads and CLI argument parsing.
+
+## Releases and evidence
+
+| Product | Supported capability | Material limit |
+| --- | --- | --- |
+| [Itervox 0.3.3](https://github.com/vnovick/itervox/releases/tag/v0.3.3), 16 Nov | Linear intake, worktrees, review, backend fallback, status, pause and resume. One daemon per project. | Foo rejected sandbox arguments on start and resume. [Budget checks](https://github.com/vnovick/itervox/blob/v0.3.3/site/src/content/docs/configuration.mdx#L434-L454) follow usage updates. [Merge](https://github.com/vnovick/itervox/blob/v0.3.3/internal/server/merge_pr.go#L303-L404) lacks exact reviewed-head enforcement. |
+| [OpenAI Symphony 0.0.3](https://github.com/openai/symphony/releases/tag/v0.0.3), 15 Sep | Linear project and label filters, concurrency and Codex app-server. | [Evaluation prototype](https://github.com/openai/symphony/blob/v0.0.3/elixir/README.md). Operator blocks can be lost on restart. Tracker tools can exercise the token's full scope. |
+| [OpenSymphony 4.2.3](https://github.com/kumanday/OpenSymphony/blob/v4.2.3/README.md), 15 Dec | Linear, multiple repositories, Codex app-server, ACP, doctor and release-pinned Cargo installation. | Codex runs with full host access and prompts disabled. Foo shares sensitive project and proof state. |
+| [Kata Symphony 2.3.3](https://github.com/gannonh/kata-symphony/releases/tag/symphony-v2.3.3), 2 Aug | Linux release, one Linear project and assignee filter. | The [durable review stage](https://github.com/gannonh/kata-symphony/blob/symphony-v2.3.3/apps/symphony/src/config.rs#L2183) requires GitHub Projects. Ordinary Linear polling cannot qualify that stage. |
+| [Agent Orchestrator 0.16.2](https://github.com/OrchestratorInc/agent-orchestrator/releases/tag/v0.16.2) | Standalone release. | [Current intake](https://docs.orchestrator.inc/) excludes required Linear integration. |
+| [Codex CLI](https://learn.chatgpt.com/docs/automations?surface=codex) 0.177.4 and [Linear MCP](https://linear.app/docs/mcp) | Local interactive operation and tracker tools. | No verified independent unattended CLI scheduling. Desktop scheduling and cloud delegation have different execution boundaries. |
+
+### Reproducible read-only checks
+
+GitHub release metadata and downloaded SHA-256 agreed for
+`itervox_linux_amd64.tar.gz` (`ab593843b1e95c71f9fdd8760055c8a300f9bc32b3977051a5267e928c4e7f01`)
+and `symphony-v0.0.3-linux_x86_64` (`ea35a04a54a6d37c0cafe3f195da871e47614a8c05765b90dbb4cac32e1435ee`).
+Both printed usage with an empty environment apart from an isolated home,
+system path and a Symphony runtime CPU limit. Itervox reported commit
+`507e19a30a17fbc6c0ec0dd24918bae424cda6ac`. These checks establish binary
+identity and CLI availability only. Compare [argument construction](https://github.com/vnovick/itervox/blob/v0.3.3/internal/agent/codex.go#L246-L260)
+and [permission settings](https://github.com/vnovick/itervox/blob/v0.3.3/internal/agent/permission.go)
+with these parser checks. No model request is needed.
+
+```text
+codex exec --json --sandbox workspace-write --ask-for-approval never --help
+codex exec resume --json --sandbox workspace-write --ask-for-approval never --help
+```
+
+Start rejects `--ask-for-approval`. Resume rejects `--sandbox`. Do not switch to
+permission bypass. For future upgrades use the upstream release asset for the
+host, verify its digest, check documented migrations and test the same CLI
+pair in isolation. OpenSymphony uses a version-pinned locked Cargo release.
+Do not auto-upgrade or run a setup wizard in a live checkout. Retain the prior
+approved settings and binaries until restart, duplicate prevention, review,
+funding and rollback have been independently verified.
+
+## Route disposition
+
+All entries remain outside unattended service. Account observations are
+point-in-time evidence. The current coordinator and its eight children recorded
+`gpt-6.3-astra` at medium reasoning. The observed account does not grant
+access to any other project or provider.
+
+| Route | Evidence and missing condition |
+| --- | --- |
+| Included Codex | Point-in-time allowance evidence is retained privately. [Credits can be used after included limits](https://help.openai.com/en/articles/12642688-chatgpt-rate-card-for-plus-pro-and-business). Automatic reload setting and durable prevention of paid use remain unverified. |
+| Complimentary OpenAI API | No verified isolated grant, eligible model allocation or hard stop before purchased usage. |
+| OpenRouter Free | Public free entries observed. No verified account quota, authorized binding and complete no-charge routing boundary. |
+| Groq and Gemini | Access remains unqualified. Preserve any denials. |
+| xAI Grok | No verified included entitlement or hard spending boundary. |
+| Cerebras | Three catalog entries had positive prices. No separate verified grant. |
+| Cloudflare Workers AI | Account-wide included capacity and hard stop unverified. |
+| OpenCode | Client availability and a free model label cannot establish upstream account funding. |
+| [Antigravity](https://antigravity.google/docs/cli/credits/) | Native credit opt-out documented. Effective account, opt-out and permitted data scope unverified. |
+| Local inference | No verified installed model or capacity reservation. [Local-only operation](https://docs.ollama.com/faq) would still need model rights, memory and project authorization. |
+
+Require actual account, model, shared limit, included-only boundary, data
+scope and agent permissions before activation. A rate-limit error after a
+request cannot enforce a proactive spending boundary. Automatic withdrawal,
+recovery, concurrent allocation and continued deterministic work during
+exhaustion remain unobserved.
+
+## Live evidence still required
+
+Check the [six project boundaries](project-integration.md). UIF-1393 and
+UIF-1394 were Ready and unassigned at inspection. Their scopes depend on
+documentation changed by retirement. Reconcile actual acceptance and current
+eligibility before selecting either. Do not manufacture replacement work or
+dispatch the second issue by hand. The repository had no required checks on
+develop at readback. Neither a merge nor an account's push rights alone proves
+independent review. Record reviewed head, tests, publication, destination,
+Linear settlement and automatic subsequent pickup from a single slot. Repeat
+recovery checks with original identities and verify sibling holds throughout.

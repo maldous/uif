@@ -4,20 +4,13 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "uif-operating-controls"
-version = "2.0.1"
+version = "2.1.0"
 requires-python = ">=3.12"
 dependencies = []
-description = "Source-qualified UIF quota handoff and white-room recovery controls"
-
-[project.optional-dependencies]
-stock-codex = ["websockets==16.0"]
-
-[project.scripts]
-uif-quota-handoff = "uif.quota_cli:main"
-uif-morgan-launcher = "uif.morgan_launcher:main"
+description = "UIF project metadata and white-room recovery evidence"
 
 [tool.setuptools]
-packages = ["uif", "uif.stokowski_cloudflare", "uif.white_room"]
+packages = ["uif", "uif.white_room"]
 
 [tool.setuptools.package-dir]
 uif = "src/uif"

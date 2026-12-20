@@ -21,44 +21,17 @@ repository manifests when inspected:
 
 Policy 1.2.1 SHA-256:
 `979d77a79dd19b1dc4604463bcee7b9b34ebfe6109c39cb20e6ed9bd55381052`.
-Circular Quay PR 1 remains open and unmerged; its empty `develop` initialization
-tree is not the bootstrap guidance source. The CIX operations surface requires
-separate owner reconciliation and is not covered by CIX product alignment.
+Circular Quay PR 1 was open and unmerged. Its empty `develop` initialization
+tree did not supply bootstrap guidance. CIX operations remained separate
+from the CIX product review.
 
-## Clarification in this change
+## Later policy observations
 
-Policy 1.2.2 clarifies project-owned delivery, direct available authorized
-GitHub/Foo MCP work, inter-agent coordination and continuation. Morgan retains
-cross-project priorities/allocation-conflict coordination and Foo Codex session
-orchestration. Routine steps do not acquire a new Morgan approval gate. Existing
-project review, integration, admission, resource and publication controls remain.
-
-Status reporting shares known verified events first, then obtains missing or
-changed details from current owners. Prepared, published, merged, acknowledged
-and actually adopted/executed states remain distinct. No shared allocator,
-automatic status transport or deployed enforcement is asserted by this change.
-
-## Distribution and adoption evidence
-
-The local policy and manifest identify this checkout's selected source. Adopt
-the same reviewed bytes through each project's existing owner and integration
-path, using the Circular Quay PR 1 branch during bootstrap. Verify publication
-and merge outcomes separately; do not infer five-project rollout from a UIF merge.
-
-Current project owners must read the accepted entrypoint/policy and pass its
-version/hash and local contracts to children. Record actual acknowledgments and
-selected checkout/source adoption in the existing coordination record. A sent
-handoff or merged source does not establish a running worker, available tools,
-Foo session readiness, recovered ownership, BAU or continuous delivery. Missing
-owner/capability evidence remains explicit and does not block unrelated work.
-
-## Subsequent clarification in policy 1.2.3
-
-Policy 1.2.3 retains the six existing durable cloud roles and Morgan's Foo Codex
-session orchestration. It adds task-based MCP preference, economical model and
-effort selection, UIF accountability for shared integrations across Foo/cloud,
-and bidirectional parent/product independence. These are operating requirements,
-not assertions that tooling, model settings or infrastructure were deployed.
+Versions 1.2.2 and 1.2.3 distinguished project ownership from shared
+infrastructure responsibilities. The observations covered scoped use of
+available tools, economical settings, independent products and separate
+evidence of publication, acknowledgment and execution. The reports did
+not establish adoption in other environments.
 
 The existing product owners supplied these bounded observations; this update
 reconciles their reports without repeating their audits:
@@ -67,12 +40,11 @@ reconciles their reports without repeating their audits:
 | --- | --- | --- |
 | CIX product | develop `12a62a4c7f94d43848e32aa7cf6352f7fbe37d99` | Local build-input/manifests and dry build inspected; no required UIF dependency found. Compilation, provider loading and runtime untested; operations custody remains separate. |
 | ANQR | develop `23c875e7870b5512133440c0e583e75f47163072` | Source/test imports are local or Node built-ins. No emitted build/start/deploy route; adapters remain synthetic. |
-| Circular Quay | reviewed candidate `103d4271cb006b3fb52a949ea815ff057f3dc9b0` | Static local build/delivery findings; Windmill is selected integration. Four current documentation passages need optional-lane wording through the existing integration owner; runtime untested. |
-| OffMenu | baseline `349dbf9ff37d5bf9de15695d70391234b0f6f8ee` | CLI/imports work without UIF; 36 core tests pass and 12 optional Stokowski tests skip. Full web/deployed/BAU proof remains absent; shared packaging still needs UIF-owned separation. |
+| Circular Quay | reviewed candidate `103d4271cb006b3fb52a949ea815ff057f3dc9b0` | The static inspection identified a Windmill integration and four passages needing clarification about optional use. Runtime behavior was untested. |
+| OffMenu | baseline `349dbf9ff37d5bf9de15695d70391234b0f6f8ee` | CLI and imports worked without UIF. 36 core tests passed and 12 optional integration tests skipped. Web and deployed behavior remained unverified. The report identified a shared packaging dependency. |
 
-These reports do not establish reverse independence of the shared UIF runtime,
-five-project policy rollout, or full product runtime acceptance. Product owners
-retain their source/documentation corrections; UIF owns the shared-infrastructure
-correction and BAU proof. Preserve exact historical pins and valid optional
-integration. Distribute identical accepted policy bytes and record actual
-acknowledgments separately from publication and execution adoption.
+The reports did not establish that UIF could run independently of all
+products, that all five projects had adopted the policy or that any product
+had completed its runtime acceptance checks. The dated references preserve
+the scope of the inspections. Current work uses the selected project's
+accepted source and existing owner.

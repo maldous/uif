@@ -16,19 +16,16 @@ metadata and actual offline checks separately from unverified live dependencies.
   `feature/uif247-dependency-evidence-20261111`, based on that accepted remote
   revision. The shared Git store is the existing UIF repository. Only this new
   document is the assigned write surface; other worktrees and WIP are retained.
-- Current Linear UIF-247 was read with no comments and remains Backlog. Its
-  planning/qualification boundaries remain intact. This is a native assistant
-  assignment, not a lease transfer, new controller, or durable-worker resumption.
-- Open PR11 (remote reconstruction), PR21 (Morgan monitor), and PR22 (CQ binding)
-  remain separate owners' candidate work. Their changes are not treated as
+- At inspection, Linear UIF-247 was in Backlog. PRs 11, 21 and 22 were separate
+  candidate changes with independent owners. Their changes were not treated as
   accepted. In particular, PR22 does not silently qualify the null CQ mapping in
   accepted `config/white-room.json`.
 - Local-only connector evidence `a8a39b6b8151a93d23c67915ae584300d10eb90a`
   remains in its existing UIF-211 worktree. Current UIF-211 still leaves exact
   installed connection identity and complete consumer continuity unresolved.
   Neither connector is selected for retirement by this record.
-- The coordinator reports durable task `6af39664-d574-8191-a540-b49e6dce4034`
-  quota-failed. It was not retried or resumed. This document does not assert a
+- The original task `6af39664-d574-8191-a540-b49e6dce4034` was reported
+  blocked on quota. It was not retried or resumed. This document does not assert a
   recovered Codex quota, terminated historical host job, expired lease, or absence
   of pending external operations. Authoritative live ownership/fencing and
   persistence remain unqualified below. No dependent dispatch is attempted.
@@ -43,7 +40,8 @@ directory exists in this selected source.
 ## Requirement-by-requirement qualification
 
 Source: [accepted declaration](https://github.com/maldous/uif/blob/e2019c61b2ac43e2546592fbbf8359b5e9c1f3b0/config/white-room.json).
-There are 18 requirements, 15 with null expectations. Seven apply to both declared
+The dated declaration had 18 requirements, 15 with null expectations. The table
+below retains the shared and project-specific observations. Seven applied to both declared
 profiles; eleven are Foo-only (one of those only for OffMenu). All five project
 entries retain discovery incomplete for both profiles. UIF and OffMenu have
 repository mappings; CQ, CIX and ANQR remain null in this accepted declaration.
@@ -63,11 +61,8 @@ A metadata observation does not fill a null expectation or qualify another proje
 | git-delivery-runners | Existing workflow declares offline commands | Live runner/webhook readiness not verified |
 | project-service-bindings | No service needed for these checks | Live service bindings not verified |
 | host-storage | Fresh user-owned worktree and isolated fixture writes succeeded | No all-mount health, durability or all-project storage claim |
-| stokowski-binding | Existing declaration remains null | No current binding observation or service action |
-| langgraph-installed-lock | Existing declaration remains null | No installed lock or persisted store read |
 | windmill-root-interface | Accepted source declares exact workspace/path/tool/protocol and parameters | No fresh host receipt or effective installed-connection qualification in this pass |
 | windmill-worker-health | Existing declaration remains null | No fresh worker/tag/capacity observation in this pass |
-| stokowski-service | Accepted expectation says active/running | No fresh observation; historical inactive evidence cannot establish current state |
 | windmill-bridge | Accepted expectation is OffMenu-only | Not used by this UIF offline task; no OffMenu continuity claim |
 
 ## Source dependency and deployment limits
@@ -106,10 +101,3 @@ reboot recovery, all-project readiness, runtime migration, consumer cutover,
 distributed fencing or full dependency discovery. No service changes, schedule
 changes, dispatch, replay, package installation or credential access occurred.
 Generated Python bytecode stays local and is excluded from source publication.
-
-Next work remains with the existing UIF delivery owner: select each actual
-execution role, qualify its exact expected access/dependency contract and permitted
-fresh observations, then reconcile authoritative ownership and original operations
-before dependent admission. UIF-211 retains connector installed identity/consumer
-work; UIF-219 retains cross-project immutable baseline/isolation selection.
-No new gate or duplicated implementation is added by this record.

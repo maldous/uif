@@ -1,9 +1,9 @@
 # Exact-branch deterministic checks on Foo
 
-Use the deployed `u/admin/project_checks` script in the connected Windmill
-workspace `foo`. Discover the caller's actual tools and read the deployed source
-and schema before use. This is deterministic execution, not a Foo Codex session,
-a publisher, an ownership transfer or production deployment.
+Where the project uses Windmill for checks, inspect the deployed
+`u/admin/project_checks` script and schema in workspace `foo`. Use only
+the caller’s existing access. The check cannot grant publication rights,
+transfer ownership or deploy to production.
 
 ## Normal source flow
 
@@ -48,39 +48,13 @@ The example is a template, not a submitted or reusable operation. Use the actual
 full hexadecimal commit, an existing branch and an unused operation identity.
 For `status`, omit `source_branch`, target and setup arguments.
 
-## UIF targets and acceptance limits
+## Scope of the result
 
-The deployed catalog inspected on 16 November 2026 exposes:
+The 16 November 2026 catalog listed `check`, `test`, `compile`, `build` and
+`environment`. It listed no lint or publication target. Verify the current
+catalog before relying on any of these operations. Use only declared setup
+and existing access. Test output remains in its original private custody.
 
-| Target | Declared work |
-| --- | --- |
-| `check` | Environment-policy conformance and offline Windmill declaration validation |
-| `test` | Windmill, White Room, agent-policy and delivery unit suites |
-| `compile` | Python compilation of source, tools and tests |
-| `build` | Wheel build with `--no-deps --no-build-isolation` |
-| `environment` | Bounded execution-environment assertions |
-
-UIF has no declared `lint` command in this catalog. Unsupported targets fail
-closed; do not invent one or relabel compilation as lint. Reuse accepted checks
-at their valid exact bindings and select only checks needed for the new change.
-Source/format guidance changes do not justify replaying unrelated product suites.
-
-The helper uses a fresh isolated clone and verifies the selected commit/tree and
-initial cleanliness. It does not update the project owner's existing checkout.
-Declared test steps run as the checkout user, not root, with bounded CPU, memory,
-process and runtime limits. The execution sandbox is not adversarial separation
-from every process of the same host user. Its private network namespace cannot
-be used as a probe of services on the host loopback interface.
-
-`install_locked=true` permits only the selected catalog's declared isolated
-setup. It is not an arbitrary dependency installation, toolchain download,
-credential grant or deployment permission. Default to false when no declared
-setup is needed. Missing build prerequisites remain a specific target failure,
-not permission to relax the environment.
-
-A terminal inner `passed` result proves only that target at its stated source.
-It does not clear native gates, release claims, accept a whole issue, merge,
-activate a runtime, establish provider allowance or prove unattended BAU. Preserve
-existing independent review, integration/publisher custody and project holds.
-Private source, output and receipts remain in the helper's original per-operation
-custody; do not replay or delete them to obtain a cleaner status label.
+A passing result covers the exact target, commit and tree examined. Preserve
+applicable review and publication requirements. A check cannot release an
+issue, change its owner or establish live installation.
