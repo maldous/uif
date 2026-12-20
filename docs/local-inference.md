@@ -3,12 +3,15 @@
 Use the [OpenCode command](../tools/delivery/local/opencode) with a single
 [logical provider](../tools/delivery/local/local-provider.json) for normal
 UIF work. The command has no default local model or automatic local fallback.
-The previous model files and service configuration remain in operator custody
-for manually enabled emergency use only. Never restart them during a retry.
+Local models are excluded from this effort, including manual fallback.
+Leave their files in custody and their service disabled.
 
 ## Normal configuration
 
 OpenCode 2.3.2 runs inside Bubblewrap with only read and edit tools.
+The build agent returns its handoff as text. Itervox owns the handoff
+directory and can synthesize the file from the session summary. The
+title agent is disabled because Linear already supplies the issue title.
 Verify the executable against SHA-256
 `e6543f6e5c39c40971ba38afd1819ac852c29ac735b5a89065d3d148d47f27ad`
 in `SHA256SUMS.opencode` under `$HOME/.local/share/uif/local-inference`.
