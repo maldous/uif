@@ -3,6 +3,7 @@ from datetime import timedelta
 from pathlib import Path
 from types import SimpleNamespace
 import sys
+from dataclasses import replace
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -14,6 +15,7 @@ import test_remote_evidence as remote_fixture
 from tools.white_room.check import digest
 from tools.white_room.remote_evidence import ProjectScope, Target
 from tools.white_room.transition import CheckpointRead, RecoveryHold, RecoveryInputs, WhiteRoomVerifier
+from uif.handoff_store import Hold
 from uif.quota_handoff import LinearKey, RecoveryContext
 
 WORKSPACE = '11111111-1111-4111-8111-111111111111'
@@ -228,6 +230,36 @@ class Transition(unittest.TestCase):
         with self.assertRaisesRegex(RecoveryHold, 'checkpoint_task_binding'):
             self.verifier()(stale)
 
+
+    def test_invalid_recovery_lane_raises_hold(self):
+        invalid_lanes = ('Local', 'cloud ', '', None, 'local ')
+        for lane in invalid_lanes:
+            with self.subTest(lane=lane):
+                with self.assertRaises(Hold):
+                    replace(self.context, lane=lane)
+
+    def test_invalid_generation_zero_and_negative_raise_hold(self):
+        for gen in (0, -1, -5):
+            with self.assertRaises(Hold):
+                replace(self.context, generation=gen)
+
+    def test_invalid_float_generation_raise_hold(self):
+        with self.assertRaises(Hold):
+            replace(self.context, generation=2.0)
+
+    def test_invalid_bool_generation_raise_hold(self):
+        with self.assertRaises(Hold):
+            replace(self.context, generation=True)
+
+    def test_valid_local_lane_keeps_generation(self):
+        ctx_local = replace(self.context, lane='local')
+        self.assertEqual(ctx_local.lane, 'local')
+        self.assertEqual(ctx_local.generation, 2)
+
+    def test_valid_cloud_lane_keeps_generation(self):
+        ctx_cloud = replace(self.context, lane='cloud')
+        self.assertEqual(ctx_cloud.lane, 'cloud')
+        self.assertEqual(ctx_cloud.generation, 2)
 
 if __name__ == '__main__':
     unittest.main()
