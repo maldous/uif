@@ -2,6 +2,7 @@
 """Run one local OpenCode turn inside a disposable, loopback-only namespace."""
 import fcntl
 import hashlib
+import json
 import os
 from pathlib import Path
 import re
@@ -44,6 +45,88 @@ def validate_tree(work):
             raise SystemExit("unsupported workspace file")
 
 
+def git_bytes(*args):
+    return subprocess.check_output(
+        ["/usr/bin/git", "--literal-pathspecs", *args],
+        env={"PATH": "/usr/bin:/bin", "HOME": str(Path.home()),
+             "GIT_TERMINAL_PROMPT": "0", "GIT_NO_REPLACE_OBJECTS": "1"},
+        timeout=30,
+    )
+
+
+def git(*args):
+    return git_bytes(*args).decode().rstrip("\n")
+
+
+def patch_scope(work):
+    """Read the operator's constraints outside the candidate tree."""
+    issue = work.name
+    if not re.fullmatch(r"[A-Z][A-Z0-9]*-[1-9][0-9]*", issue):
+        raise SystemExit("invalid worktree identity")
+    if git("rev-parse", "--show-toplevel") != str(work):
+        raise SystemExit("wrong checkout")
+    prefix = f"uif.{issue}."
+    target, base, branch = (git("config", "--local", "--get", prefix + key)
+                            for key in ("path", "base", "branch"))
+    expected = git("config", "--local", "--get", prefix + "origin")
+    if (not expected or git("remote", "get-url", "--all", "origin") != expected
+            or git("remote", "get-url", "--push", "--all", "origin") != expected
+            or not re.fullmatch(r"(?:[A-Za-z0-9_-]+/)*[A-Za-z0-9_-]+[.]md", target)
+            or not re.fullmatch(r"[0-9a-f]{40}", base)
+            or not branch.startswith(("itervox/", "feature/"))
+            or git("branch", "--show-current") != branch
+            or git("rev-parse", "HEAD") != base
+            or git("ls-remote", "--exit-code", "origin", "refs/heads/develop")
+            != base + "\trefs/heads/develop"):
+        raise SystemExit("branch, grant or upstream mismatch")
+    info = (work / target).lstat()
+    if (not stat.S_ISREG(info.st_mode) or info.st_nlink != 1
+            or git("ls-files", "--error-unmatch", "--", target) != target):
+        raise SystemExit("expected one tracked regular file")
+    return target, base, branch, expected
+
+
+def commit_patch(work, scope):
+    """Commit one checked document, leaving publication to the authorized publisher."""
+    name, base, branch, _ = scope
+    if patch_scope(work) != scope or git("status", "--porcelain=v1", "-uall", "--ignored") != " M " + name:
+        raise SystemExit("missing, stale or out-of-scope patch")
+    target = work / name
+    data = target.read_bytes()
+    original = git_bytes("show", f"{base}:{name}")
+    if (not data.strip() or b"\0" in data or len(data) > len(original) + 16384
+            or data.endswith(b"\n") != original.endswith(b"\n")
+            or git("diff", "--summary", "--", name)):
+        raise SystemExit("unexpected document format change")
+    data.decode("utf-8")
+    git("diff", "--check", "--", name)
+    git("commit", "--only", "-m", f"{work.name} Update {name}", "--", name)
+    if (git("rev-parse", "HEAD^") != base or git("branch", "--show-current") != branch
+            or git_bytes("show", "HEAD:" + name) != data
+            or git("diff", "--name-only", base, "HEAD") != name
+            or git("status", "--porcelain=v1", "-uall", "--ignored")):
+        raise SystemExit("candidate requires reconciliation")
+
+
+def finished(events):
+    """Forward the native progress stream. Only a clean final stop can yield a patch."""
+    stopped = False
+    session = None
+    for line in events:
+        sys.stdout.buffer.write(line)
+        sys.stdout.buffer.flush()
+        event = json.loads(line)
+        kind = event["type"]
+        part = event.get("part", {})
+        session = session or event.get("sessionID")
+        if (not session or event.get("sessionID") != session or stopped
+                or kind not in {"step_start", "step_finish", "tool_use", "text", "reasoning"}
+                or (kind == "tool_use" and part["state"]["status"] != "completed")):
+            return False
+        stopped = kind == "step_finish" and part.get("reason") == "stop"
+    return stopped
+
+
 def main():
     args = checked_args(sys.argv[1:])
     os.umask(0o077)
@@ -70,6 +153,13 @@ def main():
         if args == ["--version"]:
             return subprocess.call([*sandbox, "/opt/opencode", *args], env=env)
         validate_tree(work)
+        scope = None
+        if work.parent == ROOT / "workspaces/worktrees":
+            scope = patch_scope(work)
+            if git("status", "--porcelain=v1", "-uall", "--ignored"):
+                raise SystemExit("reconcile original work before retry")
+        elif os.environ.get("ITERVOX_AGENT") or (work / ".git").exists():
+            raise SystemExit("managed work requires a scoped worktree")
         # Bind session data to this workspace instance, never a sibling checkout.
         birth = subprocess.check_output(["/usr/bin/stat", "-c", "%w", "."], env={}).strip()
         if birth == b"-":
@@ -80,7 +170,9 @@ def main():
             raise SystemExit("no local session store for this workspace")
         state.mkdir(exist_ok=True)
         sandbox.extend(["--bind", state, "/tmp/home/.local/share/opencode",
-                        "--bind", work, "/work", "--chdir", "/work"])
+                        "--ro-bind" if scope else "--bind", work, "/work", "--chdir", "/work"])
+        if scope:
+            sandbox.extend(["--bind", work / scope[0], "/work/" + scope[0]])
         for name in (".git", ".itervox"):
             path = work / name
             if path.is_symlink():
@@ -88,8 +180,20 @@ def main():
             if path.exists():
                 sandbox.extend(["--ro-bind", ROOT / "empty" if path.is_dir() else "/dev/null",
                                 "/work/" + name])
-        return subprocess.call(["/usr/bin/timeout", "--foreground", "-k", "10", "600", "/usr/bin/nice",
-                                "-n", "15", *sandbox, "/bin/sh", "/entry", *args], env=env)
+        command = ["/usr/bin/timeout", "--foreground", "-k", "10", "600", "/usr/bin/nice",
+                                "-n", "15", *sandbox, "/bin/sh", "/entry", *args]
+        if not scope:
+            return subprocess.call(command, env=env)
+        with subprocess.Popen(command, env=env, stdout=subprocess.PIPE) as process:
+            try:
+                if not finished(process.stdout) or process.wait() != 0:
+                    return 1
+            finally:
+                if process.poll() is None:
+                    process.terminate()
+        validate_tree(work)
+        commit_patch(work, scope)
+        return 0
 
 
 if __name__ == "__main__":
