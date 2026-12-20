@@ -23,16 +23,27 @@ selectors must match the same entry.
 | `--issue-uuid` | Canonical lowercase issue UUID with hyphens |
 | `--sha256` | 64 lowercase hexadecimal digits for the receipt digest |
 | `--pr` | Positive PR number in a publication index with one configured prefix |
+| `--receipt-key` | Stored metadata key under a configured receipts prefix, such as `receipts/a.json` |
 | `--run` | Exact originating run ID where the scope records it as provenance |
 | `--source-revision` | Full 40- or 64-digit lowercase hexadecimal source revision |
 
 For a publication index that stores receipts as `<number>.json`, use
 `--pr 42` to match the metadata key under the configured prefix. This
-lookup never opens the receipt. Other naming conventions require a different
-selector, such as the receipt digest.
+lookup never opens the receipt. For a stored key such as `receipts/a.json`,
+use `--receipt-key receipts/a.json` instead of `--pr`. Combining the two
+selectors is a command-line error.
 
-Both origin selectors refer to the entry’s source snapshot. Later changes
-to other entries can advance the scope snapshot without changing that origin.
+## Trace a receipt in both directions
+
+Read `provenance` and `source_revision` from the hit. In a scope that records
+run IDs, pass those values back together as `--run` and `--source-revision`.
+Check that the original key appears in the results. Other receipts can share
+that origin. If the result is truncated, add the original key to narrow it.
+
+Compare the two responses' snapshots before combining them. A later update
+can advance the scope snapshot without changing an entry’s origin. These
+links describe how the receipt was produced. They establish no issue
+dependencies.
 
 Read the JSON `state` before using `hits`. Exit status 0 covers two outcomes.
 
