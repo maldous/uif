@@ -1,331 +1,89 @@
-# Business-as-usual service contract
+# Unattended delivery acceptance
 
-**BAU is continuous unattended delivery.** Stokowski processes ordinary work
-without the initiating agent, an open chat or manual supervision. Use the
-[operating procedure](../operating-procedure.md),
-[worker policy](../agents/uif-worker-policy.md), and
-[White Room recovery contract](../white-room/startup-and-recovery.md) for
-implementation, evidence and the applicable authorization boundaries.
+The UIF service runs Itervox 0.3.3 with OpenCode 2.3.2 and a shared
+tool pool. The 64-issue ceiling is shared across authorized work. Count active
+claims, model requests and verified completions separately. Automatic pickup and refill can succeed even when publication needs
+operator assistance. Record assistance. Only UIF is active. The Foo rollout owner drains active work before using systemctl --user stop uif-1348.service. For rollback, restore verified configuration and matching source, reconcile outstanding effects, then use systemctl --user start uif-1348.service and check native Linear intake.
 
-## Current Foo production cutover
+The [product comparison](../stock-products.md) records an incompatible
+combination. Itervox 0.3.3 supplied sandbox flags that Codex 0.177.4
+rejected. Keep that pairing out of production until compatibility is
+demonstrated with sandbox restrictions intact.
 
-Foo runs one native Stokowski scheduler. Native Linear supplies intake. UIF
-and OffMenu are enabled, and ANQR, CircularQuay, CIX and Cloud are paused. The enabled
-projects share a cap of 64 worker slots. Codex uses the included ChatGPT
-account. The production scheduler and current operating state are native to
-Stokowski. Retain earlier orchestration and claim records as historical custody.
-Stokowski routes independent review, settles outcomes and refills capacity
-from eligible work. Keep the existing credential isolation in place and omit
-authentication material from reports and artifacts.
+## What can proceed
 
-The cutover readback on 3 December 2026 AEDT recorded the Foo unit active and
-running, with successful checks of the commissioned workflow, launcher,
-selection and native entry point. This is service readback at the time of the
-cutover. [Foo Windmill receipt](https://windmill.aldous.info/run/01a238c0-e3b4-ccf5-c48e-f1a77129ac4f?workspace=foo)
+Use Linear as the sole source of live work. Read the issue, current owner,
+scope, dependencies and holds in the owning project. Follow that project's
+existing review, publication and release rules. Continue independent work
+already within scope. Preserve every explicit stop, current claim and uncertain
+operation. Leave CIX in its observed state and keep USF routing separate.
+OffMenu retains its own acceptance evidence, publisher and production controls.
 
-The polling fix went live at 12:01:59 AEDT with PID `2417036` and launcher
-source `ccf6e63400a85efa3e7a81d0b967b47f23d0e558`. In the first four minutes,
-UIF and OffMenu each completed two scans. The four paused projects recorded
-zero scans. The 64-slot cap and eight retained historical settlement files
-were verified after restart. [Foo activation receipt](https://windmill.aldous.info/run/01a2396c-97d2-23f7-94bf-cf6ce5ff9660?workspace=foo)
+Prefer stock products and native settings. Document each remaining gap,
+affected version and observed result in the existing issue. Limit integration
+code to that gap and test success, failure and recovery in isolation. Never
+weaken isolation, change accounts or expand access to work around a failure.
 
-The prepared-author release had a distinct activation operation. Its root job
-`uif-offmenu-prepared-author-activate-20261203-v1` completed the guarded restart
-path. A separate live readback observed
-the active unit with PID `2606185`, zero restarts, the selected launcher
-`/opt/uif-stokowski/uif-offmenu-prepared-author-20261203-v1/launch_native_publication_recovery.py`,
-UIF and OffMenu enabled, the remaining four projects paused and the shared
-64-slot cap. Verify author execution, publication, settlement and refill from
-their own operation receipts. [Terminal activation receipt](https://windmill.aldous.info/run/01a239b0-00f7-6afa-e801-8cfd36dc89d2?workspace=foo) · [Live service readback](https://windmill.aldous.info/run/01a239b3-c9ea-5487-04e2-a3be4adc8762?workspace=foo)
+Keep additional cost at zero during normal operation, exhaustion and outages.
+No paid fallback, purchases or use of purchased credits. Continue authorized
+deterministic work. Keep local inference disabled even during an outage.
+Preserve work that needs an unavailable service
+until it can resume safely. Never wait for advice, a model or an approval to
+advance otherwise eligible work.
 
-- **Assessment success.** A complete assessment supplies evidence for the
-  configured independent review of the assessed scope. The issue remains
-  open while the applicable review and delivery steps are pending.
-- **Blocked settlement.** Stokowski records the exact unresolved input,
-  permission, ownership or effect and settles the attempt as blocked. The
-  issue remains open with its hold and original operation evidence.
-- **Published and closed.** Verify the independently reviewed and validated
-  change at its authorized repository destination, then confirm Stokowski's
-  terminal settlement in Linear. An open PR is an intermediate milestone.
+## Check automatic refill
 
-The remaining sections describe the broader service contract and earlier
-rollout designs. Use this section for the current Foo production topology.
+1. Confirm the first issue reached its intended destination. Record the
+   verified revision, settlement and release of the worker slot.
+2. Match the waiting issue's distinct Linear UUID to the next scheduler
+   claim. Confirm it was eligible before the slot became available.
+3. Check the dispatch event and the new worktree. Its starting commit must
+   match remote `develop` at pickup, including the first publication.
+4. Record how the second issue finished. Separate queue wait, tracker sync, checkout and inference time. Compare settlement to the next claim alongside accepted work and host pressure. A free slot alone shows capacity.
+   Manual dispatch and synthetic runs do not demonstrate automatic refill
+   from the live queue.
 
-### Deterministic supervision surface
+## Distinguish empty intake from stale source
 
-Routine Foo supervision should converge on the narrowly scoped Windmill MCP
-operations described in [current Windmill routing](../agents/windmill-workspace.md#present-and-planned-deterministic-operations).
-Until those operations are installed and read back, use only the deployed
-root-job status protocol and existing authorized controls. Do not treat a
-planned drain, restart or rollback wrapper as available.
+1. Read the scheduler’s running count and free slots. A full slot means
+   capacity is occupied, even if the queue appears empty.
+2. Check Linear for independent Ready work after ownership, dependencies
+   and holds. With a free slot and no eligible work, intake is empty.
+3. Compare the protected Foo checkout’s HEAD and local `origin/develop`
+   with `git ls-remote origin refs/heads/develop`. Report any mismatch to
+   the source owner under the [operating procedure](../operating-procedure.md).
+   Matching revisions are necessary for fresh work and grant no admission.
+4. For an existing attempt, use authenticated status and the original
+   receipt to check its destination. Follow [delivery continuation](../agents/delivery-continuation.md)
+   with the owner if access or the outcome is uncertain. Do not resubmit.
 
-Every service transition carries a stable original operation ID. On a timeout
-or uncertain acknowledgment, read that same original and the actual service
-state before any further action. The post-transition record includes the
-previous and effective release, service PID and restart count, workflow and
-roster, enabled/paused projects, shared cap, reservations, preserved blockers
-and a durable terminal receipt. This makes ordinary checking and recovery
-deterministic without creating a parallel intake, claim authority, publisher
-or timer.
+## Trace a handoff
 
-## Normal operating behavior
+1. Match the Linear issue UUID and branch to the Itervox run ID. Compare
+   the request in the original worker session with Linear's edit history.
+   Keep private inputs and credentials out of public logs.
+2. Compare the starting commit with the remote base at pickup. Record
+   the staged commit separately from any later handoff or correction.
+3. Check the PR head against the accepted commit. A worker summary or
+   an In Review state alone cannot establish publication.
+4. Verify the merge parents, tree and content at the actual destination.
+   Then read back the issue state and link in Linear. If a reply is
+   missing, reconcile the original operation with its owner before retrying.
 
-The paired design below is historical for Foo. The current Foo production
-cutover above governs the deployed service.
+## What to verify
 
-- **Morgan** coordinates disjoint collaborative subtasks in parallel, within
-  verified capacity and current project scope. Children have explicit
-  ownership and acceptance checks. Durable scheduling, reconstruction and
-  authenticated session control keep the logical coordinator and its project
-  roles functioning when a session, Dot or chat ends.
-- **Stokowski** keeps admitting and processing eligible work through verified
-  no-incremental-cost model routes. It monitors or evaluates OpenAI, Codex,
-  Cloudflare, Antigravity, OpenCode, OpenRouter and other permitted candidates as
-  their availability changes. OpenCode is a client: its upstream account and
-  model also need proof. Listing a candidate is not permission to configure,
-  enable or spend on it. Follow the [pool selection contract](provider-pool-selection.md)
-  and current route and account controls.
-- **Shared coordination** uses native Linear for issue intake and issue
-  status. The current native path retains its existing Stokowski claim and
-  operation evidence. It does not restore Cloudflare Durable Object claims as
-  a recovery mechanism. Bind the original claim to the
-  immutable Linear issue ID and its repository/workspace/project scope; pin
-  the source for each admitted generation. Enforce the current owner, epoch
-  and generation at every shared effect. Reconcile the same original
-  operation and receipt before a retry or transfer; stale ownership cannot
-  write. Acknowledgment alone is not a claim. Independent review, existing
-  publisher custody and required project checks still apply.
-  Preserve Stokowski's configured `workflow.yaml` transitions and its existing
-  `stokowski:state` and `stokowski:gate` Linear comments for native workflow
-  recovery. Both peers reconcile those milestones with the shared claim and
-  use the original checkpoint or artifact reference for unfinished work.
-- **Closed-loop delivery** means automatic intake, claim, execution, required
-  checks and independent review, authorized publication and destination
-  readback, durable terminal outcome, and automatic refill. Progress and the
-  last accepted useful results survive disconnects and replacement. Record
-  the current owner, pinned scope and source, compatible checkpoint,
-  unresolved operations and next eligible step privately in their established
-  systems; do not create a second queue.
+For a proposed product, check its actual supported version, account access,
+workspace boundaries and ability to respect existing holds. Keep evaluation
+isolated from live work. Selection, installation and activation each require
+their own evidence. A successful startup alone cannot establish delivery.
 
-## Dual-orchestrator issue delivery
+For an authorized issue, follow [delivery continuation](../agents/delivery-continuation.md).
+Apply the [publication checks](../operating-procedure.md#publication-checks).
+Keep the exact revision, checks, disposition of findings, destination and
+Linear outcome together. To establish unattended continuation, observe a
+second eligible issue begin without intervention. If an outcome is uncertain, reconcile the
+original with its owner before any retry. Preserve the original receipt even
+after a later correction.
 
-This section records the predecessor design and its acceptance criteria.
-
-Morgan and Stokowski are designed as independent peers. In normal operation,
-each must be able to carry an eligible issue from claim through verified
-outcome and refill without the other peer, the initiating Dot, or a chat
-session. The same shared authority fences both
-lanes. A peer outage does not block disjoint work with reachable authority
-and actual project dependencies; it does not transfer claims. Recover or
-transfer any existing claim through its current fence before a successor
-can write. Children contribute bounded subtasks under their current owner,
-not additional issue claims. This map adds no queue, approval or rights.
-
-| Step | Morgan and cloud collaborators | Stokowski and Foo workers | Shared authority and evidence |
-| --- | --- | --- | --- |
-| Own and route | Morgan claims eligible cloud work and delegates named, disjoint subtasks. | Stokowski claims eligible native work only under the selected project and currently approved free routes. | Use native Linear intake; acquire one atomic claim per workspace and immutable issue UUID. Pin project, repo, source and current owner/epoch/generation. A move or rename does not create a fresh claim. |
-| Implement and check | Cloud collaborators work in isolated paths or worktrees within the admitted scope and return their exact source and receipts to Morgan. | Native workers use their isolated worktrees and qualified account/model; deterministic Foo checks use the exact published branch when applicable. | Each writer integrates its repo's own current develop before work and verifies it is still an ancestor before committing. Reserve model use atomically; retain checkpoints and original effect IDs. |
-| Review | Route the exact cloud candidate to the existing independent reviewer. Do not accept a contributor's own work. | Route the exact native candidate to the existing independent reviewer. Stokowski coordinates, but its implementation worker does not self-accept. | Bind verdict and required checks to exact source/base/tree and intended output. A changed candidate needs the existing applicable review, not duplicate approval of unchanged work. |
-| Merge | The existing sole source-integration writer merges the exact cloud candidate if authorized for that project. | The same project integration rule applies to native candidates; a native worker or its Foo access does not acquire merge authority. | Validate the current claim at the destination, record intent, and verify the exact merged revision. Source merge is not artifact acceptance or deployment. |
-| Deploy or publish | Reach the existing release owner and authorized product publisher or installer. Use only the project's actual supported destination. | Follow the same roles and boundaries; the Windmill carrier is transport, not package acceptance or publisher identity. | When the unit requires a release, use the [exact-output handoff](#release-handoff-and-status). Bind the reviewed artifact, destination and original; read back installation and publication separately where both apply. |
-| Verify and refill | Morgan records the evidenced outcome, releases or reconciles the claim and routes the next eligible cloud issue. | Stokowski records the evidenced outcome, releases or reconciles the claim and refills native capacity. | Verify the original destination effect and durable terminal outcome before closing it. Preserve last accepted results and pending liabilities; refill only currently eligible work under existing fences and holds. |
-
-**Cross-peer acceptance:** With both peers active, demonstrate concurrent
-delivery of distinct eligible issues, including a Morgan collaborative
-subtask, and automatic refill from both lanes. Race the same workspace/issue
-UUID through both peers, including during a project move: at most one claim
-and one applicable reservation, with the losing peer denied at effect
-receivers. Then take each peer out of service in turn and show the remaining
-peer continues and refills disjoint eligible work without replaying the
-unavailable peer's originals. Use the existing detached and live scope
-limits in [UIF-1313](https://linear.app/maldous/issue/UIF-1313).
-
-**Recovery:** On exhaustion or ambiguous cost, hold only affected inference
-and checkpoint; continue independent authorized deterministic work. On a
-lost acknowledgment, verify the same original against destination readback
-and the existing recovery journal; never resubmit, merge again or close
-the issue to repair uncertainty. If Foo/MCP is unavailable, continue
-eligible cloud work through the independently reachable authority and
-actual project dependencies; use the existing sustained outage conditions
-before transferring ownership. On shared authority loss, hold affected
-claims and effects. Reconstruct the same scope and retained attempts,
-verify the successor and current epoch before a handoff, and resume
-only when fresh evidence permits. Explicit stops and project holds survive.
-
-**Current integration gap:** A verified OffMenu source merge does not by
-itself settle either peer's claim. The native UIF consumer expects an exact
-publisher outcome and an authenticated completion for that original. The
-publisher-side bridge must connect its existing canonical merge receipt to
-the original UIF handoff, current claim fence and publication operation
-under the existing roles. The existing authority control role records the
-completion for that same fenced outcome; publication does not grant control
-authority. A test-injected outcome, merged PR, staged bundle or provisional
-refill report does not prove unattended delivery.
-
-## Commissioning and routine restarts
-
-The [Foo installer workflow](../windmill/foo-installer-workflow.md#commission-the-normal-stokowski-release)
-connects these requirements to the existing release, install and control
-handoffs. Rendering a normal profile alone does not perform any of them.
-
-An authorized normal release is commissioned once for the exact installed
-artifact, target service and allowed operating mode. Keep the independently
-accepted release and same-original installation receipt in existing custody.
-A bootstrap or guarded-idle start does not commission a normal release.
-
-The normal service manager starts the commissioned runtime on boot and
-retries unexpected exits with a bounded restart policy. Routine starts do
-not consume, refresh or reuse the one-shot bootstrap marker or ask an
-operator to approve the same unchanged release again. Explicit stops remain
-effective across restarts and reboots. A changed release or operating scope
-follows the existing release procedure. Restart policy must not repeatedly
-retry a refused or uncommissioned artifact.
-
-Select the normal unit profile only after the existing installer has
-verified the complete immutable release and the effective unit. In
-particular, preserve its authorized credential input and effective service
-identity; verify inherited conditions and hooks rather than assuming a
-drop-in replaces them. Ordinary process stop and durable boot disablement
-are different; use the existing durable control for the intended scope.
-An active unit before the authenticated startup challenge proves a process
-only, not an admitted scheduler.
-
-Process health is separate from permission to take work. The restarted
-runtime joins the existing shared authority with its approved identity and
-reconciles retained work and reservations against their original receipts
-before opening new intake for the affected scope. If authentication,
-coordination, prior effects or no-added-cost capacity cannot be verified,
-the runtime stays observable and holds the affected effects; it does not
-create fresh originals, take a conflicting claim or fall back to paid use.
-
-## No paid fallback; automatic recovery
-
-Before each model dispatch, verify the exact approved provider/client/account,
-model and applicable time windows, current availability, conservative
-remaining included capacity after pending liabilities, and that overage or
-upstream paid fallback cannot occur. Reserve the bounded usage atomically at
-the shared authority; one account does not get separate pools per route.
-A free label, reassessment time or sample with no rows is not quota evidence.
-
-On confirmation of exhaustion, or when cost, authentication, account scope,
-capacity, or a prior effect is uncertain, automatically pause the affected
-route or operation. Unaffected eligible work continues. If no inference route
-qualifies, preserve work, continue independent authorized deterministic steps,
-and automatically recover and resume after fresh evidence and required checks.
-An alternate route is eligible only if that exact route independently passes
-the existing admission and atomic reservation. A client must not silently
-retry on an unknown original, change providers or models behind the fence, or
-fall back to metered or prepaid spend. Never open an account or add a provider
-grant to maintain uptime. Preserve every explicit stop or scope hold. A
-sustained Foo/MCP outage must not stop eligible independent cloud work. If
-the shared authority is unavailable, hold dependent effects rather than
-splitting ownership or bypassing the authority.
-
-Durable runtimes maintain their own approved credentials before expiry.
-Renew the same independently scoped identities through the existing approved
-secret stores, verify role and epoch from the same runtime, and hold only the
-affected actions if renewal or verification fails. A renewal never changes
-claim ownership or clears a stop. [UIF-1315](https://linear.app/maldous/issue/UIF-1315)
-tracks unattended identity renewal; do not report it as verified from an
-administrative refresh alone.
-
-## Acceptance and present rollout scope
-
-Demonstrate in the authorized target, with durable original receipts and readback:
-
-1. With the initiating Dot/chat absent, Stokowski and Morgan work together;
-   Morgan's disjoint collaborative subtasks execute concurrently without
-   duplicate claims or conflicting writes.
-2. An eligible issue proceeds unattended from native Linear admission to
-   verified publication (or its authorized terminal outcome), and the service
-   picks up the next eligible issue automatically. Persist and recover the last
-   accepted result without replaying it.
-3. An eligible free route is admitted with account-wide evidence; loss of
-   capacity or unverifiable cost closes affected dispatch, never starts paid
-   fallback, and triggers autonomous pause/recovery/resume. Verify there is no
-   paid inference or overage under the exercised failure paths.
-4. A sustained Foo/MCP outage and coordinator replacement preserve eligible
-   independent work and old operation identities. Show fenced recovery,
-   durable checkpoint readback and automatic return to useful operation.
-   Verify that explicit stops and project holds survive recovery.
-
-OffMenu is the first rollout project. Circular Quay remains on its existing
-hold; this contract does not resume it or extend scope to other projects.
-For a commissioned restart, exercise boot and one unexpected termination
-on the exact installed release. Verify a new manager invocation, the same
-approved release and role, preserved stop state and observed reconciliation
-before new work. Repeat with shared authority or all eligible free routes
-unavailable: the process must stay observable, with no work or paid fallback
-through the affected scope. A change to the observed PID alone is not this
-proof.
-
-Documentation, passing offline tests, a merged PR, provider discovery, a
-started process, or a single successful job do not establish unattended BAU.
-This definition does not authorize activation, installation, new credentials,
-provider enablement, expenditure, or changes to existing grants and pauses.
-
-## Release handoff and status
-
-Use this procedure across all UAF/UIF projects. Each project handoff names
-one accountable release owner, the existing active roles responsible for
-building, accepting, installing, and reading back the release, and the exact
-action and authorized references each role uses. Preserve existing role and
-artifact custody; accountability is not a transfer of claim or publish
-rights. Each project supplies its own canonical builder, inputs, acceptance
-criteria, roles, and deployment transport. The existing
-[Windmill/Foo runner](../agents/windmill-workspace.md) is shared transport,
-not a project-specific workspace or a grant to install.
-
-1. **Produce.** The producer uses the project's canonical builder and inputs
-   for the intended destination and records the exact source revision and
-   resulting artifact digests. Source review checks the change, not the
-   installed artifact or runtime.
-2. **Accept the exact output independently.** The existing independent role
-   verifies that revision, artifact and intended destination against the
-   project's acceptance criteria. Retain its receipt. Acceptance is not
-   permission to deploy; likewise an approved deployment does not substitute
-   for exact artifact acceptance or source review.
-3. **Install the same original.** The authorized active role invokes the
-   project's existing protected installation action, within the approved
-   destination and scope, against the accepted exact artifact. Carry the
-   original operation identity and allowed references through install and
-   recovery. If the outcome is unknown, reconcile that original; do not
-   install again, change custody, or request the same approval again.
-4. **Read back the destination.** Verify the actual selected installed
-   revision, destination and applicable active role, using the project's
-   existing readback. A build, passing tests, staged files, or a submitted
-   job is not runtime proof. Publication is a separate verified destination
-   effect under the existing independent publisher; reconcile its own
-   original before refill or recovery.
-
-Record only verified original/receipt references, revision, observed state,
-and the actionable outstanding dependency. If evidence or authority is
-missing, hold only the affected scope and keep independent authorized work
-moving. Do not add another inventory, approval step, gate, or secret material
-to this workflow.
-
-The [OffMenu Foo release and operating handoff](https://github.com/maldous/offmenu/blob/develop/docs/development/native-runtime-release-runbook.md)
-is one example. Its roles, inputs, and deployment target do not apply to other
-projects.
-
-Use the narrowest status that the evidence supports:
-
-| Status | What the evidence establishes |
-| --- | --- |
-| Prepared / reviewed | Exact source or detached artifact is ready; no host adoption or execution implied. |
-| Staged | The exact revision is verified at the named stage. Record installation separately; staging is not proof of the selected running revision. |
-| Supervised idle | The service answered as the guarded, no-dispatch mode; no normal intake, provider calls or publication implied. |
-| Normal runtime verified | The installed normal revision and authenticated role are verified in the authorized runtime; unattended delivery is not yet demonstrated. |
-| BAU verified | The acceptance checks above are demonstrated by real original receipts and destination readback, including independent publication, refill and recovery. |
-| Held / unverified | State the affected scope and missing or failed proof. Do not infer success from a timeout, queued job or missing receipt. |
-
-For a reported transition, record only verified original IDs/receipts, exact
-installed revision and scope, the observed state, and any next unresolved step.
-Keep secrets, raw credentials, protected selector content and private outputs
-out of repository documentation and shared reports.
-
-The off-Foo authority and a Foo native readback have been observed, and a
-guarded idle run has been verified. Those observations do not establish normal
-OffMenu dispatch, a live durable Morgan coordinator binding, authority-side
-route and quota readiness, or unattended publication and refill. Track live
-changes and exact evidence in [UIF-1313](https://linear.app/maldous/issue/UIF-1313).
+[Earlier issue records](../agents/ordinary-issue-pickup.md) document specific
+outcomes. They confer no authority to resume work or change service state.

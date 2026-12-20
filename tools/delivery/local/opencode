@@ -1,0 +1,283 @@
+#!/usr/bin/python3 -I
+"""Run one local OpenCode turn inside a disposable, loopback-only namespace."""
+from contextlib import ExitStack
+import fcntl
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import stat
+import subprocess
+import sys
+
+HERE = Path(__file__).resolve().parent
+ROOT = Path.home() / ".local/share/uif/local-inference"
+
+
+def checked_args(args):
+    # Never pass --auto, arbitrary endpoints, model choices or shell text through.
+    if args == ["--version"]:
+        return args
+    if args[:3] != ["run", "--format", "json"]:
+        raise SystemExit("expected run --format json")
+    rest = args[3:]
+    if rest and rest[-1] == "--auto":
+        rest = rest[:-1]
+    if rest and not (len(rest) == 2 and rest[0] == "--session"
+                     and re.fullmatch(r"ses_[a-zA-Z0-9]+", rest[1])):
+        raise SystemExit("unsupported OpenCode arguments")
+    return ["run", "--standalone", "--format", "json", *rest]
+
+
+def validate_tree(work):
+    # Never expose host sockets, hard links, project plugins or config overrides.
+    for path in work.iterdir():
+        info = path.lstat()
+        if path.name in {".opencode", "opencode.json", "opencode.jsonc", ".mcp.json"}:
+            raise SystemExit("workspace contains agent configuration")
+        if stat.S_ISDIR(info.st_mode):
+            if path.is_mount():
+                raise SystemExit("unexpected nested mount")
+            if path.name not in {".git", ".itervox"} or path.parent != Path.cwd():
+                validate_tree(path)
+            continue
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+            raise SystemExit("unsupported workspace file")
+
+
+def git_bytes(*args):
+    return subprocess.check_output(
+        ["/usr/bin/git", "--literal-pathspecs", *args],
+        env={"PATH": "/usr/bin:/bin", "HOME": str(Path.home()),
+             "GIT_TERMINAL_PROMPT": "0", "GIT_NO_REPLACE_OBJECTS": "1"},
+        timeout=30,
+    )
+
+
+def git(*args):
+    return git_bytes(*args).decode().rstrip("\n")
+
+
+def push_destination(origin):
+    """Keep daemon pushes local while checking develop against the source."""
+    if origin != "https://github.com/maldous/uif.git":
+        raise SystemExit("unexpected document source")
+    stage = ROOT / "outgoing.git"
+    info = stage.lstat()
+    if (stage.resolve() != stage or not stat.S_ISDIR(info.st_mode)
+            or info.st_uid != os.getuid() or stat.S_IMODE(info.st_mode) != 0o700
+            or git("--git-dir", str(stage), "rev-parse", "--is-bare-repository") != "true"):
+        raise SystemExit("expected a private bare staging repository")
+    return str(stage)
+
+
+EDIT_ROOTS = ("docs", "src/uif", "tests")
+
+
+def check_path(name):
+    path = Path(name)
+    if (not name.isprintable() or not any(name.startswith(root + "/") for root in EDIT_ROOTS)
+            or any(part.startswith(".") for part in path.parts)
+            or path.name.lower() in {"agents.md", "claude.md", "gemini.md", "workflow.md",
+                                     "opencode.json", "opencode.jsonc", "credentials",
+                                     "credentials.json", "id_rsa", "id_ed25519"}
+            or path.suffix.lower() in {".pem", ".key", ".p12", ".pfx", ".env"}):
+        raise SystemExit("out-of-scope path")
+
+
+def check_candidate(base, revision):
+    """Check the whole candidate, including any edits from earlier turns."""
+    fields = git("diff", "--no-renames", "--raw", "-z", base, revision).split("\0")
+    if fields == [""]:
+        raise SystemExit("candidate has no changes")
+    for meta, name in zip(fields[:-1:2], fields[1::2], strict=True):
+        check_path(name)
+        old, new, _, _, kind = meta[1:].split()
+        if not ((kind == "A" and new == "100644")
+                or (kind == "D" and old in {"100644", "100755"})
+                or (kind == "M" and old == new and new in {"100644", "100755"})):
+            raise SystemExit("unexpected mode change")
+        for ref, mode in ((base, old), (revision, new)):
+            if mode == "000000":
+                continue
+            data = git_bytes("cat-file", "blob", f"{ref}:{name}")
+            if b"\0" in data:
+                raise SystemExit("binary file")
+            data.decode("utf-8")
+    git("diff", "--check", base, revision)
+
+
+def patch_scope(work, resume=False):
+    """Resume only an unpublished, single-parent candidate on current develop."""
+    issue = work.name
+    if not re.fullmatch(r"UIF-[1-9][0-9]*", issue):
+        raise SystemExit("invalid UIF worktree identity")
+    origin = git("remote", "get-url", "--all", "origin")
+    branch = git("branch", "--show-current")
+    head = git("rev-parse", "HEAD")
+    if (git("rev-parse", "--show-toplevel") != str(work)
+            or git("remote", "get-url", "--push", "--all", "origin") != push_destination(origin)
+            or not re.fullmatch(r"feature/" + issue.lower() + r"(?:-[a-z0-9_-]+)?", branch.lower())):
+        raise SystemExit("branch or project mismatch")
+    ref = "refs/heads/" + branch
+    if git("ls-remote", "--heads", push_destination(origin), ref):
+        raise SystemExit("reconcile the existing staged branch")
+    remote = git("ls-remote", "--exit-code", "origin", "refs/heads/develop", ref)
+    if not re.fullmatch(r"[0-9a-f]{40}\trefs/heads/develop", remote):
+        raise SystemExit("unexpected upstream or published branch")
+    base = remote.split("\t")[0]
+    if head != base:
+        identity = git("var", "GIT_AUTHOR_IDENT").rsplit(" ", 2)[0]
+        if (not resume or git("show", "-s", "--format=%P%n%an <%ae>%n%cn <%ce>%n%B", head)
+                != f"{base}\n{identity}\n{identity}\n{issue} Update related files"):
+            raise SystemExit("reconcile the existing candidate")
+        check_candidate(base, head)
+    return base, branch, origin, head
+
+
+def commit_patch(work, scope):
+    """Keep the worker's successive turns in a single private commit."""
+    base, branch, _, head = scope
+    if patch_scope(work, resume=head != base) != scope:
+        raise SystemExit("stale patch")
+    files = {}
+    for record in git("status", "--porcelain=v1", "-z", "-uall", "--ignored").split("\0")[:-1]:
+        if record[:3] not in {" M ", " D ", "?? "}:
+            raise SystemExit("out-of-scope patch")
+        name = record[3:]
+        check_path(name)
+        files[name] = None if record.startswith(" D ") else (work / name).read_bytes()
+    if not files:
+        return  # A report or unchanged continuation needs no new commit.
+    git("add", "--all", "--", *files)
+    tree = git("write-tree")
+    check_candidate(base, tree)
+    for name, data in files.items():
+        if data is not None and git_bytes("cat-file", "blob", f"{tree}:{name}") != data:
+            raise SystemExit("staged content differs from the worktree")
+    amend = ["--amend"] if head != base else []
+    if git("rev-parse", "HEAD") != head or git("branch", "--show-current") != branch:
+        raise SystemExit("candidate changed during validation")
+    git("commit", *amend, "-m", f"{work.name} Update related files")
+    if (git("rev-parse", "HEAD^") != base or git("branch", "--show-current") != branch
+            or git("rev-parse", "HEAD^{tree}") != tree
+            or git("status", "--porcelain=v1", "-uall", "--ignored")):
+        raise SystemExit("candidate requires reconciliation")
+
+
+def finished(events, session=None):
+    """Forward the native progress stream. Only a clean final stop can yield a patch."""
+    stopped = False
+    for line in events:
+        event = json.loads(line)
+        observed = event.get("sessionID")
+        if session and observed is not None and observed != session:
+            return False
+        sys.stdout.buffer.write(line)
+        sys.stdout.buffer.flush()
+        kind = event["type"]
+        part = event.get("part", {})
+        session = observed
+        if (not session or stopped
+                or kind not in {"step_start", "step_finish", "tool_use", "text", "reasoning", "retry"}):
+            return False
+        # OpenCode handles individual tool errors within a turn.
+        stopped = kind == "step_finish" and part.get("reason") == "stop"
+    return stopped
+
+
+def reserve_workspace(locks):
+    work_fd = os.open(".", os.O_DIRECTORY)
+    locks.callback(os.close, work_fd)
+    fcntl.flock(work_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+
+def shared_socket(locks, root):
+    directory = root / "shared"
+    sock = directory / "pool.sock"
+    info = directory.lstat()
+    endpoint = sock.lstat()
+    if (directory.resolve() != directory or info.st_uid != os.getuid()
+            or stat.S_IMODE(info.st_mode) != 0o700 or not stat.S_ISDIR(info.st_mode)
+            or not stat.S_ISSOCK(endpoint.st_mode) or endpoint.st_uid != os.getuid()):
+        raise SystemExit("expected a private local model socket")
+    reserve_workspace(locks)
+    return sock
+
+
+def main():
+    args = checked_args(sys.argv[1:])
+    os.umask(0o077)
+    work = Path.cwd()
+    if args != ["--version"] and work.parent not in (ROOT / "workspaces", ROOT / "workspaces/worktrees"):
+        raise SystemExit("expected a dedicated local workspace")
+    with ExitStack() as locks:
+        mounts = []
+        if args != ["--version"]:
+            mounts = ["--ro-bind", shared_socket(locks, ROOT), "/pool.sock"]
+        subprocess.run(["/usr/bin/sha256sum", "--strict", "--quiet", "-c", "SHA256SUMS.opencode"],
+                       cwd=ROOT, env={}, stdout=subprocess.DEVNULL, check=True)
+        sandbox = ["/usr/bin/bwrap", "--unshare-all", "--die-with-parent", "--new-session",
+                   "--ro-bind", "/usr", "/usr", "--symlink", "usr/bin", "/bin",
+                   "--symlink", "usr/lib", "/lib", "--symlink", "usr/lib64", "/lib64",
+                   "--dev", "/dev", "--proc", "/proc", "--tmpfs", "/tmp",
+                   "--ro-bind", ROOT / "opencode", "/opt/opencode",
+                   *mounts,
+                   "--ro-bind", HERE / "entry", "/entry",
+                   "--ro-bind", HERE / "local-provider.json", "/tmp/home/.config/opencode/opencode.json"]
+        env = dict(PATH="/usr/bin:/bin", HOME="/tmp/home", LANG="C.UTF-8",
+                   OPENCODE_DISABLE_PROJECT_CONFIG="1",
+                   OPENCODE_DISABLE_AUTOUPDATE="1", OPENCODE_DISABLE_MODELS_FETCH="1")
+        if args == ["--version"]:
+            return subprocess.call([*sandbox, "/opt/opencode", *args], env=env)
+        validate_tree(work)
+        scope = None
+        if work.parent == ROOT / "workspaces/worktrees":
+            scope = patch_scope(work, resume="--session" in args)
+            if git("status", "--porcelain=v1", "-uall", "--ignored"):
+                raise SystemExit("reconcile original work before retry")
+        elif os.environ.get("ITERVOX_AGENT") or (work / ".git").exists():
+            raise SystemExit("managed work requires a scoped worktree")
+        # Bind session data to this workspace instance, never a sibling checkout.
+        birth = subprocess.check_output(["/usr/bin/stat", "-c", "%w", "."], env={}).strip()
+        if birth == b"-":
+            raise SystemExit("workspace creation time unavailable")
+        key = hashlib.sha256(f"hosted:{work}:{work.stat().st_ino}".encode() + birth).hexdigest()
+        state = ROOT / "sessions" / key
+        if "--session" in args and not state.is_dir():
+            raise SystemExit("no local session store for this workspace")
+        state.mkdir(exist_ok=True)
+        sandbox.extend(["--bind", state, "/tmp/home/.local/share/opencode",
+                        "--ro-bind" if scope else "--bind", work, "/work", "--chdir", "/work"])
+        if scope:
+            for directory in EDIT_ROOTS:
+                sandbox.extend(["--bind", work / directory, "/work/" + directory])
+        for name in (".git", ".itervox"):
+            path = work / name
+            if path.is_symlink():
+                raise SystemExit("invalid workspace metadata link")
+            if path.exists():
+                sandbox.extend(["--ro-bind", ROOT / "empty" if path.is_dir() else "/dev/null",
+                                "/work/" + name])
+        command = [*sandbox, "/bin/sh", "/entry", *args]
+        if not scope:
+            return subprocess.call(command, env=env)
+        with subprocess.Popen(command, env=env, stdout=subprocess.PIPE) as process:
+            try:
+                expected = args[-1] if "--session" in args else None
+                if not finished(process.stdout, expected) or process.wait() != 0:
+                    return 1
+            finally:
+                if process.poll() is None:
+                    process.terminate()
+        validate_tree(work)
+        commit_patch(work, scope)
+        return 0
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError) as exc:
+        sys.exit(f"Local turn refused ({type(exc).__name__}). Reconcile before retrying.")

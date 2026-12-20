@@ -1,23 +1,26 @@
-# UIF
+# UIF shared infrastructure
 
-UIF provides shared physical and virtual infrastructure and cross-project build, maintenance and delivery capabilities.
+UIF records project boundaries, operating policy and evidence for shared
+infrastructure. Native Linear is the work queue. GitHub holds source, review
+and publication history. Foo hosts authorized local execution.
 
-## Work management
+**Commissioning is incomplete.** No stock delivery service is selected or
+enabled by this revision. Prefer native settings. A documented product gap
+may justify a small, tested integration. Review is advisory. The
+[publication checks](docs/operating-procedure.md) still apply.
 
-[Linear](https://linear.app/maldous) is the authoritative source for work, scope, ownership, dependencies and acceptance. Stokowski selects and processes eligible Linear issues across the configured projects.
+- [Architecture and evidence flow](docs/architecture.md)
+- [Stock product and provider qualification](docs/stock-products.md)
+- [Project boundaries](docs/project-integration.md)
+- [Operation and recovery](docs/operating-procedure.md)
+- [Documentation index](docs/documentation-map.md)
+- [Contributor instructions](AGENTS.md)
 
-Original scope mappings and migration provenance are retained in [UIF-116](https://linear.app/maldous/issue/UIF-116) and Git history.
+## Historical custody
 
-## Repository guidance
-
-Read [AGENTS.md](AGENTS.md) for repository working instructions.
-
-Use the [documentation and source-interface map](docs/documentation-map.md) for
-canonical guides, the frozen inventory and explicit source/runtime limits.
-
-## Operating policy
-
-The [versioned policy](docs/agents/uif-worker-policy.md),
-[operating procedure](docs/operating-procedure.md) and
-[white-room recovery](docs/white-room/README.md) describe the selected execution
-model and source qualification limits. Publication does not activate a service.
+The [15 November observation](https://github.com/maldous/uif/blob/3ff1773fd65cc59744ca44ef8ccb79c126113ddd/README.md)
+retains the original 133,520-byte packet, SHA-256
+`6fac4bf4dd289c9ab07dd54c48a2377e75d99718215009117a3118965f0f326a`,
+with 241 issue references, 194 exceptions and 47 deferrals. Preserve original
+receipts and unresolved effects. Historical instructions grant no authority
+to run software, change project holds or retry work.

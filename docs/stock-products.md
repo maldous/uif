@@ -1,0 +1,127 @@
+# Stock product qualification on Foo
+
+20 December 2026 · UIF-1348 · Source baseline `de84a1decacf0d56761c7ce704e6d2eef18fee9e`
+
+**First-pass candidate selected.** Itervox 0.3.3 uses the OpenCode backend
+with an [isolated client](local-inference.md). Two unattended document edits
+reached develop. Broader delivery remains under verification. The baseline below describes the earlier comparison.
+The original evaluation used isolated downloads and CLI argument parsing.
+That evaluation added no production configuration and dispatched no issue.
+The later [source merge and branch protections](operating-procedure.md#publication-checks)
+do not establish unattended delivery.
+
+## Releases and evidence
+
+| Product | Supported capability | Material limit |
+| --- | --- | --- |
+| [Itervox 0.3.3](https://github.com/vnovick/itervox/releases/tag/v0.3.3), 16 Nov | Linear intake, worktrees, review, backend fallback, status, pause and resume. One daemon per project. | Foo rejected sandbox arguments on start and resume. [Budget checks](https://github.com/vnovick/itervox/blob/v0.3.3/site/src/content/docs/configuration.mdx#L434-L454) follow usage updates. [Merge](https://github.com/vnovick/itervox/blob/v0.3.3/internal/server/merge_pr.go#L303-L404) lacks exact candidate-head enforcement. |
+| [OpenAI Symphony 0.0.3](https://github.com/openai/symphony/releases/tag/v0.0.3), 15 Sep | Linear project and label filters, concurrency and Codex app-server. | [Evaluation prototype](https://github.com/openai/symphony/blob/v0.0.3/elixir/README.md). Operator blocks can be lost on restart. Tracker tools can exercise the token's full scope. |
+| [OpenSymphony 4.2.3](https://github.com/kumanday/OpenSymphony/blob/v4.2.3/README.md), 15 Dec | Linear, multiple repositories, Codex app-server, ACP, doctor and release-pinned Cargo installation. | Codex runs with full host access and prompts disabled. Foo shares sensitive project and proof state. |
+| [Kata Symphony 2.3.3](https://github.com/gannonh/kata-symphony/releases/tag/symphony-v2.3.3), 2 Aug | Linux release, one Linear project and assignee filter. | The [durable review stage](https://github.com/gannonh/kata-symphony/blob/symphony-v2.3.3/apps/symphony/src/config.rs#L2183) requires GitHub Projects. Ordinary Linear polling cannot qualify that stage. |
+| [Agent Orchestrator 0.16.2](https://github.com/OrchestratorInc/agent-orchestrator/releases/tag/v0.16.2) | Standalone release. | [Current intake](https://docs.orchestrator.inc/) excludes required Linear integration. |
+| [Codex CLI](https://learn.chatgpt.com/docs/automations?surface=codex) 0.177.4 and [Linear MCP](https://linear.app/docs/mcp) | Local interactive operation and tracker tools. | No verified independent unattended CLI scheduling. Desktop scheduling and cloud delegation have different execution boundaries. |
+
+### Reproducible read-only checks
+
+GitHub release metadata and downloaded SHA-256 agreed for
+`itervox_linux_amd64.tar.gz` (`ab593843b1e95c71f9fdd8760055c8a300f9bc32b3977051a5267e928c4e7f01`)
+and `symphony-v0.0.3-linux_x86_64` (`ea35a04a54a6d37c0cafe3f195da871e47614a8c05765b90dbb4cac32e1435ee`).
+Both printed usage with an empty environment apart from an isolated home,
+system path and a Symphony runtime CPU limit. Itervox reported commit
+`507e19a30a17fbc6c0ec0dd24918bae424cda6ac`. These checks establish binary
+identity and CLI availability only. Compare [argument construction](https://github.com/vnovick/itervox/blob/v0.3.3/internal/agent/codex.go#L246-L260)
+and [permission settings](https://github.com/vnovick/itervox/blob/v0.3.3/internal/agent/permission.go)
+with these parser checks. No model request is needed.
+
+```text
+codex exec --json --sandbox workspace-write --ask-for-approval never --help
+codex exec resume --json --sandbox workspace-write --ask-for-approval never --help
+```
+
+Start rejects `--ask-for-approval`. Resume rejects `--sandbox`. Do not switch to
+permission bypass. For future upgrades use the upstream release asset for the
+host, verify its digest, check documented migrations and test the same CLI
+pair in isolation. OpenSymphony uses a version-pinned locked Cargo release.
+Do not auto-upgrade or run a setup wizard in a live checkout. Retain the prior
+approved settings and binaries until restart, duplicate prevention, review,
+funding and rollback have been independently verified.
+
+## First-pass evidence
+
+In a disconnected test, Itervox held the waiting issue during review and
+picked it up from the first merge after the operator updated its base and
+recorded settlement. Both workers pushed one document each. The operator
+verified and merged both edits. No hosted model was used. The test did
+not exercise Linear, live grants or unattended publication.
+
+The observed Codex parser failures apply to the tested version pair.
+Keep sandboxing intact. Test both start
+and resume, including interruption after an external write. Confirm that
+optional review cannot stall pickup or merge if a reviewer never replies or
+a model is offline. Verify changed-head rejection, trusted checks, thread
+resolution and publication permissions before any live use.
+
+If supported settings leave a specific gap, document it and test the smallest
+integration that closes it. Include failure cases for unavailable or exhausted
+capacity, accidental paid fallback, stale source and uncertain publication.
+A usage report after a request cannot enforce zero additional cost. No
+integration is qualified by this assessment alone.
+
+## Route disposition
+
+The table records the original comparison. See the live pool below for
+current eligibility. Account observations are
+point-in-time evidence. The original coordinator and its eight children recorded
+`gpt-6.3-astra` at medium reasoning. The observed account does not grant
+access to any other project or provider.
+
+| Route | Evidence and missing condition |
+| --- | --- |
+| Included Codex | Point-in-time allowance evidence is retained privately. [Credits can be used after included limits](https://help.openai.com/en/articles/12642688-chatgpt-rate-card-for-plus-pro-and-business). Automatic reload setting and durable prevention of paid use remain unverified. |
+| Complimentary OpenAI API | No verified isolated grant, eligible model allocation or hard stop before purchased usage. |
+| OpenRouter Free | NVIDIA Nemotron 3.5 Lightning and Liquid LFM 3.1 1.7B returned tool calls with zero cost under one zero-budget binding. These routes share capacity. |
+| Groq and Gemini | Access remains unqualified. Preserve any denials. |
+| xAI Grok | No verified included entitlement or hard spending boundary. |
+| Cerebras | Three catalog entries had positive prices. No separate verified grant. |
+| Cloudflare Workers AI | Account-wide included capacity and hard stop unverified. |
+| OpenCode | Client availability and a free model label cannot establish upstream account funding. |
+| [Antigravity](https://antigravity.google/docs/cli/credits/) | Native credit opt-out documented. Effective account, opt-out and permitted data scope unverified. |
+| Local inference | [Qwen3 4B in a private network namespace](local-inference.md) edited a scratch file and reviewed supplied text. Excluded from this rollout, including manual fallback. |
+
+Require actual account, model, shared limit, included-only boundary, data
+scope and agent permissions before activation. A rate-limit error after a
+request cannot enforce a proactive spending boundary. Recovery of one endpoint does
+not establish recovery of the shared account.
+
+## Live delivery evidence
+
+The publisher verified [PR #371](https://github.com/maldous/uif/pull/371)
+at `241f87aa` before Linear settlement. The next native claim used that exact
+base. [PR #372](https://github.com/maldous/uif/pull/372) reached `c9bbf52c`
+and linked Done without manual publication. Both issues supplied exact copy.
+The earlier failed handoff needed reconciliation before the fresh pair.
+
+The authorized ceiling is 64 concurrent issues. Only the UIF project is live.
+Keep local inference disabled in all modes. A single client
+can use multiple requests. Keep issue count, inference capacity and verified
+throughput separate. Check the [project boundaries](project-integration.md)
+and [publication conditions](operating-procedure.md#publication-checks).
+Verify exact source and destination after any interruption.
+
+### Hosted pool on 20 December 2026
+
+OpenCode uses the [shared tool route](local-inference.md). LiteLLM 1.114.2
+selects the least busy eligible deployment for each request. NVIDIA
+Nemotron 3.5 Lightning Free and Liquid LFM 3.1 1.7B Free each served requests
+after throttling. Intellect 4 Free via Prime Intellect returned a read call
+and a streamed edit call at zero cost. Recursive Flint v1.1 Free also
+returned both tool calls at zero cost with native reasoning and without
+a forced `tool_choice`. Both deployments appeared in the live registry.
+Their use on an accepted issue remains unverified.
+
+These deployments share one OpenRouter account. The key budget includes BYOK
+and is set to zero. Each deployment permits only its named free upstream.
+A catalog listing does not add a model to the group. Check effective routes,
+tool support, project scope, funding and shared quota before use. During
+account exhaustion preserve original attempts and continue authorized
+deterministic work. Independent hosted failover remains unverified.

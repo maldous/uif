@@ -1,6 +1,6 @@
 ---
 name: uif-environment-alignment
-description: Verify task-scoped project and executor readiness at startup, recovery, quota/Morgan MCP transitions, or on demand. Check real source, directives, capabilities and original receipts without claiming full product compliance or creating a global delivery gate.
+description: Verify task-scoped project and executor readiness at startup, recovery, changes of executor, or on demand. Check real source, directives, capabilities and original receipts without claiming full product compliance or creating a global delivery gate.
 ---
 
 # UIF environment alignment
@@ -8,14 +8,12 @@ description: Verify task-scoped project and executor readiness at startup, recov
 Use one evidence procedure across UIF, OffMenu, ANQR, CircularQuay, CIX and the
 assigned Cloud infrastructure role. The categories are uniform; applicable
 requirements, source baselines, tools and permissions remain project-specific.
-This skill grants no access, claims, mode transition, installation or publication.
-It is an evidence workflow, not an installed runtime fence or a second controller.
+This skill grants no access, ownership, installation or publication rights.
 
 ## Select the consuming operation
 
-Identify the existing Linear issue, responsible role, actual executor, current
-mode and next operation: source preparation, deterministic checks, integration,
-publication or a mode/ownership transition. Read [the evidence matrix](references/evidence.md)
+Identify the existing Linear issue, responsible role, actual executor and next
+operation, such as preparation, checks, integration, publication or recovery. Read [the evidence matrix](references/evidence.md)
 for required facts and operation-specific limits. Use the project's existing
 report schema; do not create another intake queue, status ledger or release gate.
 
@@ -56,52 +54,37 @@ observations. A submitted or failed environment restart proves none of them.
    where selected. Do not expose secrets or broaden grants to repair a gap.
 4. **Actual checks.** Reuse accepted checks at still-valid exact bindings. Run only
    missing or affected checks needed for this unit, not ceremonial product suites.
-   For Foo branch execution, read the deployed project_checks schema/catalog,
-   verify the published branch and full expected commit, then follow its original
-   discover/run/status receipts. The shared foo-project-checks skill may supply
-   that workflow when present; otherwise use the actual deployed contract.
-   Unsupported targets remain unsupported, never fabricated commands. A helper
-   snapshot does not update the owner's checkout or prove a full product gate.
+   Check each result against the declared branch, full commit and applicable
+   target. Verify terminal results separately from job submissions. Preserve
+   unsupported targets explicitly. A snapshot does not update the owner's
+   checkout or prove a full product check.
 5. **Evidence and next action.** Distinguish submitted, running, terminal outcome,
    source review, publication, merge, installation and useful runtime behavior.
    Record exact source/target/operation/receipt and narrowly scoped failures in
    the existing issue. Preserve private logs in their original custody. Collect
-   prospective telemetry with real call start/end and outcome, never inferred
-   intervals or private payloads. Do not create calls solely to animate a graph.
+   actual call times and outcomes only when required. Avoid private payloads.
 
-Use existing White Room inventory/comparison tools when their declared target and
-source are applicable. Their supplied-evidence pass is not authentication or
-execution authority. Null expectations, unknown discovery, expired ownership or
-unreconciled effects remain explicit. Do not invent data to make a comparator pass.
+## Recovery and changes of executor
 
-## Quota and Morgan MCP transitions
+Apply the selected white-room requirements on the destination. Record missing
+evidence, unresolved conflicts and unavailable remote checks. Preserve retained
+source, original operations and compatible checkpoints during offline recovery.
+Verify the first unaccepted stage and current authority before resuming.
+A missing session cannot establish that its effects stopped. Distinguish hard
+quota, authentication, network, rate limits and task failures. Verify fresh
+allowance and capacity after a reset.
 
-Run this same procedure on the destination at each supported transition, including
-replacement/recovery, not only on first startup. Reconcile surviving source,
-claims, original operations and compatible checkpoints before the first
-unaccepted stage. A quota reset is not readiness and a missing session is not
-proof that its effects stopped. Hard quota, authentication, network/namespace,
-rate limits and task failures have distinct diagnoses.
-
-Keep user pauses and current cloud allocations effective. Validate actual current
-ownership/generation/epoch and supported effect fences where the consuming action
-requires them; this skill cannot acquire or transfer them. During a Foo outage,
-continue independent cloud work through its actual available dependencies. Apply
-the selected sustained-failure grace and original-operation recovery before any
-ownership-changing failover, rather than using a single failed probe as takeover.
-For local return, retain active cloud owners and use fresh allowance/admission
-and the selected per-issue checks; never revive every old session.
+Preserve explicit pauses and current allocations. Confirm that former writers
+cannot conflict, outstanding effects have been reconciled and the new owner
+has acknowledged the scope before changed ownership takes effect. This skill
+cannot transfer work. Continue independently authorized work using the actual
+dependencies available to its owner.
 
 ## Deliver the result and continue
 
-Give a concise per-operation matrix: verified facts and receipts, inapplicable
-requirements with reasons, and missing/failed/unsupported/uncertain facts with the
-specific affected operation and next owner/action. Reuse existing typed statuses.
-State separately what remains unverified about full product compliance, runtime
-installation and autonomous BAU. The workflow itself does not grant those results.
-
-An unmet optional capability or one project's failure is not a blanket hold on
-other projects or operations. Continue genuinely eligible work and refill through
-the existing owners. A genuine claim, rights, security, source or unknown-effect
-restriction still blocks its dependent effect. Do not substitute a narrower
-outcome for the user's requested delivery or quietly remove a real requirement.
+Report verified facts and receipts for each operation. Explain inapplicable
+requirements and identify the specific affected action, owner and next step
+for missing, failed, unsupported or uncertain evidence. Distinguish scoped
+readiness from full product acceptance, installation and observed execution.
+Use the existing issue and private receipt locations. Preserve access, source,
+rights, security and unknown-effect restrictions on dependent actions.

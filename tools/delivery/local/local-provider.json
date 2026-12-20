@@ -1,0 +1,45 @@
+{
+  "enabled_providers": [
+    "pool"
+  ],
+  "model": "pool/uif-tools",
+  "small_model": "pool/uif-tools",
+  "autoupdate": false,
+  "share": "disabled",
+  "provider": {
+    "pool": {
+      "npm": "@ai-sdk/openai-compatible",
+      "name": "UIF tools",
+      "options": {
+        "baseURL": "http://127.0.0.1:11434/v1"
+      },
+      "models": {
+        "uif-tools": {
+          "name": "uif-tools",
+          "limit": {
+            "context": 262144,
+            "output": 8192
+          }
+        }
+      }
+    }
+  },
+  "permission": {
+    "*": "deny",
+    "read": "allow",
+    "edit": "allow"
+  },
+  "plugins": [
+    "-opencode.tools",
+    "-opencode.tool.write",
+    "-opencode.tool.skill"
+  ],
+  "agents": {
+    "build": {
+      "system": "Follow the repository instructions and the assigned issue. Only read and edit are available, within the assigned scope. The host handles tests, Git, publication and all .itervox metadata. Return the handoff and decisions as final text. Never access .itervox or attempt shell commands. Report any missing evidence accurately."
+    },
+    "title": {
+      "disabled": true
+    }
+  }
+}

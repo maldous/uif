@@ -36,6 +36,6 @@ The **full candidate and one proposed disposition remain pending independent rev
 
 ## Preserved scope
 
-All 12 original engineering outcomes remain partial, with their distinct source, current-input, cloud-recovery or selected Foo/live/conditional requirements; they are not all Stokowski work. The two final audit/publication outcomes, three archive outcomes and six unselected qualification/inventory outcomes are not closed. The six retain their future selected requirements without an extra unrelated BAU gate. All 26 shared-effect holds remain.
+All 12 original engineering outcomes remain partial, with their distinct source, current-input, cloud-recovery or selected Foo/live/conditional requirements. The two final audit/publication outcomes, three archive outcomes and six unselected qualification/inventory outcomes are not closed. The six retain their future selected requirements without an extra unrelated BAU gate. All 26 shared-effect holds remain.
 
 The separately accepted neutral ec6 packet still requires protected approval and is untouched here. This unit creates exactly two new documents: no existing document/README/source edit, payload retrieval, network/publication operation, new worker or test, Linear/archive effect, runtime action, installation, protected adoption or hold release.

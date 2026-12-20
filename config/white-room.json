@@ -239,38 +239,6 @@
       "max_age_seconds": 300
     },
     {
-      "id": "stokowski-binding",
-      "profiles": [
-        "foo"
-      ],
-      "projects": [
-        "uif",
-        "offmenu",
-        "circularquay",
-        "cix",
-        "anqr"
-      ],
-      "expected": null,
-      "declaration_source": "https://github.com/maldous/uif/blob/e09a66585c2091fbb86b353c5bd630a62450aff8/AGENTS.md",
-      "max_age_seconds": 300
-    },
-    {
-      "id": "langgraph-installed-lock",
-      "profiles": [
-        "foo"
-      ],
-      "projects": [
-        "uif",
-        "offmenu",
-        "circularquay",
-        "cix",
-        "anqr"
-      ],
-      "expected": null,
-      "declaration_source": "https://github.com/maldous/uif/blob/e09a66585c2091fbb86b353c5bd630a62450aff8/AGENTS.md",
-      "max_age_seconds": 300
-    },
-    {
       "id": "windmill-root-interface",
       "profiles": [
         "foo"
@@ -300,26 +268,6 @@
       ],
       "expected": null,
       "declaration_source": "Windmill workspace foo: declare task-specific worker tags and capacity before admission",
-      "max_age_seconds": 300
-    },
-    {
-      "id": "stokowski-service",
-      "profiles": [
-        "foo"
-      ],
-      "projects": [
-        "uif",
-        "offmenu",
-        "circularquay",
-        "cix",
-        "anqr"
-      ],
-      "expected": {
-        "unit": "stokowski-foo.service",
-        "active_state": "active",
-        "sub_state": "running"
-      },
-      "declaration_source": "UIF operating policy 2.0.0; current unit binding independently read 2026-11-14. Required running state applies only to selected live execution; no start is implied.",
       "max_age_seconds": 300
     },
     {

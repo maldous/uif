@@ -1,90 +1,45 @@
-# UIF agent instructions
+# UIF project instructions
 
-UIF owns shared infrastructure and cross-project operating controls. Linear is
-canonical for current work, scope, ownership, dependencies and acceptance.
-Historical README scopes are provenance, never another intake queue.
+Native Linear supplies issue scope, owners, dependencies and acceptance. Use
+[UIF-1348](https://linear.app/maldous/issue/UIF-1348) for commissioning. The
+appointed Foo-local Codex coordinator holds rollout authority. No chat session
+is a production dependency. Keep project grants, explicit stops, original
+receipts and uncertain outcomes intact. Never dispatch from a
+historical inventory. Leave the separate proof programme and Lean hold untouched.
 
-For any requirement, change, release or recovery, follow the
-[general delivery continuation guide](docs/agents/delivery-continuation.md).
-Resume from verified evidence rather than repeating discovery or completed
-effects. Apply project-specific operating contracts only where relevant.
+At startup compare the installed policy to its own verified manifest. Read the
+[source policy](docs/agents/uif-worker-policy.md), [manifest](docs/agents/uif-worker-policy.json),
+[profile](docs/agents/environment-profiles.json), selected project instructions,
+[continuation guide](docs/agents/delivery-continuation.md) and
+[recovery guide](docs/white-room/startup-and-recovery.md). Use
+[environment alignment](.agents/skills/uif-environment-alignment/SKILL.md)
+for the selected work. Before Foo MCP access check [workspace routing](docs/agents/windmill-workspace.md).
+Operate as the verified checkout owner. Keep restricted data in its project.
 
-Follow the owner's [current creation rule](docs/agents/startup-template.md#collaborative-subtask-creation)
-for the task's actual executor. Reserve GPT-6.2 Astra with ultra reasoning for
-Morgan Cloud Codex collaborators. Choose a token-conservative model and effort
-for each Foo-local Codex subtask. Record the requested and observed settings
-separately and preserve the coordinator and existing session settings.
+Prefer unmodified products and native settings. For a demonstrated gap, use
+only the smallest scoped, tested integration needed. Keep scheduling and
+recovery with the product wherever possible. Check the [qualification record](docs/stock-products.md)
+before enabling any route. No purchases, paid fallback or purchased credits,
+including during outages. Keep unavailable or uncertain routes closed.
 
-At startup read the [operating policy](docs/agents/uif-worker-policy.md),
-[version/digest manifest](docs/agents/uif-worker-policy.json) and your selected
-[environment/project profile](docs/agents/environment-profiles.json). Pass the
-actual policy digest, task/source, owned paths, executor and original operation
-identities to children; verify their acknowledgements. Project and nested
-instructions retain product, toolchain, privacy, review and publication authority.
+For this rollout request gpt-6.3-astra at medium effort for new Foo Codex work.
+Record the actual model and effort separately. Keep unrelated sessions intact.
+The shared ceiling is 64 concurrent issues. Only UIF is active. Respect
+actual host headroom, provider capacity and ownership of each effect.
+No other project inherits permission to dispatch.
+Use the [operating procedure](docs/operating-procedure.md) and report only
+effects verified at their destination.
 
-Read the [dated cloud-owner process checkpoint](docs/agents/cloud-owner-process-exercise-2026-11-16.md)
-for bounded verified examples; it does not replace the policy or prove BAU.
+## Integration and release evidence
 
-In Morgan MCP mode, existing project agents reason in their own Cloud sessions,
-use their Cloud workspaces first and call supported deterministic MCP where work
-requires it. Zero Foo quota is not a prerequisite; Foo-local Codex is not
-required. Native pauses, execution claims and publisher authority remain intact;
-an orchestration receiving acknowledgment is not a claim transfer or fence.
-
-Use the [Morgan peer transition playbook](docs/agents/morgan-peer-transition.md)
-when Morgan handles UIF handoff, return or refill, or recovers a Foo release.
-Stokowski runs native transitions in code.
-
-Use the [environment alignment skill](.agents/skills/uif-environment-alignment/SKILL.md)
-at startup, on demand and at quota/Morgan MCP transitions to collect real
-operation-scoped readiness evidence. It does not create a blanket project gate
-or prove product compliance.
-
-Use [the operating procedure](docs/operating-procedure.md) for execution or mode
-changes. Before startup, transfer, quota recovery, replacement or interruption
-recovery, read the complete [white-room recovery contract](docs/white-room/startup-and-recovery.md)
-and [existing executable comparison/reconstruction guidance](docs/white-room/README.md).
-Reuse accepted stages, current remote source and compatible checkpoint/operation
-evidence; preserve dirty work and custody. A quota reset or a green comparator
-never grants a claim, replays a session or authorizes publication.
-
-The [business-as-usual service contract](docs/operations/business-as-usual.md)
-defines unattended continuous delivery without this chat and the required live
-acceptance evidence.
-Stokowski coordinates local-ready mode; an independently durably scheduled
-logical Morgan lifecycle appoints/reconstructs failed coordinator/project
-executions through atomic epochs and effect fences. Native Linear is sole
-intake. The shared election/claim authority must remain reachable independently
-of Foo/MCP so eligible cloud work continues through actual project dependencies.
-Use the contract's [release handoff and status vocabulary](docs/operations/business-as-usual.md#release-handoff-and-status)
-to distinguish a prepared patch, a staged revision, supervised idle, verified
-normal runtime and verified BAU. An off-Foo authority readback is not proof that
-the durable Morgan runtime or unattended coordination is qualified. Report the
-verified original receipt and installed revision without credential detail; do
-not invent runtime bindings or infer deployment from source tests.
-
-Foo/MCP ownership-changing failover uses a configurable default 15-minute
-sustained failure grace with multiple qualified probes and healthy-probe reset.
-Hold unsafe dependent admission during uncertainty, reconcile the original
-operation and continue independent work. Hard quota closes dependent model
-admission immediately. If all reasoning is unavailable, preserve state, continue
-independent deterministic work and resume automatically on existing authorized
-capacity; no new provider or spending. An explicit user stop/pause remains
-effective across every recovery. The 64-local-session ceiling shares host
-resources with MCP work; restore local admission gradually per issue without
-stealing active cloud ownership.
-
-Before Foo access read [current Windmill routing](docs/agents/windmill-workspace.md).
-Cloud checkouts are isolated from Foo and from other workers. Use actual tools,
-grants and shared resource admission; root transport does not imply repository
-commands should run as root. Never bypass denied access through another route.
-
-Use the [managed supervision skill](.agents/skills/uif-supervision/SKILL.md) for
-service reports and supported controls. Keep project-specific skill/plugin
-capabilities and [memory routing](docs/agents/memory-routing.md) scoped. Load
-historical adoption/source records only for their applicable evidence, preserving
-current holds and accepted work. Publishing documentation is not runtime
-installation or successful delivery. Complete the authorized integration,
-qualification and supported controlled start without a separate approval
-checkpoint for that same outcome; report actual installed/readback evidence and
-remaining gaps. Preserve applicable platform requirements and specific holds.
+Use a feature branch from current develop for ordinary changes. Keep existing
+stacked pull requests on their intended bases. Merge changes from main into
+develop before promotion. Preserve both histories. Check
+the latest candidate and base again after any push. Current owner directions
+make review advisory even where an earlier policy requires independent review.
+Self-review is sufficient. Record who reviewed the change.
+Never wait for a reply, approval, GitHub approval count or reviewer model.
+Assess actual findings, correct defects and verify resolved threads, trusted
+checks and publisher permissions under the [procedure](docs/operating-procedure.md).
+Verify publication and any required deployment separately before Linear settlement.
+A merge alone grants no release, activation or change to project holds.

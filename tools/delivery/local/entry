@@ -1,0 +1,7 @@
+set -eu
+/usr/bin/socat TCP4-LISTEN:11434,bind=127.0.0.1,reuseaddr,fork UNIX-CONNECT:/pool.sock </dev/null &
+server=$!
+trap 'kill "$server" 2>/dev/null || true' EXIT
+curl --silent --show-error --fail --retry 3 --retry-connrefused \
+    http://127.0.0.1:11434/health/liveliness >/dev/null
+/opt/opencode "$@"

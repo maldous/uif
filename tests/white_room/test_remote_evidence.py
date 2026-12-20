@@ -1,4 +1,5 @@
 import copy
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 import json
 from pathlib import Path
@@ -6,7 +7,7 @@ import sys
 import unittest
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT/'tools'/'white_room'))
-from remote_evidence import Target, ReadFailure, reconstruct
+from remote_evidence import Target, ReadFailure, reconstruct, sha
 from check import evaluate
 
 A, B, C = 'a'*40, 'b'*40, 'c'*40
@@ -87,6 +88,18 @@ class RemoteEvidence(unittest.TestCase):
             return d
         self.reader.change=change;self.inconclusive()
         self.assertEqual(sum(t.get('id')=='CIX-2' for k,t in self.reader.calls),2)
+    def test_reopened_blocker_invalidates_snapshot(self):
+        self.reader.responses['linear.issue']['relations']['blockedBy']=[{'id':'CIX-2'}]
+        def change(k,t,d,c):
+            if k=='linear.issue' and t['id']=='CIX-2':
+                d=work('CIX-2')
+                d['relations']['blockedBy']=[{'id':'UIF-247'}]
+                d['statusType']='started' if len(c)>8 else 'completed'
+            return d
+        self.reader.change=change
+        result=self.inconclusive()
+        self.assertFalse(result['execution_authorized'])
+        self.assertEqual(sum(t.get('id')=='CIX-2' for k,t in self.reader.calls),2)
     def test_denial_timeout_no_retry_or_fallback(self):
         for category in ['denied','timeout','unavailable']:
             self.reader=Fake();self.reader.responses['github.branch']=ReadFailure(category)
@@ -132,6 +145,64 @@ class RemoteEvidence(unittest.TestCase):
     def test_clock_must_be_monotonic_within_window(self):
         times=iter([NOW,NOW+timedelta(seconds=240),NOW+timedelta(seconds=60)])
         r=reconstruct(self.target,self.reader,lambda:next(times));self.assertEqual(r['status'],'inconclusive')
+    def test_issue_citations_without_blocking_relations(self):
+        # Change the stored linear.issue description to include a plain reference to CIX-2
+        self.reader.responses['linear.issue']['description'] = 'Private prose, not output CIX-2'
+        result = self.run_adapter()
+        self.assertEqual(result['status'], 'observed')
+        self.assertEqual(result['work']['blocked_by'], [])
+        self.assertEqual(result['dependencies'], [])
+
+    def assert_snapshot(self, issues, key, *blockers):
+        reader = Fake()
+        def read(kind, target, data, calls):
+            if kind == 'linear.issue':
+                return copy.deepcopy(issues[target['id']])
+            return data
+        reader.change = read
+        result = reconstruct(replace(self.target, issue=key), reader, lambda: NOW)
+        self.assertEqual(result['status'], 'observed')
+        self.assertEqual(result['issue'], key)
+        self.assertEqual([t['id'] for k, t in reader.calls if k == 'linear.issue'],
+                         [key, *blockers] * 2)
+        self.assertEqual(result['work']['blocked_by'], list(blockers))
+        views = [result['work'], *result['dependencies']]
+        for expected, view in zip([key, *blockers], views, strict=True):
+            item = issues[expected]
+            self.assertEqual(view, dict(
+                id=item['id'], team_id=TEAM, project_id=None, assignee_id=item['assigneeId'],
+                status_type=item['statusType'], updated_at=item['updatedAt'],
+                scope_sha256=sha({'title': item['title'], 'description': item['description']}),
+                blocked_by=[edge['id'] for edge in item['relations']['blockedBy']]))
+        self.assertEqual(result['ownership'], {'state': 'unknown'})
+        self.assertIs(result['execution_authorized'], False)
+        return result
+
+    def test_reopened_reciprocal_blockers_and_independent_target(self):
+        left, right, other = 'UIF-247', 'UIF-248', 'UIF-249'
+        issues = {key: work(key) for key in (left, right, other)}
+        issues[left].update(statusType='started', relations={'blockedBy': [{'id': right}]})
+        issues[right].update(statusType='completed', relations={'blockedBy': [{'id': left}]},
+                             assigneeId='01234567-1234-1234-1234-123456789abc')
+        issues[other]['statusType'] = 'unstarted'
+        previous = self.assert_snapshot(issues, left, right)
+
+        issues[right]['statusType'] = 'started'
+        current = self.assert_snapshot(issues, left, right)
+        self.assertEqual(previous['dependencies'][0]['status_type'], 'completed')
+        self.assertEqual(current['dependencies'][0]['status_type'], 'started')
+        self.assert_snapshot(issues, right, left)
+        self.assert_snapshot(issues, other)
+
+        # The owner removes only the mistaken edge. The remaining blocker is open.
+        issues[right]['relations']['blockedBy'] = []
+        self.assert_snapshot(issues, right)
+        remaining = self.assert_snapshot(issues, left, right)
+        self.assertEqual(remaining['dependencies'][0]['status_type'], 'started')
+        issues[right]['statusType'] = 'completed'
+        closed = self.assert_snapshot(issues, left, right)
+        self.assertEqual(closed['dependencies'][0]['status_type'], 'completed')
+
     def test_stock_contract_stays_blocked(self):
         contract=json.loads((ROOT/'config/white-room.json').read_text())
         self.assertFalse(evaluate(contract,self.run_adapter(),'cloud','uif',NOW)['preflight_passed'])

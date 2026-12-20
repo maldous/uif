@@ -11,7 +11,7 @@ This clarification uses the retained 6 November foundation source identified in
 ## Context
 
 UIF is the shared physical and virtual infrastructure parent. It is accountable
-for Stokowski, Windmill, LangChain/LangGraph, GitHub and Linear integration across
+for shared GitHub, Linear and Windmill integration across
 Foo-local and durable Cloud execution. OffMenu, CIX, ANQR and Circular Quay retain
 their product source, local contracts and delivery ownership.
 
