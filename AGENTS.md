@@ -1,8 +1,10 @@
 # UIF agent instructions
 
+Use [current operating policy](https://github.com/maldous/uif/blob/52b10b8edd22648b314b0f2b44d46bc2c8416d74/docs/agents/uif-worker-policy.md) and the applicable project instructions. The Foo-local Codex coordinator holds rollout authority for UIF-1348. Use only unmodified external products and minimal native declarative settings. No custom automation, procedural prompts, paid fallback or purchases. Keep the separate proof programme, Lean hold and all project-specific restrictions intact. No chat is required for production operation.
+
 ## Scope and operating boundary
 
-UIF covers shared physical and virtual infrastructure, cross-project Linear integration, and the full harness / full durable delivery methodology. Keep UIF-platform, OffMenu, CircularQuay, and other projects' repositories, issue ownership, runtime state, and data boundaries distinct.
+UIF covers shared physical and virtual infrastructure, cross-project Linear integration, and stock product qualification. Keep UIF-platform, OffMenu, CircularQuay, and other projects' repositories, issue ownership, runtime state, and data boundaries distinct.
 
 These are required startup, recovery, and validation behaviours, not evidence that the mechanisms are already implemented or deployed. Record implementation gaps and blocked or unknown checks explicitly. Documentation publication does not start services, recover jobs, modify databases, or establish operational readiness. Respect current user authorization, access restrictions, and mandatory platform confirmations; never use an alternate route to bypass a denied action.
 
@@ -48,13 +50,12 @@ Discover actual dependencies for the service and each enabled project. Check all
 - **Storage and capacity:** verify disk space and inodes, writable workspace locations, required mount health, memory/CPU and process capacity, and the limits governing concurrent jobs. Preserve shared data and custody locations.
 - **Repositories and worktrees:** verify repository/remotes, current `develop`, branch/commit pins, worktree registration, dirty/local-only work, ownership and compatibility aliases, and clean task-specific worktrees. Respect current Linear issues' item-specific custody requirements; startup does not authorize a new cleanup campaign.
 - **Shared local data and services:** discover dependencies outside repositories, their consumers, owning projects, access modes, endpoints, versions/schema expectations, and health. `offmenu-data`, possible project/customer databases, mocks, UIF workspaces, and ANQR development resources are discovery examples, not assertions that a particular resource exists, is required, or is healthy. Verify actual bindings through permitted metadata and health surfaces; do not inspect database bodies or publish raw datasets merely to establish readiness.
-- **Stokowski:** establish its actual role, supported control/status interface, deployed revision, health, ownership, and dependencies where it participates in execution. Perform restoration/start actions only when authorized; document missing interfaces or evidence rather than inventing commands.
 - **Windmill and root MCP:** verify the applicable Windmill workspace, MCP connectivity, supported root-runner interface, granted scope, runner/worker health, operation receipts, and actual target host. A tool connection or submitted job is not proof that a host operation completed.
 - **Local Codex prerequisites:** verify supported quota/availability evidence, account/session readiness without exposing credentials, runtime/tool versions, configuration, required skills/tools, and access. Exhausted quota blocks dependent local execution; restored quota alone does not satisfy the other checks.
 - **MCP and external services:** verify required GitHub, Linear, and other project-specific MCP connections, permissions, and bounded read/health operations. Check actual required access, not merely a configured connector name.
 - **Git application services and runners:** discover and verify the Git application integrations, delivery/CI runners, webhook or polling dependencies, repository scope, runtime versions, queue state, and publication/check interfaces used by the project.
 - **Project dependencies:** verify lockfiles/toolchains, build/test prerequisites, required local services and data contracts, startup order, and relevant health checks for each admitted project.
-- **Persisted orchestration and concurrency:** reconcile UIF, Stokowski, Windmill, and LangChain/LangGraph state where applicable, including queued/running jobs, checkpoints, operation outcomes, leases and owners. Confirm supported concurrency, dependency ordering, resource headroom, project isolation, and duplicate-admission protection before refill.
+- **Recovery and concurrency** — Verify the selected product’s supported persistence, current owners, original receipts and available capacity. Preserve explicit stops and reconcile uncertain effects before retry.
 
 An exhaustive checklist covers discovered dependencies within authorized scope. Inaccessible dependencies remain explicit unknowns and cannot be reported as passed. Do not assert end-to-end readiness from a healthy process, quota balance, or successful focused test alone.
 
