@@ -72,6 +72,20 @@ class DynamicReleaseTests(unittest.TestCase):
         eval(compile(ast.Expression(calls[0]), '<detached selected stock call>', 'eval'), namespace)
         self.assertEqual(vars(captured[0]), {'workspace_id':'workspace', 'project_id':'project', 'repository':'maldous/uif'})
 
+    def test_one_slot_uif_cap_preserves_other_workflow_and_requires_matching_pin(self):
+        workflow=b'{\n  "agent": {"max_concurrent_agents": 64},\n  "projects": [\n    {\n      "name": "UIF",\n      "paused": false\n    },\n    {"name":"Other","paused":true}\n  ]\n}\n'
+        changed=M.render_uif_cap(workflow)
+        document=json.loads(changed)
+        self.assertEqual(document['projects'][0]['max_concurrent'],1)
+        self.assertEqual(document['agent']['max_concurrent_agents'],64)
+        self.assertTrue(document['projects'][1]['paused'])
+        launcher=("if _CHash.sha256(_CRaw(Path('/opt/uif-stokowski/current/workflow/workflow.yaml'), 4*1024*1024)).hexdigest() != '"
+                  +M.digest(workflow)+"':\n    raise SystemExit(78)\n").encode()
+        updated=M.bind_workflow_pin(launcher,workflow,changed,'/opt/uif-stokowski/current/workflow/workflow.yaml')
+        self.assertIn(M.digest(changed).encode(),updated)
+        with self.assertRaises(ValueError):M.bind_workflow_pin(launcher,workflow+b' ',changed,'/opt/uif-stokowski/current/workflow/workflow.yaml')
+        with self.assertRaises(ValueError):M.render_uif_cap(changed.replace(b'"max_concurrent": 1',b'"max_concurrent": 2'))
+
     def optional_inputs(self):
         old_module=b'# installed mixed module\n'
         optional=("# Rendered optional-provider successor; predecessor sha256: "+'1'*64+"\n"

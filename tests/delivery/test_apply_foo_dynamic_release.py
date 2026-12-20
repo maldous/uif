@@ -17,6 +17,14 @@ SPEC.loader.exec_module(M)
 
 
 class BoundedInstallerTests(unittest.TestCase):
+    def test_only_exact_two_control_metadata_modules_are_allowed(self):
+        for name in ('ordinary_owner_dispatch', 'ordinary_provisioning_caller'):
+            self.assertEqual(M.target('package/stokowski_cloudflare/'+name+'.py'),
+                             M.PACKAGE/'stokowski_cloudflare'/(name+'.py'))
+            for member in ('package/'+name+'.py', 'package/stokowski_cloudflare/'+name+'_other.py',
+                           'package/stokowski_cloudflare/../'+name+'.py'):
+                with self.assertRaises(ValueError): M.target(member)
+
     def state(self):
         return {'queued':[], 'projects':[{'name':'project','paused':True,'counts':{'tracked_tasks':0,'queued':0}}],
                 'pool':{'global_running':0,'projects':[{'name':'project','running':0}]},

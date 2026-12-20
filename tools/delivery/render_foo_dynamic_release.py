@@ -81,6 +81,48 @@ def stage_declarations(record):
     return result
 
 
+def render_uif_cap(payload):
+    """Add only the supported UIF project cap, retaining all other source bytes."""
+    def unique(pairs):
+        value={}
+        for key,item in pairs:
+            if key in value: raise ValueError('Duplicate workflow key')
+            value[key]=item
+        return value
+    before=json.loads(payload,object_pairs_hook=unique)
+    projects=before.get('projects')
+    if type(projects) is not list or len([p for p in projects if p.get('name')=='UIF'])!=1:
+        raise ValueError('Expected exactly one actual UIF project')
+    project=next(p for p in projects if p['name']=='UIF')
+    if 'max_concurrent' in project:
+        if project['max_concurrent']==1 and type(project['max_concurrent']) is int: return payload
+        raise ValueError('Existing UIF cap requires separately reviewed replacement')
+    text=payload.decode()
+    pattern=re.compile(r'^(?P<indent> +)"name": "UIF",$',re.MULTILINE)
+    text,count=pattern.subn(lambda m:m.group(0)+'\n'+m['indent']+'"max_concurrent": 1,',text)
+    if count!=1:raise ValueError('Unknown UIF project source anchor')
+    after=json.loads(text,object_pairs_hook=unique)
+    selected=next(p for p in after['projects'] if p['name']=='UIF')
+    if selected.pop('max_concurrent')!=1 or after!=before:
+        raise ValueError('Workflow cap changed unrelated configuration')
+    return text.encode()
+
+
+def bind_workflow_pin(launcher,before,after,path):
+    text=launcher.decode();matches=[]
+    for node in ast.walk(ast.parse(text)):
+        if (isinstance(node,ast.Compare) and len(node.ops)==1 and isinstance(node.ops[0],ast.NotEq)
+                and len(node.comparators)==1 and isinstance(node.comparators[0],ast.Constant)):
+            left=ast.unparse(node.left)
+            if '_CHash.sha256(_CRaw(Path(' in left and repr(path) in left:
+                matches.append(node)
+    if len(matches)!=1 or matches[0].comparators[0].value!=digest(before):
+        raise ValueError('Actual protected workflow pin differs')
+    node=matches[0];segment=ast.get_source_segment(text,node)
+    literal=ast.get_source_segment(text,node.comparators[0])
+    return once(text,segment,segment.replace(literal,repr(digest(after)),1)).encode()
+
+
 def preserve_selected_site(payload, expected, modules):
     """Preserve the real optional-provider site; rebind only explicit package checks.
 
@@ -158,7 +200,7 @@ def metadata(path):
 
 def render(launcher, selection, predecessor_site, successor_site, *, site_name,
            modules=None, stock_scope=None, policies=None, metadata_by_target=None, normal_with_assess=False,
-           delivery_owner_source=None, delivery_owner_sha256=None, project_scope=None, preconfigured=False):
+           delivery_owner_source=None, delivery_owner_sha256=None, project_scope=None, preconfigured=False, workflow=None):
     """Return immutable forward/rollback members plus per-effect hashes.
 
     modules maps package-relative filenames to (installed bytes or None, successor).
@@ -287,6 +329,12 @@ def render(launcher, selection, predecessor_site, successor_site, *, site_name,
         text=once(text,repr(digest(successor_site.replace(loader.encode(),b'',1))),repr(digest(successor_site)))
     compile(successor_site, site_name, 'exec')
     result = text.encode()
+    if workflow is not None:
+        before_workflow,after_workflow=workflow
+        if render_uif_cap(before_workflow)!=after_workflow:
+            raise ValueError('Workflow successor is not the exact supported one-slot cap')
+        result=bind_workflow_pin(result,before_workflow,after_workflow,stage+'/workflow/workflow.yaml')
+        member('workflow/workflow.yaml',stage+'/workflow/workflow.yaml',before_workflow,after_workflow)
     selected = dict(record, launcher_sha256=digest(result))
     member('launch.py', stage + '/launch.py', launcher, result)
     member('selection.json', '/var/lib/uif-stokowski/commissioned-normal/selection.json', selection,
@@ -298,6 +346,8 @@ def render(launcher, selection, predecessor_site, successor_site, *, site_name,
                 'selected_site_predecessor': {'name': prior_name, 'sha256': prior_pin},
                 'stock_scope': ('preserved-selected-scope' if preconfigured else 'existing-pinned-scope' if stock_scope is not None else 'route-held-missing-independent-scope'),
                 'preconfigured_selected_site':preconfigured,
+                'uif_max_concurrent':1 if workflow is not None else None,
+                'requires_coupled_installer':workflow is not None,
                 'normal_with_assess':normal_with_assess,
                 'release_kind':'normal-target' if normal_with_assess else 'paused-assess-incremental',
                 'full_delivery_ready':False,
@@ -346,13 +396,19 @@ def main():
     scope = json.loads(pinned(**cfg['stock_scope'])) if cfg.get('stock_scope') else None
     project_scope=json.loads(pinned(**cfg['project_scope'])) if cfg.get('project_scope') else scope
     policies=json.loads(pinned(**cfg['stage_declarations'])) if cfg.get('stage_declarations') else None
+    workflow=None
+    if 'uif_max_concurrent' in cfg:
+        if cfg['uif_max_concurrent']!=1 or type(cfg['uif_max_concurrent']) is not int or 'workflow' not in cfg:
+            raise ValueError('Only independently pinned UIF one-slot workflow is supported')
+        before_workflow=pinned(**cfg['workflow']);workflow=(before_workflow,render_uif_cap(before_workflow))
     target_paths=[Path(cfg['launcher']['path']),Path(cfg['selection']['path'])]
+    if workflow is not None:target_paths.append(Path(cfg['workflow']['path']))
     target_paths.extend(Path(e['target']) for e in cfg.get('modules',[]) if e.get('installed') is not None)
     metadata_by_target={str(p):metadata(p) for p in target_paths}
     out = render(inputs['launcher'], inputs['selection'], inputs['assess_predecessor'], successor_site,
                  site_name=cfg.get('site_name', 'ordinary_assessment_site.normal-v10.py' if preconfigured else 'ordinary_assessment_site.optional-v9.py'), modules=modules, stock_scope=scope,
                  policies=policies,metadata_by_target=metadata_by_target,normal_with_assess=cfg.get('normal_with_assess',False),
-                 delivery_owner_source=delivery_source,delivery_owner_sha256=digest(delivery_source) if delivery_source is not None else None,project_scope=project_scope,preconfigured=preconfigured)
+                 delivery_owner_source=delivery_source,delivery_owner_sha256=digest(delivery_source) if delivery_source is not None else None,project_scope=project_scope,preconfigured=preconfigured,workflow=workflow)
     # Create-only private stage, never writes the source/target paths.
     args.output.mkdir(mode=0o700)
     for relative, raw in out.items():
