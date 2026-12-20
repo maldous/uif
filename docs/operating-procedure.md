@@ -7,19 +7,21 @@ does not establish runtime readiness.
 ## Native UIF pickup
 
 Native Linear eligibility is standing permission for work in the authorized
-UIF team and project. Select eligible `Ready` work directly when the single
-slot is free. No label is required. Verify the issue UUID,
+UIF team and project. Select eligible `Ready` work directly. `Todo` records
+unstarted work and does not dispatch it. Use up to 64 concurrent issues
+across the authorized portfolio within actual resource and provider limits. No label is required. Verify the issue UUID,
 scope, assignment, dependencies, holds and prior outcomes. Respect explicit
 stops, existing ownership and unresolved effects. No separate per-ticket
 grant, plan, profile, manual checkout or Git settings are required.
 
 At each pickup fetch fresh `develop` from the verified UIF remote. Start the
 issue's feature branch in a clean isolated worktree at that commit. Preserve
-existing branches and dirty work. Use the [sandboxed document workflow](local-inference.md#scoped-document-worktrees)
+existing branches and dirty work. Use the [sandboxed workflow](local-inference.md#scoped-document-worktrees)
 and check the result against the issue. Recheck scope, ownership and holds
-before publication. Keep the slot occupied through destination verification
-and Linear settlement. Reassess the next issue from live Linear and fetch
-the base again. Standing permission does not override publication or release
+before publication. Keep each issue in `In Review` through destination
+verification and settlement. Independent issues can proceed in their own
+worktrees. Serialize conflicting effects and recheck the base after every
+merge. Never publish a stale candidate. Reassess new work from live Linear. Standing permission does not override publication or release
 controls or authorize work in other projects.
 
 ## Client checks

@@ -14,7 +14,7 @@ Preserve any incomplete work and reconcile it before retrying.
 | [Ollama 0.40.25](https://github.com/ollama/ollama/releases/tag/v0.40.25) | Linux amd64 tar.zst, SHA-256 `48dae470e2cf4a5d42d36dcf8a9364facef4bd277bf2a7a5e7518a9991d4ef99` |
 | OpenCode 2.3.2 | Linux executable SHA-256 `e6543f6e5c39c40971ba38afd1819ac852c29ac735b5a89065d3d148d47f27ad` |
 | Bubblewrap 0.9.0 | Ubuntu x86-64, Python 3.12, coreutils, curl and jq |
-| [Itervox 0.3.3](https://github.com/vnovick/itervox/releases/tag/v0.3.3) | OpenCode backend, one slot, self-review permitted, automatic reviewer off |
+| [Itervox 0.3.3](https://github.com/vnovick/itervox/releases/tag/v0.3.3) | OpenCode backend, self-review permitted, automatic reviewer off |
 
 OpenCode uses [one local provider](../tools/delivery/local/local-provider.json).
 The [entry command](../tools/delivery/local/entry) starts the llama-server
@@ -31,11 +31,11 @@ pressure and swap activity before admission.
 For concurrent worktrees use the same verified model server with a Unix
 socket in `$root/shared/qwen.sock`. Keep that directory private to the service
 account (mode 0700). Run the server in its own network namespace with
-`--offline --no-webui --no-slots --reasoning off --kv-unified-per-slot 8192`,
+`--offline --no-webui --no-slots --reasoning off --parallel 1 --kv-unified-per-slot 8192`,
 alias `qwen` and the socket path as `--host`. Keep the model lock for the
 server lifetime. Set `UIF_SHARED_MODEL=1` on the worker service and install
 `socat`. Each isolated client mounts only the socket and relays its local
-loopback requests to it. The model server handles batching and queueing.
+loopback requests to it. The model server queues requests for one inference slot.
 Workspaces and session directories remain separate. A shared server does
 not create another provider or an independent quota pool.
 
@@ -107,7 +107,7 @@ Run candidate tests in isolation without operator credentials. A private
 commit alone establishes neither public suitability nor delivery.
 
 For the UIF trial, [native Linear eligibility](operating-procedure.md#native-uif-pickup)
-is standing project permission. Use one slot. At pickup derive the branch
+is standing project permission. At pickup derive the branch
 from the current Linear suggestion and the files and acceptance criteria
 from the issue. Start a clean, isolated worktree from fresh remote `develop`.
 Use the sandboxed editor. Do not require a separate issue

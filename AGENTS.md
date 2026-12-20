@@ -24,7 +24,9 @@ including during outages. Keep unavailable or uncertain routes closed.
 
 For this rollout request gpt-6.3-astra at medium effort for new Foo Codex work.
 Record the actual model and effort separately. Keep unrelated sessions intact.
-One UIF slot is authorized for live qualification. No other project inherits it.
+The shared ceiling is 64 concurrent issues. Only UIF is active. Respect
+actual host headroom, provider capacity and ownership of each effect.
+No other project inherits permission to dispatch.
 Use the [operating procedure](docs/operating-procedure.md) and report only
 effects verified at their destination.
 
