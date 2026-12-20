@@ -28,5 +28,10 @@
     "*": "deny",
     "read": "allow",
     "edit": "allow"
-  }
+  },
+  "plugins": [
+    "-opencode.tools",
+    "-opencode.tool.write",
+    "-opencode.tool.skill"
+  ]
 }
