@@ -103,6 +103,44 @@ class OrdinaryNativeSourceTest(unittest.TestCase):
         self.assertIs(preparation.request, request)
         self.assertEqual(remote.read_claim.call_count, 2)
 
+    def test_pool_preparer_accepts_a_live_same_fence_renewal(self):
+        import test_ordinary_review_evidence as fixtures
+        case = fixtures.OrdinaryReviewEvidenceTest(); case.setUp()
+        remote = SimpleNamespace(identity=object(), clock=lambda: SimpleNamespace(timestamp=lambda: 1),
+                                 read_claim=Mock())
+        composition = NativeComposition(remote, '/unused')
+        issue = SimpleNamespace(id=case.signal.fence.scope.key.issue_id)
+        attempt = SimpleNamespace(session_id=case.signal.attempt_id)
+        owner = SimpleNamespace(project_name=case.signal.project, running={issue.id: attempt},
+                                pool=SimpleNamespace(is_paused=lambda _: False))
+        NativeClaim = __import__('uif.stokowski_cloudflare.shared_admission',
+                                 fromlist=['NativeClaim']).NativeClaim
+        # The candidate retains the author-started original.  The active
+        # claim is the same claim after its ordinary custody renewal.
+        original = NativeClaim(case.signal.project, case.signal.attempt_id,
+                               Lease(case.signal.fence, 10))
+        active = NativeClaim(case.signal.project, case.signal.attempt_id,
+                             Lease(case.signal.fence, 20))
+        remote.read_claim.return_value = active
+        grant = SimpleNamespace(source=case.signal.fence.source, scope=case.signal.fence.scope)
+        composition._ordinary_completion_candidates = {case.signal.claim_request_id:
+            NativeCompletionCandidate(owner, issue, attempt, grant, original)}
+        composition.read_only_completion_inputs = Mock(return_value=case.current)
+        workspace = Path('/private/native-workspace')
+        composition.verify_workspace = Mock(return_value=workspace)
+        request = ReviewEvaluationRequest('f' * 64, 'e' * 64, case.signal, case.reviewer, 'd' * 64)
+        runner = {'slot': '0' * 64, 'launch_sha256': '1' * 64, 'lease_id': 'lease',
+                  'role_policy_sha256': '2' * 64}
+        produced = PreparedGuardedEvaluation(request, 883, '3' * 64, '4' * 64, '5' * 64,
+            '2' * 64, '/local/workspace', '/local/attempt', runner,
+            __import__('uif.handoff_store', fromlist=['digest']).digest(runner))
+        prepare = Mock(return_value=produced)
+        composition.register_ordinary_pool_review_preparer(owner, prepare)
+        with patch('uif.stokowski_cloudflare.native_composition.workspace_recovery_digest',
+                   return_value='a' * 64):
+            self.assertIs(composition.prepare_current_ordinary_review(case.signal, request), produced)
+        self.assertIs(prepare.call_args.args[0].claim, active)
+
     def test_pool_preparer_rejects_changed_active_claim_before_local_callback(self):
         import test_ordinary_review_evidence as fixtures
         case = fixtures.OrdinaryReviewEvidenceTest(); case.setUp()

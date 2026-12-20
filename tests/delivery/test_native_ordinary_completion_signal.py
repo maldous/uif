@@ -101,6 +101,28 @@ class OrdinaryCompletionSignalTest(unittest.IsolatedAsyncioTestCase):
                                             evidence_for=replace(signal, run=2))
         self.port.assert_called_once_with(signal)
 
+    async def test_settlement_renews_same_claim_before_retaining_review_candidate(self):
+        c = self.core
+        # Place the existing current lease inside its normal renewal window.
+        # No new claim is acquired: RemoteAuthority renews this exact fence.
+        original = replace(c.claim, lease=replace(c.claim.lease,
+                                                    expires_at=c.claim.lease.expires_at - 150))
+        c.claim = original
+        c.worker.claim = original
+        c.worker.original['lease'] = asdict(original.lease)
+        c.c._running.set((c.grant, original))
+        c.c._ordinary_completion_recovery_enabled = True
+
+        self.assertFalse(await c.native._resume_settlement(c.issue, c.attempt))
+        page = c.c.read_current_ordinary_completion(1)
+        self.assertEqual(len(page.items), 1)
+        renewed = page.items[0].original
+        self.assertEqual(renewed.lease.fence, original.lease.fence)
+        self.assertEqual(renewed.attempt_id, original.attempt_id)
+        self.assertGreater(renewed.lease.expires_at, original.lease.expires_at)
+        # Independent review receives only the current same-fence candidate.
+        self.assertEqual(self.port.call_args.args[0].fence, renewed.lease.fence)
+
     async def test_already_accepted_remote_completion_never_signals(self):
         c = self.core
         c.accept()
@@ -126,3 +148,17 @@ class OrdinaryCompletionSignalTest(unittest.IsolatedAsyncioTestCase):
         c.c.settle_historical_read_only.assert_awaited_once()
         self.port.assert_not_called()
         self.assertFalse(list(c.journal.glob('*.ordinary-completion-signal')))
+
+    async def test_current_claim_becoming_historical_uses_existing_recovery_path(self):
+        c = self.core
+        c.c.remote.read_claim = Mock(side_effect=HistoricalClaimRequired('historical'))
+        c.c.settle_historical_read_only = AsyncMock(return_value=False)
+
+        self.assertFalse(await c.native._resume_settlement(c.issue, c.attempt))
+
+        c.c.settle_historical_read_only.assert_awaited_once_with(
+            c.native, c.issue, c.attempt, unittest.mock.ANY)
+        # The author result remains its immutable handoff evidence; settlement
+        # did not create a replacement turn or discard it.
+        self.assertTrue(any(c.journal.glob('*.codex-result')))
+        self.port.assert_not_called()
