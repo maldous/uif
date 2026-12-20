@@ -3400,7 +3400,11 @@ class _LinearClient:
             raise
 
     async def update_issue_state(self, issue_id, state_name):
-        # The installed Linear issueUpdate has no atomic match-on-current-state predicate.
+        # Deliberately fail closed without calling either the reader or authority.
+        # Linear issueUpdate has no atomic match-on-current-state predicate, so a
+        # pre-read plus mutation would not prove that this claim made this exact
+        # lifecycle transition.  The caller's False path is the sole diagnostic
+        # until a separately bound state publisher and receipt observer exist.
         return False
 
     async def add_label(self, issue_id, label_id):

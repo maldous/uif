@@ -1017,6 +1017,15 @@ class NativeRemoteTest(unittest.TestCase):
         self.assertEqual([p for p,_,_ in w.calls].count('/v1/linear/upload'),1)
         self.assertFalse(asyncio.run(_LinearClient(None,c).update_issue_state(ISSUE,'Done')))
 
+    def test_linear_state_update_fails_closed_without_reader_or_authority_write(self):
+        worker, remote = make()
+        composition = NativeComposition(remote, '/unused')
+        reader = SimpleNamespace(update_issue_state=AsyncMock(return_value=True))
+
+        self.assertFalse(asyncio.run(_LinearClient(reader, composition).update_issue_state(ISSUE, 'In Progress')))
+        reader.update_issue_state.assert_not_awaited()
+        self.assertEqual(worker.calls, [])
+
     def test_stage_report_observation_uses_exact_original_without_sending(self):
         worker, remote = make()
         composition = NativeComposition(remote, '/unused')

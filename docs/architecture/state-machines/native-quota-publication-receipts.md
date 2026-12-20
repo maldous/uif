@@ -145,6 +145,60 @@ or acquire a write-effect receipt. The state-IDs read requires exactly the list
 and observer payloads remain private by contract, not by logging/redaction or
 network controls implemented in this proxy.
 
+## `UIF-1351`: native controller state publication is intentionally unavailable
+
+`stokowski_cloudflare.native_composition._LinearClient.update_issue_state` is
+not the `AsyncLinearClient` proxy above. It is the native controller's general
+Linear client wrapper. Its current contract is to return `False` without calling
+the wrapped reader or the authority transport. The normal orchestrator retains
+its existing boolean-failure diagnostic and does not treat a nearby successful
+Linear read as a transition receipt.
+
+This is deliberate. The installed Linear `issueUpdate` mutation has no atomic
+"match this current state" predicate. A controller-side read of `ToDo`, followed
+by `issueUpdate(In Progress)`, cannot prove that the same fenced claim performed
+that transition: another writer can change the issue between those operations.
+Likewise, a final read of `In Progress` cannot attribute that postimage to this
+attempt. Do not replace this fail-closed result with a direct client call,
+`AsyncLinearClient` construction, a retry counter, or a bare postimage check.
+Those approaches create false compare-and-set or receipt semantics.
+
+The current protected publisher exposes only retained comment, upload and receipt
+operations. It has no protected lifecycle-state endpoint. A future state
+publisher must be an explicit new authority/publisher capability, not an
+extension inferred from comment publication. Before any implementation can claim
+verified state publication, it must provide all of the following:
+
+1. A single authenticated authority-owned state publisher (for example, a new
+   `/v1/linear/state` capability paired with the existing same-original receipt
+   read) that validates the current immutable issue scope, active claim fence,
+   claim generation and permitted source-stage transition at the effect boundary.
+2. A retained operation created before the first outside call. Its immutable
+   payload must bind issue identity, expected source state identity, target state
+   identity, claim fence/generation, stage/attempt and publisher identity. A
+   retry or lost reply must query that exact original; it must never mint a
+   replacement from a retry number.
+3. A publisher-controlled serialization/fence for every automated lifecycle
+   writer on that issue, plus authenticated preimage and postimage observations.
+   Linear itself does not supply the missing compare-and-set. If another writer
+   cannot be excluded or the observed sequence differs, the result is unknown or
+   denied and stays reconciled under the retained original, rather than becoming
+   `verified`.
+4. An independent destination observation and stored terminal receipt whose
+   identity, payload digest and outcome match the retained original. A transport
+   success, process exit, GraphQL `200`, or target-state postimage alone is not a
+   verified transition. A response lost after submit is uncertain until this
+   same-original observation can settle it.
+5. Tests for no-send on stale/changed fence and preimage, exact-original recovery
+   after a lost reply, competing-writer/unknown outcomes, and a successful
+   authenticated publisher/readback path. The ordinary bool caller contract may
+   change only with a separately reviewed controller integration.
+
+This section is a source design and diagnostic contract only. It creates no
+Linear capability, grant, authority endpoint, deployment, or state mutation.
+Until the complete publisher and receipt protocol are installed and qualified,
+the native wrapper must continue returning `False` before HTTP.
+
 ## `UIF-PUBLICATION-HANDOFF`: metadata shape and route selection
 
 Source: `publication_handoff.py` lines 6–44, 55–59.
