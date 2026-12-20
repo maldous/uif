@@ -41,7 +41,7 @@ def _config():
 
 
 def _material(value):
-    require(set(value) - {'review_pool'} == {'schema', 'release_binding_sha256', 'installation_sha256',
+    require(set(value) - {'review_pool', 'historical_review_bootstrap'} == {'schema', 'release_binding_sha256', 'installation_sha256',
             'native_uid', 'control_uid', 'projects', 'workspace_roots', 'journal_root',
             'endpoints', 'source_records'}, 'ordinary_foo_native_host_shape')
     endpoints, roots = value['endpoints'], value['workspace_roots']

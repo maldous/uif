@@ -13,7 +13,7 @@ from threading import Event, Thread
 from types import ModuleType
 
 from ..effect_authority import pinned_sha
-from ..handoff_store import Hold, require
+from ..handoff_store import Hold, digest, require
 from .ordinary_assignment_writer import bind_protected_assignment_writer
 from .ordinary_completion_recovery import bind_native_completion_recovery_source
 from .ordinary_completion_recovery_transport import (
@@ -31,7 +31,7 @@ _ROLES = ('native', 'control', 'reviewer', 'writer')
 
 def build_native_role_ports(*, assembly, evidence, journal_root, workspace_roots,
                             projects, composition, read_current=None, read_result=None,
-                            evidence_ingress=None, review_pool=None):
+                            evidence_ingress=None, review_pool=None, historical_review=None):
     """Mount Native's enrolled workspace and retained-completion interfaces."""
     peers = dict(assembly.peer_uids)
     control_uid = peers['control-read']
@@ -49,14 +49,45 @@ def build_native_role_ports(*, assembly, evidence, journal_root, workspace_roots
     require(set(projects) <= workspace_roots.keys(), 'ordinary_native_launch_roster')
     roots = {project: workspace_roots[project] for project in projects}
     binding = {'native_uid': assembly.uid, 'release_sha256': assembly.release_sha256}
+    historical_signal = None
+    if historical_review is not None:
+        require(type(historical_review) is dict and set(historical_review) == {
+            'signal', 'read_native', 'read_result', 'prepare', 'lookup', 'settle', 'profile_sha256'}
+            and all(callable(historical_review[key]) for key in
+                    ('read_native', 'read_result', 'prepare', 'lookup', 'settle')),
+            'ordinary_native_historical_review')
+        historical_signal = historical_review['signal']
     if read_current is None:
         read = bind_live_native_completion_source(
             native_uid=assembly.uid, projects=projects, composition=composition)
     else:
         read = bind_native_completion_recovery_source(
             native_uid=assembly.uid, projects=projects, composition=composition, read_current=read_current)
-    if read_result is None:
-        read_result = getattr(composition, 'resolve_current_ordinary_result', None)
+    normal_result = read_result if read_result is not None else getattr(
+        composition, 'resolve_current_ordinary_result', None)
+    if historical_review is not None:
+        from .ordinary_completion_recovery import CompletionRecoveryPage
+        historical_page, historical_result = (historical_review['read_native'],
+                                               historical_review['read_result'])
+        historical_cursor = 'historical-' + digest({'signal': historical_signal})
+        normal_page = read
+        def read(limit, cursor=None):
+            if cursor == historical_cursor:
+                return historical_page(limit, None)
+            page = normal_page(limit, cursor)
+            if page.next_cursor is not None:
+                return page
+            if len(page.items) + page.held < limit:
+                return CompletionRecoveryPage(page.items + (historical_signal,), None, page.held)
+            return CompletionRecoveryPage(page.items, historical_cursor, page.held)
+        def read_result(signal):
+            try:
+                result = normal_result(signal) if callable(normal_result) else None
+            except (Hold, OSError):
+                result = None
+            return result if result is not None else historical_result(signal)
+    else:
+        read_result = normal_result
     ports = {
         'workspace': bind_evidenced_workspace(
             evidence=evidence, release_binding_sha256=assembly.release_sha256,
@@ -75,9 +106,24 @@ def build_native_role_ports(*, assembly, evidence, journal_root, workspace_roots
             owner_uid=guard_uid, read_result=read_result, **binding)
     if pool:
         profile_sha256, lookup, settle = review_pool
+        if historical_review is not None:
+            require(profile_sha256 == historical_review['profile_sha256'],
+                    'ordinary_native_historical_review')
+            normal_lookup, normal_settle = lookup, settle
+            def prepare(request):
+                if request.signal == historical_signal:
+                    return historical_review['prepare'](request)
+                return composition.prepare_current_ordinary_review(request.signal, request)
+            def lookup(request):
+                return (historical_review['lookup'](request) if request.signal == historical_signal
+                        else normal_lookup(request))
+            def settle(request, terminal):
+                return (historical_review['settle'](request, terminal)
+                        if request.signal == historical_signal else normal_settle(request, terminal))
         ports['review-pool'] = bind_native_pool_review_ingress(
             controller_uid=guard_uid, profile_sha256=profile_sha256,
-            prepare=lambda request: composition.prepare_current_ordinary_review(request.signal, request),
+            prepare=(prepare if historical_review is not None else
+                     lambda request: composition.prepare_current_ordinary_review(request.signal, request)),
             lookup=lookup, settle=settle, **binding)
     return ports, None
 
