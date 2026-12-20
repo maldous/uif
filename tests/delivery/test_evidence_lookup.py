@@ -48,6 +48,23 @@ class EvidenceLookupTests(unittest.TestCase):
         self.assertFalse(result["truncated"])
         self.assertEqual(result["hits"], [asdict(self.index.lookup("core", issue=self.entry.issue)[0])])
 
+    def test_reader_matches_configured_locator_roots_without_fetching(self):
+        root = "https://receipts.invalid/uif"
+        scope = Scope("hosted", "maldous/uif", ("receipts",), (root,))
+        settings = json.loads(self.config.read_text())
+        settings.update(scope=scope.name, locator_roots=[root])
+        self.config.write_text(json.dumps(settings))
+        index = EvidenceIndex(Path(settings["directory"]), (scope,))
+        entry = Entry(self.entry.path, self.entry.issue, self.entry.issue_uuid,
+                      self.entry.sha256, root + "/original")
+        index.apply(Manifest(scope.name, "b" * 40, "2026-12-20T00:00:00Z",
+                             "git", complete=True, upserts=(entry,)))
+        result = self.query("--issue", entry.issue)
+        self.assertEqual(result["hits"][0]["original_locator"], root + "/original")
+        settings["locator_roots"] = [root + "/other"]
+        self.config.write_text(json.dumps(settings))
+        self.assertEqual(self.query("--issue", entry.issue, code=1)["state"], "unavailable")
+
     def test_origin_selectors(self):
         self.baseline()
         self.assertEqual(self.query("--source-revision", "b" * 40)["state"], "hit")
