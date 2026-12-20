@@ -2,8 +2,9 @@
 
 20 December 2026 · UIF-1348 · Source baseline `de84a1decacf0d56761c7ce704e6d2eef18fee9e`
 
-**Decision pending.** No evaluated combination has demonstrated the required
-unattended lifecycle under the existing permissions and funding constraints.
+**First-pass candidate selected.** Itervox 0.3.3 uses the OpenCode backend
+with isolated [local inference](local-inference.md). Live unattended delivery
+remains unverified. The baseline below describes the earlier comparison.
 The original evaluation used isolated downloads and CLI argument parsing.
 That evaluation added no production configuration and dispatched no issue.
 The later [source merge and branch protections](operating-procedure.md#publication-checks)
@@ -45,10 +46,16 @@ Do not auto-upgrade or run a setup wizard in a live checkout. Retain the prior
 approved settings and binaries until restart, duplicate prevention, review,
 funding and rollback have been independently verified.
 
-## Itervox reconsideration
+## First-pass evidence
 
-Reassess Itervox with native settings first. The observed parser failures
-apply to the tested version pair. Keep sandboxing intact. Test both start
+In a disconnected test, Itervox held the waiting issue during review and
+picked it up from the first merge after the operator updated its base and
+recorded settlement. Both workers pushed one document each. The operator
+verified and merged both edits. No hosted model was used. The test did
+not exercise Linear, live grants or unattended publication.
+
+The observed Codex parser failures apply to the tested version pair.
+Keep sandboxing intact. Test both start
 and resume, including interruption after an external write. Confirm that
 optional review cannot stall pickup or merge if a reviewer never replies or
 a model is offline. Verify changed-head rejection, trusted checks, thread
