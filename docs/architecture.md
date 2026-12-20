@@ -1,20 +1,42 @@
 # Delivery requirements
 
+UIF is the sole portfolio parent. The UIF Linear team holds the shared UIF
+project and five subprojects. CIX joined UIF and retains its repository owner
+and operating holds. A GitHub account connection does not establish a second
+intake or extend permission across the [project boundaries](project-integration.md).
+
+```mermaid
+flowchart TD
+  U[UIF portfolio] --> A[ANQR]
+  U --> O[OffMenu]
+  U --> Q[CircularQuay]
+  U --> X[CIX]
+  U --> C[Cloud infrastructure]
+```
+
+## Delivery through one queue
+
+Use the UIF team and the issue's specific project together. A UIF issue key
+alone cannot distinguish shared work from subproject work. Keep the first
+live trial scoped to the shared UIF project. Resolve each project's repository,
+grant, publication destination and holds before admitting any of its work.
+
 The diagram describes the outcome required for acceptance. Verify each required
 step with observed evidence. Review is optional. No service is qualified by
 this diagram.
 
 ```mermaid
 flowchart LR
-  L[Linear • eligible UIF issue] --> P[Stock delivery product on Foo]
+  L[Linear • eligible UIF issue] --> P[Itervox on Foo]
   P --> W[Isolated implementation]
   W --> T[Check candidate and resolve defects]
   W -. optional review .-> R[Advisory findings]
   R -. assess available findings .-> T
   T --> G[GitHub publication]
   G --> D[Destination verification]
-  D --> S[Linear settlement]
-  S -->|Automatic pickup| L
+  D --> S[Record settlement and confirm Linear state]
+  S --> F[Verify slot release]
+  F -->|Automatic pickup| L
   C[Foo local CLI] -. status and controls .-> P
 ```
 
