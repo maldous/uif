@@ -246,12 +246,14 @@ class EnrolledFooAuthorFactoryTests(unittest.TestCase):
             self.assertIs(ports.settle_dispatch, runtime.return_value.settle_author_dispatch)
             self.assertIs(composition._writable_author_runtime, runtime.return_value)
             self.assertIs(ports.read_admission, runtime.return_value.read_dispatch_admission)
-            permission = Mock()
+            permission = Mock(return_value=True)
             prepared = SimpleNamespace(native_stage_policies={'investigate': object()},
                                        native_managed_projects=frozenset({'UIF'}))
             with patch.dict(sys.modules, {'uif.stokowski_scoped_author_permission':
-                    SimpleNamespace(install_scoped_author_permission=permission)}):
+                    SimpleNamespace(install_scoped_author_permission=permission)}), patch(
+                        'uif.stokowski_normal_candidate_checkpoint.install_stock_author_original_retention') as retain:
                 ports.install_permission('actual-orchestration', 'actual-publication', prepared)
+                retain.assert_called_once_with('actual-orchestration', 'actual-publication', composition)
             permission.assert_called_once_with('actual-orchestration', 'actual-publication',
                 composition=composition, stage_policies=prepared.native_stage_policies,
                 managed_projects=prepared.native_managed_projects)
