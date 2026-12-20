@@ -12,6 +12,14 @@ OpenCode 2.3.2 runs inside Bubblewrap with only read and edit tools.
 The build agent returns its handoff as text. Itervox owns the handoff
 directory and can synthesize the file from the session summary. The
 title agent is disabled because Linear already supplies the issue title.
+On the OpenCode-only daemon, set `agent.max_turns` to `1` in
+`.itervox/settings.jsonc`. Itervox 0.3.3 otherwise resumes a finished
+standalone session while its issue is still Ready. One invocation can
+perform multiple model and tool steps. Native retries and operator replies
+remain separate. Reassess this daemon-wide setting before adding another
+backend. Check the running daemon’s settings layers and issue history
+after changing it. A final stop alone cannot establish acceptance.
+
 Verify the executable against SHA-256
 `e6543f6e5c39c40971ba38afd1819ac852c29ac735b5a89065d3d148d47f27ad`
 in `SHA256SUMS.opencode` under `$HOME/.local/share/uif/local-inference`.
@@ -33,6 +41,15 @@ Reconcile any interrupted operation before resuming the original work.
 Use native least-busy routing within the eligible group. Allow OpenCode to
 supply reasoning effort. Combining it with a gateway reasoning token limit
 can cause OpenRouter to reject the request. Keep automatic local fallback off.
+
+For request attribution, match the gateway’s `session` field to the
+OpenCode session-start entry in the Itervox log and its Linear issue UUID.
+The client supplies `X-Opencode-Session-Id`. Keep this value in the private
+access log alongside the gateway call and generation identifiers. Omit
+request bodies, header collections and credentials. A resumed session can
+span several turns. Neither timestamps nor a session identifier alone prove
+the provider outcome. Reconcile missing generations against original
+receipts before retrying.
 
 ## Scoped worktrees
 
