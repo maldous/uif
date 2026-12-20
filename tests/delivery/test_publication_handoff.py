@@ -5,6 +5,16 @@ class Tests(unittest.TestCase):
   self.x={'schema':h.SCHEMA,'project':'Cloud','route':'cloud_worker_assets','operation_id':'graph-20261116-1230','source':{'kind':'generated_snapshot','identity':'a'*64,'tree':'b'*64},'artifact':{'sha256':'c'*64,'size_bytes':123},'destination_ref':'cloud.codex-production','publisher_ref':'cloud.current-original-publisher','evidence_refs':['review:exact','checks:original','rights:scope']}
  def test_plan_is_not_effect(self):self.assertFalse(h.normalize(self.x)['publication_executed'])
  def test_no_foo_publish(self):self.assertFalse(h.catalog()['foo_publish_supported'])
+ def test_normalize_invalid_https_evidence(self):
+  self.x['evidence_refs'][0]='https://example.com'
+  with self.assertRaises(ValueError):h.normalize(self.x)
+ def test_bind_receipt_invalid_url(self):
+  r=self.receipt()
+  r['native_receipt_ref']='https://example.com'
+  with self.assertRaises(ValueError):h.bind_receipt(self.x,r)
+ def test_normalize_nested_list_evidence(self):
+  self.x['evidence_refs'][0]=['review:exact']
+  with self.assertRaises(ValueError):h.normalize(self.x)
  def test_no_publish_action(self):
   with self.assertRaises(ValueError):h.main('publish',self.x)
  def test_unexpected_credential_field(self):
