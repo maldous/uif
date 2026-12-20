@@ -48,6 +48,12 @@ class EvidenceLookupTests(unittest.TestCase):
         self.assertFalse(result["truncated"])
         self.assertEqual(result["hits"], [asdict(self.index.lookup("core", issue=self.entry.issue)[0])])
 
+    def test_origin_selectors(self):
+        self.baseline()
+        self.assertEqual(self.query("--source-revision", "b" * 40)["state"], "hit")
+        self.assertEqual(self.query("--run", "git", "--sha256", self.entry.sha256)["state"], "hit")
+        self.assertEqual(self.query("--run", "git", "--source-revision", "c" * 40)["state"], "miss")
+
     def test_observed_miss(self):
         self.baseline()
         result = self.query("--issue", self.entry.issue, "--sha256", "c" * 64)

@@ -22,6 +22,11 @@ selectors must match the same entry.
 | `--issue` | Issue key such as `UIF-9` |
 | `--issue-uuid` | Canonical lowercase issue UUID with hyphens |
 | `--sha256` | 64 lowercase hexadecimal digits for the receipt digest |
+| `--run` | Exact originating run ID where the scope records it as provenance |
+| `--source-revision` | Full 40- or 64-digit lowercase hexadecimal source revision |
+
+Both origin selectors refer to the entry’s source snapshot. Later changes
+to other entries can advance the scope snapshot without changing that origin.
 
 Read the JSON `state` before using `hits`. Exit status 0 covers two outcomes.
 
