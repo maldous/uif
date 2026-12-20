@@ -58,6 +58,21 @@ def git(*args):
     return git_bytes(*args).decode().rstrip("\n")
 
 
+def push_destination(origin):
+    """Keep daemon pushes local while checking develop against the source."""
+    if Path(origin).is_absolute():
+        return origin
+    if origin != "https://github.com/maldous/uif.git":
+        raise SystemExit("unexpected document source")
+    stage = ROOT / "outgoing.git"
+    info = stage.lstat()
+    if (stage.resolve() != stage or not stat.S_ISDIR(info.st_mode)
+            or info.st_uid != os.getuid() or stat.S_IMODE(info.st_mode) != 0o700
+            or git("--git-dir", str(stage), "rev-parse", "--is-bare-repository") != "true"):
+        raise SystemExit("expected a private bare staging repository")
+    return str(stage)
+
+
 def patch_scope(work):
     """Read the operator's constraints outside the candidate tree."""
     issue = work.name
@@ -70,7 +85,7 @@ def patch_scope(work):
                             for key in ("path", "base", "branch"))
     expected = git("config", "--local", "--get", prefix + "origin")
     if (not expected or git("remote", "get-url", "--all", "origin") != expected
-            or git("remote", "get-url", "--push", "--all", "origin") != expected
+            or git("remote", "get-url", "--push", "--all", "origin") != push_destination(expected)
             or not re.fullmatch(r"(?:[A-Za-z0-9_-]+/)*[A-Za-z0-9_-]+[.]md", target)
             or not re.fullmatch(r"[0-9a-f]{40}", base)
             or not branch.startswith(("itervox/", "feature/"))

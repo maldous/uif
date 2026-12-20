@@ -95,6 +95,29 @@ git config --local uif.ITX-3.path example.md
 
 Use a clean clone with the intended Git author identity, hooks, remote URL
 and existing project controls. Never infer a live grant from the example.
+For the public UIF repository, leave the fetch URL at
+`https://github.com/maldous/uif.git`. Use a private bare repository as the
+sole push destination on the dedicated worker clone. Use full history. A
+shallow push to an empty bare repository was rejected. With a fresh private
+root and an already authorized worker clone, configure it once from that clone.
+
+```sh
+umask 077
+test ! -e "$root/outgoing.git" &&
+  git init --bare "$root/outgoing.git" &&
+  git remote set-url --push origin "$root/outgoing.git"
+git remote get-url --all origin
+git remote get-url --push --all origin
+```
+
+Verify both results before admission. Keep GitHub credentials, credential
+helpers and the forge CLI out of the daemon environment. Only the publisher
+has GitHub write access. A daemon push now stages a candidate privately.
+Itervox can report PR creation unavailable. Reconcile the staged branch
+with the original issue and grant before publishing. Never forward the
+later worktree handoff commit. On rollback keep the stage in custody and
+leave admission off until the verified settings are restored.
+
 The command compares the active checkout with the exact remote develop
 revision before inference and again before committing. Missing settings,
 dirty starts, changed upstream, unexpected tool failures, missing stop
