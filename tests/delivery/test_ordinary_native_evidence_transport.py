@@ -1,0 +1,71 @@
+"""Bounded raw-candidate evidence wire tests; no listener or host effects."""
+import unittest
+
+from uif.effect_authority import Scope, SourcePin
+from uif.handoff_store import Hold, decode
+from uif.quota_handoff import LinearKey
+from uif.stokowski_cloudflare.launcher import OrdinaryAdmissionCandidate
+from uif.stokowski_cloudflare.ordinary_candidate_authority_batch import (
+    InstalledProjectBinding,
+)
+from uif.stokowski_cloudflare.ordinary_admission_evidence import CurrentOrdinaryIssue
+from uif.stokowski_cloudflare import ordinary_native_evidence_transport as transport
+
+
+class NativeEvidenceBatchWireTest(unittest.TestCase):
+    release = 'a' * 64
+
+    def expectation(self, number):
+        issue = f'00000000-0000-4000-8000-{number:012d}'
+        hint = OrdinaryAdmissionCandidate('UIF', issue, f'{number:064x}')
+        source = SourcePin('maldous/uif', 'develop', 'b' * 40, 'c' * 40, 'd' * 40)
+        binding = InstalledProjectBinding('repository-uif',
+            '11111111-1111-4111-8111-111111111111',
+            '22222222-2222-4222-8222-222222222222')
+        return transport.RawOrdinaryCandidateExpectation(hint, source, binding)
+
+    def current(self, expectation):
+        scope = Scope(expectation.installed_binding.repository_id, LinearKey(
+            expectation.installed_binding.workspace_id, expectation.installed_binding.project_id,
+            expectation.hint.issue_id))
+        return CurrentOrdinaryIssue(expectation.hint.project, scope,
+            'UIF-1', expectation.hint.scope_sha256, True, 'claim_absent', 2, 'e' * 64)
+
+    def test_batch_request_is_bounded_ordered_and_exact(self):
+        expectations = tuple(self.expectation(i) for i in (1, 2))
+        raw = transport._request(self.release, 'candidates', expectations)
+        body = decode(raw, limit=32768)
+        self.assertEqual(body['kind'], 'candidates')
+        self.assertEqual(transport._candidate_expectations(body['expectations'], self.release), expectations)
+        with self.assertRaisesRegex(Hold, 'candidates'):
+            transport._request(self.release, 'candidates', expectations * 9)
+        with self.assertRaisesRegex(Hold, 'candidates'):
+            transport._request(self.release, 'candidates', (expectations[0], expectations[0]))
+
+    def test_per_item_current_or_hold_reply_is_exact_and_order_preserving(self):
+        first, second = (self.expectation(i) for i in (1, 2))
+        results = (
+            transport.RawOrdinaryCandidateResult(first, self.current(first), None),
+            transport.RawOrdinaryCandidateResult(second, None, 'native_tracker_unavailable'),
+        )
+        request = transport._request(self.release, 'candidates', (first, second))
+        reply = transport._reply(request, 'candidates', results)
+        decoded = decode(reply, limit=32768)
+        parsed = tuple(transport._candidate_result(item, expected, self.release)
+                       for item, expected in zip(decoded['result']['results'], (first, second)))
+        self.assertEqual(parsed, results)
+        bad = dict(decoded['result']['results'][1])
+        bad['expectation'] = decoded['result']['results'][0]['expectation']
+        with self.assertRaisesRegex(Hold, 'candidates'):
+            transport._candidate_result(bad, second, self.release)
+
+    def test_result_requires_exactly_one_current_or_stable_hold(self):
+        expected = self.expectation(1)
+        with self.assertRaisesRegex(Hold, 'candidates'):
+            transport.RawOrdinaryCandidateResult(expected, self.current(expected), 'held')
+        with self.assertRaisesRegex(Hold, 'candidates'):
+            transport.RawOrdinaryCandidateResult(expected, None, 'exception text is not a stable-code')
+
+
+if __name__ == '__main__':
+    unittest.main()
