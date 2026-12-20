@@ -42,6 +42,20 @@ advance otherwise eligible work.
    Manual dispatch and synthetic runs do not demonstrate automatic refill
    from the live queue.
 
+## Distinguish empty intake from stale source
+
+1. Read the scheduler’s running count and free slots. A full slot means
+   capacity is occupied, even if the queue appears empty.
+2. Check Linear for independent Ready work after ownership, dependencies
+   and holds. With a free slot and no eligible work, intake is empty.
+3. Compare the protected Foo checkout’s HEAD and local `origin/develop`
+   with `git ls-remote origin refs/heads/develop`. Report any mismatch to
+   the source owner under the [operating procedure](../operating-procedure.md).
+   Matching revisions are necessary for fresh work and grant no admission.
+4. For an existing attempt, use authenticated status and the original
+   receipt to check its destination. Follow [delivery continuation](../agents/delivery-continuation.md)
+   with the owner if access or the outcome is uncertain. Do not resubmit.
+
 ## What to verify
 
 For a proposed product, check its actual supported version, account access,
