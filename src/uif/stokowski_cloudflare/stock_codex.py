@@ -22,6 +22,26 @@ _REVIEWER_DECISION_SCHEMA = {
     'required': ['accepted'],
     'properties': {'accepted': {'type': 'boolean'}},
 }
+_UNRESOLVED_REASONS = frozenset({
+    'connection-lost', 'rpc-shape', 'unmatched-terminal',
+    'authenticated-profile-route-changed',
+})
+
+
+class StockCodexUnresolved(Hold):
+    """An entered stock turn whose terminal outcome must be reconciled.
+
+    ``Hold``'s public reason deliberately remains stable for existing callers.
+    The allowlisted local reason is solely for the private, same-original
+    diagnostic retained by the Native composition; it is not a result or a
+    permission to submit another turn.
+    """
+
+    def __init__(self, reason):
+        if reason not in _UNRESOLVED_REASONS:
+            raise ValueError('Unknown stock Codex unresolved reason')
+        super().__init__('authority_stock_codex_original_unresolved')
+        self.reason = reason
 
 
 @dataclass(frozen=True)
@@ -97,13 +117,14 @@ class StockCodexBinding:
                 'session_ceiling': session_ceiling}
 
     async def dispatch(self, *, clock, seconds, model, claim, journal, attempt, attempt_id,
-                       prompt, workspace, project_active):
+                       prompt, workspace, project_active, on_unresolved=None):
         deadline = self.ready(clock(), seconds, model=model)
         if deadline is None or deadline.timestamp() > claim.lease.expires_at:
             raise BudgetRefused('Stock Codex admission unavailable')
         self._busy = True
         entered = False
         preflight_done = False
+        turn_started = False
         try:
             async with asyncio.timeout(seconds) as submission:
                 async with self._connect(self.socket_path, uri='ws://localhost/rpc', proxy=None,
@@ -134,6 +155,8 @@ class StockCodexBinding:
                     self._verify_account(await rpc.request('account/read', {'refreshToken': False}))
 
                     def started():
+                        nonlocal turn_started
+                        turn_started = True
                         attempt.session_id = attempt_id
                         attempt.turn_count += 1
                         attempt.model = model
@@ -147,7 +170,24 @@ class StockCodexBinding:
                         # callback. Codex now owns the timing of its completion.
                         submission.reschedule(None)
                         entered = True
-                        result, exhausted = await rpc.turn(thread_id, model, prompt, on_started=started)
+                        try:
+                            result, exhausted = await rpc.turn(thread_id, model, prompt, on_started=started)
+                        except (OSError, ValueError, KeyError, TypeError, AttributeError,
+                                self._connection_error) as error:
+                            # Only an actual RPC-turn failure after its accepted
+                            # start response gets a private transport diagnostic.
+                            # Journal, result-retention and custody failures can
+                            # remain generically unresolved but cannot masquerade
+                            # as an App Server connection outcome.
+                            if turn_started:
+                                unresolved = StockCodexUnresolved(self._unresolved_reason(error))
+                                if callable(on_unresolved):
+                                    try:
+                                        await on_unresolved(unresolved)
+                                    except (OSError, Hold, ValueError, TypeError, AttributeError):
+                                        pass
+                                raise unresolved from None
+                            raise
                         if exhausted:
                             self._cooldown_until = clock() + _COOLDOWN
                         attempt.status = 'failed' if exhausted else 'succeeded'
@@ -161,14 +201,34 @@ class StockCodexBinding:
                         raise BudgetRefused('Native project is paused')
                     preflight_done = True
                     return await journal(invoke=invoke, stock_thread_id=thread_id)
-        except (OSError, ValueError, KeyError, TypeError, AttributeError, self._connection_error):
+        except (OSError, ValueError, KeyError, TypeError, AttributeError, self._connection_error) as error:
             if entered:
+                if isinstance(error, StockCodexUnresolved):
+                    raise
+                # Preserve the historical public hold for journal, result
+                # retention and custody uncertainty.  None is an RPC terminal
+                # observation unless ``invoke`` classified it above.
                 raise Hold('authority_stock_codex_original_unresolved') from None
             if preflight_done:
                 raise
             raise BudgetRefused('Stock Codex refused before turn submission') from None
         finally:
             self._busy = False
+
+    def _unresolved_reason(self, error):
+        if isinstance(error, (OSError, self._connection_error)):
+            return 'connection-lost'
+        if isinstance(error, Hold):
+            code = str(error)
+            if code in {
+                'authority_stock_codex_turn_profile_changed',
+                'authority_stock_codex_account_changed',
+                'authority_stock_codex_subscription',
+            }:
+                return 'authenticated-profile-route-changed'
+            if code.startswith('authority_stock_codex_terminal_'):
+                return 'unmatched-terminal'
+        return 'rpc-shape'
 
     async def dispatch_reviewer_decision(self, *, clock, seconds, model, prompt, workspace,
                                          project_active, capture_decision):
