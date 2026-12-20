@@ -87,6 +87,18 @@ class RemoteEvidence(unittest.TestCase):
             return d
         self.reader.change=change;self.inconclusive()
         self.assertEqual(sum(t.get('id')=='CIX-2' for k,t in self.reader.calls),2)
+    def test_reopened_blocker_invalidates_snapshot(self):
+        self.reader.responses['linear.issue']['relations']['blockedBy']=[{'id':'CIX-2'}]
+        def change(k,t,d,c):
+            if k=='linear.issue' and t['id']=='CIX-2':
+                d=work('CIX-2')
+                d['relations']['blockedBy']=[{'id':'UIF-247'}]
+                d['statusType']='started' if len(c)>8 else 'completed'
+            return d
+        self.reader.change=change
+        result=self.inconclusive()
+        self.assertFalse(result['execution_authorized'])
+        self.assertEqual(sum(t.get('id')=='CIX-2' for k,t in self.reader.calls),2)
     def test_denial_timeout_no_retry_or_fallback(self):
         for category in ['denied','timeout','unavailable']:
             self.reader=Fake();self.reader.responses['github.branch']=ReadFailure(category)
