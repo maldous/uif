@@ -166,9 +166,9 @@ class RemoteEvidence(unittest.TestCase):
         self.assertEqual([t['id'] for k, t in reader.calls if k == 'linear.issue'],
                          [key, *blockers] * 2)
         self.assertEqual(result['work']['blocked_by'], list(blockers))
-        self.assertEqual([d['id'] for d in result['dependencies']], list(blockers))
-        for view in [result['work'], *result['dependencies']]:
-            item = issues[view['id']]
+        views = [result['work'], *result['dependencies']]
+        for expected, view in zip([key, *blockers], views, strict=True):
+            item = issues[expected]
             self.assertEqual(view, dict(
                 id=item['id'], team_id=TEAM, project_id=None, assignee_id=item['assigneeId'],
                 status_type=item['statusType'], updated_at=item['updatedAt'],
@@ -182,7 +182,8 @@ class RemoteEvidence(unittest.TestCase):
         left, right, other = 'UIF-247', 'UIF-248', 'UIF-249'
         issues = {key: work(key) for key in (left, right, other)}
         issues[left].update(statusType='started', relations={'blockedBy': [{'id': right}]})
-        issues[right].update(statusType='completed', relations={'blockedBy': [{'id': left}]})
+        issues[right].update(statusType='completed', relations={'blockedBy': [{'id': left}]},
+                             assigneeId='01234567-1234-1234-1234-123456789abc')
         issues[other]['statusType'] = 'unstarted'
         previous = self.assert_snapshot(issues, left, right)
 
