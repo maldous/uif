@@ -39,15 +39,18 @@ The outside launcher must be under operator control. The assigned worker
 must have read authority for the entire clean source tree. The model gets
 read-only access to that tree with the Git and agent metadata masked and
 writable access limited to `docs`, `src/uif` and `tests` in the isolated worktree.
-The launcher can commit related edits to existing Markdown documents under
-`docs` and Python files under `src/uif` and `tests`. It refuses additions,
-deletions and mode changes. The parent verifies the remote and every changed
-blob before handing off one private commit. Keep the entire candidate private
+The launcher checks additions, edits and deletions of regular text files
+across those roots. Keep credentials, agent configuration, executable mode
+changes and repository metadata outside the patch. The editor still has
+only read and edit tools. A resumed session can amend its own unpublished
+candidate while the original base remains current. The launcher verifies
+the cumulative tree and changed blobs before handing off one private commit.
+Keep the entire candidate private
 until its paths, content and behavior have been checked against Linear.
 Run candidate tests in isolation without operator credentials. A private
 commit alone establishes neither public suitability nor delivery.
 
-For the UIF trial, [native Linear eligibility](operating-procedure.md#native-uif-pickup)
+For UIF, [native Linear eligibility](operating-procedure.md#native-uif-pickup)
 is standing project permission. At pickup derive the branch
 from the current Linear suggestion and the files and acceptance criteria
 from the issue. Start a clean, isolated worktree from fresh remote `develop`.
@@ -86,7 +89,7 @@ leave admission off until the verified settings are restored.
 Compare the active checkout with the exact remote `develop` revision before
 inference and again before committing. Missing project settings,
 dirty starts, changed upstream, unexpected tool failures, missing stop
-events, extra files and lost final newlines prevent success. Reconcile
+events and out-of-scope paths prevent success. Reconcile
 failed attempts in place. A commit receipt alone cannot prove task quality.
 Do not remove worktrees or session evidence to clear an error.
 
@@ -193,9 +196,9 @@ and verify the accepted document at the current destination. Record any
 required installation and no-effect probe separately. A branch rule cannot
 compare these trees or attest an installation.
 
-Record the destination receipt and settlement under the original operation
-before releasing the slot. Read back the terminal Linear state and slot
-release separately. An unavailable PR, missing publisher permission or uncertain outcome
+Record the destination receipt and settlement under the original operation.
+Itervox can release a worker at In Review while publication is pending.
+Read back the terminal Linear state and slot release separately. An unavailable PR, missing publisher permission or uncertain outcome
 keeps the dependent admission on hold.
 
 ## What the disconnected runs established

@@ -72,62 +72,92 @@ def push_destination(origin):
     return str(stage)
 
 
-def patch_scope(work):
-    """Use the native issue branch and current develop, without ticket grants."""
+EDIT_ROOTS = ("docs", "src/uif", "tests")
+
+
+def check_path(name):
+    path = Path(name)
+    if (not name.isprintable() or not any(name.startswith(root + "/") for root in EDIT_ROOTS)
+            or any(part.startswith(".") for part in path.parts)
+            or path.name.lower() in {"agents.md", "claude.md", "gemini.md", "workflow.md",
+                                     "opencode.json", "opencode.jsonc", "credentials",
+                                     "credentials.json", "id_rsa", "id_ed25519"}
+            or path.suffix.lower() in {".pem", ".key", ".p12", ".pfx", ".env"}):
+        raise SystemExit("out-of-scope path")
+
+
+def check_candidate(base, revision):
+    """Check the whole candidate, including any edits from earlier turns."""
+    fields = git("diff", "--no-renames", "--raw", "-z", base, revision).split("\0")
+    if fields == [""]:
+        raise SystemExit("candidate has no changes")
+    for meta, name in zip(fields[:-1:2], fields[1::2], strict=True):
+        check_path(name)
+        old, new, _, _, kind = meta[1:].split()
+        if not ((kind == "A" and new == "100644")
+                or (kind == "D" and old in {"100644", "100755"})
+                or (kind == "M" and old == new and new in {"100644", "100755"})):
+            raise SystemExit("unexpected mode change")
+        for ref in ([revision] if kind == "A" else [base] if kind == "D" else [base, revision]):
+            data = git_bytes("show", f"{ref}:{name}")
+            if b"\0" in data:
+                raise SystemExit("binary file")
+            data.decode("utf-8")
+    git("diff", "--check", base, revision)
+
+
+def patch_scope(work, resume=False):
+    """Resume only an unpublished, single-parent candidate on current develop."""
     issue = work.name
     if not re.fullmatch(r"UIF-[1-9][0-9]*", issue):
         raise SystemExit("invalid UIF worktree identity")
     origin = git("remote", "get-url", "--all", "origin")
     branch = git("branch", "--show-current")
-    base = git("rev-parse", "HEAD")
+    head = git("rev-parse", "HEAD")
     if (git("rev-parse", "--show-toplevel") != str(work)
             or git("remote", "get-url", "--push", "--all", "origin") != push_destination(origin)
-            or not re.fullmatch(r"feature/" + issue.lower() + r"(?:-[a-z0-9_-]+)?", branch.lower())
-            or git("ls-remote", "--exit-code", "origin", "refs/heads/develop")
-            != base + "\trefs/heads/develop"):
-        raise SystemExit("branch, project or upstream mismatch")
-    return base, branch, origin
-
-
-# The model never writes to Git metadata, workflow settings or the launcher.
-EDIT_ROOTS = {"docs": ".md", "src/uif": ".py", "tests": ".py"}
+            or not re.fullmatch(r"feature/" + issue.lower() + r"(?:-[a-z0-9_-]+)?", branch.lower())):
+        raise SystemExit("branch or project mismatch")
+    ref = "refs/heads/" + branch
+    if git("ls-remote", "--heads", push_destination(origin), ref):
+        raise SystemExit("reconcile the existing staged branch")
+    remote = git("ls-remote", "--exit-code", "origin", "refs/heads/develop", ref)
+    if not re.fullmatch(r"[0-9a-f]{40}\trefs/heads/develop", remote):
+        raise SystemExit("unexpected upstream or published branch")
+    base = remote.split("\t")[0]
+    if head != base:
+        identity = git("var", "GIT_AUTHOR_IDENT").rsplit(" ", 2)[0]
+        if (not resume or git("show", "-s", "--format=%P%n%an <%ae>%n%cn <%ce>%n%B", head)
+                != f"{base}\n{identity}\n{identity}\n{issue} Update related files"):
+            raise SystemExit("reconcile the existing candidate")
+        check_candidate(base, head)
+    return base, branch, origin, head
 
 
 def commit_patch(work, scope):
-    """Keep related tracked source, test and documentation edits in one private commit."""
-    base, branch, origin = scope
-    status = git("status", "--porcelain=v1", "-uall", "--ignored")
-    if patch_scope(work) != scope:
+    """Keep the worker's successive turns in a single private commit."""
+    base, branch, _, head = scope
+    if patch_scope(work, resume=head != base) != scope:
         raise SystemExit("stale patch")
-    if not status:
-        # Itervox records a summary without pushing. Never reuse an older stage.
-        if git("ls-remote", "--heads", push_destination(origin), "refs/heads/" + branch):
-            raise SystemExit("reconcile the existing staged branch")
-        return
     files = {}
-    for line in status.splitlines():
-        change = re.fullmatch(r" M ((?:[A-Za-z0-9_-]+/)+[A-Za-z0-9_-]+[.][a-z]+)", line)
-        if not change:
+    for record in git("status", "--porcelain=v1", "-z", "-uall", "--ignored").split("\0")[:-1]:
+        if record[:3] not in {" M ", " D ", "?? "}:
             raise SystemExit("out-of-scope patch")
-        name = change[1]
-        if not any(name.startswith(root + "/") and name.endswith(ext)
-                   for root, ext in EDIT_ROOTS.items()):
-            raise SystemExit("unexpected file type")
-        data = (work / name).read_bytes()
-        original = git_bytes("show", f"{base}:{name}")
-        if (not data.strip() or b"\0" in data
-                or data.endswith(b"\n") != original.endswith(b"\n")):
-            raise SystemExit("unexpected text format change")
-        data.decode("utf-8")
-        files[name] = data
-    if git("diff", "--summary"):
-        raise SystemExit("unexpected mode change")
-    git("diff", "--check")
-    subject = next(iter(files)) if len(files) == 1 else "related files"
-    git("commit", "--only", "-m", f"{work.name} Update {subject}", "--", *files)
+        name = record[3:]
+        check_path(name)
+        files[name] = None if record.startswith(" D ") else (work / name).read_bytes()
+    if not files:
+        return  # A report or unchanged continuation needs no new commit.
+    git("add", "--all", "--", *files)
+    tree = git("write-tree")
+    check_candidate(base, tree)
+    for name, data in files.items():
+        if data is not None and git_bytes("show", f"{tree}:{name}") != data:
+            raise SystemExit("staged content differs from the worktree")
+    amend = ["--amend"] if head != base else []
+    git("commit", *amend, "-m", f"{work.name} Update related files")
     if (git("rev-parse", "HEAD^") != base or git("branch", "--show-current") != branch
-            or set(git("diff", "--name-only", base, "HEAD").splitlines()) != set(files)
-            or any(git_bytes("show", "HEAD:" + name) != data for name, data in files.items())
+            or git("rev-parse", "HEAD^{tree}") != tree
             or git("status", "--porcelain=v1", "-uall", "--ignored")):
         raise SystemExit("candidate requires reconciliation")
 
@@ -198,7 +228,7 @@ def main():
         validate_tree(work)
         scope = None
         if work.parent == ROOT / "workspaces/worktrees":
-            scope = patch_scope(work)
+            scope = patch_scope(work, resume="--session" in args)
             if git("status", "--porcelain=v1", "-uall", "--ignored"):
                 raise SystemExit("reconcile original work before retry")
         elif os.environ.get("ITERVOX_AGENT") or (work / ".git").exists():
