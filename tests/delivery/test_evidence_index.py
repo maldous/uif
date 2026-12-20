@@ -52,6 +52,18 @@ class EvidenceIndexTests(unittest.TestCase):
         with self.assertRaises(EvidenceIndexError):
             lookup("core")
 
+    def test_lookup_by_originating_run(self):
+        first = self.baseline()
+        self.index.apply(Manifest("core", "b" * 40, self.at(2), "run-2",
+                                  base=first.snapshot, upserts=(self.entry(self.original.path, "c"),)))
+        lookup = self.index.lookup_with_status
+        status, hits = lookup("core", provenance="native-manifest", limit=1)
+        self.assertEqual(status.provenance, "run-2")
+        self.assertEqual([hit.path for hit in hits], [self.receipt.path])
+        self.assertEqual(lookup("core", sha256=self.receipt.sha256, provenance="run-2"), (status, ()))
+        with self.assertRaises(EvidenceIndexError):
+            lookup("core", provenance="invalid run")
+
     def test_explicit_delta_and_restart(self):
         self.assertIsNone(self.index.status("core"))
         first = self.baseline()
