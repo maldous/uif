@@ -54,6 +54,13 @@ class EvidenceLookupTests(unittest.TestCase):
         self.assertEqual(self.query("--run", "git", "--sha256", self.entry.sha256)["state"], "hit")
         self.assertEqual(self.query("--run", "git", "--source-revision", "c" * 40)["state"], "miss")
 
+    def test_publication_number(self):
+        self.entry = Entry("receipts/42.json", self.entry.issue, self.entry.issue_uuid, self.entry.sha256)
+        self.baseline()
+        self.assertEqual(self.query("--pr", "42")["hits"][0]["path"], self.entry.path)
+        self.assertEqual(self.query("--pr", "42", "--issue", "UIF-10")["state"], "miss")
+        self.assertEqual(self.query("--pr", "../42", code=1)["state"], "unavailable")
+
     def test_observed_miss(self):
         self.baseline()
         result = self.query("--issue", self.entry.issue, "--sha256", "c" * 64)
