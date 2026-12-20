@@ -10,6 +10,14 @@ received 38 successful NVIDIA responses and two Liquid responses.
 The run demonstrates selection across models. Independent account
 failover and recovery after a failed host check remain unverified.
 
+UIF-1410 required assistance after the model repeatedly requested a shell
+outside the configured tool set. All 44 successful responses came from
+one deployment. An isolated selection check reproduced the first-deployment
+tie break in LiteLLM 1.114.2 with all five routes idle. Removing the
+`least-busy` override let the stock selector pick all five. This check
+made no inference requests and does not demonstrate recovery from a
+model error.
+
 ## Earlier comparison
 
 20 December 2026 · UIF-1348 · Source baseline `de84a1decacf0d56761c7ce704e6d2eef18fee9e`
@@ -123,7 +131,7 @@ Verify exact source and destination after any interruption.
 ### Hosted pool on 20 December 2026
 
 OpenCode uses the [shared tool route](local-inference.md). LiteLLM 1.114.2
-selects the least busy eligible deployment for each request. NVIDIA
+then selected the least busy eligible deployment for each request. NVIDIA
 Nemotron 3.5 Lightning Free and Liquid LFM 3.1 1.7B Free each served requests
 after throttling. Intellect 4 Free via Prime Intellect returned a read call
 and a streamed edit call at zero cost. Recursive Flint v1.1 Free also
