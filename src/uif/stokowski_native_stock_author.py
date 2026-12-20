@@ -92,6 +92,20 @@ def bind_stock_native_author(owner, publication, *, route, stock, owner_pid, cre
             raise Unavailable("Stock writer lacks its current native attempt")
         await call.assert_current()
         authority = await capture_authority(call)
+        from .stokowski_scoped_author_permission import scoped_author_admission
+
+        admission = scoped_author_admission(stage)
+        if admission is not None:
+            if (type(authority) is not AuthorCaptureAuthority
+                    or authority.source_base_commit != admission.assignment.source.head
+                    or authority.operation != turn.invocation
+                    or authority.approved_paths != admission.approved_paths
+                    or authority.workspace_directory != admission.workspace_directory
+                    or authority.workspace_exclusive is not True
+                    or authority.sandbox_workspace_write is not True):
+                raise Unavailable("Protected scoped writer authority changed")
+            await call.assert_current()
+            return authority
         record = publication._read_working_source(stage.workspace)
         if (
             type(authority) is not AuthorCaptureAuthority or type(record) is not dict
