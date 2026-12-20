@@ -336,6 +336,9 @@ class EvidenceIndex:
             "CREATE INDEX by_issue ON entries(issue)",
             "CREATE INDEX by_issue_uuid ON entries(issue_uuid)",
             "CREATE INDEX by_hash ON entries(sha256)",
+            "CREATE INDEX by_run ON snapshots(provenance, scope, identity)",
+            "CREATE INDEX by_revision ON snapshots(revision, scope, identity)",
+            "CREATE INDEX by_snapshot ON entries(snapshot, scope, path)",
             f"PRAGMA user_version={_SCHEMA}",
         ):
             db.execute(statement)

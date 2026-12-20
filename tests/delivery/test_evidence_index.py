@@ -36,6 +36,17 @@ class EvidenceIndexTests(unittest.TestCase):
     def baseline(self):
         return self.apply(1, upserts=(self.original, self.receipt), complete=True)
 
+    def test_exact_origin_indexes(self):
+        self.baseline()
+        with sqlite3.connect(self.directory / "evidence.sqlite3") as db:
+            for name, columns in (
+                ("by_run", ["provenance", "scope", "identity"]),
+                ("by_revision", ["revision", "scope", "identity"]),
+                ("by_snapshot", ["snapshot", "scope", "path"]),
+            ):
+                rows = db.execute("SELECT name FROM pragma_index_info(?) ORDER BY seqno", (name,))
+                self.assertEqual([row[0] for row in rows], columns, name)
+
     def test_lookup_with_status_receipt_key(self):
         lookup = self.index.lookup_with_status
         # receipt.path alone should find the receipt
