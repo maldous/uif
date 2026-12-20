@@ -4,8 +4,9 @@ UIF records project boundaries, operating policy and evidence for shared
 infrastructure. Native Linear is the work queue. GitHub holds source, review
 and publication history. Foo hosts authorized local execution.
 
-**Commissioning is incomplete.** No stock delivery service is selected or
-enabled by this revision. Prefer native settings. A documented product gap
+**Commissioning is incomplete.** Foo runs Itervox with OpenCode for UIF.
+Checking out this repository does not start the service or activate other projects.
+Prefer native settings. A documented product gap
 may justify a small, tested integration. Review is advisory. The
 [publication checks](docs/operating-procedure.md) still apply.
 

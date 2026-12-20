@@ -8,7 +8,7 @@ Leave their files in custody and their service disabled.
 
 ## Normal configuration
 
-OpenCode 2.3.2 runs inside Bubblewrap with only read and edit tools.
+OpenCode 2.3.2 runs inside Bubblewrap with only read, edit and write tools.
 The build agent returns its handoff as text. Itervox owns the handoff
 directory and can synthesize the file from the session summary. The
 title agent is disabled because Linear already supplies the issue title.
@@ -62,7 +62,9 @@ writable access limited to `docs`, `src/uif` and `tests` in the isolated worktre
 The launcher checks additions, edits and deletions of regular text files
 across those roots. Keep credentials, agent configuration, executable mode
 changes and repository metadata outside the patch. The editor still has
-only read and edit tools. A resumed session can amend its own unpublished
+only read, edit and write tools. Use write for new files. Both editing
+tools share the same edit permission and writable roots. A resumed
+session can amend its own unpublished
 candidate while the original base remains current. The launcher verifies
 the cumulative tree and changed blobs before handing off one private commit.
 Keep the entire candidate private
