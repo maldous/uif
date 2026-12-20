@@ -54,7 +54,14 @@ sealed records, other projects' material and prior sessions outside the editor.
 Repository visibility, publication rights and project holds remain unchanged.
 Reconcile any interrupted operation before resuming the original work.
 
-Use native least-busy routing within the eligible group. Allow OpenCode to
+Leave `routing_strategy` unset for LiteLLM 1.114.2. Its default
+`simple-shuffle` picks among healthy, eligible deployments for each request.
+With no weights configured, this avoids always picking the first deployment
+when all are idle. Provider restrictions, shared quota, pre-call checks and
+cooldowns still apply. A fresh pick does not authorize replaying an
+interrupted operation or retrying an exhausted account.
+
+Allow OpenCode to
 supply reasoning effort. Combining it with a gateway reasoning token limit
 can cause OpenRouter to reject the request. Keep automatic local fallback off.
 
