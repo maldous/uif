@@ -1,0 +1,71 @@
+"""Exercise the isolated CLI against a temporary private metadata index."""
+from dataclasses import asdict
+import json
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+
+from uif.evidence_index import Entry, EvidenceIndex, Manifest, Scope
+
+CLI = Path(__file__).resolve().parents[2] / "tools/delivery/evidence_lookup.py"
+
+
+class EvidenceLookupTests(unittest.TestCase):
+    def setUp(self):
+        self.home = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        directory = self.home / "index"
+        directory.mkdir(mode=0o700)
+        scope = Scope("core", "maldous/uif", ("receipts",))
+        self.index = EvidenceIndex(directory, (scope,))
+        self.config = self.home / ".config/uif/evidence-lookup.json"
+        self.config.parent.mkdir(parents=True)
+        self.config.write_text(json.dumps(dict(directory=str(directory), scope=scope.name,
+                                                repository=scope.repository, path_prefixes=scope.path_prefixes)))
+        self.config.chmod(0o600)
+        self.entry = Entry("receipts/a.json", "UIF-9", "11111111-1111-4111-8111-111111111111",
+                           "a" * 64, "receipts/a.json")
+
+    def baseline(self):
+        return self.index.apply(Manifest("core", "b" * 40, "2026-12-20T00:00:00Z", "git",
+                                         complete=True, upserts=(self.entry,)))
+
+    def query(self, *args, code=0):
+        run = subprocess.run([sys.executable, "-I", str(CLI), *args], cwd=self.home,
+                             env={"HOME": str(self.home)}, capture_output=True, timeout=10)
+        self.assertEqual(run.stderr, b"")
+        self.assertEqual(run.returncode, code)
+        return json.loads(run.stdout)
+
+    def test_observed_hit(self):
+        first = self.baseline()
+        result = self.query("--issue", self.entry.issue, "--issue-uuid", self.entry.issue_uuid,
+                            "--sha256", self.entry.sha256)
+        self.assertEqual(result["state"], "hit")
+        self.assertEqual(result["snapshot"], first.snapshot)
+        self.assertEqual(result["freshness"], "observed")
+        self.assertFalse(result["truncated"])
+        self.assertEqual(result["hits"], [asdict(self.index.lookup("core", issue=self.entry.issue)[0])])
+
+    def test_observed_miss(self):
+        self.baseline()
+        result = self.query("--issue", self.entry.issue, "--sha256", "c" * 64)
+        self.assertEqual(result["state"], "miss")
+        self.assertEqual(result["hits"], [])
+
+    def test_held(self):
+        first = self.baseline()
+        self.index.note_unavailable("core", state="stale", observed_at="2026-12-20T00:01:00Z",
+                                    provenance="source")
+        result = self.query("--issue-uuid", self.entry.issue_uuid, code=1)
+        self.assertEqual(result, dict(state="held", freshness="stale", snapshot=first.snapshot,
+                                      hits=[], truncated=False))
+
+    def test_unavailable(self):
+        unavailable = dict(state="unavailable", freshness=None, snapshot=None, hits=[], truncated=False)
+        self.assertEqual(self.query("--sha256", self.entry.sha256, code=1), unavailable)
+        self.assertFalse((self.home / "index/evidence.sqlite3").exists())
+        self.baseline()
+        self.config.chmod(0o644)
+        self.assertEqual(self.query("--sha256", self.entry.sha256, code=1), unavailable)
