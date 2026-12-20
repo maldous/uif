@@ -26,8 +26,8 @@ weaken isolation, change accounts or expand access to work around a failure.
 
 Keep additional cost at zero during normal operation, exhaustion and outages.
 No paid fallback, purchases or use of purchased credits. Continue authorized
-deterministic work. Use a local model only in a manually enabled emergency with verified rights,
-project scope and capacity. Preserve work that needs an unavailable service
+deterministic work. Keep local inference disabled even during an outage.
+Preserve work that needs an unavailable service
 until it can resume safely. Never wait for advice, a model or an approval to
 advance otherwise eligible work.
 
