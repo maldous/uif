@@ -51,28 +51,12 @@ provisioned. Capability names are found as literal backtick-delimited inventory
 entries, not discovered through connectors.
 
 Intake is declared native-Linear-only with canonical UUID field names, no ledger
-queue, and an off-Foo claim authority. The local-session ceiling is exactly 64,
+queue. The local-session ceiling is exactly 64,
 shared with MCP resource accounting; this does not measure available capacity.
 Deterministic MCP profiles cannot declare reasoning/session control, root
 transport retains checkout-owner execution, and cloud cannot declare a shared
 Foo filesystem. These constraints do not implement the actual adapters.
 
-The outage declaration requires positive integer configurable grace, at least
-two qualified probes and healthy-probe reset. The current profile defaults to
-900 seconds, but the validator accepts an explicitly configured positive grace,
-not only 900. Existing-authorized inference continuity may not invent a new
-provider. No probes, grace timer, scheduling or failover are run by validation.
-
-`_implementation` admits `unimplemented`, `unqualified` and `qualified`. A
-qualified claim requires a local hash-bound evidence record; any supplied record
-must bind the selected subject/status, full 40-hex source commit, timezone-aware
-observation and 1–128 distinct bounded opaque receipt references. Even a very old
-observation can satisfy this **source** check: no age or live-receipt verification
-is performed. The current declarations explicitly permit off-Foo authority to
-remain unimplemented and Morgan lifecycle unqualified without fabricating a
-runtime pass. Nonfinite JSON constants and duplicate keys refuse, but this is
-not a complete arbitrary-JSON semantic validator; fixed fields/substructures are
-checked and some additional fields are not rejected.
 
 The CLI selects `--bundle` or legacy `repository=checkout`, not both, and reads
 its own source policy as the expected bytes. It can additionally check routing

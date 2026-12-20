@@ -1,6 +1,6 @@
 # Repository, mount and capability setup verification
 
-Apply this checklist on the **actual worker or coordinator** before its selected
+Apply this checklist on the **actual execution host** before its selected
 operation, including startup, replacement and recovery. Read the current
 [startup/recovery contract](startup-and-recovery.md), selected policy/profile and
 [environment alignment evidence matrix](../../.agents/skills/uif-environment-alignment/references/evidence.md).
@@ -144,7 +144,7 @@ non-applicability; never waive a required dependency or fabricate a passing prob
 | Read-only/source preparation | Accessible current source, instructions, scope and preserved custody; explicit mount/acquisition limitations | Build, push, production access or transferred ownership |
 | Build/test | Above plus exact executor/source, completed setup, pinned dependencies, supported target and resource admission | Publication, installation or product-wide compliance |
 | Integration/publication | Above plus accepted candidate, independent review, sole writer/destination grant and original-effect reconciliation | A release from a source merge or an old claim becoming current |
-| Replacement/mode transfer | Surviving operations, current ownership/fencing, compatible checkpoints, receiving acknowledgment and destination capabilities | Transfer from a pause, quota reset, missing session or green comparator |
+| Recovery or reassignment | Surviving operations, current ownership/fencing, compatible checkpoints, receiving acknowledgment and destination capabilities | Transfer from a pause, quota reset, missing session or green comparator |
 
 The [comparison tool](README.md) still checks supplied evidence only and reports
 `execution_authorized: false` and `runtime_readiness_verified: false`. This

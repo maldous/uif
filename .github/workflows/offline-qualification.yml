@@ -21,7 +21,6 @@ name: UIF offline qualification
       - tools/agents/**
       - tools/delivery/**
       - src/**
-      - services/shared-authority/**
       - tests/agents/**
       - tests/delivery/**
       - pyproject.toml
@@ -42,7 +41,6 @@ name: UIF offline qualification
       - tools/agents/**
       - tools/delivery/**
       - src/**
-      - services/shared-authority/**
       - tests/agents/**
       - tests/delivery/**
       - pyproject.toml
@@ -51,24 +49,6 @@ permissions:
   contents: read
 
 jobs:
-  authority-contracts:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
-        with:
-          node-version: '24'
-          package-manager-cache: false
-      - name: Run authority receiver contracts
-        working-directory: services/shared-authority
-        run: |
-          npm ci --no-audit --no-fund
-          npm test
-          PYTHONPATH=. python3 -m unittest discover -s test -p 'test_*.py'
-
   offline-qualification:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -96,9 +76,9 @@ jobs:
         run: |
           python tools/agents/check_policy.py --bundle .
           python -m unittest discover -s tests/agents -v
-      - name: Run source-only handoff and drift tests
+      - name: Run retained evidence tests
         run: |
-          python -m pip install '.[stock-codex]'
+          python -m pip install '.'
           # Installer fixtures require non-group-writable temporary inputs.
           umask 022
           python -m unittest discover -s tests/delivery -v
@@ -107,8 +87,7 @@ jobs:
           python -m pip wheel --no-deps --wheel-dir "$RUNNER_TEMP/uif-wheels" .
           python -m venv "$RUNNER_TEMP/uif-smoke"
           "$RUNNER_TEMP/uif-smoke/bin/python" -m pip install --no-index "$RUNNER_TEMP/uif-wheels/"*.whl
-          "$RUNNER_TEMP/uif-smoke/bin/python" -I -c "from uif.white_room.transition import WhiteRoomVerifier; from uif.quota_handoff import Registry"
-          "$RUNNER_TEMP/uif-smoke/bin/uif-quota-handoff" --help
+          "$RUNNER_TEMP/uif-smoke/bin/python" -I -c "from uif.white_room.transition import WhiteRoomVerifier"
       - name: Validate and plan offline configuration
         run: |
           python tools/windmill/white_room.py validate

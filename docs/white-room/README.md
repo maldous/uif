@@ -1,4 +1,4 @@
-# White-room validation and transition reuse
+# White-room validation
 
 This is executable, read-only **preflight comparison**, not a new scheduler,
 lease manager, auto-installer, or service recovery mechanism. It implements a
@@ -13,11 +13,9 @@ plugins/skills and completed task setup. Saved configurations and submitted
 restarts do not establish those facts; the existing inventory/comparator does
 not automatically discover or enforce them.
 
-The [14 November reuse checkpoint](recovery-reuse-20261114.md) maps accepted
-comparison/reconstruction source, retained persistence/original-effect recovery
-and allowance evidence to the current quota-transition integration. Credit
-accepted work and resume only unaccepted stages; a lane change is not a reason
-to replay completed effects.
+The [14 November checkpoint](recovery-reuse-20261114.md) records the reviewed
+comparison and reconstruction sources. Preserve original operations and verify
+which stages completed before resuming work.
 
 ## Language and tooling
 
@@ -39,9 +37,8 @@ Exit 0 means the **supplied** evidence passed comparison; 1 means failed/unknown
 preflight, and 2 means invalid input or an inventory error. `execution_authorized`
 and `runtime_readiness_verified` are always false. A valid comparison cannot
 acquire a lease, fence an old process, authenticate evidence, grant access or
-prevent a concurrent writer. The existing authenticated harness must do those
-steps atomically and recheck current state at admission. Do not wire this command's
-exit code directly to dispatch, publication or service start.
+prevent a concurrent writer. Verify ownership and original outcomes separately.
+Do not use this command to trigger publication or service start.
 
 ## Declaration and observation contract
 
@@ -80,7 +77,7 @@ These are necessary comparisons, not proof that supplied assertions are true.
 ## Reusable operation-scoped alignment
 
 Use the repository-owned [environment alignment skill](../../.agents/skills/uif-environment-alignment/SKILL.md)
-at startup, on demand and at quota/Morgan MCP transitions. It reuses the current
+at startup and whenever the execution environment changes. It reuses the current
 comparison/recovery contracts while collecting actual source, instruction,
 capability/authentication, toolchain/dependency, check and project-constraint
 evidence for the next operation. Its uniform categories do not require identical
@@ -113,13 +110,13 @@ from runtime enforcement or full product compliance.
    before editing. This checks its observed HEAD and worktree registration against
    the selected commit in the evidence. Verify dirtiness, repository identity and
    remote acceptance through their own observations. Carry gaps to the current owner.
-   Only the existing harness may admit or resume after its own authoritative
-   ownership and effect reconciliation. Do not resume historical workers here.
+   Respect the existing project’s rules for
+   ownership and effect reconciliation.
 
 ## First run on Foo
 
 Run this procedure for UIF before using it for another project. Attach observations
-and original operation receipts to the existing task or coordination record. Record
+and original operation receipts to the existing task record. Record
 the declaration revision, observed time, state, evidence source and responsible
 owner for each applicable dependency.
 
@@ -128,8 +125,8 @@ owner for each applicable dependency.
 | Agent and checkout | Agent acknowledgment of the parent and project policy hashes, selected repository, accepted remote ref and commit, task worktree and branch, owner, clean status, and disposition of recoverable work. Use the project's accepted baseline when it has an explicit branch exception. |
 | Host and toolchain | Actual Foo account and paths, required mounts and access, storage and measured capacity, runtime binaries and versions from the path each service uses, and current provider availability for any selected reasoning route. |
 | Windmill transport | Effective workspace, deployed script/source/schema/dependencies, eligible worker tags and health, target host and execution identity, and terminal readback under the original job ID. Check project-specific scripts only when the workflow calls them. |
-| Coordinator and persistence | Effective unit and runtime binding, declared source and dependency closure, checkpoint and lease identity, old-owner fencing, and outcome of any uncertain operation. Confirm startup and coding admission separately. |
-| Delivery | With coordination approval and current ownership, observe a bounded task through pickup, execution, verification, publication or its explicitly scoped outcome, and eligible refill. Preserve the original receipts. |
+| Prior operations | Verify the current owner, original job IDs, published commits and remaining uncertain outcomes. |
+| Publication | Check the exact reviewed revision and the existing publisher’s authority. Verify any published result at its original destination. |
 
 Keep the current operational decision and unresolved dependencies with the existing
 owner. A failed shared dependency applies to the projects that use it. Each
@@ -139,14 +136,14 @@ operation evidence before recovery or admission.
 ## Recovery test boundary
 
 Unit scenarios cover unavailable Foo while cloud continues, renamed Windmill,
-source supersession, owner/epoch conflicts, lost worker/coordinator fencing,
+source supersession, owner/epoch conflicts, unresolved ownership,
 uncertain original operations, unpublished work, dirty-work preservation,
 checkpoint schema mismatch and bound resume. These are pure synthetic comparisons.
 An isolated temporary Git fixture verifies inventory preserves file bytes, reports unknown dirtiness, and
 never runs configured fsmonitor/clean filters or returns file contents. Running these tests on Foo proves interpreter and
 logic compatibility on Foo, **not** actual reboot recovery or distributed fencing.
 
-## Transition integration source
+## Evidence structures
 
 `remote_evidence.ProjectScope` extends the retained UIF/cloud default only through
 reviewed repository/ref/project/executor and native Linear UUID bindings. It is
@@ -159,14 +156,5 @@ boundary. It binds current source/issue/owner/generation and verifies the latest
 registered checkpoint, compatible metadata/wire version and no unresolved pending
 writes. Origin-bound checkpoints retain their original evidence; successor resume
 requires an explicit reconciled origin-to-successor handoff, never rewritten
-historical ownership. The integrating authority independently fences claims and
-effects; neither this comparison nor a JSON report grants admission.
-
-Current source adds quota-handoff ownership/fencing and recovery adapters with
-synthetic tests. Still requiring actual integration/qualification: authenticated
-readers and receipt observers, complete managed dependency declarations/effective
-bindings, installed native dispatch/publisher hooks, provider observations,
-coordinator continuity and actual Foo/cloud handoffs. Source and focused tests do
-not establish deployment or BAU. The [rollout checkpoint](../operations/policy-2.0-rollout-qualification-20261114.md)
-records the inspected existing service separately; no disruptive service experiment
-is performed by these tools.
+historical ownership. Verify the owner and outstanding operations separately.
+A comparison or JSON report cannot grant permission to proceed.

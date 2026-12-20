@@ -8,12 +8,12 @@ carry another host's paths, authentication or toolchain into it as verified fact
 | --- | --- | --- |
 | Source | Actual checkout root, repository, accepted/task refs, commit/tree, preserved dirty/divergent work, authenticated remote read | Local tracking refs or an export do not prove remote currency, clone authentication or live deployment. |
 | Instructions | Applicable root/nested AGENTS, selected policy/manifest/profile version and hash, actual readable path and executor acknowledgment | Published guidance is not startup installation, automatic discovery or runtime enforcement. Preserve later directions and report drift. |
-| Custody/recovery | Existing owner, task generation, coordinator epoch where required, original intent/receipt and checkpoint compatibility | A pause, no running tasks, missing session or null assignee cannot release a claim or authorize replay. |
+| Custody/recovery | Existing owner, original operation, intent, receipt and checkpoint compatibility | A pause, no running tasks, missing session or null assignee cannot release a claim or authorize replay. |
 | Git/authentication | Actual local commit capability, supported authenticated read/publication route and selected repository scope | Read, local commit, native push and connected-app publication are separate. Never borrow or create credentials just for this check. |
 | Skills/plugins | Actual source/version/digest, file access, catalog discovery and safe invocation where useful | Impeccable for visual work; repository-docs-review for repository documentation; Context7 for external library docs. Optional absence does not stop unrelated work. |
 | Provider operations | Existing Cloudflare/Netlify configuration, actual tool/schema, account/site and permission for selected action | A connector identity or installed CLI does not prove every operation's scope, CLI authentication, entitlement or publication custody. |
 | Toolchain/dependencies | Project-pinned versions/locks and allowed setup for this executor | Do not upgrade pins, install arbitrary packages or conflate ambient binaries with the selected isolated runner. |
-| Deterministic checks | Deployed helper catalog/hash, exact branch/full expected commit/tree, declared target/setup, resource bounds and terminal inner receipt | Draft helpers and submitted jobs are not deployed capability or passed checks. Unsupported lint/build/deploy stays explicit. |
+| Deterministic checks | Actual supported check and version, exact branch/full expected commit/tree, declared target/setup, resource bounds and terminal inner receipt | Verify the terminal result and target independently of submission. Unsupported lint/build/deploy stays explicit. |
 | Product constraints | Selected project's actual requirements, data/rights/privacy, review and destination/release conditions | Environment readiness is not full functional, security, browser, release or product compliance. |
 
 ## Scope the decision
@@ -29,11 +29,11 @@ carry another host's paths, authentication or toolchain into it as verified fact
 - **Integration/publication:** additionally verify current sole writer, exact
   accepted source/artifact, review, consuming destination/permissions and original
   effect recovery at the actual boundary. Do not infer publication from builds.
-- **Mode/ownership transition:** additionally verify surviving operations,
-  current ownership and fencing, compatible checkpoint, receiver acknowledgment
-  and destination capabilities actually consumed. The reusable check does not
-  implement the off-Foo authority or session lifecycle. Unknown authority holds
-  only actions requiring it; independent already-owned preparation may continue.
+- **Recovery or ownership change:** verify surviving operations, current
+  ownership, exclusion of conflicting writers, compatible checkpoints,
+  receiver acknowledgment and applicable destination capabilities. Hold
+  actions that require unavailable authority. Continue independently owned
+  preparation where authorized.
 
 For each failure name the affected operation and smallest supported corrective
 step. Explicitly mark not-run, unsupported, inapplicable and uncertain outcomes.

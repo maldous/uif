@@ -1,23 +1,15 @@
-# UIF
+# UIF shared infrastructure
 
-UIF provides shared physical and virtual infrastructure and cross-project build, maintenance and delivery capabilities.
+UIF records project boundaries, operating policy and evidence for shared
+infrastructure. Native Linear is the work queue. GitHub holds source, review
+and publication history. Foo hosts authorized local execution.
 
-## Work management
+**Commissioning is incomplete.** No stock delivery service is selected or
+enabled by this revision. It contains no production delivery command.
 
-[Linear](https://linear.app/maldous) is the authoritative source for work, scope, ownership, dependencies and acceptance. Stokowski selects and processes eligible Linear issues across the configured projects.
-
-Original scope mappings and migration provenance are retained in [UIF-116](https://linear.app/maldous/issue/UIF-116) and Git history.
-
-## Repository guidance
-
-Read [AGENTS.md](AGENTS.md) for repository working instructions.
-
-Use the [documentation and source-interface map](docs/documentation-map.md) for
-canonical guides, the frozen inventory and explicit source/runtime limits.
-
-## Operating policy
-
-The [versioned policy](docs/agents/uif-worker-policy.md),
-[operating procedure](docs/operating-procedure.md) and
-[white-room recovery](docs/white-room/README.md) describe the selected execution
-model and source qualification limits. Publication does not activate a service.
+- [Architecture and evidence flow](docs/architecture.md)
+- [Stock product and provider qualification](docs/stock-products.md)
+- [Project boundaries](docs/project-integration.md)
+- [Operation and recovery](docs/operating-procedure.md)
+- [Documentation index](docs/documentation-map.md)
+- [Contributor instructions](AGENTS.md)

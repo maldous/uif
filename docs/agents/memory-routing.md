@@ -1,6 +1,6 @@
 # Memory and evidence routing
 
-Policy 2.0.0 uses existing canonical stores. The namespaces in
+The current policy uses existing canonical stores. The namespaces in
 [environment-profiles.json](environment-profiles.json) are routing labels for
 approved environment memory, not new databases, queues or proof that any memory
 service is installed. If no approved memory surface exists, keep references in
@@ -10,9 +10,9 @@ the existing issue/handoff rather than creating one.
 | --- | --- |
 | Live issue scope, dependencies, acceptance, material decision/blocker, owner transfer and next action | Existing native Linear issue/project with verified destination readback. |
 | Reviewed source, product contracts, tests, skills and documentation | Owning Git repository at the exact branch/commit under its existing publisher/reviewer controls. |
-| Claim generation/coordinator epoch, execution ownership and fenced transfer | Qualified off-Foo control authority, independently available during Foo/MCP outages. Its adapter is currently unimplemented; it is not an intake queue or a substitute for Linear. |
+| Execution ownership and transfer | The qualified product’s native records and original project approvals. Preserve unresolved ownership if those are unavailable. |
 | Job intent, original operation ID, terminal receipt, outputs and stopped-child evidence | Existing authorized executor receipt store; Linear receives suitable references. |
-| LangGraph checkpoint | Selected workflow's existing private persistence with code/schema/source/stage compatibility and claim/operation links. |
+| Checkpoint | Original private product storage, with version and source compatibility verified before recovery. |
 | Reusable non-secret operating fact | Owning role's approved `uif/roles/<role>` namespace, or `uif/shared` only after cross-project applicability is reviewed. |
 | Secrets, credentials, raw datasets, customer configuration and private message bodies | Their existing protected custody; never these memory namespaces, public Git, shared prompts or exported handoffs. |
 
@@ -37,9 +37,3 @@ At a handoff preserve source/branch/HEAD, claim generation, completed and uncert
 operations, custody references, checks/review and the first unaccepted next stage.
 Remote source readback establishes publication; acknowledgments establish receipt;
 actual subsequent work establishes execution. Keep those claims separate.
-
-Coordinator lifecycle registration, desired running/stopped state, epoch/lease,
-qualified liveness/failure-grace observations and original appointment operation
-belong to that authority and its approved durable scheduling surface, not chat
-memory. A replacement reconstructs the same Morgan/project role and original
-operations. No conversation's continued existence is a recovery dependency.

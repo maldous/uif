@@ -74,7 +74,7 @@ verify fresh-child identity plus same-job status and terminal receipt. Only then
 can reviewed consumers switch. Do not infer readiness from an empty Windmill queue.
 
 Retain historical workspace resources, credential bindings and recoverable
-configuration throughout qualification. Keep UIF paused if qualification fails.
+configuration throughout qualification. Keep dependent changes on hold if qualification fails.
 If a later authorized switch fails, reconcile original operation outcomes
 before restoring exact reviewed preimages. Restore source
 only from verified custody, never an unverified inventory. Do not automatically

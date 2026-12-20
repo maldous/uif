@@ -7,17 +7,15 @@ outcome: https://linear.app/maldous/issue/UIF-247/unify-cross-project-agent-boot
 
 ## Current routing checkpoint, 2026-11-12
 
-The coordinator's fresh connection inventory reports only workspace `foo`, display
+The dated connection inventory reports only workspace `foo`, display
 name `Foo`, for the current generic Foo Workspace caller. Use the
 [Windmill workspace guidance](../agents/windmill-workspace.md) for its endpoint,
 generic call shape and separation from the fixed `offmenu` wrapper. That wrapper
 has no workspace argument and is not repaired or qualified by this documentation.
 
 The November 9 observations below remain historical evidence. In particular,
-their tool alias, workspace, identity receipts, worker snapshot and unit state
-are not current admission evidence. Source/configuration/validator migration
-assessment remains with its existing recovery coordinator/integrator; this
-documentation does not adopt that migration or establish live readiness.
+their tool alias, workspace, identity receipts and worker snapshot cannot
+establish current access or authorize a change.
 
 ## Historical interfaces and configuration, 2026-11-09
 
@@ -25,10 +23,9 @@ documentation does not adopt that migration or establish live readiness.
   contained only AGENTS.md and README.md. The separate README owner subsequently
   published develop dab32361acc8df0004e0f8d1a9860642d568c963 and reported a
   clean fast-forward of canonical Foo. This code is additive to that baseline.
-- Discovered MCP root tool is
-  `mcp__codex_apps__windmill_foo_root_chat_foo_root_jobs`, deployed Windmill
-  `u/admin/foo_root_jobs`, workspace `offmenu`. Supported parameters are action,
-  command, cwd, job_id, timeout_seconds; **no run_as**. Host identity receipt
+- The fixed `u/admin/foo_root_jobs` wrapper in workspace `offmenu` accepted
+  action, command, cwd, job_id and timeout_seconds. It had no run_as parameter.
+  The host identity receipt
   returned uid 0, hostname foo, cwd /. Repository/tests use `runuser -u user`
   with explicit HOME, not root. The bridge's protocol is `foo-root-exec-v1`.
 - Deployed root script source SHA-256:
@@ -38,7 +35,7 @@ documentation does not adopt that migration or establish live readiness.
   is stale**: original terminal identity receipts prove this read-only invocation
   completed. This does not establish every root operation is qualified.
   SSH key values were neither read nor copied. No credential or endpoint renamed.
-- OffMenu Chat exposes mutation-shaped tools despite its read-only label.
+- The historical OffMenu connector exposes mutation-shaped tools despite its read-only label.
   Discovery used only listing/reading. Do not infer mutation authority from schema
   presence. Exact aliases are environment bindings; a change needs discovery and
   review, not blind substitution or accidental rename.
@@ -49,13 +46,8 @@ documentation does not adopt that migration or establish live readiness.
   `u/admin/offmenu_platform_check`. Listed schedules include
   `u/admin/offmenu_platform_health_15m` and
   `u/admin/offmenu_platform_verify_daily`; listing does not establish enabled state.
-- Stokowski unit `offmenu-stokowski-current.service` reported inactive/dead,
-  Result=exit-code, MainPID=0, NRestarts=201. Its installed binding selected source
-  5b8ca36e3a212d60db7b74bb8ccb37e3993bb01e, a cloud GitHub owner and two project
-  routes. No inference of active delivery or permission to restart follows.
-- OffMenu's current delivery runbook declares Python 3.12, a pinned delivery
-  environment, LangGraph SQLite checkpoints and LangChain core integration.
-  It explicitly separates the cloud authenticated publisher from Foo, which lacks
+- The dated OffMenu runbook declared Python 3.12 and SQLite checkpoints.
+  It separated the authenticated cloud publisher from Foo, which lacked
   an independently configured GitHub API grant. Do not copy cloud credentials to
   Foo or call local availability full publication continuity.
 
@@ -69,7 +61,7 @@ Read-only canonical checkout inventory, before the independent UIF sync:
 - CIX: develop e7ea2923e9f81d2812ea3cb893edd925e51548ed; Rust workspace,
   Python/Node bindings, Go network and gRPC manifests discovered.
 - CIX operations: develop c070893c0dae3cc58efc13baecadd29b24b2132d;
-  Python/Rust/Go/Node manifests, Elixir Symphony integration, service declarations
+  Python/Rust/Go/Node manifests, service declarations
   and archived contracts. Active versus historical needs further qualification.
 - Lowercase `/home/user/src/circularquay` and `/home/user/src/anqr` did not exist
   in the narrow probe. This is **not** absence of those projects; correct paths,
@@ -90,8 +82,3 @@ This validates code/interpreter compatibility and non-destructive fixture behavi
 not actual service restart, lost-process recovery, lease transfer or distributed
 publication. Host temporary test artifacts are retained; canonical sources/data
 are not overwritten. Exact final results and reviewed commit belong in the PR.
-
-Next work is the authenticated adapters and project-specific contract completion,
-then integration with the existing harness's atomic ownership/reconciliation
-controls. Actual planned/unplanned worker/coordinator interruption and bidirectional
-handoff remain not run. Those gaps must not be hidden by a green synthetic suite.
