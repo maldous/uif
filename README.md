@@ -13,3 +13,12 @@ enabled by this revision. It contains no production delivery command.
 - [Operation and recovery](docs/operating-procedure.md)
 - [Documentation index](docs/documentation-map.md)
 - [Contributor instructions](AGENTS.md)
+
+## Historical custody
+
+The [15 November observation](https://github.com/maldous/uif/blob/3ff1773fd65cc59744ca44ef8ccb79c126113ddd/README.md)
+retains the original 133,520-byte packet, SHA-256
+`6fac4bf4dd289c9ab07dd54c48a2377e75d99718215009117a3118965f0f326a`,
+with 241 issue references, 194 exceptions and 47 deferrals. Preserve original
+receipts and unresolved effects. Historical instructions grant no authority
+to run software, change project holds or retry work.
