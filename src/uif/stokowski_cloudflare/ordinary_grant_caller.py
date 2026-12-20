@@ -53,6 +53,52 @@ class FirstOrdinaryGrant:
         }}
 
 
+@dataclass(frozen=True)
+class SuccessorOrdinaryGrant:
+    """One explicitly released ordinary generation's replacement grant.
+
+    This is intentionally not an overload of :class:`FirstOrdinaryGrant`.
+    The predecessor grant digest is the authority CAS preimage, while the
+    corresponding released lease and completion stay in the Native assignment
+    consumed by ``/v1/reclaim``.
+    """
+
+    request_id: str
+    scope: Scope
+    source: SourcePin
+    worker_session: str
+    attempt_id: str
+    reconstruction_sha256: str
+    valid_until: int
+    retention_evidence_sha256: str
+    max_response_bytes: int
+    previous_grant_sha256: str
+
+    def __post_init__(self):
+        require(type(self.scope) is Scope and type(self.source) is SourcePin,
+                'ordinary_successor_grant_scope')
+        for value in (self.request_id, self.worker_session, self.attempt_id):
+            token(value)
+        for value in (self.reconstruction_sha256, self.retention_evidence_sha256,
+                      self.previous_grant_sha256):
+            pinned_sha(value)
+        wire_seconds(self.valid_until)
+        require(type(self.max_response_bytes) is int and 0 < self.max_response_bytes <= 256 * 1024,
+                'ordinary_successor_grant_response_bound')
+
+    def body(self):
+        return {'request_id': self.request_id, 'previous_sha256': self.previous_grant_sha256, 'grant': {
+            'scope': asdict(self.scope), 'source': asdict(self.source),
+            'sessions': [self.worker_session], 'attempt_ids': [self.attempt_id],
+            'reconstruction_sha256': self.reconstruction_sha256,
+            'valid_until': self.valid_until, 'allow_comments': False,
+            'allow_uploads': False, 'allow_provider': True, 'review_of': {},
+            'result_retention': {'max_response_bytes': self.max_response_bytes,
+                                 'max_retained_results': 1, 'readers': [self.worker_session],
+                                 'evidence_sha256': self.retention_evidence_sha256},
+        }}
+
+
 class FixedOrdinaryGrantCaller:
     """Use the enrolled Control identity and one existing private original directory.
 
@@ -137,7 +183,8 @@ class FixedOrdinaryGrantCaller:
         return reply
 
     def __call__(self, original):
-        require(type(original) is FirstOrdinaryGrant and original.worker_session != self._control.session_id,
+        require(type(original) in (FirstOrdinaryGrant, SuccessorOrdinaryGrant)
+                and original.worker_session != self._control.session_id,
                 'ordinary_grant_original_required')
         record = wire({'body': original.body(), 'control': asdict(self._control),
                        'installation_sha256': self._installation})
