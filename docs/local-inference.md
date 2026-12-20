@@ -71,12 +71,45 @@ Never run two workers in a shared directory. Test only with trusted,
 credential-free inputs. Exclude secrets and unrelated source before mounting.
 Review the host's read-only /usr content before use.
 
+## Scoped document worktrees
+
+Scratch mode rejects Git checkouts. For the managed case, Itervox uses a
+dedicated clone with worktrees at `$root/workspaces/worktrees/ISSUE-ID`.
+The outside launcher must be under operator control. The assigned worker
+must have read authority for the entire clean source tree. The model gets
+read-only access to that tree with the Git and agent metadata masked and
+a single writable document. The parent process uses Git outside that network
+namespace to verify the remote and create one local commit.
+
+Only after confirming the actual project, issue grant, publisher, accepted
+branch and exact current base, the operator can constrain the dedicated
+clone using four local Git values. These are restrictions, never issue grants.
+The following example applies to a disposable fixture repository.
+
+```sh
+git config --local uif.ITX-3.origin /absolute/path/to/fixture
+git config --local uif.ITX-3.branch itervox/itx-3
+git config --local uif.ITX-3.base "$verified_develop_sha"
+git config --local uif.ITX-3.path example.md
+```
+
+Use a clean clone with the intended Git author identity, hooks, remote URL
+and existing project controls. Never infer a live grant from the example.
+The command compares the active checkout with the exact remote develop
+revision before inference and again before committing. Missing settings,
+dirty starts, changed upstream, unexpected tool failures, missing stop
+events, extra files and lost final newlines prevent success. Reconcile
+failed attempts in place. A commit receipt alone cannot prove task quality.
+After reconciliation retire only the original issue's four settings.
+Do not remove worktrees or session evidence to clear an error.
+
 ## Limits, recovery and rollback
 
 The tested command clears inherited credentials and exposes no external network
 interface to the model. It rejects arbitrary client arguments, removes
 `--auto`, masks top-level Git and Itervox metadata, and denies shell tools.
-It does not authorize commits, pushes, release or settlement. A local edit
+Only a constrained worktree can produce a local commit. No push, release
+or settlement authority is conveyed. A local edit
 still requires actual verification. Self-review is sufficient and advisory.
 Record failed or unavailable reviews without delaying eligible deterministic work.
 
