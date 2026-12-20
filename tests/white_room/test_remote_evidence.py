@@ -132,6 +132,14 @@ class RemoteEvidence(unittest.TestCase):
     def test_clock_must_be_monotonic_within_window(self):
         times=iter([NOW,NOW+timedelta(seconds=240),NOW+timedelta(seconds=60)])
         r=reconstruct(self.target,self.reader,lambda:next(times));self.assertEqual(r['status'],'inconclusive')
+    def test_issue_citations_without_blocking_relations(self):
+        # Change the stored linear.issue description to include a plain reference to CIX-2
+        self.reader.responses['linear.issue']['description'] = 'Private prose, not output CIX-2'
+        result = self.run_adapter()
+        self.assertEqual(result['status'], 'observed')
+        self.assertEqual(result['work']['blocked_by'], [])
+        self.assertEqual(result['dependencies'], [])
+
     def test_stock_contract_stays_blocked(self):
         contract=json.loads((ROOT/'config/white-room.json').read_text())
         self.assertFalse(evaluate(contract,self.run_adapter(),'cloud','uif',NOW)['preflight_passed'])
