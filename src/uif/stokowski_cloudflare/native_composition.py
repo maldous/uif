@@ -2608,6 +2608,74 @@ class NativeComposition:
                 continue
         raise Hold('authority_ordinary_review_preparer_unavailable')
 
+    def prepare_historical_ordinary_review(self, owner, issue, attempt, grant, original, signal, request, proof):
+        """Prepare one exact retained no-write result for first independent review.
+
+        This is a deliberately separate, in-process recovery seam.  It never
+        reads, renews, or recreates a current claim: the expired claim is used
+        only as the retained author fence while the authenticated Control
+        historical proof replaces the live no-write observation.  It neither
+        records a reviewer decision nor settles the original.
+        """
+        from .ordinary_guarded_evaluator import PreparedGuardedEvaluation
+        from .ordinary_native_source import HistoricalOrdinaryReviewBootstrap, NativeReviewPreparation
+        from .ordinary_review_evidence import ProtectedOrdinaryResult
+        from .ordinary_review_worker import ReviewEvaluationRequest
+
+        require(type(signal) is OrdinaryCompletionSignal and type(request) is ReviewEvaluationRequest
+                and type(proof) is HistoricalOrdinaryReviewBootstrap and request.signal == signal
+                and proof.proof.signal == signal and request.original_id == proof.review_original_id
+                and type(original) is NativeClaim
+                and original.project == signal.project and original.attempt_id == signal.attempt_id
+                and original.lease.fence == signal.fence
+                and getattr(owner, 'project_name', None) == signal.project
+                and getattr(issue, 'id', None) == signal.fence.scope.key.issue_id
+                and getattr(attempt, 'session_id', None) == signal.attempt_id,
+                'authority_historical_review_preparer_request')
+        # This checks the active authority realm/epoch only.  It does not turn
+        # a current status response into a new grant or read a current claim.
+        status = self.remote.status()
+        realm = pinned_sha(status.get('installation_sha256')) if type(status) is dict else None
+        require(type(status) is dict and status.get('stopped') is False
+                and status.get('commissioned_sha256') == realm
+                and realm == proof.authority_installation_sha256
+                and status.get('coordinator_epoch') == proof.proof.control_epoch,
+                'authority_historical_review_preparer_realm')
+        current = self.read_only_completion_inputs(owner, issue, attempt, grant, original,
+                                                   evidence_for=signal, historical_proof=proof)
+        require(type(current) is ProtectedOrdinaryResult and current.retained_signal == signal
+                and current.native_original_id == proof.native_original_id
+                and sha256(current.intent_raw).hexdigest() == proof.intent_sha256
+                and sha256(current.result_raw).hexdigest() == proof.result_sha256
+                and owner.running.get(issue.id) is attempt,
+                'authority_historical_review_preparer_current')
+        with self._ordinary_completion_lock:
+            registered = self._ordinary_review_preparers.get(owner.project_name)
+        require(registered is not None and registered[0] is owner and owner.pool is not None
+                and not owner.pool.is_paused(owner.project_name),
+                'authority_historical_review_preparer_pool')
+        workspace = self.verify_workspace(owner, issue, grant)
+        preparation = NativeReviewPreparation(request, current, signal, grant.source,
+            digest(asdict(grant.source)), original, workspace, workspace_recovery_digest(workspace))
+        prepared = registered[1](preparation)
+        require(type(prepared) is PreparedGuardedEvaluation and prepared.evaluation == request,
+                'authority_historical_review_preparer_result')
+        # The provider can receive no stale bytes or postimage.  A failed
+        # revalidation holds; it never falls back to a normal live claim.
+        require(self.read_only_completion_inputs(owner, issue, attempt, grant, original,
+                                                 evidence_for=signal, historical_proof=proof) == current
+                and owner.running.get(issue.id) is attempt
+                and self.verify_workspace(owner, issue, grant) == workspace,
+                'authority_historical_review_preparer_changed')
+        status = self.remote.status()
+        realm = pinned_sha(status.get('installation_sha256')) if type(status) is dict else None
+        require(type(status) is dict and status.get('stopped') is False
+                and status.get('commissioned_sha256') == realm
+                and realm == proof.authority_installation_sha256
+                and status.get('coordinator_epoch') == proof.proof.control_epoch,
+                'authority_historical_review_preparer_realm_changed')
+        return prepared
+
     def _historical_no_write_fence(self, grant, fence):
         identity = self.remote.identity
         require(fence.scope == grant.scope and fence.source == grant.source
@@ -2788,7 +2856,8 @@ class NativeComposition:
                 and type(result['no_write']) is bool, 'authority_read_only_grant_observation')
         return result['no_write']
 
-    def read_only_completion_inputs(self, owner, issue, attempt, grant, original, *, evidence_for=None):
+    def read_only_completion_inputs(self, owner, issue, attempt, grant, original, *, evidence_for=None,
+                                    historical_proof=None):
         from .read_only_settlement import completion_digest, verified_native_result
 
         record = attempt.settlement_record
@@ -2836,9 +2905,16 @@ class NativeComposition:
                 disposition = {'kind': 'exact-original-absent', 'operation_sha256': sha256(saved).hexdigest()}
         expected = completion_digest(fence=fence, attempt_id=attempt.session_id, run=record['run'],
             intent_sha256=intent_sha256, result_sha256=result_sha256, report_disposition=disposition)
+        require(historical_proof is None or evidence_for is not None,
+                'authority_historical_review_proof_unbound')
         if evidence_for is None:
             return path, expected
         from .ordinary_review_evidence import ProtectedOrdinaryResult
+        if historical_proof is not None:
+            from .ordinary_native_source import HistoricalOrdinaryReviewBootstrap
+            require(type(historical_proof) is HistoricalOrdinaryReviewBootstrap
+                    and historical_proof.proof.signal == evidence_for,
+                    'authority_historical_review_proof_changed')
         require(type(evidence_for) is OrdinaryCompletionSignal
                 and (evidence_for.project, evidence_for.fence, evidence_for.attempt_id,
                      evidence_for.claim_request_id, evidence_for.grant_sha256, evidence_for.scope_sha256,
@@ -2851,7 +2927,7 @@ class NativeComposition:
                 and original.lease.fence.scope == grant.scope
                 and original.lease.fence.source == grant.source
                 and owner.running.get(issue.id) is attempt and attempt.settlement_record is record
-                and self.current_no_write(original),
+                and (historical_proof is not None or self.current_no_write(original)),
                 'authority_ordinary_review_current_original')
         retained = observe_ordinary_completion_signal(path, evidence_for)
         require(retained is not None, 'authority_ordinary_review_notice_missing')

@@ -1692,6 +1692,18 @@
         "fixture": [],
         "required_live": "Authenticated original 01a230f3-09db-6a88-2a98-c8c06609cab6, Control 01a230f5-b4e1-c2c3-0855-2f911ef807ae, Native release 01a230f7-1b1d-70d0-baae-8920253bb329 and independent restart/zero-work receipt 01a230f9-788a-a4c4-d758-bf0957c138da. Fresh pairing's predecessor observation, successor admission/reclaim and real finish/refill require separate evidence; the preceding registered original is unapplied and never reused."
       }
+    },
+    {
+      "id": "REC-20",
+      "from_state": "OutcomeHeld",
+      "to_state": "OutcomeHeld",
+      "context": "UIF-1350 and UIF-1351 both have unloaded App Server originals, exact expired claim fences, and no authenticated author result. UIF-1349 instead has an authenticated successful author result and a retained evaluator intent.",
+      "action": "Retain all three journals. Use the scoped decline and release only for the two unknown author originals. Start a successor only for distinct authorized work against the matching release and previous grant. For the successful author result, obtain Control historical no-write proof and verify same-original Guard and Pool absence before first independent review; reconcile any existing reservation or start by its original.",
+      "response": "Two original claims are independently verified released on operator decline. UIF-1349 retains the author result. Restart restored the enrolled listeners but did not hydrate the private candidate registry. Require the exact authenticated reviewer decision, historical completion and release before recording UIF-1349 settled.",
+      "evidence": {
+        "fixture": [],
+        "required_live": "Scoped decline terminal 01a232f3-3632-cdf6-c374-11164f0bd380 and independent Native read 01a232f7-d0bb-d432-925d-cd763e707b94. UIF-1349 Control proof 01a232f3-3136-d4ca-edac-bff9191608d2 and exact guard read 01a232f7-d6d2-1ffa-4b94-356e9d890833. Independent decision, acceptance, release and successor/refill evidence remain separate."
+      }
     }
   ],
   "invariants": [
