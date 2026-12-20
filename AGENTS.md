@@ -28,3 +28,13 @@ Record the actual model and effort separately. Keep unrelated sessions intact.
 One UIF slot is authorized for live qualification. No other project inherits it.
 Use the [operating procedure](docs/operating-procedure.md) and report only
 effects verified at their destination.
+
+## Integration and release evidence
+
+Use a feature branch from current develop for ordinary changes. Keep existing
+stacked pull requests on their intended bases. Reconcile changes from main by
+reviewed merge into develop before promotion. Preserve both histories. Check
+the latest candidate and base again after any push. Record independent review
+of the current changes, resolved discussions and applicable checks. Verify
+publication and any required deployment separately before Linear settlement.
+A merge alone grants no release, activation or change to project holds.
