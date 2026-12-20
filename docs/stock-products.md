@@ -69,7 +69,8 @@ integration is qualified by this assessment alone.
 
 ## Route disposition
 
-All entries remain outside unattended service. Account observations are
+The table records the original comparison. See the live pool below for
+current eligibility. Account observations are
 point-in-time evidence. The original coordinator and its eight children recorded
 `gpt-6.3-astra` at medium reasoning. The observed account does not grant
 access to any other project or provider.
@@ -85,13 +86,12 @@ access to any other project or provider.
 | Cloudflare Workers AI | Account-wide included capacity and hard stop unverified. |
 | OpenCode | Client availability and a free model label cannot establish upstream account funding. |
 | [Antigravity](https://antigravity.google/docs/cli/credits/) | Native credit opt-out documented. Effective account, opt-out and permitted data scope unverified. |
-| Local inference | [Qwen3 4B in a private network namespace](local-inference.md) edited a scratch file and reviewed supplied text. Disabled for normal work and automatic fallback. |
+| Local inference | [Qwen3 4B in a private network namespace](local-inference.md) edited a scratch file and reviewed supplied text. Excluded from this rollout, including manual fallback. |
 
 Require actual account, model, shared limit, included-only boundary, data
 scope and agent permissions before activation. A rate-limit error after a
-request cannot enforce a proactive spending boundary. Automatic withdrawal,
-recovery, concurrent allocation and continued deterministic work during
-exhaustion remain unobserved.
+request cannot enforce a proactive spending boundary. Recovery of one endpoint does
+not establish recovery of the shared account.
 
 ## Live delivery evidence
 
@@ -102,8 +102,24 @@ and linked Done without manual publication. Both issues supplied exact copy.
 The earlier failed handoff needed reconciliation before the fresh pair.
 
 The authorized ceiling is 64 concurrent issues. Only the UIF project is live.
-Local inference is reserved for manual emergencies. A single client
+Keep local inference disabled in all modes. A single client
 can use multiple requests. Keep issue count, inference capacity and verified
 throughput separate. Check the [project boundaries](project-integration.md)
 and [publication conditions](operating-procedure.md#publication-checks).
 Verify exact source and destination after any interruption.
+
+### Hosted pool on 20 December 2026
+
+OpenCode uses the [shared tool route](local-inference.md). LiteLLM 1.114.2
+selects the least busy eligible deployment for each request. NVIDIA
+Nemotron 3.5 Lightning Free and Liquid LFM 3.1 1.7B Free each served requests
+after throttling. Intellect 4 Free via Prime Intellect returned a read call
+and a streamed edit call at zero cost. Its installation is verified.
+An accepted issue using that deployment remains unverified.
+
+All three draw from one OpenRouter account. The key budget includes BYOK
+and is set to zero. Each deployment permits only its named free upstream.
+A catalog listing does not add a model to the group. Check effective routes,
+tool support, project scope, funding and shared quota before use. During
+account exhaustion preserve original attempts and continue authorized
+deterministic work. Independent hosted failover remains unverified.
