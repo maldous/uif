@@ -56,6 +56,19 @@ advance otherwise eligible work.
    receipt to check its destination. Follow [delivery continuation](../agents/delivery-continuation.md)
    with the owner if access or the outcome is uncertain. Do not resubmit.
 
+## Trace a handoff
+
+1. Match the Linear issue UUID and branch to the Itervox run ID. Compare
+   the request in the original worker session with Linear's edit history.
+   Keep private inputs and credentials out of public logs.
+2. Compare the starting commit with the remote base at pickup. Record
+   the staged commit separately from any later handoff or correction.
+3. Check the PR head against the accepted commit. A worker summary or
+   an In Review state alone cannot establish publication.
+4. Verify the merge parents, tree and content at the actual destination.
+   Then read back the issue state and link in Linear. If a reply is
+   missing, reconcile the original operation with its owner before retrying.
+
 ## What to verify
 
 For a proposed product, check its actual supported version, account access,
