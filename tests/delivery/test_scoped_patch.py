@@ -220,6 +220,17 @@ class ScopedPatchTest(unittest.TestCase):
 
 
 class StreamTest(unittest.TestCase):
+    def test_resume_requires_requested_session(self):
+        import io
+        from unittest.mock import patch
+
+        line = b'{"type":"step_finish","sessionID":"ses_original","part":{"reason":"stop"}}'
+        with patch("sys.stdout", io.TextIOWrapper(io.BytesIO())) as output:
+            self.assertFalse(commands["finished"]([line], "ses_other"))
+            self.assertEqual(output.buffer.getvalue(), b"")
+            self.assertTrue(commands["finished"]([line], "ses_original"))
+            self.assertEqual(output.buffer.getvalue(), line)
+
     def test_only_complete_success(self):
         import io
         import json
