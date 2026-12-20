@@ -16,7 +16,7 @@ grant, plan, profile, manual checkout or Git settings are required.
 
 At each pickup fetch fresh `develop` from the verified UIF remote. Start the
 issue's feature branch in a clean isolated worktree at that commit. Preserve
-existing branches and dirty work. Use the [sandboxed workflow](local-inference.md#scoped-document-worktrees)
+existing branches and dirty work. Use the [sandboxed workflow](local-inference.md#scoped-worktrees)
 and check the result against the issue. Recheck scope, ownership and holds
 before publication. Keep each issue in `In Review` through destination
 verification and settlement. Independent issues can proceed in their own
