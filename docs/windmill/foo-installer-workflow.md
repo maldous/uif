@@ -889,6 +889,55 @@ separate manager readback described above. The adapter performs no manager
 reload, service start or control activation; continue those existing actions
 and their separate receipts after the verified upgrade handoff.
 
+### Emergency recovery when a combined overlay is active
+
+The commissioned base selection is not the effective runtime after a
+coordinated overlay. A base selector or wheel cannot stand in for the
+deployed Native, Source, Control, Publisher and Authority members. The
+ordinary release-preparation service consumes an already reviewed Publish
+continuation; do not use it to bootstrap a platform repair with no Publish
+original.
+
+1. Identify the last successful combined rollout from the incident ledger.
+   Read that exact original's terminal receipt through its existing Foo
+   transport, without resubmitting. Compare the selector, effective role
+   entries, installation, invocations and current holds. Use the verified
+   combined receipt and its manifest as the predecessor evidence. Do not
+   conclude the predecessor is missing merely because the standalone
+   normal-upgrade directory has no selector match.
+2. If a failed reservation prevents quiescence, preserve its exact claim,
+   admitted checkout and fence. Recover the original worker failure from
+   the service invocation, match it to the pinned implementation and verify
+   the ordering before the runner. Separately re-read the admitted workspace
+   baseline. A matching forensic record is input to, not a replacement for,
+   the enrolled [stopped-Author disposition](../operations/stopped-author-recovery.md).
+   Enrolled Control and Authority record the exact disposition; enrolled
+   Native verifies it, releases that original and reads back the release.
+   Neither lease expiry nor a dashboard status supplies a release.
+3. Prepare the entire candidate relative to the effective combined predecessor.
+   Recheck canonical source, protected role configuration, split owner
+   identities, rollback bytes and all affected members under the existing
+   review process. Run the protected owner checks without effects first.
+   Qualify any [Source maintenance](../operations/standing-source-maintenance.md)
+   against the exact selection using its enrolled verify-only action. If the
+   stopped-Author ports are absent from the live closure, qualify and enroll
+   the narrowly scoped recovery handler through the existing maintenance
+   owner before a combined switch; do not try to use the switch itself to
+   clear the reservation it requires to be absent.
+4. With the exact release reconciled, run the existing paused and rollback
+   preflight, then one coordinated switch. A failed effect-feed epoch must
+   be reconstructed with fresh Native and probe invocations; restarting
+   only the feed does not reattach those clients. Confirm the selected
+   package, observer connections and all retained originals before resuming
+   only the intended project. Verify genuine independent Review,
+   publication and deployment readback, exact claim release and automatic
+   pickup of a distinct eligible issue. In publication-only mode, report
+   Linear Done separately.
+
+Record the actual candidate, original operation and terminal receipts in the
+incident ledger. These steps choose between existing paths and checks; they
+do not grant a role or add a deployment gate.
+
 ### Verify archive pins and recovery evidence
 
 The release owner provides an installer-readable custody locator and
