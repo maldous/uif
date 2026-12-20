@@ -492,13 +492,13 @@ class EvidenceIndex:
         """Query observed evidence, or explicitly inspect a held or historical point."""
         return self._lookup(scope, issue, issue_uuid, sha256, limit, forensic=forensic, snapshot=snapshot)[1]
 
-    def lookup_with_status(self, scope, *, issue=None, issue_uuid=None, sha256=None, limit=50):
+    def lookup_with_status(self, scope, *, issue=None, issue_uuid=None, sha256=None, limit=50, provenance=None):
         """Only an observed scope with no hits establishes a miss."""
-        return self._lookup(scope, issue, issue_uuid, sha256, limit, with_status=True)
+        return self._lookup(scope, issue, issue_uuid, sha256, limit, with_status=True, provenance=provenance)
 
-    def _lookup(self, scope, issue, issue_uuid, sha256, limit, *, forensic=False, snapshot=None, with_status=False):
+    def _lookup(self, scope, issue, issue_uuid, sha256, limit, *, forensic=False, snapshot=None, with_status=False, provenance=None):
         scope = self._scope(scope)
-        fields = {"issue": issue, "issue_uuid": issue_uuid, "sha256": sha256}
+        fields = {"issue": issue, "issue_uuid": issue_uuid, "sha256": sha256, "provenance": provenance}
         try:
             valid_uuid = issue_uuid is None or (type(issue_uuid) is str and str(UUID(issue_uuid)) == issue_uuid)
         except ValueError:
@@ -510,6 +510,7 @@ class EvidenceIndex:
             or type(limit) is not int or not 1 <= limit <= 100
             or type(forensic) is not bool
             or (snapshot is not None and (not forensic or not _matches(_SHA, snapshot)))
+            or (provenance is not None and not _matches(_TOKEN, provenance))
         ):
             raise EvidenceIndexError("Use bounded exact lookup keys and explicitly authorize forensic lookup")
         active = {key: value for key, value in fields.items() if value is not None}
@@ -535,7 +536,8 @@ class EvidenceIndex:
     @staticmethod
     def _current_hits(db, scope, active, limit, forensic):
         # Identifiers come only from the fixed keys; caller inputs are bound.
-        where = " AND ".join(f"e.{key}=?" for key in active)
+        where = " AND ".join("s.provenance=?" if key == "provenance" else f"e.{key}=?"
+                             for key in active)
         return db.execute(
             f"""SELECT e.scope,e.path,e.issue,e.issue_uuid,e.sha256,
                        s.revision,h.snapshot,point.revision,s.observed_at,s.provenance,e.locator,h.state,h.attempted_at
