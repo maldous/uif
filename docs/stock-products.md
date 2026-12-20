@@ -1,5 +1,17 @@
 # Stock product qualification on Foo
 
+21 December 2026 · UIF-1348
+
+[UIF-1408](https://github.com/maldous/uif/pull/406) and
+[UIF-1409](https://github.com/maldous/uif/pull/409) reached develop and
+settled unattended. The [shared worker route](local-inference.md) has
+five tool-capable OpenRouter deployments under one account. UIF-1409
+received 38 successful NVIDIA responses and two Liquid responses.
+The run demonstrates selection across models. Independent account
+failover and recovery after a failed host check remain unverified.
+
+## Earlier comparison
+
 20 December 2026 · UIF-1348 · Source baseline `de84a1decacf0d56761c7ce704e6d2eef18fee9e`
 
 **First-pass candidate selected.** Itervox 0.3.3 uses the OpenCode backend

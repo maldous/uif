@@ -3,7 +3,6 @@
     "pool"
   ],
   "model": "pool/uif-tools",
-  "small_model": "pool/uif-tools",
   "autoupdate": false,
   "share": "disabled",
   "provider": {
