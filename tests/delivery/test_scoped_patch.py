@@ -23,7 +23,11 @@ class ScopedPatchTest(unittest.TestCase):
             git("config", "user.email", "test@example.invalid")
             Path("docs").mkdir()
             Path("docs/example.md").write_text("before\n")
-            git("add", "docs/example.md")
+            Path("src/uif").mkdir(parents=True)
+            Path("tests").mkdir()
+            Path("src/uif/example.py").write_text("value = 1\n")
+            Path("tests/test_example.py").write_text("assert value == 1\n")
+            git("add", "docs/example.md", "src", "tests")
             git("commit", "-qm", "base")
         git("clone", "-q", str(self.source), str(self.work))
         self.enterContext(chdir(self.work))
@@ -48,6 +52,22 @@ class ScopedPatchTest(unittest.TestCase):
             commit(self.work, self.scope)
         self.assertEqual(git("rev-list", "--count", self.base + "..HEAD"), "1")
         self.assertEqual(git("ls-remote", "--heads", "origin", "feature/uif-1-edit"), "")
+
+    def test_related_source_and_test_in_one_private_commit(self):
+        Path("src/uif/example.py").write_text("value = 2\n")
+        Path("tests/test_example.py").write_text("assert value == 2\n")
+        commit(self.work, self.scope)
+        self.assertEqual(git("rev-parse", "HEAD^"), self.base)
+        self.assertEqual(git("show", "HEAD:src/uif/example.py"), "value = 2")
+        self.assertEqual(git("show", "HEAD:tests/test_example.py"), "assert value == 2")
+        self.assertEqual(git("ls-remote", "--heads", "origin", "feature/uif-1-edit"), "")
+
+    def test_mode_change_keeps_whole_patch_uncommitted(self):
+        Path("src/uif/example.py").chmod(0o755)
+        Path("tests/test_example.py").write_text("assert value == 3\n")
+        with self.assertRaises(SystemExit):
+            commit(self.work, self.scope)
+        self.assertEqual(git("rev-parse", "HEAD"), self.base)
 
     def test_reject_no_change_or_format_loss(self):
         for value in ("before\n", "after", "\n", "changed\0\n"):
