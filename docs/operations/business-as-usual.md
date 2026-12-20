@@ -38,7 +38,7 @@ advance otherwise eligible work.
    claim. Confirm it was eligible before the slot became available.
 3. Check the dispatch event and the new worktree. Its starting commit must
    match remote `develop` at pickup, including the first publication.
-4. Record how the second issue finished. A free slot alone shows capacity.
+4. Record how the second issue finished. Separate queue wait, tracker sync, checkout and inference time. Compare settlement to the next claim alongside accepted work and host pressure. A free slot alone shows capacity.
    Manual dispatch and synthetic runs do not demonstrate automatic refill
    from the live queue.
 
