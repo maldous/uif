@@ -136,7 +136,7 @@ def main():
     with (ROOT / "slot.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         subprocess.run(["/usr/bin/sha256sum", "--strict", "--quiet", "-c", "SHA256SUMS"],
-                       cwd=ROOT, env={}, check=True)
+                       cwd=ROOT, env={}, stdout=subprocess.DEVNULL, check=True)
         sandbox = ["/usr/bin/bwrap", "--unshare-all", "--die-with-parent", "--new-session",
                    "--ro-bind", "/usr", "/usr", "--symlink", "usr/bin", "/bin",
                    "--symlink", "usr/lib", "/lib", "--symlink", "usr/lib64", "/lib64",
@@ -197,4 +197,7 @@ def main():
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    try:
+        sys.exit(main())
+    except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError) as exc:
+        sys.exit(f"Local turn refused ({type(exc).__name__}). Reconcile before retrying.")
