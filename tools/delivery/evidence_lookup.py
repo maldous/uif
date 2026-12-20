@@ -37,13 +37,15 @@ def lookup(keys):
 
 class Parser(argparse.ArgumentParser):
     def error(self, message):
-        self.exit(2, "Expected exact issue, issue UUID or SHA-256 selectors.\n")
+        self.exit(2, "Expected one or more distinct exact selectors. See --help.\n")
 
 
 def main():
     parser = Parser(description=__doc__, allow_abbrev=False)
-    for key in ("issue", "issue-uuid", "sha256"):
+    for key in ("issue", "issue-uuid", "sha256", "source-revision"):
         parser.add_argument("--" + key, action="append")
+    parser.add_argument("--run", dest="provenance", action="append", metavar="RUN_ID",
+                        help="exact originating run in a scope that records run IDs as provenance")
     selectors = {k: v for k, v in vars(parser.parse_args()).items() if v}
     if not selectors or any(len(values) != 1 for values in selectors.values()):
         parser.error("invalid selectors")
