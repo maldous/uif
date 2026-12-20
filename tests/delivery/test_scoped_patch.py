@@ -45,6 +45,42 @@ class ScopedPatchTest(unittest.TestCase):
                                      push_destination=lambda origin: str(self.source)))
         self.scope = scope(self.work)
 
+    def test_quota_retry_only_accepts_original_unpublished_edits_once(self):
+        import io
+        import json
+
+        prepare = commands["retry_input"]
+        marker = self.source.parent / "workspace.quota"
+        task = b"UIF-RETRY 11111111-1111-4111-8111-111111111111 UIF-1 revision feature/uif-1-edit 0\nEdit"
+        retry = task.replace(b" 0\n", b" 1\n")
+        body, record = prepare(self.work, self.scope, marker, task, False)
+        self.assertEqual(body, b"Edit")
+        Path("docs/example.md").write_text("partial\n")
+        extra = Path("docs/notes.md")
+        extra.write_text("new\n")
+        quota = []
+        events = [dict(type="step_start"), dict(type="error", error=dict(type="provider.quota", status=429))]
+        with patch("sys.stdout", io.TextIOWrapper(io.BytesIO())):
+            lines = [json.dumps(dict(event, sessionID="ses_original")).encode() for event in events]
+            self.assertFalse(commands["finished"](lines, quota=quota))
+        record(*quota)
+        self.assertEqual(git("rev-parse", "HEAD"), self.base)
+        self.assertEqual(git("diff", "--cached", "--name-only"), "")
+        for other in (task, retry.replace(b"Edit", b"Other"), retry.replace(b"revision", b"changed")):
+            with self.assertRaises(SystemExit):
+                prepare(self.work, self.scope, marker, other, False)
+        extra.write_text("changed\n")
+        with self.assertRaises(SystemExit):
+            prepare(self.work, self.scope, marker, retry, False)
+        extra.write_text("new\n")
+        self.assertEqual(prepare(self.work, self.scope, marker, retry, False)[0], body)
+        with self.assertRaises(SystemExit):
+            prepare(self.work, self.scope, marker, retry, False)
+        Path("docs/example.md").write_text("complete\n")
+        commit(self.work, self.scope)
+        self.assertEqual(git("rev-parse", "HEAD^"), self.base)
+        self.assertEqual(git("show", "HEAD:docs/notes.md"), "new")
+
     def test_one_commit_no_replay_or_push(self):
         Path("docs/example.md").write_text("after\n")
         commit(self.work, self.scope)

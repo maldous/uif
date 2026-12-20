@@ -143,11 +143,7 @@ def patch_scope(work, resume=False, *, pickup_base=None):
     return base, branch, origin, head
 
 
-def commit_patch(work, scope):
-    """Keep the worker's successive turns in a single private commit."""
-    base, branch, _, head = scope
-    if patch_scope(work, resume=head != base, pickup_base=base) != scope:
-        raise SystemExit("stale patch")
+def patch_files(work):
     files = {}
     for record in git("status", "--porcelain=v1", "-z", "-uall", "--ignored").split("\0")[:-1]:
         if record[:3] not in {" M ", " D ", "?? "}:
@@ -155,6 +151,61 @@ def commit_patch(work, scope):
         name = record[3:]
         check_path(name)
         files[name] = None if record.startswith(" D ") else (work / name).read_bytes()
+    return files
+
+
+def quota_receipt(work, scope, task, files):
+    """Bind an interrupted workspace without staging it or saving its contents."""
+    items = [(name, None if data is None else
+              ((work / name).stat().st_mode, hashlib.sha256(data).hexdigest()))
+             for name, data in sorted(files.items())]
+    return hashlib.sha256(json.dumps([scope, items]).encode() + task).hexdigest()
+
+
+def retry_input(work, scope, marker, prompt, resume):
+    # Itervox renders this first line. Keep issue metadata outside the model.
+    first, _, body = prompt.partition(b"\n")
+    match = re.fullmatch(rb"UIF-RETRY ([a-f0-9-]{36} UIF-[1-9][0-9]* [^ ]+ [^ ]+) ([0-9]+)", first)
+    files = patch_files(work)
+    if not match or resume:
+        if first.startswith(b"UIF-RETRY ") and not match:
+            raise SystemExit("malformed retry identity")
+        if files or marker.exists():
+            raise SystemExit("reconcile original work before retry")
+        return body if match else prompt, None
+    identity, number = match.groups()
+    if identity.split()[1].decode() != work.name or identity.split()[-1].decode() != scope[1]:
+        raise SystemExit("retry issue mismatch")
+    attempt = int(number)
+    task = hashlib.sha256((HERE / "local-provider.json").read_bytes()).digest() + identity + b"\n" + body
+    if files or marker.exists():
+        if not marker.is_file():
+            raise SystemExit("reconcile unverified edits")
+        receipt = json.loads(marker.read_bytes())
+        if (not files or attempt != receipt["next"] or not attempt
+                or receipt["digest"] != quota_receipt(work, scope, task, files)):
+            raise SystemExit("reconcile changed quota attempt")
+        used = marker.with_suffix("." + receipt["session"] + ".used")
+        os.link(marker, used)
+        marker.unlink()
+
+    def interrupted(session):
+        validate_tree(work)
+        partial = patch_files(work)
+        if partial and patch_scope(work) == scope:
+            with marker.open("x") as out:
+                json.dump(dict(next=attempt + 1, session=session,
+                               digest=quota_receipt(work, scope, task, partial)), out)
+
+    return body, interrupted
+
+
+def commit_patch(work, scope):
+    """Keep the worker's successive turns in a single private commit."""
+    base, branch, _, head = scope
+    if patch_scope(work, resume=head != base, pickup_base=base) != scope:
+        raise SystemExit("stale patch")
+    files = patch_files(work)
     if not files:
         return  # A report or unchanged continuation needs no new commit.
     git("add", "--all", "--", *files)
@@ -201,7 +252,7 @@ def managed_prompt(prompt):
             b"The host handles all metadata, tests and Git." + publish + policy + newline + rest)
 
 
-def finished(events, session=None):
+def finished(events, session=None, quota=None):
     """Forward the native progress stream. Only a clean final stop can yield a patch."""
     stopped = False
     for line in events:
@@ -212,6 +263,12 @@ def finished(events, session=None):
         sys.stdout.buffer.write(line)
         sys.stdout.buffer.flush()
         kind = event["type"]
+        if (kind == "error" and not stopped and quota is not None and session
+                and re.fullmatch(r"ses_[a-zA-Z0-9]+", session) and observed == session
+                and event["error"].get("type") == "provider.quota"
+                and event["error"].get("status") == 429):
+            quota.append(session)
+            return False
         part = event.get("part", {})
         session = observed
         if (not session or stopped
@@ -270,8 +327,6 @@ def main():
         scope = None
         if work.parent == ROOT / "workspaces/worktrees":
             scope = patch_scope(work, resume="--session" in args)
-            if git("status", "--porcelain=v1", "-uall", "--ignored"):
-                raise SystemExit("reconcile original work before retry")
         elif os.environ.get("ITERVOX_AGENT") or (work / ".git").exists():
             raise SystemExit("managed work requires a scoped worktree")
         # Bind session data to this workspace instance, never a sibling checkout.
@@ -299,12 +354,20 @@ def main():
         if not scope:
             return subprocess.call(command, env=env)
         prompt = locks.enter_context(tempfile.TemporaryFile())
-        prompt.write(managed_prompt(sys.stdin.buffer.read()))
+        marker = state.with_suffix(".quota")
+        body, interrupted = retry_input(work, scope, marker, managed_prompt(sys.stdin.buffer.read()),
+                                        "--session" in args)
+        prompt.write(body)
         prompt.seek(0)
         with subprocess.Popen(command, env=env, stdin=prompt, stdout=subprocess.PIPE) as process:
             try:
                 expected = args[-1] if "--session" in args else None
-                if not finished(process.stdout, expected) or process.wait() != 0:
+                quota = []
+                if not finished(process.stdout, expected, quota):
+                    if quota and interrupted and not process.stdout.read(1) and process.wait() == 1:
+                        interrupted(quota[0])
+                    return 1
+                if process.wait() != 0:
                     return 1
             finally:
                 if process.poll() is None:
