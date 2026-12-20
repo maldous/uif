@@ -1,4 +1,5 @@
 import copy
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 import json
 from pathlib import Path
@@ -6,7 +7,7 @@ import sys
 import unittest
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT/'tools'/'white_room'))
-from remote_evidence import Target, ReadFailure, reconstruct
+from remote_evidence import Target, ReadFailure, reconstruct, sha
 from check import evaluate
 
 A, B, C = 'a'*40, 'b'*40, 'c'*40
@@ -152,105 +153,54 @@ class RemoteEvidence(unittest.TestCase):
         self.assertEqual(result['work']['blocked_by'], [])
         self.assertEqual(result['dependencies'], [])
 
-    def test_stale_done_vs_fresh_reopen_in_cycle(self):
-        """Stable reciprocal blockers with a stale Done receipt.
+    def assert_snapshot(self, issues, key, *blockers):
+        reader = Fake()
+        def read(kind, target, data, calls):
+            if kind == 'linear.issue':
+                return copy.deepcopy(issues[target['id']])
+            return data
+        reader.change = read
+        result = reconstruct(replace(self.target, issue=key), reader, lambda: NOW)
+        self.assertEqual(result['status'], 'observed')
+        self.assertEqual(result['issue'], key)
+        self.assertEqual([t['id'] for k, t in reader.calls if k == 'linear.issue'],
+                         [key, *blockers] * 2)
+        self.assertEqual(result['work']['blocked_by'], list(blockers))
+        self.assertEqual([d['id'] for d in result['dependencies']], list(blockers))
+        for view in [result['work'], *result['dependencies']]:
+            item = issues[view['id']]
+            self.assertEqual(view, dict(
+                id=item['id'], team_id=TEAM, project_id=None, assignee_id=item['assigneeId'],
+                status_type=item['statusType'], updated_at=item['updatedAt'],
+                scope_sha256=sha({'title': item['title'], 'description': item['description']}),
+                blocked_by=[edge['id'] for edge in item['relations']['blockedBy']]))
+        self.assertEqual(result['ownership'], {'state': 'unknown'})
+        self.assertIs(result['execution_authorized'], False)
+        return result
 
-        A depends on B, B depends on A. B is reopened but A still has an old Done
-        receipt. The cycle must remain held; stale Done does not confer authority.
-        """
-        # Setup: UIF-247 depends on CIX-2 and CIX-2 depends on UIF-247 (reciprocal)
-        # We simulate this by reading UIF-247 with blockedBy=[CIX-2] and then
-        # CIX-2 with blockedBy=[UIF-247]. For the test we use the existing
-        # single-issue infrastructure: stale Done on the same issue read twice.
-        from datetime import datetime, timezone
+    def test_reopened_reciprocal_blockers_and_independent_target(self):
+        left, right, other = 'UIF-247', 'UIF-248', 'UIF-249'
+        issues = {key: work(key) for key in (left, right, other)}
+        issues[left].update(statusType='started', relations={'blockedBy': [{'id': right}]})
+        issues[right].update(statusType='completed', relations={'blockedBy': [{'id': left}]})
+        issues[other]['statusType'] = 'unstarted'
+        previous = self.assert_snapshot(issues, left, right)
 
-        NOW = datetime(2026, 11, 9, 12, tzinfo=timezone.utc)
+        issues[right]['statusType'] = 'started'
+        current = self.assert_snapshot(issues, left, right)
+        self.assertEqual(previous['dependencies'][0]['status_type'], 'completed')
+        self.assertEqual(current['dependencies'][0]['status_type'], 'started')
+        self.assert_snapshot(issues, right, left)
+        self.assert_snapshot(issues, other)
 
-        # First read: UIF-247 has dependency on CIX-2 and status=completed (old Done)
-        self.reader = Fake()
-        self.reader.responses['linear.issue']['relations']['blockedBy'] = [{'id': 'CIX-2'}]
-        self.reader.responses['linear.issue']['statusType'] = 'completed'
-        self.reader.responses['linear.issue']['updatedAt'] = (NOW - timedelta(days=5)).isoformat()
-
-        # Second read: CIX-2 is reopened but UIF-247 still has old Done
-        def change_stale_cycle(k, t, d, c):
-            if k == 'linear.issue' and t['id'] == 'CIX-2':
-                d = dict(id='CIX-2', teamId='12345678-1234-1234-1234-123456789abc',
-                         projectId=None, statusType='started',
-                         updatedAt=NOW.isoformat(),
-                         relations={'blockedBy': [{'id': 'UIF-247'}]})
-                return d
-            return d
-        self.reader.change = change_stale_cycle
-
-        result = reconstruct(self.target, self.reader, lambda: NOW)
-        # Status should be inconclusive because stale Done on UIF-247 does not break the cycle
-        self.assertEqual(result['status'], 'inconclusive')
-        # Both directions were read
-        stale_directions = [k for k, t in self.reader.calls if k == 'linear.issue']
-        self.assertGreaterEqual(len(stale_directions), 2)
-
-    def test_fresh_owner_correction_breaks_cycle(self):
-        """Fresh owner correction that breaks a stable reciprocal cycle.
-
-        After a stale Done + reopen cycle, a fresh owner correction on one direction
-        must break the hold and allow progression.
-        """
-        from datetime import datetime, timezone
-
-        NOW = datetime(2026, 11, 9, 12, tzinfo=timezone.utc)
-
-        self.reader = Fake()
-        # First read: UIF-247 with stale Done (completed, old timestamp)
-        self.reader.responses['linear.issue']['relations']['blockedBy'] = [{'id': 'CIX-2'}]
-        self.reader.responses['linear.issue']['statusType'] = 'completed'
-        self.reader.responses['linear.issue']['updatedAt'] = (NOW - timedelta(days=5)).isoformat()
-
-        # Second read: CIX-2 is reopened with fresh status, breaking the cycle
-        def change_fresh_break(k, t, d, c):
-            if k == 'linear.issue' and t['id'] == 'CIX-2':
-                d = dict(id='CIX-2', teamId='12345678-1234-1234-1234-123456789abc',
-                         projectId=None, statusType='started',
-                         updatedAt=NOW.isoformat(),
-                         relations={'blockedBy': [{'id': 'UIF-247'}]})
-                return d
-            return d
-        self.reader.change = change_fresh_break
-
-        result = reconstruct(self.target, self.reader, lambda: NOW)
-        # With fresh owner correction on CIX-2, the cycle should be breakable
-        # Status may be observed or inconclusive depending on full evidence
-        self.assertIn(result['status'], ['observed', 'inconclusive'])
-        # Should have read both directions
-        fresh_directions = [k for k, t in self.reader.calls if k == 'linear.issue']
-        self.assertGreaterEqual(len(fresh_directions), 2)
-
-    def test_unrelated_intake_continues_during_cycle_hold(self):
-        """Verify unrelated work proceeds while a dependency cycle is held."""
-        from datetime import datetime, timezone
-
-        NOW = datetime(2026, 11, 9, 12, tzinfo=timezone.utc)
-
-        self.reader = Fake()
-        # Setup: UIF-247 has a stale cycle with CIX-2
-        self.reader.responses['linear.issue']['relations']['blockedBy'] = [{'id': 'CIX-2'}]
-        self.reader.responses['linear.issue']['statusType'] = 'completed'
-        self.reader.responses['linear.issue']['updatedAt'] = (NOW - timedelta(days=5)).isoformat()
-
-        # Unrelated new issue UIF-248 picked up independently
-        def change_unrelated(k, t, d, c):
-            if k == 'linear.issue' and t['id'] == 'UIF-248':
-                d = dict(id='UIF-248', teamId='12345678-1234-1234-1234-123456789abc',
-                         projectId=None, statusType='started',
-                         updatedAt=NOW.isoformat(),
-                         relations={'blockedBy': []})
-                return d
-            return d
-        self.reader.change = change_unrelated
-
-        result = reconstruct(self.target, self.reader, lambda: NOW)
-        # Unrelated work should not be blocked by the cycle
-        self.assertIn(result['status'], ['observed', 'inconclusive'])
+        # The owner removes only the mistaken edge. The remaining blocker is open.
+        issues[right]['relations']['blockedBy'] = []
+        self.assert_snapshot(issues, right)
+        remaining = self.assert_snapshot(issues, left, right)
+        self.assertEqual(remaining['dependencies'][0]['status_type'], 'started')
+        issues[right]['statusType'] = 'completed'
+        closed = self.assert_snapshot(issues, left, right)
+        self.assertEqual(closed['dependencies'][0]['status_type'], 'completed')
 
     def test_stock_contract_stays_blocked(self):
         contract=json.loads((ROOT/'config/white-room.json').read_text())
