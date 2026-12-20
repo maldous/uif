@@ -228,8 +228,10 @@ class StreamTest(unittest.TestCase):
         done = dict(type="step_finish", sessionID="s", part={"reason": "stop"})
         start = dict(type="step_start", sessionID="s")
         error = dict(type="error", sessionID="s")
+        retry = dict(type="retry", sessionID="s", attempt=2, error={"type": "provider.rate-limit"})
         missed = dict(type="tool_use", sessionID="s", part={"state": {"status": "error"}})
         for events, expected in (([start, done], True), ([start], False),
+                                 ([start, retry, done], True), ([start, retry], False),
                                  ([start, missed, start, done], True), ([start, missed], False),
                                  ([error, done], False), ([], False),
                                  ([start, dict(done, sessionID="b")], False),

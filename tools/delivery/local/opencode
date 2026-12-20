@@ -178,7 +178,7 @@ def finished(events):
         part = event.get("part", {})
         session = session or event.get("sessionID")
         if (not session or event.get("sessionID") != session or stopped
-                or kind not in {"step_start", "step_finish", "tool_use", "text", "reasoning"}):
+                or kind not in {"step_start", "step_finish", "tool_use", "text", "reasoning", "retry"}):
             return False
         # OpenCode handles individual tool errors within a turn.
         stopped = kind == "step_finish" and part.get("reason") == "stop"
