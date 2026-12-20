@@ -1,0 +1,24 @@
+[
+  {
+    "op": "test",
+    "path": "/projects/1/name",
+    "value": "UIF"
+  },
+  {
+    "op": "add",
+    "path": "/projects/1/delivery",
+    "value": {
+      "repo": "maldous/uif",
+      "base": "develop",
+      "origin": "https://github.com/maldous/uif.git"
+    }
+  },
+  {
+    "op": "add",
+    "path": "/projects/1/hooks",
+    "value": {
+      "after_create": "set -eu\nGIT_TERMINAL_PROMPT=0 GIT_ASKPASS=/opt/uif-stokowski/releases/a2b893014a5ede1a142b1593d433388cb9badeda/bin/uif-gh-askpass git -c core.hooksPath=/dev/null -c http.followRedirects=false clone --branch develop --single-branch -- https://github.com/maldous/uif.git .\n",
+      "timeout_ms": 120000
+    }
+  }
+]

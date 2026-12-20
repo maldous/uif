@@ -16,14 +16,13 @@ from uif.effect_authority import Completion
 from uif.stokowski_cloudflare import launcher
 from uif.stokowski_cloudflare.native_composition import NativeComposition, workspace_recovery_digest
 from uif.stokowski_cloudflare.remote_authority import RemoteAuthority
-from uif.stokowski_cloudflare.stock_codex import StockCodexBinding
+from uif.stokowski_cloudflare.stock_codex import StockCodexBinding, _StockRPC
 
 
 class DynamicSchedulerAcceptance(unittest.IsolatedAsyncioTestCase):
     async def test_pinned_native_poll_routes_projects_and_refills_only_released_slot(self):
         # Reuse the actual native fixture's source pins and the Worker wire
-        # fixture's local authenticated transport shim. The workers stop at
-        # their confirmed claim; no provider calls or tracker writes occur.
+        # fixture's local authenticated transport shim and scripted stock RPC replies.
         pinned = native.NormalLaunchAcceptance()
         # Both helpers are IsolatedAsyncioTestCase objects and have not been
         # run as top-level cases. Register their cleanup on this active runner
@@ -89,6 +88,7 @@ class DynamicSchedulerAcceptance(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(bridge.exchange('@inspect'), {'out': [], 'effects': 0})
             work = {}
             winners = []
+            results = {}
             uif_pid = '00000000-0000-4000-8000-000000000091'
             workspace_id = bridge.grant.scope.key.workspace_id
             reply = bridge.exchange('@enroll-fixture', {
@@ -172,6 +172,28 @@ class DynamicSchedulerAcceptance(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(active.lease.fence.scope, work[issue.id][1].scope)
                 self.assertEqual(active.lease.fence.source, work[issue.id][1].source)
                 winners.append((owner.project_name, issue.id, active))
+                thread = issue.id
+                turn = active.attempt_id
+                self.assertEqual(turn, work[issue.id][1].attempts[0])
+                attempt.session_id = turn
+                final = {'type': 'agentMessage', 'id': 'final', 'phase': 'final_answer',
+                         'text': 'Completed ' + turn}
+                frames = [
+                    {'id': 1, 'result': {'turn': {'id': turn}}},
+                    {'method': 'item/completed', 'params': {'threadId': thread, 'turnId': turn,
+                                                          'item': final}},
+                    {'method': 'turn/completed', 'params': {'threadId': thread,
+                        'turn': {'id': turn, 'status': 'completed', 'itemsView': 'notLoaded', 'items': []}}},
+                ]
+                socket = SimpleNamespace(send=AsyncMock(), recv=AsyncMock(side_effect=list(map(json.dumps, frames))))
+                result, exhausted = await _StockRPC(socket, 'plus').turn(
+                    thread, 'fixture-model', issue.title, on_started=lambda: None)
+                self.assertEqual(json.loads(socket.send.await_args.args[0])['params']['threadId'], thread)
+                self.assertFalse(exhausted)
+                self.assertEqual(result, final['text'])
+                attempt.result_text = result
+                attempt.status = 'succeeded'
+                results[issue.id] = sha256(result.encode()).hexdigest()
 
             # Always restore imported pinned modules after the test.
             for obj, names in ((pinned.orchestrator.Orchestrator, ('_dispatch', '_is_eligible', '_run_worker')),
@@ -194,6 +216,10 @@ class DynamicSchedulerAcceptance(unittest.IsolatedAsyncioTestCase):
                 owners['UIF']._issue_state_runs[wrong.id] = 1
                 self.assertFalse(owners['UIF']._is_eligible(wrong))
 
+                # Both distinct project offers are eligible on the same poll snapshot.
+                for project in projects:
+                    self.assertTrue(owners[project]._is_eligible(queues[project][0]))
+
                 # Pausing only one project leaves its peer eligible.
                 pool_state.pause('UIF')
                 await owners['UIF']._tick()
@@ -215,14 +241,23 @@ class DynamicSchedulerAcceptance(unittest.IsolatedAsyncioTestCase):
                 # Complete each fixture original via exact Control attestation,
                 # then let the next real candidate poll refill that slot only.
                 for project, done, original in winners[:]:
-                    completion = Completion(original.lease.fence, True, 'f' * 64)
+                    issue, grant = work[done]
+                    workspace = repository_paths[project][done]
+                    key = grant.claim(remote.identity).request_id
+                    receipts = workspace / '.git/uif-original-effects'
+                    composition.record_settled(grant, original, workspace)
+                    self.assertTrue((receipts / (key + '.settled')).is_file())
+                    self.assertFalse((receipts / (key + '.released')).exists())
+                    await owners[project]._tick()
+                    self.assertEqual(pool_state.project_running(project), 1)
+                    self.assertEqual(sum(p == project for p, _, _ in winners), 1)
+                    completion = Completion(original.lease.fence, True, results[done])
                     bridge.exchange('@attest-completion', {'request_id': 'scheduler-complete-' + project,
                         'fact': {'kind': 'completion', 'completion': asdict(completion)}})
-                    self.assertIsNotNone(remote.release_verified(original.lease))
+                    self.assertIsNotNone(composition.try_release(grant, workspace))
+                    self.assertTrue((receipts / (key + '.released')).is_file())
                     owner = owners[project]
-                    owner.running.pop(done)
-                    owner.claimed.discard(done)
-                    owner._release_slot(done)
+                    owner._finish_worker_bookkeeping(issue, owner.running[done])
                     queues[project] = [issue for issue in queues[project] if issue.id != done]
                     await owner._tick()
                     await asyncio.gather(*owner._tasks.values())

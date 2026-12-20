@@ -43,6 +43,19 @@ class NativeRunnerTests(unittest.IsolatedAsyncioTestCase):
         return await self.orchestrator.run_turn(
             'codex', self.config, None, 'Fix fixture', self.workspace, self.issue, self.attempt)
 
+    async def test_common_entry_refuses_uncommissioned_morgan_before_authorization(self):
+        authorize = Mock(side_effect=AssertionError('unexpected admission'))
+        install_native_runner(self.runner, self.orchestrator, mode='both', client=Mock(),
+                              authorize_turn=authorize, codex_available=self.available,
+                              active_projects=lambda: {'OffMenu'})
+        self.assertIs(self.runner.run_turn, self.orchestrator.run_turn)
+        with self.assertRaisesRegex(ValueError, 'Unexpected runner'):
+            await self.orchestrator.run_turn('morgan', self.config, None, 'fixture',
+                                             self.workspace, self.issue, self.attempt)
+        authorize.assert_not_called()
+        self.original.assert_not_awaited()
+        self.assertEqual(self.attempt.turn_count, 0)
+
     async def test_cloudflare_only_replaces_native_runner_and_skips_codex(self):
         self.install('cloudflare')
 
@@ -229,6 +242,27 @@ class NativeRunnerTests(unittest.IsolatedAsyncioTestCase):
         alternate.assert_not_called()
         self.original.assert_not_awaited()
 
+    async def test_hard_quota_selects_qualified_free_callback_on_common_turn(self):
+        import test_provider_independence_conformance as pool
+
+        rows = (pool.availability(pool.CODEX, classification='hard-quota'),
+                pool.availability(pool.OPENROUTER_PAID), pool.availability(pool.OPENROUTER_FREE))
+        decision = pool.choose(rows=rows)
+        self.assertEqual(decision.route, pool.OPENROUTER_FREE)
+        self.issue.id = pool.REQUEST.key.issue_id
+        original = pool.REQUEST.operation_id
+        callback = Mock(return_value='Exact free-route fixture result')
+        self.binding = replace(self.binding, issue_id=self.issue.id,
+            attempt=replace(self.binding.attempt, id=original), tracked_paths=(), write_roots=(),
+            openrouter_text_turn=callback, openrouter_model=decision.route.model)
+        self.config.permission_mode = 'plan'
+        self.install('both')
+        result = await self.run_native()
+        self.assertEqual((result.session_id, result.status, result.result_text),
+                         (original, 'succeeded', callback.return_value))
+        callback.assert_called_once_with()
+        self.original.assert_not_awaited()
+
     async def test_selected_openrouter_does_not_switch_to_ready_codex_or_skip_pending_original(self):
         openrouter = Mock(return_value='Selected OpenRouter result')
         self.binding = replace(self.binding, tracked_paths=(), write_roots=(),
@@ -247,6 +281,10 @@ class NativeRunnerTests(unittest.IsolatedAsyncioTestCase):
             original_clear.return_value = False
             with self.assertRaisesRegex(BudgetRefused, 'original requires reconciliation'):
                 await self.run_native()
+            self.binding = replace(self.binding, allow_managed_codex=False)
+            with self.assertRaisesRegex(BudgetRefused, 'original requires reconciliation'):
+                await self.run_native()
+            original_clear.assert_called_with(self.issue.id, self.binding.attempt.id)
         openrouter.assert_called_once_with()
         ready.assert_not_called()
         dispatch.assert_not_awaited()

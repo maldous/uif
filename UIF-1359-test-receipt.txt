@@ -1,0 +1,39 @@
+UIF-1359 local receipt, Foo, 2026-12-02
+Worktree /home/user/src/uif-1359-isolated
+Base 414fd1d9ecfa880f5efffa2fcdc4e4fe1c3c4892; tracked diff SHA-256 acde34a2c0f37bfa35ddb1e1769c5491065ca097ed2b67f1ecb1520f2f220b59 (git diff --binary HEAD).
+Uncommitted changes, git diff --check clean. The receipt is outside that digest.
+
+Tracked inventory:
+src/uif/morgan_owner_start.py -- exact hosted work-result observation, lease expiry and immutable evidence.
+src/uif/stokowski_cloudflare/native.py -- retained Codex original check before a bound OpenRouter turn.
+tests/delivery/test_detached_normal_launch_worker.py -- protected Workers AI author/review, terminal release, distinct next pickup.
+tests/delivery/test_morgan_hosted_history.py -- lost response, repeated observation, claim/turn/digest mismatches and expiry during read.
+tests/delivery/test_native_dynamic_scheduler.py -- stock RPC completion on one attempt and held/settled/refilled scheduler slots.
+tests/delivery/test_stokowski_cloudflare_native.py -- native refusal before Morgan admission, free-route selection and uncertainty regression.
+
+Morgan boundary: launcher.configure.authorize (launcher.py:1263) constructs NativeTurnBinding at line 1438.
+The enrolled ControlHostedStartPorts supplies submit_delegation and read_thread. Its authenticated output is
+MorganHostedAcknowledgement, carrying original/start/turn/state. No enrolled producer here supplies the
+retained work output and its verified TerminalEffect. Native's common selected_turn (native.py:116)
+refuses the Morgan runner before authorize, dispatch, or execution. The negative test invokes that installed
+entry directly. observe_hosted_work_result is exercised at its owner boundary only. It cannot settle or release.
+A future caller needs Control's independently authenticated result with the exact operation, current claim/attempt,
+pinned start and hosted run and output; independent native settlement revalidates its own authority.
+No positive common-entry Morgan + alternate execution or live quota-driven switch is claimed.
+
+Reproduce on Foo from the worktree with bash:
+umask 077
+v=/opt/uif-stokowski/uif1313-normal-uif1348-414fd1d9/venv/lib/python3.12/site-packages
+export PYTHONDONTWRITEBYTECODE=1 UIF_PINNED_RECIPIENT_NATIVE=$v/stokowski PYTHONPATH=src:tests/delivery:$v
+box=(bwrap --ro-bind / / --dev /dev --proc /proc --tmpfs /run --tmpfs /tmp --unshare-net)
+focus="test_native_dynamic_scheduler test_stokowski_cloudflare_native test_stokowski_cloudflare_launcher test_provider_independence_conformance test_ordinary_native_source test_ordinary_settlement_events test_ordinary_guarded_stock_child test_native_ordinary_owner_port test_detached_normal_launch_worker test_morgan_hosted_history test_morgan_owner_start test_shared_issue_coordinator test_provider_pool test_native_dynamic_project_worker_wire test_native_provider_intent_custody test_native_no_write_worker_wire test_stock_codex_dispatch_reservation test_stock_codex_reviewer_decision test_morgan_claim test_morgan_replacement"
+"${box[@]}" python3 -m unittest $focus
+modules=(); for path in tests/delivery/test_*.py; do file=${path##*/}; if [[ $file != test_ordinary_role_listener.py ]]; then modules+=("${file%.py}"); fi; done
+"${box[@]}" python3 -m unittest "${modules[@]}"
+python3 -m unittest test_ordinary_role_listener
+"${box[@]}" --ro-bind "$PWD/services/shared-authority" /tmp/fixture-src --tmpfs "$PWD/services/shared-authority" --chdir "$PWD/services/shared-authority" bash -c 'cp -a /tmp/fixture-src/. . && npm ci --offline --no-audit --no-fund --logs-dir=/tmp/npm-logs && node --test test/*.test.mjs'
+
+Focused result: 167 passed, zero skips. Shared authority: 154 passed, zero skips.
+The five local listener tests passed on Foo using temporary Unix sockets and filesystem ACLs. In the full
+read-only mount three could not create home-directory fixtures; a synthetic home also lacks normal ACL/ancestry.
+Delivery discovery split across the two environments: 1,326 passed and 23 skipped, zero failures (1,344 discovered in the network-isolated run plus five listener tests).

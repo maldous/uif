@@ -178,6 +178,10 @@ for (;;) {
     console.log(JSON.stringify({ out, effects: authority.row('SELECT COUNT(*) AS n FROM effects').n }));
     continue;
   }
+  if (input.path === '@grant-next') {
+    console.log(JSON.stringify(await call('control', 'grant', input.body)));
+    continue;
+  }
   if (input.path === '@inspect-review') {
     console.log(JSON.stringify({ bindings: authority.row('SELECT COUNT(*) AS n FROM review_bindings').n,
       attempt: authority.row('SELECT attempt FROM claims').attempt }));
@@ -741,7 +745,73 @@ class NormalLaunchAcceptance(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn(self.issue.id, self.owner._slot_held)
 
     async def test_late_terminal_receipt_reconciles_warm_original(self):
-        await self._test_late_terminal_outcome(cold=False, accepted=True)
+        # Codex is unavailable in this protected free-route profile. Exercise
+        # the installed native turn entry through author and independent review.
+        calls = []
+        install = launcher.install_native_runner
+
+        def observe_install(runner, orchestrator, **options):
+            self.assertEqual(options['mode'], 'cloudflare')
+            self.assertIsNone(options['managed_codex'])
+            install(runner, orchestrator, **options)
+            self.assertIs(runner.run_turn, orchestrator.run_turn)
+            selected = runner.run_turn
+
+            async def observed(*, issue, **kwargs):
+                self.assertFalse(options['codex_available'](issue))
+                result = await selected(issue=issue, **kwargs)
+                calls.append((issue.id, result.session_id, result.status))
+                return result
+
+            runner.run_turn = orchestrator.run_turn = observed
+
+        with patch.object(launcher, 'install_native_runner', observe_install):
+            await self._test_late_terminal_outcome(cold=False, accepted=True)
+        for attempt_id in (self.successor_attempt, self.reviewer_attempt):
+            self.assertEqual(calls.count((self.issue.id, attempt_id, 'succeeded')), 1)
+
+        # Present a different protected assignment to the same owner and Worker.
+        # Keep the second worker at entry so this assertion measures actual pickup.
+        next_issue = replace(self.issue, id='00000000-0000-4000-8000-000000000098',
+                             identifier='UIF-2', state='In Progress')
+        scope = replace(self.grant.scope, key=replace(self.grant.scope.key, issue_id=next_issue.id))
+        checkout = fixture.RealCheckoutTest()
+        self.addCleanup(checkout.doCleanups)
+        checkout.setUp()
+        workspace = self.case.path.parent / next_issue.identifier
+        shutil.copytree(checkout.path, workspace)
+        grant = replace(checkout.grant, scope=scope, attempts=('next-investigate',),
+                        scope_sha256=self.publication.scope(next_issue), expected_coordinator_epoch=2)
+        response = self.exchange('@grant-next', {'request_id':'next-issue-grant', 'previous_sha256':None,
+            'grant':{'scope':asdict(scope), 'source':asdict(grant.source), 'sessions':['native-session'],
+                     'attempt_ids':list(grant.attempts), 'reconstruction_sha256':grant.reconstruction_sha256,
+                     'valid_until':int(self.now.timestamp()) + 600, 'allow_provider':True,
+                     'allow_comments':False, 'allow_uploads':False, 'review_of':{}}})
+        self.assertIn('grant_sha256', response)
+        st = workspace.stat()
+        self.entries[next_issue.id] = {**checkout.item, 'workspace_binding': {
+            'path':str(workspace), 'device':st.st_dev, 'inode':st.st_ino,
+            'original_claim_id':grant.claim(fixture.OWNER).request_id},
+            'source':asdict(grant.source), 'scope_sha256':grant.scope_sha256,
+            'reconstruction_sha256':grant.reconstruction_sha256, 'attempts':list(grant.attempts)}
+        policy = launcher._protected_json(Path('/unused-fixture'))
+        policy['admissions'][next_issue.id] = {'investigate':{'project':'OffMenu',
+            'scope_sha256':grant.scope_sha256, 'attempt':grant.attempts[0],
+            'read_paths':['guide.md'], 'write_roots':[]}}
+        self.owner._issue_current_state[next_issue.id] = 'investigate'
+        self.owner._issue_state_runs[next_issue.id] = 1
+        self.owner._announced_states.add((next_issue.id, 'investigate', 1))
+        self.owner._linear._reader.fetch_candidate_issues = AsyncMock(return_value=[next_issue])
+        self.owner._load_workflow = lambda: []
+        self.owner._refresh_management_holds = AsyncMock()
+        entered = []
+        async def record_entry(owner, issue, attempt):
+            entered.append(self.composition.current(issue.id))
+        with patch.object(self.orchestrator.Orchestrator, '_run_worker', record_entry):
+            await self.owner._tick()
+            await asyncio.gather(*self.owner._tasks.values())
+        self.assertEqual(len(entered), 1)
+        self.assertEqual((entered[0].lease.fence.scope, entered[0].attempt_id), (scope, grant.attempts[0]))
 
     async def test_late_terminal_cancellation_reconciles_cold_original(self):
         await self._test_late_terminal_outcome(cold=True, accepted=False)

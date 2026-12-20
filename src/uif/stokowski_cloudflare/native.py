@@ -132,16 +132,17 @@ def install_native_runner(runner, orchestrator, *, mode, client: WorkersAIClient
         if binding.attempt.project not in active_projects():
             raise BudgetRefused('Native project is paused')
         prepare = binding.prepare_turn_thread
-        if (managed_codex is not None and binding.allow_managed_codex is True
+        if managed_codex is not None:
+            ready, dispatch, original_clear = managed_codex
+        if (managed_codex is not None and binding.openrouter_text_turn is None
+                and binding.allow_managed_codex is True
                 and runner_type == 'codex' and read_only and not review
                 and prepare is None and not binding.structured_report
                 and not binding.write_roots and binding.finish_original is None
                 and binding.remote_tools is None and not binding.one_shot_report):
-            ready, dispatch, original_clear = managed_codex
             timeout_ms, seconds = managed_turn_timeout(claude_cfg)
             model = claude_cfg.model
-            if (binding.openrouter_text_turn is None and ready(
-                    seconds, model=model, issue_id=issue.id, attempt_id=binding.attempt.id)):
+            if ready(seconds, model=model, issue_id=issue.id, attempt_id=binding.attempt.id):
                 selected_task = asyncio.current_task()
                 entered = False
                 scoped_prompt = binding.scoped_prompt or prompt
@@ -169,6 +170,12 @@ def install_native_runner(runner, orchestrator, *, mode, client: WorkersAIClient
                                       project_active=project_active)
             if not original_clear(issue.id, binding.attempt.id):
                 raise BudgetRefused('Managed Codex original requires reconciliation')
+
+        # A stage can lose Codex eligibility while its previous start is uncertain.
+        # Check the same issue and attempt before entering the bound alternate.
+        if (managed_codex is not None and binding.openrouter_text_turn is not None
+                and not original_clear(issue.id, binding.attempt.id)):
+            raise BudgetRefused('Managed Codex original requires reconciliation')
 
         if (managed_codex is None and binding.openrouter_text_turn is None and prepare is None
                 and runner_type == 'codex' and mode == 'both' and not review

@@ -3,12 +3,16 @@ from functools import partial
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import Mock
+
+from uif.effect_authority import Operation, TerminalEffect
 
 from uif.handoff_store import Hold
 from uif.morgan_hosted_history import (
     control_hosted_start_ports, hosted_start_input, observe_hosted_start,
 )
-from uif.morgan_owner_start import MorganStartOriginal, reconcile_hosted_start
+from uif.morgan_owner_start import (MorganStartOriginal, MorganWorkResult,
+                                   observe_hosted_work_result, reconcile_hosted_start)
 
 
 class MorganHostedHistoryTests(unittest.TestCase):
@@ -142,6 +146,77 @@ class MorganHostedHistoryTests(unittest.TestCase):
         self.assertEqual(submissions, [(self.original.target_task_id, self.expected)])
         self.assertEqual(receipt.platform_run_id, "issued-platform-turn")
         self.assertEqual(receipt.state, "queued")
+
+    def test_control_journal_observes_completion_after_lost_submit_response(self):
+        submissions = []
+        pages = {None: self.page()}
+
+        def submit(target, prompt):
+            submissions.append((target, prompt))
+            raise TimeoutError()
+
+        ports = control_hosted_start_ports(source_thread_id=self.source, submit_delegation=submit,
+                                          read_thread=lambda target, cursor: pages[cursor])
+        with TemporaryDirectory() as directory:
+            options = dict(original_directory=Path(directory), admitted_original=self.original,
+                           submit_original=ports.submit, observe_original=ports.observe)
+            with self.assertRaisesRegex(Hold, 'morgan_hosted_start_unknown'):
+                reconcile_hosted_start(self.original.dispatch_id, **options)
+            for status, observed in [('queued', 'queued'), ('completed', 'completed')]:
+                pages[None] = self.page(self.turn(status=status))
+                receipt = reconcile_hosted_start(self.original.dispatch_id, **options)
+                self.assertEqual((receipt.platform_run_id, receipt.state), ('fixture-platform-turn', observed))
+        self.assertEqual(submissions, [(self.original.target_task_id, self.expected)])
+
+    def test_work_result_requires_same_live_claim_original_and_hosted_turn(self):
+        from test_native_remote_authority import RECORD
+        fence = RECORD.lease.fence
+        operation = Operation(fence, 'fixture-original', 'd' * 64)
+        terminal = TerminalEffect(operation, 'verified', 'e' * 64)
+        observe = lambda original: self.observe({None: self.page(self.turn())})
+        submit = Mock(side_effect=observe)
+        current = Mock(return_value=RECORD)
+        read = Mock()
+        with TemporaryDirectory() as directory:
+            journal = Path(directory)
+            ack = reconcile_hosted_start(self.original.dispatch_id, original_directory=journal,
+                admitted_original=self.original, submit_original=submit, observe_original=observe)
+            options = dict(original_directory=journal, operation=operation, attempt_id=RECORD.attempt_id,
+                           observe_original=observe, read_current_claim=current, read_verified_result=read,
+                           clock=lambda: RECORD.lease.expires_at - 1)
+            result = MorganWorkResult(ack.start_id, ack.platform_run_id, RECORD.attempt_id, terminal, 'report')
+            for invalid in (None, ack, replace(result, terminal=replace(terminal, status='denied')),
+                            replace(result, terminal=replace(terminal, operation=replace(operation, payload_sha256='f'*64))),
+                            replace(result, attempt_id='other'), replace(result, start_id='a'*64),
+                            replace(result, platform_run_id='other'), replace(result, terminal=replace(
+                                terminal, operation=replace(operation, original_id='other')))):
+                read.return_value = invalid
+                with self.assertRaisesRegex(Hold, 'result_unverified'):
+                    observe_hosted_work_result(self.original, **options)
+            read.side_effect = TimeoutError()
+            with self.assertRaises(TimeoutError):
+                observe_hosted_work_result(self.original, **options)
+            read.side_effect = None
+            read.return_value = result
+            for other in (None, replace(RECORD, attempt_id='other'), replace(RECORD, lease=replace(
+                    RECORD.lease, fence=replace(fence, generation=fence.generation + 1))),
+                    replace(RECORD, lease=replace(RECORD.lease, fence=replace(fence, scope=replace(
+                        fence.scope, key=replace(fence.scope.key, issue_id='00000000-0000-4000-8000-000000000099')))))):
+                current.side_effect = [RECORD, other]
+                with self.assertRaisesRegex(Hold, 'claim_changed'):
+                    observe_hosted_work_result(self.original, **options)
+            current.side_effect = None
+            expires = RECORD.lease.expires_at
+            with self.assertRaisesRegex(Hold, 'claim_changed'):
+                observe_hosted_work_result(self.original, **{**options, 'clock': Mock(side_effect=[expires-1, expires])})
+            self.assertFalse((journal / (self.original.dispatch_id + '.morgan-work-result')).exists())
+            for _ in range(2):
+                self.assertEqual(observe_hosted_work_result(self.original, **options), result)
+            read.return_value = replace(result, text='different')
+            with self.assertRaisesRegex(Hold, 'bytes_changed'):
+                observe_hosted_work_result(self.original, **options)
+            submit.assert_called_once_with(self.original)
+            current.assert_called_with(fence.scope.key.issue_id)
 
     def test_control_port_never_converts_submit_reply_into_receipt(self):
         calls = []
