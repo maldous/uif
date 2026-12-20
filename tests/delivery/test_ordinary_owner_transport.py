@@ -132,3 +132,92 @@ class OwnerTransportTest(unittest.TestCase):
             with self.assertRaisesRegex(Hold, 'transport_peer'):
                 run_native(uid, uid + 1)
             self.assertEqual(receipts, [self.candidate])
+
+    def test_settlement_wakes_are_release_bound_directional_and_advisory(self):
+        try:
+            listener = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        except OSError as error:
+            if error.errno in (errno.EACCES, errno.EPERM):
+                self.skipTest('environment disallows AF_UNIX sockets; qualify on the native host')
+            raise
+        case = completion_fixture.FixedOrdinaryCompletionTest()
+        self.addCleanup(case.doCleanups)
+        case.setUp()
+        original = case.original
+        signal = OrdinaryCompletionSignal('UIF', original.fence, original.attempt_id, 'a' * 64,
+            original.grant_sha256, 'c' * 64, original.run, original.request()[1])
+        uid = os.getuid()
+
+        with listener, TemporaryDirectory(dir='/tmp') as tmp:
+            path = Path(tmp) / 'settlement.sock'
+            listener.bind(str(path))
+            listener.listen(4)
+            listener.settimeout(2)
+            received, errors = [], []
+
+            def deliver(*, ingress_kind, ingress_release, sender_kind, sender_release,
+                        body=None, endpoint_uid=uid):
+                def serve():
+                    try:
+                        connection, _ = listener.accept()
+                        ports.settlement_wake_ingress(kind=ingress_kind, sender_uid=uid,
+                            release_sha256=ingress_release, receive=received.append,
+                            timeout=1)(connection)
+                    except (OSError, Hold) as exc:
+                        errors.append(exc)
+                thread = Thread(target=serve)
+                thread.start()
+                try:
+                    if body is None:
+                        ports.settlement_wake_port(endpoint=ports.OwnerEndpoint(path, endpoint_uid),
+                            release_sha256=sender_release, kind=sender_kind, timeout=1)(signal)
+                    else:
+                        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as peer:
+                            peer.connect(str(path))
+                            peer.sendall(body)
+                            peer.shutdown(socket.SHUT_WR)
+                finally:
+                    thread.join(3)
+                    self.assertFalse(thread.is_alive())
+
+            # An enrolled reviewer can wake Control; the signal itself is only
+            # an advisory locator and invokes no acceptance path.
+            deliver(ingress_kind=ports.REVIEWER_DECISION_WAKE, ingress_release=self.release,
+                    sender_kind=ports.REVIEWER_DECISION_WAKE, sender_release=self.release)
+            self.assertEqual(received, [signal])
+            self.assertEqual(errors, [])
+
+            # The listener accepts only its paired sender UID.
+            with self.assertRaisesRegex(Hold, 'transport_peer'):
+                deliver(ingress_kind=ports.REVIEWER_DECISION_WAKE, ingress_release=self.release,
+                        sender_kind=ports.REVIEWER_DECISION_WAKE, sender_release=self.release,
+                        endpoint_uid=uid + 1)
+            self.assertEqual(received, [signal])
+            self.assertIsInstance(errors[-1], Hold)
+
+            # Control's opposite advisory direction is a different exact kind.
+            deliver(ingress_kind=ports.CONTROL_OUTCOME_WAKE, ingress_release=self.release,
+                    sender_kind=ports.CONTROL_OUTCOME_WAKE, sender_release=self.release)
+            self.assertEqual(received, [signal, signal])
+            self.assertEqual(len(errors), 1)
+
+            # A reviewer packet is not accepted by the Control-to-Native inlet.
+            with self.assertRaises((OSError, Hold)):
+                deliver(ingress_kind=ports.CONTROL_OUTCOME_WAKE, ingress_release=self.release,
+                        sender_kind=ports.REVIEWER_DECISION_WAKE, sender_release=self.release)
+            self.assertEqual(received, [signal, signal])
+            self.assertIsInstance(errors[-1], Hold)
+
+            # A sender pinned to another release cannot wake this inlet.
+            with self.assertRaises((OSError, Hold)):
+                deliver(ingress_kind=ports.REVIEWER_DECISION_WAKE, ingress_release=self.release,
+                        sender_kind=ports.REVIEWER_DECISION_WAKE, sender_release='d' * 64)
+            self.assertEqual(received, [signal, signal])
+            self.assertIsInstance(errors[-1], Hold)
+
+            # Noncanonical data has no effect and no transport acceptance.
+            deliver(ingress_kind=ports.REVIEWER_DECISION_WAKE, ingress_release=self.release,
+                    sender_kind=ports.REVIEWER_DECISION_WAKE, sender_release=self.release,
+                    body=b'{"kind":"ordinary-reviewer-decision-wake"}')
+            self.assertEqual(received, [signal, signal])
+            self.assertIsInstance(errors[-1], Hold)

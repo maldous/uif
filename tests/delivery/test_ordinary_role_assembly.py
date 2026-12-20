@@ -1,5 +1,6 @@
 from contextlib import contextmanager
 from pathlib import Path
+from threading import Event
 import unittest
 from unittest.mock import Mock, patch
 
@@ -121,3 +122,60 @@ class RoleAssemblyTest(unittest.TestCase):
         self.assertEqual(loaded.schema, role._GUARD_SCHEMA)
         self.assertEqual(dict(loaded.peer_uids)['guard-source'], 879)
         self.assertIn('guard-source', dict(loaded.endpoints))
+
+    def test_settlement_wake_schema_requires_the_established_paired_role_uids(self):
+        self.manifest.update(schema=role._SETTLEMENT_WAKE_SCHEMA, role='native', uid=1000, gid=1000,
+            endpoints={
+                'workspace': {'path':'/run/fixture/workspace.sock','peer_uid':983},
+                'workspace-read': {'path':'/run/fixture/workspace-read.sock','peer_uid':983},
+                'review-read': {'path':'/run/fixture/review-read.sock','peer_uid':883},
+                'control-read': {'path':'/run/fixture/control-read.sock','peer_uid':983},
+                'guard-source': {'path':'/run/fixture/guard-source.sock','peer_uid':879},
+                'review-pool': {'path':'/run/fixture/review-pool.sock','peer_uid':879},
+                'completion-ready': {'path':'/run/fixture/completion-ready.sock','peer_uid':983},
+            })
+        with (patch.object(role.os, 'getuid', return_value=1000),
+              patch.object(role.os, 'geteuid', return_value=1000),
+              patch.object(role.os, 'getegid', return_value=1000)):
+            loaded = role.load_enrolled_assembly(self.path, expected_sha256=digest(self.manifest))
+        self.assertEqual(dict(loaded.peer_uids)['completion-ready'], 983)
+        self.manifest['endpoints']['completion-ready']['peer_uid'] = 882
+        with (patch.object(role.os, 'getuid', return_value=1000),
+              patch.object(role.os, 'geteuid', return_value=1000),
+              patch.object(role.os, 'getegid', return_value=1000),
+              self.assertRaisesRegex(Hold, 'assembly_peer')):
+            role.load_enrolled_assembly(self.path, expected_sha256=digest(self.manifest))
+
+    def test_schema_six_control_exposes_only_an_explicit_wake_event_to_recovery(self):
+        assembly = role.EnrolledAssembly('control', 983, 975, 'a' * 64, 'b' * 64,
+            (('admission', role.OwnerEndpoint(Path('/run/fixture/admission.sock'), 983)),
+             ('completion', role.OwnerEndpoint(Path('/run/fixture/completion.sock'), 983)),
+             ('review-ready', role.OwnerEndpoint(Path('/run/fixture/review-ready.sock'), 983))),
+            role._SETTLEMENT_WAKE_SCHEMA,
+            (('admission', 1000), ('completion', 1000), ('review-ready', 883)))
+        event, tick = Event(), Mock()
+        tick.wake_event = event
+        ports = {name: Mock() for name, _ in assembly.endpoints}
+
+        @contextmanager
+        def listener(**_):
+            yield None
+
+        with (patch.object(role.os, 'getuid', return_value=983),
+              patch.object(role.os, 'geteuid', return_value=983),
+              patch.object(role.os, 'getegid', return_value=975),
+              patch.object(role, 'open_enrolled_listener', side_effect=listener)):
+            with role.activate_enrolled_assembly(assembly, make_ports=lambda _: (ports, tick)) as (_, recover):
+                self.assertIs(recover.wake_event, event)
+                recover('cursor')
+                recover('cursor', wake_only=True)
+        self.assertEqual(tick.call_args_list[0].kwargs,
+                         {'limit': role.COMPLETION_READ_LIMIT, 'cursor': 'cursor'})
+        self.assertEqual(tick.call_args_list[1].kwargs,
+                         {'limit': role.COMPLETION_READ_LIMIT, 'cursor': 'cursor', 'wake_only': True})
+        with (patch.object(role.os, 'getuid', return_value=983),
+              patch.object(role.os, 'geteuid', return_value=983),
+              patch.object(role.os, 'getegid', return_value=975),
+              self.assertRaisesRegex(Hold, 'wake_event')):
+            with role.activate_enrolled_assembly(assembly, make_ports=lambda _: (ports, Mock(spec=[]))):
+                self.fail('schema six Control needs an explicit Event')
