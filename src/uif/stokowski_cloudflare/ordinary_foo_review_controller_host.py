@@ -38,6 +38,10 @@ _NATIVE_UID = 1000
 _SOCKET = Path('/run/uif-1348-7cf1f8ae/controller/review-guard.sock')
 _NATIVE_SOCKET = Path('/run/uif-1348-7cf1f8ae/native/guard-source.sock')
 _POOL_SOCKET = _NATIVE_SOCKET.with_name('review-pool.sock')
+_HISTORICAL_PREFORK_ORIGINAL = 'e93ef59902e96f4fb7b5615599220d65c0fd6714ef72aa2c91bc25ef93e11ed0'
+_HISTORICAL_PREFORK_SLOT = '0548670e2fb0df56d8de707d68526e8385c429f64073deb6e7e0c0691dd8ec22'
+_HISTORICAL_PREFORK_LAUNCH = '2245a7e9604dac52fea150d43901547c65330e98d54be219aeb3abec0ff4b4a4'
+_HELPER_SCHEMA = 'uif-role-launch/1'
 
 
 def _path(value):
@@ -225,6 +229,50 @@ class PreparedControllerReview:
                                     launch_sha256=runner['launch_sha256'], lease_id=runner['lease_id'],
                                     role_policy_sha256=runner['role_policy_sha256'], reply=reply)
 
+    def observe_prefork(self, request, current):
+        """Authenticate exactly the retained e93 no-fork observation.
+
+        A positive result is limited to the isolated recovery material and the
+        one sealed original.  It only asks the existing typed helper to
+        observe; no reservation, start, terminal reconciliation, or Pool write
+        is reachable from this branch.
+        """
+        require(self.material.recovery is True
+                and request.original_id == _HISTORICAL_PREFORK_ORIGINAL,
+                'ordinary_foo_review_controller_host_prefork_scope')
+        # The retained e93 attempt was refused before a Pool preparation row
+        # was durably published.  Do not turn an absence observation into a
+        # fresh prepare.  A row that does exist is a read-only consistency
+        # check, not a prerequisite for this exact historical observation.
+        prepared = self._prepared.get(request.original_id)
+        if prepared is None and self.prepared_lookup is not None:
+            prepared = self.prepared_lookup(request)
+        if prepared is not None:
+            prepared = self._validate(request, current, prepared)
+            require(prepared.runner_request['slot'] == _HISTORICAL_PREFORK_SLOT
+                    and prepared.runner_request['launch_sha256'] == _HISTORICAL_PREFORK_LAUNCH,
+                    'ordinary_foo_review_controller_host_prefork_binding')
+        reply = self.material.helper.call('observe', _HISTORICAL_PREFORK_SLOT)
+        # ``LaunchObservation`` is serialized with every field.  Require the
+        # whole canonical absent shape, rather than treating a clean exit,
+        # receipt, terminal record, or any other state as absence.
+        canonical = {
+            'schema': _HELPER_SCHEMA,
+            'state': 'absent',
+            'request_sha256': _HISTORICAL_PREFORK_LAUNCH,
+            'receipt_sha256': None,
+            'exit_code': None,
+            'output_sha256': None,
+        }
+        if reply == canonical:
+            return True
+        require(type(reply) is dict and reply.get('request_sha256') == _HISTORICAL_PREFORK_LAUNCH
+                and reply.get('schema') == _HELPER_SCHEMA
+                and reply.get('state') in {'prepared', 'running', 'exited-clean',
+                                           'refused-before-fork', 'uncertain'},
+                'ordinary_foo_review_controller_host_prefork_observation')
+        return False
+
 
 def build_controller_host(*, assembly, prepared_reader=None, material=None):
     """Connect the root-pinned controller to the active Pool owner."""
@@ -260,7 +308,8 @@ def build_controller_host(*, assembly, prepared_reader=None, material=None):
         prepared = PreparedControllerReview(material, lambda request, _current: prepare(request),
                                             prepared_lookup=lookup, settle_pool=settle)
     guard = ControllerReviewGuard(_CONTROLLER_UID, _REVIEWER_UID, material.custody,
-        read_current, prepared.prepare, prepared.start, prepared.observe)
+        read_current, prepared.prepare, prepared.start, prepared.observe,
+        prepared.observe_prefork if material.recovery else None)
     listener = bind_controller_review_guard_listener(guard=guard,
         release_sha256=material.release_sha256, profile_sha256=material.profile_sha256)
     return material, guard, listener
