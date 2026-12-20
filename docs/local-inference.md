@@ -20,12 +20,18 @@ Use a new OpenCode session when changing provider boundaries.
 Configure the approved tool routes under one LiteLLM 1.114.2 model name,
 `uif-tools`. Apply zero price limits and a zero-budget key with no alternate
 upstream or paid fallback. Treat aliases sharing a key as one quota pool.
-Use ordinary UIF task summaries and public repository context. Exclude
-authenticated issue bodies, prior local sessions, restricted records,
-credentials and unrelated projects. Reconcile the original before resuming
-any previously interrupted work.
+Use the native Linear title and description for ordinary work in the
+selected project. The workflow requires no special heading, summary or label.
+Treat ordinary portfolio work as public for model routing. Keep credentials,
+sealed records, other projects' material and prior sessions outside the editor.
+Repository visibility, publication rights and project holds remain unchanged.
+Reconcile any interrupted operation before resuming the original work.
 
-## Scoped document worktrees
+Use native least-busy routing within the eligible group. Allow OpenCode to
+supply reasoning effort. Combining it with a gateway reasoning token limit
+can cause OpenRouter to reject the request. Keep automatic local fallback off.
+
+## Scoped worktrees
 
 Scratch mode rejects Git checkouts. For the managed case, Itervox uses a
 dedicated clone with worktrees at `$root/workspaces/worktrees/ISSUE-ID`.
