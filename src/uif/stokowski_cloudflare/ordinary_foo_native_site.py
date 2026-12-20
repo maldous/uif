@@ -86,6 +86,24 @@ def build_native_inputs(*, material, sources, composition):
     broker = composition.install_ordinary_native_broker(
         projects=material.projects, approved_scope=approved_scope,
         observe_source=sources.observe_source, timeout=25)
+    # The optional client is source-versioned with the Native role. A legacy
+    # installed role has no module and retains its singleton path without an
+    # authority probe or a role-configuration change.
+    try:
+        from .ordinary_candidate_authority_batch import OrdinaryCandidateAuthorityBatch
+    except ModuleNotFoundError as error:
+        if error.name != 'uif.stokowski_cloudflare.ordinary_candidate_authority_batch':
+            raise
+    else:
+        installation = composition.installation()
+        require(installation['coordinator_epoch'] == material.coordinator_epoch,
+                'ordinary_foo_native_site_batch_epoch')
+        batch = OrdinaryCandidateAuthorityBatch(composition.remote.transport,
+            installation_sha256=material.installation_sha256,
+            coordinator_epoch=material.coordinator_epoch)
+        broker.install_raw_candidate_batch(batch.read_raw,
+            installation_sha256=material.installation_sha256,
+            coordinator_epoch=material.coordinator_epoch)
     evidence = OrdinaryAdmissionEvidence.from_owner_observations(
         authorization=sources.authorization, observe_native_scope=broker.observe_native_scope,
         observe_authority_issue=broker.observe_authority_issue,
@@ -99,7 +117,12 @@ def build_native_inputs(*, material, sources, composition):
         observe_raw_candidate=broker.observe_raw_ordinary_candidate)
     return {'evidence': evidence, 'journal_root': material.journal_root,
             'workspace_roots': dict(material.workspace_roots), 'projects': material.projects,
-            'evidence_ingress': ingress}
+            'evidence_ingress': ingress,
+            # The role launcher may bind this protected Native callback to the
+            # separately versioned bounded socket transport.  It is advisory
+            # only and absent from legacy launchers, so no role config or
+            # singleton Control request changes here.
+            'raw_candidate_batch': broker.observe_raw_ordinary_candidates}
 
 
 def bind_foo_historical_review(*, historical, installation_sha256, profile_sha256, pool_prepare):

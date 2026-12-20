@@ -25,10 +25,11 @@ class FooNativeSiteTest(unittest.TestCase):
         result = site.build_native_inputs(material=material, sources=sources,
                                           composition=composition)
         self.assertEqual(set(result), {'evidence', 'journal_root', 'workspace_roots', 'projects',
-                                       'evidence_ingress'})
+                                       'evidence_ingress', 'raw_candidate_batch'})
         composition.install_ordinary_native_broker.assert_called_once()
         self.assertEqual(result['projects'], ('UIF',))
         self.assertTrue(callable(result['evidence_ingress']))
+        self.assertIs(result['raw_candidate_batch'], broker.observe_raw_ordinary_candidates)
 
     def test_rejects_other_historical_packet_before_exposing_any_signal(self):
         root = reviewer_host._HISTORICAL_ROOT
