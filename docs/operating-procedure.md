@@ -1,13 +1,29 @@
 # Operating procedure
 
 Read [project scope](project-integration.md), [product qualification](stock-products.md)
-and [live acceptance](operations/business-as-usual.md). There is no approved
-unattended start command in this edition.
+and [live acceptance](operations/business-as-usual.md). Project eligibility alone
+does not establish runtime readiness.
 
-Use native Linear to recheck the project, issue, state, assignment, blockers,
-scope and prior outcomes. Confirm the current remote base with
-`git ls-remote origin refs/heads/develop` for UIF and compare local work with
-`git status --short --branch`. Preserve dirty work and uncertain operations.
+## Native UIF pickup
+
+Native Linear eligibility is standing permission for work in the authorized
+UIF team and project. During the trial, admit one `Ready` issue carrying the
+current trial label when the single slot is free. Verify the issue UUID,
+scope, assignment, dependencies, holds and prior outcomes. Respect explicit
+stops, existing ownership and unresolved effects. No separate per-ticket
+grant, plan, profile, manual checkout or Git settings are required.
+
+At each pickup fetch fresh `develop` from the verified UIF remote. Start the
+issue's feature branch in a clean isolated worktree at that commit. Preserve
+existing branches and dirty work. Use the [sandboxed document workflow](local-inference.md#scoped-document-worktrees)
+and check the result against the issue. Recheck scope, ownership and holds
+before publication. Keep the slot occupied through destination verification
+and Linear settlement. Reassess the next issue from live Linear and fetch
+the base again. Standing permission does not override publication or release
+controls or authorize work in other projects.
+
+## Client checks
+
 Use `codex --version` and `codex login status` to check the local client.
 Neither proves funding. For a known pull request inspect
 `gh pr view NUMBER --repo maldous/uif --json headRefOid,baseRefName,reviews,statusCheckRollup,mergeCommit`.
@@ -28,7 +44,8 @@ all applicable checks pass, required threads are resolved and the publisher
 has permission. Recheck the base and head after every change and bind merge
 to the expected head. Never bypass protections or substitute a similarly
 named status. Verify the merged revision and actual destination before
-recording settlement.
+recording settlement. Verify any required release, deployment and runtime
+acceptance separately before closing the issue.
 
 [PR #352](https://github.com/maldous/uif/pull/352) reconciled `main` into
 `develop` at `ebe5191ed79cd7d68bd29c8dec4a39e0d942ce3b`. That receipt covers
