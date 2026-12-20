@@ -16,6 +16,7 @@ def exact(obj,keys,label):
 
 def ref(value):
  if type(value)is not str or not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_./:-]{0,159}',value):raise ValueError('Bounded opaque evidence reference required')
+ if '://' in value:raise ValueError('Bounded opaque evidence reference required')
  return value
 
 def sha(value,n):
@@ -37,8 +38,11 @@ def normalize(value):
  artifact=value['artifact'];exact(artifact,['sha256','size_bytes'],'artifact');sha(artifact['sha256'],64)
  if type(artifact['size_bytes'])is not int or not 0<artifact['size_bytes']<=2147483648:raise ValueError('Positive bounded artifact size required')
  refs=value['evidence_refs']
- if type(refs)is not list or not 1<=len(refs)<=32 or len(set(refs))!=len(refs):raise ValueError('Distinct bounded evidence references required')
- for r in refs:ref(r)
+ if type(refs)is not list or not 1<=len(refs)<=32:raise ValueError('Distinct bounded evidence references required')
+ for r in refs:
+  if type(r)is not str:raise ValueError('Distinct bounded evidence references required')
+  ref(r)
+ if len(set(refs))!=len(refs):raise ValueError('Distinct bounded evidence references required')
  canonical=json.dumps(value,sort_keys=True,separators=(',',':'),allow_nan=False).encode()
  if len(canonical)>12000:raise ValueError('Handoff metadata too large')
  return {'schema':SCHEMA,'handoff_sha256':hashlib.sha256(canonical).hexdigest(),'handoff':copy.deepcopy(value),'native_tools':copy.deepcopy(route['native_tools']),'state':'native_verification_required'if route['native_tools']else'unsupported_release_route','publication_executed':False,'authority':'Metadata validity proves no permission, current claim, review acceptance, provider grant, artifact bytes or live state.'}
