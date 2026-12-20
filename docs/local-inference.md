@@ -78,23 +78,24 @@ dedicated clone with worktrees at `$root/workspaces/worktrees/ISSUE-ID`.
 The outside launcher must be under operator control. The assigned worker
 must have read authority for the entire clean source tree. The model gets
 read-only access to that tree with the Git and agent metadata masked and
-a single writable document. The parent process uses Git outside that network
+writable access limited to the docs directory in the isolated worktree.
+Only one modified tracked Markdown file can be committed. The publisher
+compares its path and contents to Linear. The parent uses Git outside that network
 namespace to verify the remote and create one local commit.
 
-Only after confirming the actual project, issue grant, publisher, accepted
-branch and exact current base, the operator can constrain the dedicated
-clone using four local Git values. These are restrictions, never issue grants.
-The following example applies to a disposable fixture repository.
+For the UIF trial, [native Linear eligibility](operating-procedure.md#native-uif-pickup)
+is standing project permission. Use one slot. At pickup derive the branch
+from the current Linear suggestion and the document and acceptance criteria
+from the issue. Start a clean, isolated worktree from fresh remote `develop`.
+Use the normal sandboxed document edit. Do not require a separate issue
+grant, plan, profile, manual checkout or issue-specific Git configuration.
+If scope is ambiguous or conflicts with a hold, preserve the original and
+defer that work.
 
-```sh
-git config --local uif.ITX-3.origin /absolute/path/to/fixture
-git config --local uif.ITX-3.branch itervox/itx-3
-git config --local uif.ITX-3.base "$verified_develop_sha"
-git config --local uif.ITX-3.path example.md
-```
-
-Use a clean clone with the intended Git author identity, hooks, remote URL
-and existing project controls. Never infer a live grant from the example.
+The earlier disposable fixture pinned origin, branch, base and path in
+four issue-specific Git settings. Those settings belong to the test record.
+Configure the worker clone once with the intended Git author identity,
+hooks, remote URL and existing project controls.
 For the public UIF repository, leave the fetch URL at
 `https://github.com/maldous/uif.git`. Use a private bare repository as the
 sole push destination on the dedicated worker clone. Use full history. A
@@ -114,16 +115,15 @@ Verify both results before admission. Keep GitHub credentials, credential
 helpers and the forge CLI out of the daemon environment. Only the publisher
 has GitHub write access. A daemon push now stages a candidate privately.
 Itervox can report PR creation unavailable. Reconcile the staged branch
-with the original issue and grant before publishing. Never forward the
+with the original issue and current scope before publishing. Never forward the
 later worktree handoff commit. On rollback keep the stage in custody and
 leave admission off until the verified settings are restored.
 
-The command compares the active checkout with the exact remote develop
-revision before inference and again before committing. Missing settings,
+Compare the active checkout with the exact remote `develop` revision before
+inference and again before committing. Missing project settings,
 dirty starts, changed upstream, unexpected tool failures, missing stop
 events, extra files and lost final newlines prevent success. Reconcile
 failed attempts in place. A commit receipt alone cannot prove task quality.
-After reconciliation retire only the original issue's four settings.
 Do not remove worktrees or session evidence to clear an error.
 
 ## Limits, recovery and rollback
@@ -142,8 +142,8 @@ worker, no automatic reviewer and no automatic provider retries to paid routes.
 Do not nest Bubblewrap inside another namespace that prevents sandbox startup.
 Do not relax isolation to make a failing invocation work.
 
-Keep live intake disabled until a current grant and clean remote base are
-verified, changes outside the assigned scope are prevented, a trusted
+For live intake verify native eligibility and a clean remote base. Confirm
+that changes outside the assigned scope are prevented, a trusted
 publisher can bind a commit and PR to the exact issue, and the next admission
 cannot precede settlement. Itervox can reuse a stale checkout, finish without
 a PR and reset attempt numbers after restart. Its dashboard merge action lacks
@@ -174,8 +174,8 @@ Omitting Done left the previous pause in memory. Polling both and retaining
 Done in `terminal_states` held the waiting fixture and automatically picked
 it up after the first fixture's state changed. The ungranted worker was
 refused before inference. This tests local admission only. Verify the Linear
-filter, state transitions, withdrawal and current grant independently before
-allowing a live issue to write. Never use a label as the grant.
+filter, state transitions and withdrawal against current Linear state. A label
+alone does not establish eligibility.
 
 A controlled shutdown left a status and comment in the native outbox. On
 restart the tracker received both, with no duplicate dispatch or push.
@@ -195,14 +195,14 @@ additional destination evidence is required. Preserve existing overrides.
 If the link or mapping is unexpected, reconcile it before relying on refill.
 
 Use the protected repository's normal merge path. In a trusted publisher
-checkout, compare the current base and remote PR head with the granted base
+checkout, compare the current base and remote PR head with the base recorded at pickup
 and accepted candidate. Verify the one-file diff, links, required checks and
 their source apps, resolved threads and applicable holds. Pin the head with
 `gh pr merge "$pr" --merge --match-head-commit "$head"` only within the
 publication grant. Never bypass protection or enable automatic merging.
 On an uncertain response inspect the original PR before any further effect.
 
-For a single commit on the granted base, use GitHub and Git to verify the
+For a single commit on the base recorded at pickup, use GitHub and Git to verify the
 destination. Supply the trusted repository, PR number, base and head from
 the original operation. Stop on any mismatch or incomplete read.
 
@@ -215,7 +215,7 @@ git merge-base --is-ancestor "$merge" origin/develop
 ```
 
 Set `merge` from the merged PR's mergeCommit OID after verifying the repository,
-develop target, exact head and granted file. Expect the merge parents in base,
+develop target, exact head and scoped file. Expect the merge parents in base,
 head order and the head's sole parent equal to base. Confirm matching trees
 and verify the accepted document at the current destination. Record any
 required installation and no-effect probe separately. A branch rule cannot
@@ -223,7 +223,7 @@ compare these trees or attest an installation.
 
 Record the destination receipt and settlement under the original operation
 before releasing the slot. Read back the terminal Linear state and slot
-release separately. An unavailable PR, missing grant or uncertain outcome
+release separately. An unavailable PR, missing publisher permission or uncertain outcome
 keeps the dependent admission on hold.
 
 ## What the disconnected runs established
@@ -251,8 +251,8 @@ disposable publisher separate from live credentials and repositories.
   Linear. A settings display alone missed a conflicting filter.
 - Verify the issue UUID, owner, project, current scope and blockers in
   Linear. The operator view lacks the full ownership record. Resolve the
-  suggested branch at pickup and check it against the actual grant. The
-  workspace uses `feature/identifier-title`. Never rename an existing
+  suggested branch at pickup and verify the issue key. The workspace
+  uses `feature/identifier-title`. Never rename an existing
   branch to match a new suggestion.
 - Keep the model inside its isolated network namespace. In two disconnected
   attempts, adding an outer Itervox process sandbox prevented the inner

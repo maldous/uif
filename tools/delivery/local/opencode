@@ -74,38 +74,31 @@ def push_destination(origin):
 
 
 def patch_scope(work):
-    """Read the operator's constraints outside the candidate tree."""
+    """Use the native issue branch and current develop, without ticket grants."""
     issue = work.name
-    if not re.fullmatch(r"[A-Z][A-Z0-9]*-[1-9][0-9]*", issue):
-        raise SystemExit("invalid worktree identity")
-    if git("rev-parse", "--show-toplevel") != str(work):
-        raise SystemExit("wrong checkout")
-    prefix = f"uif.{issue}."
-    target, base, branch = (git("config", "--local", "--get", prefix + key)
-                            for key in ("path", "base", "branch"))
-    expected = git("config", "--local", "--get", prefix + "origin")
-    if (not expected or git("remote", "get-url", "--all", "origin") != expected
-            or git("remote", "get-url", "--push", "--all", "origin") != push_destination(expected)
-            or not re.fullmatch(r"(?:[A-Za-z0-9_-]+/)*[A-Za-z0-9_-]+[.]md", target)
-            or not re.fullmatch(r"[0-9a-f]{40}", base)
-            or not branch.startswith(("itervox/", "feature/"))
-            or git("branch", "--show-current") != branch
-            or git("rev-parse", "HEAD") != base
+    if not re.fullmatch(r"UIF-[1-9][0-9]*", issue):
+        raise SystemExit("invalid UIF worktree identity")
+    origin = git("remote", "get-url", "--all", "origin")
+    branch = git("branch", "--show-current")
+    base = git("rev-parse", "HEAD")
+    if (git("rev-parse", "--show-toplevel") != str(work)
+            or origin != "https://github.com/maldous/uif.git"
+            or git("remote", "get-url", "--push", "--all", "origin") != push_destination(origin)
+            or not re.fullmatch(r"feature/" + issue.lower() + r"(?:-[a-z0-9_-]+)?", branch.lower())
             or git("ls-remote", "--exit-code", "origin", "refs/heads/develop")
             != base + "\trefs/heads/develop"):
-        raise SystemExit("branch, grant or upstream mismatch")
-    info = (work / target).lstat()
-    if (not stat.S_ISREG(info.st_mode) or info.st_nlink != 1
-            or git("ls-files", "--error-unmatch", "--", target) != target):
-        raise SystemExit("expected one tracked regular file")
-    return target, base, branch, expected
+        raise SystemExit("branch, project or upstream mismatch")
+    return base, branch, origin
 
 
 def commit_patch(work, scope):
-    """Commit one checked document, leaving publication to the authorized publisher."""
-    name, base, branch, _ = scope
-    if patch_scope(work) != scope or git("status", "--porcelain=v1", "-uall", "--ignored") != " M " + name:
+    """Stage one tracked documentation edit for protected publication."""
+    base, branch, _ = scope
+    status = git("status", "--porcelain=v1", "-uall", "--ignored")
+    change = re.fullmatch(r" M (docs/(?:[A-Za-z0-9_-]+/)*[A-Za-z0-9_-]+[.]md)", status)
+    if not change or patch_scope(work) != scope:
         raise SystemExit("missing, stale or out-of-scope patch")
+    name = change[1]
     target = work / name
     data = target.read_bytes()
     original = git_bytes("show", f"{base}:{name}")
@@ -187,7 +180,7 @@ def main():
         sandbox.extend(["--bind", state, "/tmp/home/.local/share/opencode",
                         "--ro-bind" if scope else "--bind", work, "/work", "--chdir", "/work"])
         if scope:
-            sandbox.extend(["--bind", work / scope[0], "/work/" + scope[0]])
+            sandbox.extend(["--bind", work / "docs", "/work/docs"])
         for name in (".git", ".itervox"):
             path = work / name
             if path.is_symlink():

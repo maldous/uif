@@ -2,7 +2,7 @@
 from contextlib import chdir
 from pathlib import Path
 import runpy
-import subprocess
+from unittest.mock import patch
 import tempfile
 import unittest
 
@@ -16,51 +16,56 @@ class ScopedPatchTest(unittest.TestCase):
     def setUp(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.source = root / "source"
-        self.work = root / "TEST-1"
+        self.work = root / "UIF-1"
         git("init", "-q", "-b", "develop", str(self.source))
         with chdir(self.source):
             git("config", "user.name", "Test")
             git("config", "user.email", "test@example.invalid")
-            Path("example.md").write_text("before\n")
-            git("add", "example.md")
+            Path("docs").mkdir()
+            Path("docs/example.md").write_text("before\n")
+            git("add", "docs/example.md")
             git("commit", "-qm", "base")
         git("clone", "-q", str(self.source), str(self.work))
         self.enterContext(chdir(self.work))
         git("config", "user.name", "Test")
         git("config", "user.email", "test@example.invalid")
-        git("switch", "-qc", "itervox/test-1")
+        git("switch", "-qc", "feature/uif-1-edit")
         self.base = git("rev-parse", "HEAD")
-        git("config", "uif.TEST-1.path", "example.md")
-        git("config", "uif.TEST-1.branch", "itervox/test-1")
-        git("config", "uif.TEST-1.base", self.base)
-        git("config", "uif.TEST-1.origin", str(self.source))
+        # Keep all Git operations on the fixture, presenting the expected fetch URL.
+        def local_git(*args):
+            if args == ("remote", "get-url", "--all", "origin"):
+                return "https://github.com/maldous/uif.git"
+            return git(*args)
+
+        self.enterContext(patch.dict(scope.__globals__, git=local_git,
+                                     push_destination=lambda origin: str(self.source)))
         self.scope = scope(self.work)
 
     def test_one_commit_no_replay_or_push(self):
-        Path("example.md").write_text("after\n")
+        Path("docs/example.md").write_text("after\n")
         commit(self.work, self.scope)
         with self.assertRaises(SystemExit):
             commit(self.work, self.scope)
         self.assertEqual(git("rev-list", "--count", self.base + "..HEAD"), "1")
-        self.assertEqual(git("ls-remote", "--heads", "origin", "itervox/test-1"), "")
+        self.assertEqual(git("ls-remote", "--heads", "origin", "feature/uif-1-edit"), "")
 
     def test_reject_no_change_or_format_loss(self):
         for value in ("before\n", "after", "\n", "changed\0\n"):
-            Path("example.md").write_text(value)
+            Path("docs/example.md").write_text(value)
             with self.assertRaises(SystemExit):
                 commit(self.work, self.scope)
             self.assertEqual(git("rev-parse", "HEAD"), self.base)
 
     def test_refuse_extra_file(self):
-        Path("example.md").write_text("after\n")
+        Path("docs/example.md").write_text("after\n")
         Path("unexpected").touch()
         with self.assertRaises(SystemExit):
             commit(self.work, self.scope)
 
-    def test_revoked_scope(self):
-        git("config", "--unset", "uif.TEST-1.path")
-        with self.assertRaises(subprocess.CalledProcessError):
-            commit(self.work, self.scope)
+    def test_wrong_issue_branch(self):
+        git("switch", "-qc", "feature/uif-10-edit")
+        with self.assertRaises(SystemExit):
+            scope(self.work)
 
     def test_changed_base(self):
         with chdir(self.source):
@@ -69,8 +74,6 @@ class ScopedPatchTest(unittest.TestCase):
             scope(self.work)
 
     def test_private_push_destination(self):
-        from unittest.mock import patch
-
         destination = commands["push_destination"]
         origin = "https://github.com/maldous/uif.git"
         root = self.work.parent
@@ -103,11 +106,10 @@ class ScopedPatchTest(unittest.TestCase):
         with self.assertRaises(SystemExit):
             scope(self.work)
 
-    def test_directory_named_like_document(self):
-        git("config", "uif.TEST-1.path", "container.md")
-        Path("container.md").mkdir()
+    def test_outside_docs(self):
+        Path("other.md").write_text("other\n")
         with self.assertRaises(SystemExit):
-            scope(self.work)
+            commit(self.work, self.scope)
 
 
 class StreamTest(unittest.TestCase):
