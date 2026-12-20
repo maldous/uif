@@ -1,7 +1,8 @@
 # Unattended delivery acceptance
 
-The one-slot UIF trial runs Itervox 0.3.3 with OpenCode 2.3.2 and local
-Qwen3. Automatic pickup and refill can succeed even when publication needs
+The UIF service runs Itervox 0.3.3 with OpenCode 2.3.2 and local
+Qwen3. The 64-issue ceiling is shared across authorized work. Count active
+claims, model requests and verified completions separately. Automatic pickup and refill can succeed even when publication needs
 operator assistance. Record that assistance separately.
 
 The [product comparison](../stock-products.md) records an incompatible

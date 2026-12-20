@@ -3,8 +3,8 @@
 20 December 2026 · UIF-1348 · Source baseline `de84a1decacf0d56761c7ce704e6d2eef18fee9e`
 
 **First-pass candidate selected.** Itervox 0.3.3 uses the OpenCode backend
-with isolated [local inference](local-inference.md). Live unattended delivery
-remains unverified. The baseline below describes the earlier comparison.
+with isolated [local inference](local-inference.md). Two unattended document edits
+reached develop. Broader delivery remains under verification. The baseline below describes the earlier comparison.
 The original evaluation used isolated downloads and CLI argument parsing.
 That evaluation added no production configuration and dispatched no issue.
 The later [source merge and branch protections](operating-procedure.md#publication-checks)
@@ -93,13 +93,17 @@ request cannot enforce a proactive spending boundary. Automatic withdrawal,
 recovery, concurrent allocation and continued deterministic work during
 exhaustion remain unobserved.
 
-## Live evidence still required
+## Live delivery evidence
 
-Check the [six project boundaries](project-integration.md). UIF-1393 and
-UIF-1394 were Ready and unassigned at inspection. Their scopes depend on
-documentation changed by retirement. Reconcile actual acceptance and current
-eligibility before selecting either. Do not manufacture replacement work or
-dispatch the second issue by hand. Verify the current [publication checks](operating-procedure.md#publication-checks).
-Record the exact head, tests, disposition of available findings, publication,
-destination, Linear settlement and automatic subsequent pickup from a single slot. Repeat
-recovery checks with original identities and verify sibling holds throughout.
+The publisher verified [PR #371](https://github.com/maldous/uif/pull/371)
+at `241f87aa` before Linear settlement. The next native claim used that exact
+base. [PR #372](https://github.com/maldous/uif/pull/372) reached `c9bbf52c`
+and linked Done without manual publication. Both issues supplied exact copy.
+The earlier failed handoff needed reconciliation before the fresh pair.
+
+The authorized ceiling is 64 concurrent issues. Only the UIF project is live.
+The shared local server uses one inference slot on Foo. A single client
+can use multiple requests. Keep issue count, inference capacity and verified
+throughput separate. Check the [project boundaries](project-integration.md)
+and [publication conditions](operating-procedure.md#publication-checks).
+Verify exact source and destination after any interruption.
