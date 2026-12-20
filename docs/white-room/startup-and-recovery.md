@@ -82,6 +82,23 @@ Cloud gates are deliberately distinct from Foo's exhaustive host validation; the
 - On cloud-to-Foo or Foo-to-cloud handoff, publish a current state record with accepted commits, outstanding work, branch/issue ownership, completed and uncertain operations, persistence compatibility, and remaining dependency blockers. The receiving executor must independently reconcile it against current remote and live evidence.
 - Retain recoverable superseded work with provenance for comparison and disposition. Supersession is not permission to delete or merge it blindly.
 
+## A restart helper times out
+
+Keep the pause and preserve the saved checkpoint and any local work. A helper
+timeout before the service stop window ends leaves the restart outcome unknown.
+A healthy successor alone cannot identify which operation took effect. The
+service owner must match the original request to a current destination readback,
+including the running revision and any restart, rollback or publication effects.
+Only an explicit, final no-effect result rules out a late effect. If the original
+succeeded, consume its result without repeating it. If it had no effect, reassess
+the need and authority for another action. Keep unresolved operations pending.
+
+The isolated `test_restart_timeout_requires_current_same_original_effects`
+uses a synthetic Foo destination observed by the recovery fixture. The verifier
+checks supplied evidence against a fixture-specific declaration. A passing
+receipt clears only that evidence check. It cannot authenticate the helper,
+release a pause or establish live restart behavior.
+
 ## Recovery validation and reporting
 
 Validate the implemented procedure, under the applicable authorization, against:

@@ -91,6 +91,66 @@ class Transition(unittest.TestCase):
                 self.verifier()(self.context)
             self.evidence = evidence
 
+    def test_restart_timeout_requires_current_same_original_effects(self):
+        from dataclasses import replace
+        from unittest.mock import Mock
+
+        original = 'restart-1'
+        recovery = self.evidence['recovery']
+        saved = copy.deepcopy(recovery['published_checkpoint'])
+        expected = dict(operation=original, healthy=True, paused=True,
+                        tree=self.source['tree'], restarts=1, rollbacks=0, publications=0)
+        self.contract['requirements'].append(dict(id='foo-restart', profiles=['cloud'],
+            projects=['uif'], expected=expected, max_age_seconds=30))
+        self.evidence['contract_sha256'] = digest(self.contract)
+        self.target = replace(self.target, contract_sha256=digest(self.contract))
+
+        # The helper loses its reply while the original stop window is still open.
+        helper = Mock()
+        helper.restart.side_effect = TimeoutError
+        helper.read.side_effect = self.reader.read
+        self.reader = helper
+        stop_deadline = NOW + timedelta(seconds=30)
+        now = NOW + timedelta(seconds=5)
+        verify = self.verifier(lambda: now)
+        with self.assertRaises(TimeoutError):
+            helper.restart(original)
+        self.assertLess(now, stop_deadline)
+        recovery['pending_operations'] = [dict(id=original, state='unknown')]
+        with self.assertRaisesRegex(RecoveryHold, 'white_room_prerequisite_failed'):
+            verify(self.context)
+
+        now = stop_deadline + timedelta(seconds=10)
+        observation = dict(id='foo-restart', state='compliant', source='synthetic:destination',
+                           observed_at=now.isoformat(), actual=dict(healthy=True))
+        self.evidence['observations'].append(observation)
+        with self.assertRaisesRegex(RecoveryHold, 'white_room_prerequisite_failed'):
+            verify(self.context)
+
+        # Even a matching destination cannot settle the owner's pending operation.
+        observation['actual'] = expected.copy()
+        with self.assertRaisesRegex(RecoveryHold, 'white_room_prerequisite_failed'):
+            verify(self.context)
+        recovery['pending_operations'] = []
+        for mismatch in (dict(operation='other'), dict(restarts=0), dict(restarts=2),
+                         dict(rollbacks=1), dict(publications=1), dict(paused=False)):
+            observation['actual'] = expected | mismatch
+            with self.subTest(mismatch=mismatch), self.assertRaisesRegex(
+                    RecoveryHold, 'white_room_prerequisite_failed'):
+                verify(self.context)
+        observation['actual'] = expected.copy()
+        observation['observed_at'] = NOW.isoformat()
+        with self.assertRaisesRegex(RecoveryHold, 'white_room_prerequisite_failed'):
+            verify(self.context)
+        observation['observed_at'] = now.isoformat()
+        receipt = verify(self.context)
+        self.assertEqual(receipt.checked_at, now.timestamp())
+        self.assertEqual(receipt.evidence_ref, self.context.evidence_ref)
+        self.assertEqual(recovery['published_checkpoint'], saved)
+        self.assertTrue(recovery['recoverable_work_preserved'])
+        helper.restart.assert_called_once_with(original)
+        self.assertEqual({call[0] for call in helper.mock_calls}, {'restart', 'read'})
+
     def test_wrong_issue_uuid_and_workspace_never_pass_by_human_identifier(self):
         for field in ('uuid', 'workspaceId'):
             self.reader.responses['linear.issue'][field] = PROJECT
