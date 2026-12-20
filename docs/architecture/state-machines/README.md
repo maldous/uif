@@ -5,3 +5,51 @@ See [Git inventory](git-inventory.md), [Linear scope](linear-scope-and-cli.md),
 [Windmill transport](windmill-recreation-and-transport.md). These dated
 observations apply only to the versions each account cites. Use the
 [current architecture](../../architecture.md) for delivery requirements.
+
+## Delivery boundary rules
+
+For [UIF-1370](https://linear.app/maldous/issue/UIF-1370), join each rule ID
+to the [receipt index](../../operations/receipt-index.md#delivery-boundary-evidence).
+The edition identifies the inspected source. Verify the running version separately.
+The current rows follow [the delivery diagram](../../architecture.md#delivery-through-one-queue).
+Each row counts one decision, including separate ways to refuse a resume.
+
+| Edition | Commit in maldous/uif | Native | UIF-added | Historical | Total |
+| --- | --- | --- | --- | --- | --- |
+| D1 | 387c09675fdab3e282901d0ad10fdea509ac18e2 | 2 | 11 | 0 | 13 |
+| H1 | 43fa5e645e1cdb91ec75136a7509b8c88c085ab9 | 0 | 0 | 11 | 11 |
+
+D1 uses **native** for the product intake or refill path and
+**UIF-added** for the launcher or publisher that combines product checks.
+For publication, the edition pins the documented contract. It cannot
+identify the separately installed publisher binary. The source column names a repository
+path and a function or section in that edition. H1 counts the historical
+`UIF-*` decision headings in the four linked accounts above, once each.
+Their guards, source pins and evidence limits stay with those headings.
+The accounts cover Git inventory (1), Linear scope (1), policy and migration
+(4) and Windmill transport (5). The two totals have different scopes and
+cannot measure a change in coverage across editions.
+
+| Rule ID | Edition | Route | Applicable state | Guard | Observable effect | Source |
+| --- | --- | --- | --- | --- | --- | --- |
+| UIF-INTAKE | D1 | native | Ready issue | UIF team and project match, ownership and dependencies permit pickup, no hold | Claim the eligible issue from fresh develop. Todo stays unstarted. | docs/operating-procedure.md#Native UIF pickup |
+| UIF-EDIT | D1 | UIF-added | Pending text changes | Regular files under docs, src/uif or tests pass path, mode and content checks | Additions, edits and deletions enter one private commit. | tools/delivery/local/opencode#commit_patch |
+| UIF-MODE | D1 | UIF-added | Modified tracked file | Executable mode changes | Reject the entire candidate before commit. | tools/delivery/local/opencode#check_candidate |
+| UIF-STREAM | D1 | UIF-added | Worker output ends | One session ends with a stop event and no trailing event | Accept the complete stream. An interrupted stream fails. | tools/delivery/local/opencode#finished |
+| UIF-RESUME | D1 | UIF-added | Unpublished private tip | Explicit resume, correct issue, current sole parent, matching identity and message, valid cumulative tree | Amend the private tip on change, preserving earlier edits. | tools/delivery/local/opencode#commit_patch |
+| UIF-FOREIGN | D1 | UIF-added | Private tip offered for resume | Author or commit message differs from the expected identity | Refuse to amend another candidate. | tools/delivery/local/opencode#patch_scope |
+| UIF-STALE | D1 | UIF-added | Private tip offered for resume | Parent differs from current develop | Refuse resume and preserve the original tip. | tools/delivery/local/opencode#patch_scope |
+| UIF-PUBLISHED | D1 | UIF-added | No staged branch | Upstream already has the feature branch | Refuse resume even with an empty private stage. | tools/delivery/local/opencode#patch_scope |
+| UIF-TREE | D1 | UIF-added | Matching private commit identity | Earlier candidate contains an out-of-scope path | Reject the cumulative tree before amendment. | tools/delivery/local/opencode#patch_scope |
+| UIF-PUBLISH | D1 | UIF-added | PR awaiting merge | Publisher authorized, base current, trusted checks pass and required threads resolved | Merge only the accepted head. Reconcile an uncertain response against that PR. | docs/local-inference.md#Native publication and destination verification |
+| UIF-DESTINATION | D1 | UIF-added | Single-commit PR merged | Target, parent order, head tree, ancestry and accepted content all match | Record the verified destination. Hold settlement on mismatch. | docs/local-inference.md#Native publication and destination verification |
+| UIF-SETTLE | D1 | UIF-added | Destination verified | Required release and runtime evidence also available where applicable | Record the original outcome and verify terminal Linear state separately from slot release. | docs/operations/business-as-usual.md#Trace a handoff |
+| UIF-REFILL | D1 | native | Eligible waiting issue | Free slot and eligible independent issue | Claim fresh work. Check whether prior settlement preceded pickup separately. | docs/operations/business-as-usual.md#Check automatic refill |
+
+From the repository root, compare the private amendment with the published
+branch refusal. The second query lists the historical decision headings.
+
+```sh
+git grep -E '^\| UIF-(RESUME|PUBLISHED) ' -- docs/architecture/state-machines/README.md docs/operations/receipt-index.md
+git grep '^## `UIF-' -- docs/architecture/state-machines
+```
