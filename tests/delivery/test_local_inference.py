@@ -9,6 +9,21 @@ checked = runpy.run_path(str(LOCAL / "opencode"))["checked_args"]
 
 
 class LocalInferenceTest(unittest.TestCase):
+    def test_parallel_merge_keeps_original_parent_only_after_pickup(self):
+        from unittest.mock import Mock, patch
+        scope = runpy.run_path(str(LOCAL / "opencode"))["patch_scope"]
+        work = Path("/work/UIF-9")
+        base, tip = "a" * 40, "b" * 40
+        branch = "feature/uif-9"
+        def observed():
+            return ["origin", branch, base, str(work), "/stage", "", tip + "\trefs/heads/develop"]
+        git = Mock(side_effect=observed() + ["author"] + observed() + ["", ""])
+        with patch.dict(scope.__globals__, git=git, push_destination=lambda _: "/stage"):
+            with self.assertRaises(SystemExit):
+                scope(work)
+            self.assertEqual(scope(work, pickup_base=base), (base, branch, "origin", base))
+            git.assert_called_with("merge-base", "--is-ancestor", base, tip)
+
     def test_current_wire_format(self):
         for suffix in ([], ["--session", "ses_A123"]):
             for mode in ([], ["--auto"]):

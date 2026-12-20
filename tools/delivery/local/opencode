@@ -109,7 +109,7 @@ def check_candidate(base, revision):
     git("diff", "--check", base, revision)
 
 
-def patch_scope(work, resume=False):
+def patch_scope(work, resume=False, *, pickup_base=None):
     """Resume only an unpublished, single-parent candidate on current develop."""
     issue = work.name
     if not re.fullmatch(r"UIF-[1-9][0-9]*", issue):
@@ -127,7 +127,13 @@ def patch_scope(work, resume=False):
     remote = git("ls-remote", "--exit-code", "origin", "refs/heads/develop", ref)
     if not re.fullmatch(r"[0-9a-f]{40}\trefs/heads/develop", remote):
         raise SystemExit("unexpected upstream or published branch")
-    base = remote.split("\t")[0]
+    tip = remote.split("\t")[0]
+    base = pickup_base or tip
+    if base != tip:
+        # Preserve the original parent across a concurrent fast-forward.
+        # Only the publisher may refresh an owned PR and revalidate it.
+        git("fetch", "--no-tags", "--no-write-fetch-head", "--no-auto-maintenance", origin, tip)
+        git("merge-base", "--is-ancestor", base, tip)
     if head != base:
         identity = git("var", "GIT_AUTHOR_IDENT").rsplit(" ", 2)[0]
         if (not resume or git("show", "-s", "--format=%P%n%an <%ae>%n%cn <%ce>%n%B", head)
@@ -140,7 +146,7 @@ def patch_scope(work, resume=False):
 def commit_patch(work, scope):
     """Keep the worker's successive turns in a single private commit."""
     base, branch, _, head = scope
-    if patch_scope(work, resume=head != base) != scope:
+    if patch_scope(work, resume=head != base, pickup_base=base) != scope:
         raise SystemExit("stale patch")
     files = {}
     for record in git("status", "--porcelain=v1", "-z", "-uall", "--ignored").split("\0")[:-1]:
