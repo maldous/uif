@@ -53,6 +53,12 @@ the source merge only.
 
 ## Interruption and rollback
 
+- Check if the service is stopped or running with paused intake
+- Verify worker status to confirm active processing
+- Identify the current deployed revision, proposed revision, and last verified rollback target
+- Confirm pending operations survive restart
+- Reconcile uncertain push by referencing the original state before retry
+
 Read the product's native status, Linear history, GitHub head and destination
 before retrying. Keep uncertain work with its original owner. Stop new admission
 through native controls if a grant, account, budget or project binding changes.
