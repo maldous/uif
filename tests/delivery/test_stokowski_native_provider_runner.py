@@ -1,17 +1,21 @@
 import asyncio
 from copy import deepcopy
 from dataclasses import dataclass, replace
+from hashlib import sha256
 import json
 from pathlib import Path
+import tempfile
 from types import SimpleNamespace
 from unittest import IsolatedAsyncioTestCase
 from unittest.mock import AsyncMock
 
+from stokowski import publication as core_publication
 from uif.native_model_adapter import ModelResult, Unavailable, UnconfirmedTurn
 from uif.provider_pool import PoolRequest, ProviderRoute, RouteAvailability
 from uif.quota_handoff import LinearKey
 from uif.stokowski_native_provider_runner import (
-    NativeStage, ProviderSnapshot, ReservedSender, install_provider_runner, provider_pool_reserver,
+    NativeIssueObservation, NativeReviewReservation, NativeStage,
+    ProviderSnapshot, ReservedSender, install_provider_runner, provider_pool_reserver,
 )
 
 
@@ -54,9 +58,22 @@ class ProviderRunnerTests(IsolatedAsyncioTestCase):
                 self.pool = None
                 self.records = []
                 self.current = issue
+                self.comments = []
+                self.authority = {"role": "review", "repo": "owner/repo", "base": "develop"}
 
             async def _publication_current_issue(self, _issue):
                 return self.current
+
+            async def _publication_comments(self, _issue_id):
+                return deepcopy(self.comments)
+
+            def _states_for(self, _issue):
+                return {
+                    "independent-review": SimpleNamespace(publication={"role": "review"}),
+                }
+
+            def _delivery_authority(self, _publication):
+                return deepcopy(self.authority)
 
             def _save_settlement(self, _issue, record):
                 self.records.append(deepcopy(record))
@@ -91,6 +108,82 @@ class ProviderRunnerTests(IsolatedAsyncioTestCase):
         return ReservedSender(stage, f"{client}-route", client, model,
                               f"{stage.issue_id}-{stage.stage}-operation", invoke)
 
+    def review_capture_case(self, root: Path):
+        self.path = root
+        issue = SimpleNamespace(
+            id="00000000-0000-0000-0000-000000000003", identifier="UIF-1",
+            state="In Progress", title="Use the selected provider", description="Exact scope",
+        )
+        self.scope = core_publication.scope(issue)
+        attempt = SimpleNamespace(
+            state_name="independent-review", attempt=0, workspace_path=str(root), model=None,
+            started_at=None, last_event_at=None, turn_count=0, status="pending",
+            session_id=None, result_text="",
+        )
+        self.module = self.make_core()
+        install_provider_runner(
+            self.module, core_publication, self.reserve, capture_review_reservation=True,
+        )
+        runner = self.module.Orchestrator(issue, attempt)
+        runner.comments = [{"body": "Current human context", "id": "comment-1"}]
+        metadata = root / ".stokowski"
+        metadata.mkdir()
+        checkpoint = {
+            "issue": issue.identifier, "issue_id": issue.id, "state": "independent-review",
+            "run": 3, "scope_sha256": self.scope, "candidate": "c" * 40,
+            "branch": "stokowski/uif-1/candidate", "repo": "owner/repo", "base": "develop",
+            "kind": "git", "invocation": "1" * 32, "integration_baseline": "b" * 40,
+            "human_context_sha256": core_publication.human_context(runner.comments),
+        }
+        author_invocation = "author-operation"
+        artifact_path = "candidate.md"
+        artifact_sha256 = "a" * 64
+        author_result = {
+            "schema": "uif.local-llama-author-artifact/1", "scope_sha256": self.scope,
+            "turn": {
+                "issue_id": issue.id, "stage": "investigate", "run": 3, "attempt": 0,
+                "invocation": author_invocation, "runner": "llama.cpp", "model": "qwen-local",
+            },
+            "artifact": {"path": artifact_path, "sha256": artifact_sha256, "size_bytes": 12},
+            "model_response": {"id": "response-1", "tool_call_id": "tool-1"},
+        }
+        result_text = json.dumps(author_result, sort_keys=True, separators=(",", ":"))
+        receipt_name = sha256((author_invocation + artifact_path).encode()).hexdigest()[:24]
+        settlement = {
+            "issue_id": issue.id, "identifier": issue.identifier, "state": "investigate",
+            "run": 3, "attempt": 0, "scope_sha256": self.scope, "kind": "worker",
+            "phase": "complete", "target": "independent-review", "report_posted": True,
+            "session_id": "author-session", "result_text": result_text,
+            "provider_receipt": {
+                "role": "author", "route_id": "local-author", "client": "llama.cpp",
+                "model": "qwen-local", "invocation": author_invocation,
+                "session_id": "author-session",
+                "selected_route": {
+                    "route_id": "local-author", "provider": "local-qwen",
+                    "client": "llama.cpp", "model": "qwen-local",
+                    "client_build_sha256": "2" * 64, "account_sha256": "3" * 64,
+                    "credential_epoch_sha256": "4" * 64,
+                    "adapter_route_sha256": "5" * 64,
+                    "workspace_id": "00000000-0000-0000-0000-000000000001",
+                    "project_id": "00000000-0000-0000-0000-000000000002",
+                    "repository": "owner/repo", "roles": ["author"],
+                },
+            },
+            "report": {
+                "summary": "Bounded local author saved the configured candidate artifact.",
+                "claims": [{
+                    "claim": "Configured author artifact persisted", "evidence": artifact_sha256,
+                    "source": f".stokowski/{receipt_name}.author-receipt.json",
+                }],
+                "routing": {"issue": issue.identifier, "state": "investigate", "run": 3},
+            },
+        }
+        checkpoint_raw = (json.dumps(checkpoint, sort_keys=True, indent=2) + "\n").encode()
+        settlement_raw = (json.dumps(settlement, sort_keys=True, indent=2) + "\n").encode()
+        (root / core_publication.BINDING).write_bytes(checkpoint_raw)
+        (metadata / "settlement.json").write_bytes(settlement_raw)
+        return issue, attempt, runner, checkpoint, checkpoint_raw, settlement, settlement_raw
+
     async def test_different_healthy_senders_share_the_native_entry(self):
         leases = []
 
@@ -124,6 +217,150 @@ class ProviderRunnerTests(IsolatedAsyncioTestCase):
         self.assertNotIn("provider_intent", second[0][-1])
         self.assertEqual(self.stock.await_args.args[1], replace(Config(), model="included",
                                                                 fallback_model=None))
+
+    async def test_review_reservation_captures_exact_original_before_provider_intent(self):
+        with tempfile.TemporaryDirectory() as directory:
+            issue, attempt, runner, checkpoint, checkpoint_raw, settlement, settlement_raw = (
+                self.review_capture_case(Path(directory))
+            )
+            captured = []
+
+            async def complete(call):
+                return ModelResult(call.turn, "review-session", "review result")
+
+            async def choose(stage, review):
+                self.assertEqual(runner.records, [])
+                self.assertIs(type(review), NativeReviewReservation)
+                self.assertIs(type(review.issue), NativeIssueObservation)
+                self.assertEqual(review.stage, stage)
+                self.assertEqual(review.checkpoint_json, checkpoint_raw)
+                self.assertEqual(review.author_settlement_json, settlement_raw)
+                self.assertEqual(json.loads(review.comments_json), runner.comments)
+                self.assertEqual(json.loads(review.authority_json), runner.authority)
+                self.assertEqual(review.issue.id, issue.id)
+                self.assertEqual(review.issue.state, issue.state)
+                self.assertEqual(json.loads(review.checkpoint_json)["candidate"],
+                                 checkpoint["candidate"])
+                self.assertEqual(
+                    json.loads(review.author_settlement_json)["provider_receipt"]["invocation"],
+                    settlement["provider_receipt"]["invocation"],
+                )
+                await review.assert_current()
+                captured.append(review)
+                return self.sender(stage, complete, client="llama.cpp", model="qwen-review")
+
+            self.reserve.side_effect = choose
+            self.assertIs(await runner._run_worker(issue, attempt), attempt)
+
+            self.assertEqual(len(captured), 1)
+            self.assertEqual(self.reserve.await_args.args, (captured[0].stage, captured[0]))
+            intent = next(record for record in runner.records if "provider_intent" in record)
+            self.assertEqual(intent["phase"], "report-unknown")
+            self.assertEqual(intent["provider_intent"]["role"], "review")
+            self.assertEqual(json.loads(captured[0].author_settlement_json), settlement)
+
+    async def test_review_capture_is_optional_but_changed_captured_original_is_held(self):
+        for case in ("unbound-checkpoint", "changed-settlement"):
+            with self.subTest(case=case), tempfile.TemporaryDirectory() as directory:
+                self.reserve.reset_mock()
+                issue, attempt, runner, checkpoint, _, _, _ = self.review_capture_case(Path(directory))
+
+                async def complete(call):
+                    return ModelResult(call.turn, "review-session", "review result")
+
+                send = AsyncMock(side_effect=complete)
+                if case == "unbound-checkpoint":
+                    checkpoint["issue_id"] = "another-current-issue"
+                    (Path(directory) / core_publication.BINDING).write_text(
+                        json.dumps(checkpoint, sort_keys=True) + "\n"
+                    )
+
+                    async def choose(stage, review):
+                        self.assertIsNone(review)
+                        return self.sender(stage, send, client="established", model="review")
+                else:
+                    async def choose(stage, review):
+                        (Path(directory) / ".stokowski" / "settlement.json").write_text("{}\n")
+                        return self.sender(stage, send, client="llama.cpp", model="qwen-review")
+                self.reserve.side_effect = choose
+
+                if case == "unbound-checkpoint":
+                    self.assertIs(await runner._run_worker(issue, attempt), attempt)
+                    self.reserve.assert_awaited_once()
+                    self.assertIsNone(self.reserve.await_args.args[1])
+                    send.assert_awaited_once()
+                else:
+                    with self.assertRaises(Unavailable):
+                        await runner._run_worker(issue, attempt)
+                    self.assertEqual(runner.records, [])
+                    self.reserve.assert_awaited_once()
+                    send.assert_not_awaited()
+
+    async def test_review_capture_opt_in_leaves_other_roles_on_legacy_reservation(self):
+        self.module = self.make_core()
+        install_provider_runner(
+            self.module, SimpleNamespace(scope=lambda issue: issue.scope), self.reserve,
+            capture_review_reservation=True,
+        )
+        issue, attempt, runner = self.case(state="investigate")
+
+        async def complete(call):
+            return ModelResult(call.turn, "author-session", "author result")
+
+        async def choose(stage):
+            return self.sender(stage, complete)
+
+        self.reserve.side_effect = choose
+        self.assertIs(await runner._run_worker(issue, attempt), attempt)
+        self.reserve.assert_awaited_once()
+        self.assertEqual(len(self.reserve.await_args.args), 1)
+
+    async def test_pool_passes_capture_only_to_the_selected_review_route(self):
+        workspace = "00000000-0000-0000-0000-000000000001"
+        project = "00000000-0000-0000-0000-000000000002"
+        issue_id = "00000000-0000-0000-0000-000000000003"
+        stage = NativeStage(issue_id, "UIF-1", "independent-review", "review", 3, 0,
+                            self.scope, "plan", self.path)
+        route = ProviderRoute(
+            "review-route", "local-review", "llama.cpp", "qwen-review",
+            "1" * 64, "2" * 64, "3" * 64, "4" * 64, workspace, project,
+            "owner/repo", frozenset({"review"}),
+        )
+        request = PoolRequest(
+            LinearKey(workspace, project, issue_id), "owner/repo", "5" * 64,
+            self.scope, "review-operation", "ordinary-software", "review", "new",
+            (route.route_id,), author_account_sha256="6" * 64,
+        )
+        observation = RouteAvailability(
+            route, request, "available", 1, 3, "7" * 64, True, True, True,
+        )
+        snapshot = ProviderSnapshot(
+            request, (route,), (observation,), {route.provider: route.client}, 2, False, False,
+        )
+
+        async def current():
+            return None
+
+        capture = NativeReviewReservation(
+            stage, NativeIssueObservation(issue_id, "UIF-1", "In Progress", "Title", "Scope"),
+            b"{}", b"[]", b"{}", b"{}", "8" * 64, current,
+        )
+        reserved = ReservedSender(
+            stage, route.route_id, route.client, route.model, "review-send", AsyncMock(),
+        )
+        reserve_route = AsyncMock(return_value=reserved)
+        reserve = provider_pool_reserver(
+            AsyncMock(return_value=snapshot), reserve_route, AsyncMock(),
+        )
+
+        self.assertEqual((await reserve(stage, capture)).selected_route, route)
+        self.assertIs(reserve_route.await_args.args[2], capture)
+        reserve_route.reset_mock(return_value=True)
+        reserve_route.return_value = None
+        self.assertIsNone(await reserve(stage, None))
+        self.assertIsNone(reserve_route.await_args.args[2])
+        with self.assertRaisesRegex(Unavailable, "does not match this stage"):
+            await reserve(replace(stage, role="author", stage="investigate"), capture)
 
     async def test_all_native_roles_pass_the_actual_role(self):
         async def complete(call):
