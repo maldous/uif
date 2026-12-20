@@ -7,9 +7,14 @@ index. For example, to look up an illustrative issue, run
 python3 -I tools/delivery/evidence_lookup.py --issue UIF-9
 ```
 
-The operator provisions `~/.config/uif/evidence-lookup.json` with exactly
+The operator provisions `~/.config/uif/evidence-lookup.json` with
 `directory`, `scope`, `repository` and `path_prefixes`. The last field is a
-list. Use a regular file owned by the caller with no group or other access
+list. If the writer configured HTTPS receipt locations, include the same
+ordered list of approved HTTPS prefixes in `locator_roots`. Omitting it
+selects an empty list. A different list makes the stored scope unavailable.
+The reader returns the recorded location without opening it.
+
+Use a regular file owned by the caller with no group or other access
 (mode 0600) and a private index directory (0700). The reader rejects a
 symlink in place of the configuration file. Keep the configuration and
 receipt data out of the repository.

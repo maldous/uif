@@ -23,10 +23,11 @@ def lookup(keys):
         if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
             raise ValueError
         settings = json.load(stream)
-    if (set(settings) != {"directory", "scope", "repository", "path_prefixes"}
+    roots = settings.pop("locator_roots", []) if isinstance(settings, dict) else None
+    if (not isinstance(roots, list) or set(settings) != {"directory", "scope", "repository", "path_prefixes"}
             or not isinstance(settings["path_prefixes"], list)):
         raise ValueError
-    scope = Scope(settings["scope"], settings["repository"], tuple(settings["path_prefixes"]))
+    scope = Scope(settings["scope"], settings["repository"], tuple(settings["path_prefixes"]), tuple(roots))
     index = EvidenceIndex(settings["directory"], (scope,))
     if "pr" in keys:
         number = keys.pop("pr")
