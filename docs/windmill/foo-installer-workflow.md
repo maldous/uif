@@ -10,6 +10,22 @@ The [original UIF-1348 record](https://github.com/maldous/uif/blob/de84a1decacf0
 preserves dated receipts for audit only. Its installation and restart procedures
 are withdrawn. Do not replay those jobs or repurpose a past grant.
 
+## Check the UIF worker before pickup
+
+Compare the installed Itervox version and binary digest with the selected
+upstream release and its verified checksum. From the service working directory,
+run `itervox config show --json` under the service environment. Check which
+layer supplies the Linear filter, workspace, model command and slot limit.
+Keep the output private.
+
+Installation establishes which software is present. Check the running
+service and its latest tracker poll to confirm it can see the intended work.
+For an eligible Ready issue in the authorised Linear project, standing
+permission covers the ordinary checkout and edit. Respect existing owners,
+dependencies and holds. The [operating procedure](../operating-procedure.md)
+covers publication and destination checks. A running worker grants no
+release authority.
+
 ## OffMenu release boundary
 
 Follow the [OffMenu release runbook](https://github.com/maldous/offmenu/blob/develop/docs/development/native-runtime-release-runbook.md)
