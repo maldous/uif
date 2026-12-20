@@ -82,9 +82,12 @@ def _material(value):
             'standing_policy_snapshot', 'baseline', 'projects', 'custody'},
             'ordinary_foo_control_host_shape')
         endpoints = value['endpoints']
-        require(type(endpoints) is dict and set(endpoints) == {
+        required_endpoints = {
             'native_prepare', 'native_workspace', 'native_completion',
-            'reviewer_verdict', 'writer'}, 'ordinary_foo_control_host_endpoints')
+            'reviewer_verdict', 'writer'}
+        require(type(endpoints) is dict and set(endpoints) in (
+            required_endpoints, required_endpoints | {'native_completion_ready'}),
+            'ordinary_foo_control_host_endpoints')
         roots = value['workspace_roots']
         require(type(roots) is dict and all(type(key) is str for key in roots),
                 'ordinary_foo_control_host_roots')
@@ -108,6 +111,9 @@ def _material(value):
             native_prepare_endpoint=_endpoint(endpoints['native_prepare']),
             native_workspace_endpoint=_endpoint(endpoints['native_workspace']),
             native_completion_endpoint=_endpoint(endpoints['native_completion']),
+            native_completion_ready_endpoint=(
+                _endpoint(endpoints['native_completion_ready'])
+                if 'native_completion_ready' in endpoints else None),
             reviewer_verdict_endpoint=_endpoint(endpoints['reviewer_verdict']),
             writer_endpoint=_endpoint(endpoints['writer']),
             writer_journal_root=_path(value['writer_journal_root']),

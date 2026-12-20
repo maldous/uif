@@ -6,15 +6,20 @@ writer.  It deliberately contains no approval publisher, credential loader,
 or grant invocation.  A zero-entry snapshot is therefore a useful authenticated
 commissioning state without authorising any issue.
 """
+from collections import OrderedDict
 from dataclasses import asdict, dataclass
 import os
 from pathlib import Path
+from threading import Event, Lock
 
-from ..effect_authority import AuthorityIdentity, pinned_sha
-from ..handoff_store import require
+from ..effect_authority import AuthorityIdentity, ClaimFence, pinned_sha
+from ..handoff_store import Hold, require
 from .ordinary_control_inputs import ApprovedPolicyHead
+from .ordinary_completion_reconcile import CompletionReconcileOutcome
+from .ordinary_completion_recovery import CompletionRecoveryPage
 from .ordinary_owner_transport import OwnerEndpoint
 from .ordinary_owner_runtime import bind_split_control_admission
+from .native_composition import OrdinaryCompletionSignal
 from .remote_authority import AccessTransport
 from .standing_policy_store import bind_standing_policy_snapshot
 
@@ -23,6 +28,91 @@ def _protected_directory(path):
     require(isinstance(path, Path) and path.is_absolute() and path != Path('/')
             and '..' not in path.parts, 'ordinary_control_launch_path')
     return path
+
+
+class BoundedControlWakeInbox:
+    """Deduplicate advisory reviewer wakes for the existing Control tick."""
+
+    def __init__(self, *, projects, limit=16):
+        enabled = frozenset(projects)
+        require(bool(enabled) and type(limit) is int and 1 <= limit <= 64,
+                'ordinary_control_wake_inbox_binding')
+        self._projects = enabled
+        self._limit = limit
+        self._lock = Lock()
+        self._pending = OrderedDict()
+        self.wake_event = Event()
+
+    def enqueue(self, signal):
+        """Retain one exact wake and return before any Control reconciliation."""
+        require(type(signal) is OrdinaryCompletionSignal and type(signal.fence) is ClaimFence
+                and signal.project in self._projects,
+                'ordinary_control_wake_inbox_signal')
+        key = (signal.fence.scope.key, signal.claim_request_id, signal.attempt_id)
+        with self._lock:
+            previous = self._pending.get(key)
+            if previous is None:
+                require(len(self._pending) < self._limit,
+                        'ordinary_control_wake_inbox_full')
+                self._pending[key] = signal
+            else:
+                require(previous == signal, 'ordinary_control_wake_inbox_changed')
+            # The incoming listener ACKs only after this event is set.  The
+            # existing Control owner thread performs the actual verdict read.
+            self.wake_event.set()
+
+    def take(self, limit):
+        require(type(limit) is int and 0 <= limit <= self._limit,
+                'ordinary_control_wake_inbox_limit')
+        with self._lock:
+            keys = tuple(self._pending)[:limit]
+            values = tuple(self._pending.pop(key) for key in keys)
+            if not self._pending:
+                self.wake_event.clear()
+            return values
+
+
+def bind_control_settlement_recovery(*, recovery, reconcile, inbox):
+    """Drain wakes on the existing owner thread without replacing recovery.
+
+    ``wake_only`` is called by the role driver's event wait.  It never starts a
+    full native scan: it drains only already authenticated, bounded wake hints.
+    Regular ticks reserve a page slot for native discovery, so busy wake traffic
+    cannot starve normal missed-event recovery.
+    """
+    require(callable(recovery) and callable(reconcile)
+            and type(inbox) is BoundedControlWakeInbox,
+            'ordinary_control_wake_recovery_binding')
+
+    def drain(signals):
+        outcomes = []
+        for signal in signals:
+            try:
+                returned = reconcile((signal,))
+                require(type(returned) is tuple and len(returned) == 1
+                        and type(returned[0]) is CompletionReconcileOutcome
+                        and returned[0].signal == signal
+                        and returned[0].status in ('accepted', 'awaiting-review', 'held'),
+                        'ordinary_control_wake_recovery_outcome')
+                outcomes.append(returned[0])
+            except (Hold, OSError):
+                outcomes.append(CompletionReconcileOutcome(signal, 'held'))
+        return tuple(outcomes)
+
+    def tick(*, limit=16, cursor=None, wake_only=False):
+        require(type(limit) is int and 1 <= limit <= 64 and type(wake_only) is bool,
+                'ordinary_control_wake_recovery_limit')
+        if wake_only:
+            return CompletionRecoveryPage(drain(inbox.take(min(limit, inbox._limit))), cursor, 0)
+        signals = inbox.take(min(inbox._limit, max(0, limit - 1)))
+        page = recovery(limit=limit-len(signals), cursor=cursor)
+        require(type(page) is CompletionRecoveryPage,
+                'ordinary_control_wake_recovery_page')
+        return CompletionRecoveryPage(drain(signals) + page.items,
+                                      page.next_cursor, page.held)
+
+    tick.wake_event = inbox.wake_event
+    return tick
 
 
 @dataclass(frozen=True)
@@ -56,6 +146,8 @@ class ControlLaunchBinding:
     prepare_workspace: object
     completion_ingress: object
     recovery_tick: object
+    reviewer_uid: int | None = None
+    review_ready_ingress: object = None
     resolve_approved: object = None
     prepare_candidate: object = None
     prepare_candidates: object = None
@@ -66,6 +158,9 @@ class ControlLaunchBinding:
         require(release == self.release_binding_sha256 and installation == self.installation_sha256
                 and type(self.native_uid) is int and type(self.control_uid) is int
                 and 0 < self.native_uid < 2**32 - 1 and 0 < self.control_uid < 2**32 - 1
+                and (self.reviewer_uid is None or (
+                    type(self.reviewer_uid) is int and 0 < self.reviewer_uid < 2**32 - 1
+                    and len({self.native_uid, self.control_uid, self.reviewer_uid}) == 3))
                 and type(self.expected_coordinator_epoch) is int
                 and self.expected_coordinator_epoch > 0
                 and self.native_uid != self.control_uid
@@ -89,6 +184,9 @@ class ControlLaunchBinding:
                     self.observe_source, self.prepare_workspace,
                     self.completion_ingress, self.recovery_tick)),
                 'ordinary_control_launch_binding')
+        require((self.review_ready_ingress is None and self.reviewer_uid is None)
+                or (callable(self.review_ready_ingress) and self.reviewer_uid is not None),
+                'ordinary_control_launch_review_ready_binding')
         require((self.resolve_approved is None and self.prepare_candidate is None)
                 or (callable(self.resolve_approved) and callable(self.prepare_candidate)),
                 'ordinary_control_launch_standing_binding')
@@ -179,7 +277,7 @@ def build_control_admission(binding):
 
 
 def build_control_role_ports(*, assembly, binding):
-    """Return the Control role's two served interfaces and recovery tick.
+    """Return Control's served interfaces and bounded recovery tick.
 
     Completion and recovery are already independently bound by their existing
     custodian.  This composition keeps their input authority explicit and does
@@ -190,10 +288,21 @@ def build_control_role_ports(*, assembly, binding):
     require(type(assembly) is EnrolledAssembly and assembly.role == 'control'
             and assembly.uid == binding.control_uid
             and assembly.release_sha256 == binding.release_binding_sha256
-            and assembly.installation_sha256 == binding.installation_sha256
-            and dict(assembly.peer_uids) == {
-                'admission': binding.native_uid, 'completion': binding.native_uid},
+            and assembly.installation_sha256 == binding.installation_sha256,
             'ordinary_control_launch_assembly')
+    peers = dict(assembly.peer_uids)
+    old = {'admission': binding.native_uid, 'completion': binding.native_uid}
+    if assembly.schema == 'uif.ordinary-role-assembly/6':
+        require(peers == {**old, 'review-ready': binding.reviewer_uid}
+                and callable(binding.review_ready_ingress),
+                'ordinary_control_launch_review_ready_assembly')
+    else:
+        # A current site can prepare the dormant optional inlet while an old
+        # protected assembly still exposes only its historical two ports.
+        # Do not make that non-served callable a new startup requirement.
+        require(peers == old, 'ordinary_control_launch_assembly')
     admission = build_control_admission(binding)
-    return ({'admission': admission, 'completion': binding.completion_ingress},
-            binding.recovery_tick)
+    ports = {'admission': admission, 'completion': binding.completion_ingress}
+    if assembly.schema == 'uif.ordinary-role-assembly/6':
+        ports['review-ready'] = binding.review_ready_ingress
+    return ports, binding.recovery_tick
