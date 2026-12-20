@@ -1,7 +1,7 @@
 # Unattended delivery acceptance
 
-The UIF service runs Itervox 0.3.3 with OpenCode 2.3.2 and local
-Qwen3. The 64-issue ceiling is shared across authorized work. Count active
+The UIF service runs Itervox 0.3.3 with OpenCode 2.3.2 and a shared
+tool pool. The 64-issue ceiling is shared across authorized work. Count active
 claims, model requests and verified completions separately. Automatic pickup and refill can succeed even when publication needs
 operator assistance. Record that assistance separately.
 
@@ -26,7 +26,7 @@ weaken isolation, change accounts or expand access to work around a failure.
 
 Keep additional cost at zero during normal operation, exhaustion and outages.
 No paid fallback, purchases or use of purchased credits. Continue authorized
-deterministic work. Use a local model only with verified availability, rights,
+deterministic work. Use a local model only in a manually enabled emergency with verified rights,
 project scope and capacity. Preserve work that needs an unavailable service
 until it can resume safely. Never wait for advice, a model or an approval to
 advance otherwise eligible work.

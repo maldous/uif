@@ -27,7 +27,7 @@ def checked_args(args):
     if rest and not (len(rest) == 2 and rest[0] == "--session"
                      and re.fullmatch(r"ses_[a-zA-Z0-9]+", rest[1])):
         raise SystemExit("unsupported OpenCode arguments")
-    return ["run", "--standalone", "--format", "json", "--model", "local/qwen", *rest]
+    return ["run", "--standalone", "--format", "json", *rest]
 
 
 def validate_tree(work):
@@ -154,7 +154,7 @@ def reserve_workspace(locks):
 
 def shared_socket(locks, root):
     directory = root / "shared"
-    sock = directory / "qwen.sock"
+    sock = directory / "pool.sock"
     info = directory.lstat()
     endpoint = sock.lstat()
     if (directory.resolve() != directory or info.st_uid != os.getuid()
@@ -171,21 +171,11 @@ def main():
     work = Path.cwd()
     if args != ["--version"] and work.parent not in (ROOT / "workspaces", ROOT / "workspaces/worktrees"):
         raise SystemExit("expected a dedicated local workspace")
-    shared = os.environ.get("UIF_SHARED_MODEL", "0")
-    if shared not in ("0", "1"):
-        raise SystemExit("invalid local model mode")
     with ExitStack() as locks:
         mounts = []
-        if shared == "0":
-            if args != ["--version"]:
-                reserve_workspace(locks)
-            lock = locks.enter_context((ROOT / "slot.lock").open("a"))
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            mounts = ["--ro-bind", ROOT / "ollama", "/opt/ollama",
-                      "--ro-bind", ROOT / "qwen.gguf", "/model.gguf"]
-        elif args != ["--version"]:
-            mounts = ["--ro-bind", shared_socket(locks, ROOT), "/qwen.sock"]
-        subprocess.run(["/usr/bin/sha256sum", "--strict", "--quiet", "-c", "SHA256SUMS"],
+        if args != ["--version"]:
+            mounts = ["--ro-bind", shared_socket(locks, ROOT), "/pool.sock"]
+        subprocess.run(["/usr/bin/sha256sum", "--strict", "--quiet", "-c", "SHA256SUMS.opencode"],
                        cwd=ROOT, env={}, stdout=subprocess.DEVNULL, check=True)
         sandbox = ["/usr/bin/bwrap", "--unshare-all", "--die-with-parent", "--new-session",
                    "--ro-bind", "/usr", "/usr", "--symlink", "usr/bin", "/bin",
@@ -196,7 +186,6 @@ def main():
                    "--ro-bind", HERE / "entry", "/entry",
                    "--ro-bind", HERE / "local-provider.json", "/tmp/home/.config/opencode/opencode.json"]
         env = dict(PATH="/usr/bin:/bin", HOME="/tmp/home", LANG="C.UTF-8",
-                   LD_LIBRARY_PATH="/opt/ollama/lib/ollama",
                    OPENCODE_DISABLE_PROJECT_CONFIG="1",
                    OPENCODE_DISABLE_AUTOUPDATE="1", OPENCODE_DISABLE_MODELS_FETCH="1")
         if args == ["--version"]:
@@ -213,7 +202,7 @@ def main():
         birth = subprocess.check_output(["/usr/bin/stat", "-c", "%w", "."], env={}).strip()
         if birth == b"-":
             raise SystemExit("workspace creation time unavailable")
-        key = hashlib.sha256(f"{work}:{work.stat().st_ino}".encode() + birth).hexdigest()
+        key = hashlib.sha256(f"hosted:{work}:{work.stat().st_ino}".encode() + birth).hexdigest()
         state = ROOT / "sessions" / key
         if "--session" in args and not state.is_dir():
             raise SystemExit("no local session store for this workspace")

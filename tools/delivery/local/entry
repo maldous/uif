@@ -1,20 +1,7 @@
 set -eu
-if [ -S /qwen.sock ]; then
-    /usr/bin/socat TCP4-LISTEN:11434,bind=127.0.0.1,reuseaddr,fork UNIX-CONNECT:/qwen.sock </dev/null &
-else
-    /opt/ollama/lib/ollama/llama-server --offline --no-webui --reasoning off \
-        -m /model.gguf -a qwen -c 8192 -np 1 \
-        --cache-ram 0 --host 127.0.0.1 --port 11434 </dev/null >/tmp/model.log 2>&1 &
-fi
+/usr/bin/socat TCP4-LISTEN:11434,bind=127.0.0.1,reuseaddr,fork UNIX-CONNECT:/pool.sock </dev/null &
 server=$!
 trap 'kill "$server" 2>/dev/null || true' EXIT
-i=0
-until curl --silent --fail --max-time 1 http://127.0.0.1:11434/health | jq -e '.status=="ok"' >/dev/null; do
-    i=$((i + 1))
-    if [ "$i" -ge 30 ] || ! kill -0 "$server"; then
-        echo 'Local model unavailable' >&2
-        exit 1
-    fi
-    sleep 1
-done
+curl --silent --show-error --fail --retry 3 --retry-connrefused \
+    http://127.0.0.1:11434/health/liveliness >/dev/null
 /opt/opencode "$@"

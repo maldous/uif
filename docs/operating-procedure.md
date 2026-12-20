@@ -69,8 +69,8 @@ a duplicate effect. Preserve evidence through any rollback.
 
 During outages keep authorized offline checks moving. Preserve queued work
 and original receipts. If access, capacity or zero additional cost cannot be
-verified, withhold dependent requests, including retries and fallback. Use
-only qualified local inference within project permissions and resource limits.
+verified, withhold dependent requests, including retries and fallback. Keep
+local inference disabled unless manually enabled for an emergency.
 Refresh remote evidence before any dependent publication or settlement.
 
 For a product evaluation, discard only unused isolated downloads after

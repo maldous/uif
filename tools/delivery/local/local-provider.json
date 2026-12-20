@@ -1,24 +1,24 @@
 {
   "enabled_providers": [
-    "local"
+    "pool"
   ],
-  "model": "local/qwen",
-  "small_model": "local/qwen",
+  "model": "pool/uif-tools",
+  "small_model": "pool/uif-tools",
   "autoupdate": false,
   "share": "disabled",
   "provider": {
-    "local": {
+    "pool": {
       "npm": "@ai-sdk/openai-compatible",
-      "name": "Local",
+      "name": "UIF tools",
       "options": {
         "baseURL": "http://127.0.0.1:11434/v1"
       },
       "models": {
-        "qwen": {
-          "name": "qwen",
+        "uif-tools": {
+          "name": "uif-tools",
           "limit": {
-            "context": 8192,
-            "output": 2048
+            "context": 262144,
+            "output": 8192
           }
         }
       }

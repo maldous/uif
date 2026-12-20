@@ -3,7 +3,7 @@
 20 December 2026 · UIF-1348 · Source baseline `de84a1decacf0d56761c7ce704e6d2eef18fee9e`
 
 **First-pass candidate selected.** Itervox 0.3.3 uses the OpenCode backend
-with isolated [local inference](local-inference.md). Two unattended document edits
+with an [isolated client](local-inference.md). Two unattended document edits
 reached develop. Broader delivery remains under verification. The baseline below describes the earlier comparison.
 The original evaluation used isolated downloads and CLI argument parsing.
 That evaluation added no production configuration and dispatched no issue.
@@ -78,14 +78,14 @@ access to any other project or provider.
 | --- | --- |
 | Included Codex | Point-in-time allowance evidence is retained privately. [Credits can be used after included limits](https://help.openai.com/en/articles/12642688-chatgpt-rate-card-for-plus-pro-and-business). Automatic reload setting and durable prevention of paid use remain unverified. |
 | Complimentary OpenAI API | No verified isolated grant, eligible model allocation or hard stop before purchased usage. |
-| OpenRouter Free | Public free entries observed. No verified account quota, authorized binding and complete no-charge routing boundary. |
+| OpenRouter Free | NVIDIA Nemotron 3.5 Lightning and Liquid LFM 3.1 1.7B returned tool calls with zero cost under one zero-budget binding. These routes share capacity. |
 | Groq and Gemini | Access remains unqualified. Preserve any denials. |
 | xAI Grok | No verified included entitlement or hard spending boundary. |
 | Cerebras | Three catalog entries had positive prices. No separate verified grant. |
 | Cloudflare Workers AI | Account-wide included capacity and hard stop unverified. |
 | OpenCode | Client availability and a free model label cannot establish upstream account funding. |
 | [Antigravity](https://antigravity.google/docs/cli/credits/) | Native credit opt-out documented. Effective account, opt-out and permitted data scope unverified. |
-| Local inference | [Qwen3 4B in a private network namespace](local-inference.md) edited a scratch file and reviewed supplied text. Reserve capacity and verify project scope before issue work. |
+| Local inference | [Qwen3 4B in a private network namespace](local-inference.md) edited a scratch file and reviewed supplied text. Disabled for normal work and automatic fallback. |
 
 Require actual account, model, shared limit, included-only boundary, data
 scope and agent permissions before activation. A rate-limit error after a
@@ -102,7 +102,7 @@ and linked Done without manual publication. Both issues supplied exact copy.
 The earlier failed handoff needed reconciliation before the fresh pair.
 
 The authorized ceiling is 64 concurrent issues. Only the UIF project is live.
-The shared local server uses one inference slot on Foo. A single client
+Local inference is reserved for manual emergencies. A single client
 can use multiple requests. Keep issue count, inference capacity and verified
 throughput separate. Check the [project boundaries](project-integration.md)
 and [publication conditions](operating-procedure.md#publication-checks).
