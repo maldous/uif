@@ -41,6 +41,10 @@ class RecoveryContext:
     origin_owner: str | None = None
     origin_generation: int | None = None
 
+    def __post_init__(self):
+        require(self.lane in ('local', 'cloud'), "invalid recovery lane")
+        require(type(self.generation) is int and self.generation > 0, "generation must be a positive integer")
+
 
 @dataclass(frozen=True)
 class RecoveryReceipt:
