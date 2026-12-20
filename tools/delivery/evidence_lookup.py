@@ -4,6 +4,7 @@ from dataclasses import asdict
 import json
 import os
 from pathlib import Path
+import re
 import stat
 import sys
 
@@ -27,6 +28,11 @@ def lookup(keys):
         raise ValueError
     scope = Scope(settings["scope"], settings["repository"], tuple(settings["path_prefixes"]))
     index = EvidenceIndex(settings["directory"], (scope,))
+    if "pr" in keys:
+        number = keys.pop("pr")
+        if len(scope.path_prefixes) != 1 or not re.fullmatch(r"[1-9][0-9]*", number):
+            raise ValueError
+        keys["receipt_key"] = f"{scope.path_prefixes[0]}/{number}.json"
     status, hits = index.lookup_with_status(scope.name, limit=LIMIT + 1, **keys)
     if status is None:
         raise ValueError
@@ -44,6 +50,8 @@ def main():
     parser = Parser(description=__doc__, allow_abbrev=False)
     for key in ("issue", "issue-uuid", "sha256", "source-revision"):
         parser.add_argument("--" + key, action="append")
+    parser.add_argument("--pr", action="append", metavar="NUMBER",
+                        help="publication receipt number in a single-prefix PR index")
     parser.add_argument("--run", dest="provenance", action="append", metavar="RUN_ID",
                         help="exact originating run in a scope that records run IDs as provenance")
     selectors = {k: v for k, v in vars(parser.parse_args()).items() if v}

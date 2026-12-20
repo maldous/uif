@@ -22,8 +22,14 @@ selectors must match the same entry.
 | `--issue` | Issue key such as `UIF-9` |
 | `--issue-uuid` | Canonical lowercase issue UUID with hyphens |
 | `--sha256` | 64 lowercase hexadecimal digits for the receipt digest |
+| `--pr` | Positive PR number in a publication index with one configured prefix |
 | `--run` | Exact originating run ID where the scope records it as provenance |
 | `--source-revision` | Full 40- or 64-digit lowercase hexadecimal source revision |
+
+For a publication index that stores receipts as `<number>.json`, use
+`--pr 42` to match the metadata key under the configured prefix. This
+lookup never opens the receipt. Other naming conventions require a different
+selector, such as the receipt digest.
 
 Both origin selectors refer to the entry’s source snapshot. Later changes
 to other entries can advance the scope snapshot without changing that origin.
