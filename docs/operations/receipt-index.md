@@ -133,3 +133,30 @@ the file change and destination readback.
 - [01a23dcf-7224-d4be-bc51-c4c69ecc6155](https://windmill.aldous.info/run/01a23dcf-7224-d4be-bc51-c4c69ecc6155?workspace=foo)
 - [01a23e0b-1253-7aca-9555-00dc20711c89](https://windmill.aldous.info/run/01a23e0b-1253-7aca-9555-00dc20711c89?workspace=foo)
 - [01a23e0f-39a8-7f84-606c-7b350b78f0ce](https://windmill.aldous.info/run/01a23e0f-39a8-7f84-606c-7b350b78f0ce?workspace=foo)
+
+## Delivery boundary evidence
+
+Use the [rule IDs and source editions](../architecture/state-machines/README.md#delivery-boundary-rules)
+to read these rows alongside their guards. At D1, **declared** means only
+the required behavior is documented. **Fixture** means a named test exists,
+with no test result inferred. **Observed** covers the specific linked
+publication or experiment only. The disconnected run used a temporary
+publisher with known contents and a file-only destination. The separate
+live pair used exact document edits. Attribution to a live execution of D1 is unknown in every row.
+H1 keeps its original evidence references in the four dated accounts.
+
+| Rule ID | Edition | Evidence | Repository reference | Supported observation or missing evidence |
+| --- | --- | --- | --- | --- |
+| UIF-INTAKE | D1 | declared | docs/operating-procedure.md#Native UIF pickup | No issue-specific live claim receipt here. |
+| UIF-EDIT | D1 | fixture | tests/delivery/test_scoped_patch.py#test_add_delete_and_modify_ordinary_text | Checks committed bytes and deletion in a disposable repository. |
+| UIF-MODE | D1 | fixture | tests/delivery/test_scoped_patch.py#test_mode_change_keeps_whole_patch_uncommitted | Checks refusal before a new commit. |
+| UIF-STREAM | D1 | fixture | tests/delivery/test_scoped_patch.py#test_only_complete_success | Covers incomplete, mixed-session and trailing events. |
+| UIF-RESUME | D1 | fixture | tests/delivery/test_scoped_patch.py#test_resume_amends_only_private_tip | Checks unchanged tip on no edit, one parent and both edits after amendment. |
+| UIF-FOREIGN | D1 | fixture | tests/delivery/test_scoped_patch.py#test_resume_refuses_foreign_tip | Wrong message and different author each trigger refusal. |
+| UIF-STALE | D1 | fixture | tests/delivery/test_scoped_patch.py#test_resume_refuses_changed_upstream | Advances the upstream after the private commit. |
+| UIF-PUBLISHED | D1 | fixture | tests/delivery/test_scoped_patch.py#test_resume_refuses_published_tip_even_without_private_stage | Uses separate upstream and empty private destination. |
+| UIF-TREE | D1 | fixture | tests/delivery/test_scoped_patch.py#test_resume_checks_entire_tree | A matching title does not excuse an outside file. |
+| UIF-PUBLISH | D1 | observed | docs/stock-products.md#Live delivery evidence | PRs #371 and #372 reached develop. The record does not establish every current check. |
+| UIF-DESTINATION | D1 | observed | docs/local-inference.md#What the disconnected runs established | The temporary publisher verified the local merge result. GitHub parent and ancestry checks remain unverified here. |
+| UIF-SETTLE | D1 | observed | docs/stock-products.md#Live delivery evidence | PR #372 reached c9bbf52c and linked Done. No broader release evidence inferred. |
+| UIF-REFILL | D1 | observed | docs/local-inference.md#What the disconnected runs established | Itervox picked up the waiting issue after the next base was bound to the merge. The live pair also used exact copy. General refill remains unknown. |
