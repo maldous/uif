@@ -36,6 +36,25 @@ class EvidenceIndexTests(unittest.TestCase):
     def baseline(self):
         return self.apply(1, upserts=(self.original, self.receipt), complete=True)
 
+    def test_lookup_with_status_receipt_key(self):
+        lookup = self.index.lookup_with_status
+        # receipt.path alone should find the receipt
+        self.baseline()
+        receipt_key = self.receipt.path
+        status, hits = lookup("core", receipt_key=receipt_key)
+        self.assertEqual(status, self.index.status("core"))
+        self.assertEqual(len(hits), 1)
+        self.assertEqual(hits[0].path, receipt_key)
+        # a different digest combined with that key should miss
+        bad_sha = "d" * 64
+        status2, hits2 = lookup("core", receipt_key=receipt_key, sha256=bad_sha)
+        self.assertEqual(status2, self.index.status("core"))
+        self.assertEqual(len(hits2), 0)
+        # an out-of-scope key should be rejected
+        out_of_scope = "other/path.json"
+        with self.assertRaises(EvidenceIndexError):
+            lookup("core", receipt_key=out_of_scope)
+
     def test_lookup_with_status(self):
         lookup = self.index.lookup_with_status
         self.assertEqual(lookup("core", issue="UIF-1362"), (None, ()))

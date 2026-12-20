@@ -492,13 +492,13 @@ class EvidenceIndex:
         """Query observed evidence, or explicitly inspect a held or historical point."""
         return self._lookup(scope, issue, issue_uuid, sha256, limit, forensic=forensic, snapshot=snapshot)[1]
 
-    def lookup_with_status(self, scope, *, issue=None, issue_uuid=None, sha256=None, limit=50, provenance=None, source_revision=None):
+    def lookup_with_status(self, scope, *, issue=None, issue_uuid=None, sha256=None, limit=50, provenance=None, source_revision=None, receipt_key=None):
         """Only an observed scope with no hits establishes a miss."""
-        return self._lookup(scope, issue, issue_uuid, sha256, limit, with_status=True, provenance=provenance, source_revision=source_revision)
+        return self._lookup(scope, issue, issue_uuid, sha256, limit, with_status=True, provenance=provenance, source_revision=source_revision, receipt_key=receipt_key)
 
-    def _lookup(self, scope, issue, issue_uuid, sha256, limit, *, forensic=False, snapshot=None, with_status=False, provenance=None, source_revision=None):
+    def _lookup(self, scope, issue, issue_uuid, sha256, limit, *, forensic=False, snapshot=None, with_status=False, provenance=None, source_revision=None, receipt_key=None):
         scope = self._scope(scope)
-        fields = {"issue": issue, "issue_uuid": issue_uuid, "sha256": sha256, "provenance": provenance, "source_revision": source_revision}
+        fields = {"issue": issue, "issue_uuid": issue_uuid, "sha256": sha256, "provenance": provenance, "source_revision": source_revision, "receipt_key": receipt_key}
         try:
             valid_uuid = issue_uuid is None or (type(issue_uuid) is str and str(UUID(issue_uuid)) == issue_uuid)
         except ValueError:
@@ -512,6 +512,7 @@ class EvidenceIndex:
             or (snapshot is not None and (not forensic or not _matches(_SHA, snapshot)))
             or (provenance is not None and not _matches(_TOKEN, provenance))
             or (source_revision is not None and not _matches(_REVISION, source_revision))
+            or (receipt_key is not None and not (_path(receipt_key) and _within(receipt_key, scope.path_prefixes)))
         ):
             raise EvidenceIndexError("Use bounded exact lookup keys and explicitly authorize forensic lookup")
         active = {key: value for key, value in fields.items() if value is not None}
@@ -545,6 +546,9 @@ class EvidenceIndex:
                 where_vals.append(active[key])
             elif key == "source_revision":
                 where_parts.append("s.revision=?")
+                where_vals.append(active[key])
+            elif key == "receipt_key":
+                where_parts.append("e.path=?")
                 where_vals.append(active[key])
             else:
                 where_parts.append(f"e.{key}=?")
