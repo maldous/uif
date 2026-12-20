@@ -132,11 +132,15 @@ later worktree handoff commit. On rollback keep the stage in custody and
 leave admission off until the verified settings are restored.
 
 Compare the active checkout with the exact remote `develop` revision before
-inference and again before committing. Missing project settings,
-dirty starts, changed upstream, unexpected tool failures, missing stop
-events and out-of-scope paths prevent success. Reconcile
-failed attempts in place. A commit receipt alone cannot prove task quality.
-Do not remove worktrees or session evidence to clear an error.
+inference and again before committing. A fresh pickup must match the
+current remote `develop`. An explicit resume requires the original
+private tip on its current sole parent. During an existing turn the
+launcher may retain the captured parent after verifying it remains an
+ancestor, and it never rebases that stage locally. Missing project
+settings, dirty starts, unexpected tool failures, missing stop events
+and out-of-scope paths still prevent success. Reconcile failed attempts
+in place. A commit receipt alone cannot prove task quality. Do not remove
+worktrees or session evidence to clear an error.
 
 A clean report can use the native Itervox handoff without a project commit.
 The launcher rechecks the source and refuses a pre-existing staged branch.
@@ -214,6 +218,18 @@ rule for the **target** branch. A merge must leave the issue open wherever
 additional destination evidence is required. Preserve existing overrides.
 If the link or mapping is unexpected, reconcile it before relying on refill.
 
+When `develop` advances before the first push, the publisher can open a PR
+with the original head only for an authenticated whole-tree run with no
+existing public ref. It verifies that the pickup base is an ancestor of
+the new tip and that the intervening changes leave every candidate path
+untouched. Preserve the original private stage.
+
+Only the publisher’s own unchanged open PR can use GitHub’s native rebase.
+Supply the expected old head and verify ownership, exact file changes and
+the resulting tree again. Repeat isolated validation, required checks and
+destination verification against the new head. Hold conflicts, changed
+ownership and uncertain outcomes for reconciliation.
+
 Use the protected repository's normal merge path. In a trusted publisher
 checkout, compare the current base and remote PR head with the base recorded at pickup
 and accepted candidate. Verify the complete diff, links, required checks and
@@ -222,9 +238,10 @@ their source apps, resolved threads and applicable holds. Pin the head with
 publication grant. Never bypass protection or enable automatic merging.
 On an uncertain response inspect the original PR before any further effect.
 
-For a single commit on the base recorded at pickup, use GitHub and Git to verify the
-destination. Supply the trusted repository, PR number, base and head from
-the original operation. Stop on any mismatch or incomplete read.
+For a single commit, verify the destination with GitHub and Git. Use the
+trusted repository, PR number and accepted base and head from the original
+operation or its verified refresh receipt. Stop on any mismatch or incomplete
+read.
 
 ```sh
 gh pr view "$pr" --repo "$repo" --json state,baseRefName,headRefOid,mergeCommit,files
