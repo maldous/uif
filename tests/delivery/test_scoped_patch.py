@@ -77,12 +77,90 @@ class ScopedPatchTest(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, "existing staged branch"):
             commit(self.work, self.scope)
 
-    def test_reject_format_loss(self):
-        for value in ("after", "\n", "changed\0\n"):
-            Path("docs/example.md").write_text(value)
-            with self.assertRaises(SystemExit):
-                commit(self.work, self.scope)
-            self.assertEqual(git("rev-parse", "HEAD"), self.base)
+    def test_add_delete_and_modify_ordinary_text(self):
+        Path("docs/example.md").unlink()
+        Path("src/uif/new module.v2.ts").write_text("export const value = 3;")
+        Path("tests/fixture.json").write_text("{}\n")
+        Path("src/uif/example.py").write_text("value = 3")
+        commit(self.work, self.scope)
+        self.assertEqual(git("log", "-1", "--format=%s"), "UIF-1 Update related files")
+        self.assertEqual(git("show", "HEAD:src/uif/new module.v2.ts"), "export const value = 3;")
+        self.assertEqual(git("show", "HEAD:tests/fixture.json"), "{}")
+        self.assertEqual(git("ls-tree", "HEAD", "--", "docs/example.md"), "")
+        self.assertEqual(git("status", "--porcelain"), "")
+
+    def test_resume_amends_only_private_tip(self):
+        Path("docs/example.md").write_text("one\n")
+        commit(self.work, self.scope)
+        first = git("rev-parse", "HEAD")
+        with self.assertRaises(SystemExit):
+            scope(self.work)
+        active = scope(self.work, resume=True)
+        commit(self.work, active)
+        self.assertEqual(git("rev-parse", "HEAD"), first)
+        Path("tests/second.txt").write_text("two\n")
+        commit(self.work, active)
+        self.assertEqual(git("rev-parse", "HEAD^"), self.base)
+        self.assertEqual(git("show", "HEAD:docs/example.md"), "one")
+        self.assertEqual(git("show", "HEAD:tests/second.txt"), "two")
+        with self.assertRaises(SystemExit):
+            commit(self.work, active)
+        git("push", "-q", "origin", self.scope[1])
+        with self.assertRaisesRegex(SystemExit, "existing staged branch"):
+            scope(self.work, resume=True)
+
+    def test_resume_refuses_foreign_tip(self):
+        Path("docs/example.md").write_text("one\n")
+        git("commit", "-qam", "unrelated work")
+        with self.assertRaises(SystemExit):
+            scope(self.work, resume=True)
+        git("commit", "--amend", "-qm", "UIF-1 Update related files",
+            "--author", "Other <other@example.invalid>")
+        with self.assertRaises(SystemExit):
+            scope(self.work, resume=True)
+
+    def test_resume_refuses_changed_upstream(self):
+        Path("docs/example.md").write_text("one\n")
+        commit(self.work, self.scope)
+        with chdir(self.source):
+            git("commit", "-q", "--allow-empty", "-m", "concurrent change")
+        with self.assertRaises(SystemExit):
+            scope(self.work, resume=True)
+
+    def test_resume_refuses_published_tip_even_without_private_stage(self):
+        Path("docs/example.md").write_text("one\n")
+        commit(self.work, self.scope)
+        git("push", "-q", "origin", self.scope[1])
+        stage = self.work.parent / "private.git"
+        git("init", "-q", "--bare", str(stage))
+        git("remote", "set-url", "--push", "origin", str(stage))
+        with patch.dict(scope.__globals__, push_destination=lambda origin: str(stage)):
+            with self.assertRaisesRegex(SystemExit, "published branch"):
+                scope(self.work, resume=True)
+
+    def test_resume_checks_entire_tree(self):
+        Path("outside.md").write_text("outside\n")
+        git("add", "outside.md")
+        git("commit", "-qm", "UIF-1 Update related files")
+        with self.assertRaisesRegex(SystemExit, "out-of-scope path"):
+            scope(self.work, resume=True)
+
+    def test_reject_sensitive_paths(self):
+        for name in ("tests/.env", "docs/AGENTS.md", "src/uif/private.key",
+                     "tests/credentials.json", "docs/bad\nname"):
+            with self.subTest(name=name):
+                path = Path(name)
+                path.write_text("example\n")
+                with self.assertRaises(SystemExit):
+                    commit(self.work, self.scope)
+                path.unlink()
+        self.assertEqual(git("rev-parse", "HEAD"), self.base)
+
+    def test_reject_binary(self):
+        Path("docs/example.md").write_bytes(b"changed\0\n")
+        with self.assertRaises(SystemExit):
+            commit(self.work, self.scope)
+        self.assertEqual(git("rev-parse", "HEAD"), self.base)
 
     def test_refuse_extra_file(self):
         Path("docs/example.md").write_text("after\n")
