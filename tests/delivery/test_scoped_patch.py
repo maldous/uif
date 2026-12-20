@@ -127,6 +127,24 @@ class ScopedPatchTest(unittest.TestCase):
         with self.assertRaises(SystemExit):
             scope(self.work, resume=True)
 
+    def test_resume_refuses_published_tip_even_without_private_stage(self):
+        Path("docs/example.md").write_text("one\n")
+        commit(self.work, self.scope)
+        git("push", "-q", "origin", self.scope[1])
+        stage = self.work.parent / "private.git"
+        git("init", "-q", "--bare", str(stage))
+        git("remote", "set-url", "--push", "origin", str(stage))
+        with patch.dict(scope.__globals__, push_destination=lambda origin: str(stage)):
+            with self.assertRaisesRegex(SystemExit, "published branch"):
+                scope(self.work, resume=True)
+
+    def test_resume_checks_entire_tree(self):
+        Path("outside.md").write_text("outside\n")
+        git("add", "outside.md")
+        git("commit", "-qm", "UIF-1 Update related files")
+        with self.assertRaisesRegex(SystemExit, "out-of-scope path"):
+            scope(self.work, resume=True)
+
     def test_reject_sensitive_paths(self):
         for name in ("tests/.env", "docs/AGENTS.md", "src/uif/private.key",
                      "tests/credentials.json", "docs/bad\nname"):

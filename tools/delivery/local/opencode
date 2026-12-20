@@ -98,8 +98,10 @@ def check_candidate(base, revision):
                 or (kind == "D" and old in {"100644", "100755"})
                 or (kind == "M" and old == new and new in {"100644", "100755"})):
             raise SystemExit("unexpected mode change")
-        for ref in ([revision] if kind == "A" else [base] if kind == "D" else [base, revision]):
-            data = git_bytes("show", f"{ref}:{name}")
+        for ref, mode in ((base, old), (revision, new)):
+            if mode == "000000":
+                continue
+            data = git_bytes("cat-file", "blob", f"{ref}:{name}")
             if b"\0" in data:
                 raise SystemExit("binary file")
             data.decode("utf-8")
@@ -152,9 +154,11 @@ def commit_patch(work, scope):
     tree = git("write-tree")
     check_candidate(base, tree)
     for name, data in files.items():
-        if data is not None and git_bytes("show", f"{tree}:{name}") != data:
+        if data is not None and git_bytes("cat-file", "blob", f"{tree}:{name}") != data:
             raise SystemExit("staged content differs from the worktree")
     amend = ["--amend"] if head != base else []
+    if git("rev-parse", "HEAD") != head or git("branch", "--show-current") != branch:
+        raise SystemExit("candidate changed during validation")
     git("commit", *amend, "-m", f"{work.name} Update related files")
     if (git("rev-parse", "HEAD^") != base or git("branch", "--show-current") != branch
             or git("rev-parse", "HEAD^{tree}") != tree
