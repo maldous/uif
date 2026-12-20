@@ -12,7 +12,7 @@ Read the current repository instructions and applicable project contracts before
 
 ## Two separate execution domains
 
-- **Foo local durable execution:** depends on Foo's actual OS, local repositories and worktrees, shared storage, services, runners, credentials, available Codex quota, and orchestration state. Startup requires the exhaustive Foo checks below within discovered and authorized scope.
+- **Foo local durable execution:** depends on Foo's actual OS, local repositories and worktrees, shared storage, services, runners, credentials, available Codex quota, and product state. Startup requires the exhaustive Foo checks below within discovered and authorized scope.
 - **Cloud durable execution:** each worker and coordinator has an isolated Git environment and its own dependencies. Reconstruct it from current remote GitHub and Linear. Do not assume it shares Foo's filesystem, databases, processes, checkout, or credentials, or another cloud worker's local files.
 - During local Codex quota exhaustion, independently available and authorized cloud durable agents continue through their isolated GitHub/Linear environments. Their accepted work can supersede old Foo work. A local quota reset is only one prerequisite for Foo readiness, not permission to replay an old session.
 - Planned shutdowns and unplanned outages can terminate cloud workers and coordinators as well as Foo processes. “Durable” means recoverable published state and reconciled ownership, not process immortality or guaranteed preservation of local files.
@@ -22,13 +22,13 @@ Read the current repository instructions and applicable project contracts before
 Use this sequence on fresh startup, restart, quota restoration, reassignment, and recovery after either planned or unplanned interruption.
 
 1. **Establish the current target and owner.** Resolve the service instance, executor, project, repository, current issue, and supported control interfaces from current authoritative records. Do not infer identity from a workspace name or old session.
-2. **Inventory before replay or cleanup.** Use permitted access to identify surviving workers, queued operations, leases, worktrees, dirty/untracked files, local-only commits, and persisted orchestration records. Preserve identifiable recoverable work and its provenance in approved custody. Do not reset, clean, delete, overwrite, force-push, or kill unrelated work to manufacture a clean state.
+2. **Inventory before replay or cleanup.** Use permitted access to identify surviving workers, queued operations, leases, worktrees, dirty/untracked files, local-only commits, and original operation records. Preserve identifiable recoverable work and its provenance in approved custody. Do not reset, clean, delete, overwrite, force-push, or kill unrelated work to manufacture a clean state.
 3. **Reconstruct from remote GitHub and Linear.** Read current remote refs, accepted commits, PR/merge outcomes, current Linear status, scope, dependencies, ownership, and linked operation evidence. Git records published code; Linear records current work and coordination. Resolve discrepancies explicitly; neither an old local HEAD nor an old issue status alone proves current execution state.
 4. **Establish a clean current working baseline.** Fetch and synchronize the current project `develop` according to its established Git flow without overwriting divergent or recoverable work. If `develop` is unavailable or conflicts with the project's documented flow, resolve and record the actual integration baseline rather than silently substituting a branch. Allocate a clean checkout/worktree on the current appropriate branch only after inspecting current Linear work. Retained old worktrees are recovery evidence, not default execution targets.
-5. **Reconcile durable orchestration state.** Where LangChain/LangGraph persistence is used or required, compare checkpoint/run/thread identifiers, graph/schema/code versions, issue and branch/commit pins, completed and pending steps, operation receipts, retry/idempotency keys, and execution ownership with current GitHub/Linear and live runtime evidence. A checkpoint does not authorize stale replay. Explicitly resume, migrate, supersede, or retain it for recovery only when compatible with current accepted state.
+5. **Reconcile retained product state.** Verify supported checkpoint formats, issue identity, branch and commit, completed steps, uncertain effects and ownership before recovery. Preserve any incompatible original in custody.
 6. **Resolve ownership before admission.** Check whether Foo or cloud work has already completed, replaced, or currently owns the task. Do not infer an expired lease solely from silence. Use the supported ownership/lease mechanism to reconcile expiry, reassignment, and stale owners; fence superseded execution before admitting a replacement. Prevent duplicate intake, conflicting edits, duplicate external effects, and late publication from an obsolete owner. If ownership or an earlier operation outcome is uncertain, investigate that operation before retrying it.
 7. **Validate the environment-specific prerequisites.** Complete Foo's exhaustive checklist or the cloud checklist below, recording evidence and exact blocked/unknown checks. Allow independent authorized work to continue; do not make Foo-only dependencies a global gate for cloud work.
-8. **Resume only current work through the harness.** Admit the current selected task through supported controls after its applicable checks and ownership reconciliation. Do not blindly reconnect old sessions, replay queued tool calls, or manually duplicate harness dispatch. After BAU restoration the harness owns delivery and recovery; supervision observes and reports unless separate engineering or repair work is authorized.
+8. **Resume only current work.** Use supported product controls after checking authority and actual state. Never replay queued calls or duplicate dispatch.
 
 A white room is a clean execution context built from current accepted state. It is not deletion of historical evidence or a claim that all previous work disappeared.
 
@@ -65,7 +65,7 @@ For every cloud worker and coordinator:
 
 1. Establish its own authorized environment, repository identity, remote access, and current GitHub/Linear connectivity.
 2. Fetch current remote state and create a clean current project Git-flow checkout and task branch. Re-read Linear scope, dependencies, owner, and accepted PR outcomes; do not inherit a stale local view from another worker.
-3. Recover only published commits/artifacts and accessible approved persistence. Reconcile LangChain/LangGraph checkpoints, prior operation receipts, task ownership, reassignment, and supersession before admission.
+3. Recover only published commits/artifacts and accessible approved persistence. Reconcile product-native checkpoints, prior operation receipts, task ownership, reassignment, and supersession before admission.
 4. Validate the toolchain, credentials/access, build/test dependencies, storage/capacity, and concurrency actually needed by that isolated task.
 5. Require Foo-only services or shared data only when the task demonstrably depends on them and access is authorized. Otherwise keep independent cloud work running. Report a missing dependency rather than pretending Foo storage is mounted or copying protected data.
 6. Admit work with current ownership and idempotency protections. Repeat this reconstruction for a replacement coordinator as well as a replacement worker.
@@ -88,7 +88,7 @@ Validate the implemented procedure, under the applicable authorization, against:
 - Planned Foo reboot/shutdown and unplanned Foo interruption.
 - Foo quota exhaustion while cloud work continues, followed by quota restoration after cloud work has superseded the old Foo task.
 - Planned and unplanned cloud worker termination and coordinator termination, with isolated reconstruction and ownership reassignment.
-- Cloud-to-Foo and Foo-to-cloud handoff with current remote Git/Linear and persisted LangChain/LangGraph evidence.
+- Cloud-to-Foo and Foo-to-cloud handoff with current remote Git/Linear and persisted product-native evidence.
 - Dirty/local-only recoverable work, unavailable dependencies, uncertain external-operation outcomes, stale checkpoints, incompatible code/schema versions, and conflicting or obsolete owners.
 
 Demonstrate preservation of recoverable work, use of current accepted state, absence of duplicate admission/stale replay, correct ownership transfer, and applicable dependency validation. Explicitly distinguish passed, failed, blocked, unknown, and not-run checks. Record observed remote commits and operation outcomes separately from intended actions.
