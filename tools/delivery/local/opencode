@@ -1,0 +1,96 @@
+#!/usr/bin/python3 -I
+"""Run one local OpenCode turn inside a disposable, loopback-only namespace."""
+import fcntl
+import hashlib
+import os
+from pathlib import Path
+import re
+import stat
+import subprocess
+import sys
+
+HERE = Path(__file__).resolve().parent
+ROOT = Path.home() / ".local/share/uif/local-inference"
+
+
+def checked_args(args):
+    # Never pass --auto, arbitrary endpoints, model choices or shell text through.
+    if args == ["--version"]:
+        return args
+    if args[:3] != ["run", "--format", "json"]:
+        raise SystemExit("expected run --format json")
+    rest = args[3:]
+    if rest and rest[-1] == "--auto":
+        rest = rest[:-1]
+    if rest and not (len(rest) == 2 and rest[0] == "--session"
+                     and re.fullmatch(r"ses_[a-zA-Z0-9]+", rest[1])):
+        raise SystemExit("unsupported OpenCode arguments")
+    return ["run", "--standalone", "--format", "json", "--model", "local/qwen", *rest]
+
+
+def validate_tree(work):
+    # Never expose host sockets, hard links, project plugins or config overrides.
+    for path in work.iterdir():
+        info = path.lstat()
+        if path.name in {".opencode", "opencode.json", "opencode.jsonc", ".mcp.json"}:
+            raise SystemExit("workspace contains agent configuration")
+        if stat.S_ISDIR(info.st_mode):
+            if path.is_mount():
+                raise SystemExit("unexpected nested mount")
+            if path.name not in {".git", ".itervox"} or path.parent != Path.cwd():
+                validate_tree(path)
+            continue
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+            raise SystemExit("unsupported workspace file")
+
+
+def main():
+    args = checked_args(sys.argv[1:])
+    os.umask(0o077)
+    work = Path.cwd()
+    if args != ["--version"] and work.parent not in (ROOT / "workspaces", ROOT / "workspaces/worktrees"):
+        raise SystemExit("expected a dedicated local workspace")
+    with (ROOT / "slot.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        subprocess.run(["/usr/bin/sha256sum", "--strict", "--quiet", "-c", "SHA256SUMS"],
+                       cwd=ROOT, env={}, check=True)
+        sandbox = ["/usr/bin/bwrap", "--unshare-all", "--die-with-parent", "--new-session",
+                   "--ro-bind", "/usr", "/usr", "--symlink", "usr/bin", "/bin",
+                   "--symlink", "usr/lib", "/lib", "--symlink", "usr/lib64", "/lib64",
+                   "--dev", "/dev", "--proc", "/proc", "--tmpfs", "/tmp",
+                   "--ro-bind", ROOT / "opencode", "/opt/opencode",
+                   "--ro-bind", ROOT / "ollama", "/opt/ollama",
+                   "--ro-bind", ROOT / "qwen.gguf", "/model.gguf",
+                   "--ro-bind", HERE / "entry", "/entry",
+                   "--ro-bind", HERE / "local-provider.json", "/tmp/home/.config/opencode/opencode.json"]
+        env = dict(PATH="/usr/bin:/bin", HOME="/tmp/home", LANG="C.UTF-8",
+                   LD_LIBRARY_PATH="/opt/ollama/lib/ollama",
+                   OPENCODE_DISABLE_PROJECT_CONFIG="1",
+                   OPENCODE_DISABLE_AUTOUPDATE="1", OPENCODE_DISABLE_MODELS_FETCH="1")
+        if args == ["--version"]:
+            return subprocess.call([*sandbox, "/opt/opencode", *args], env=env)
+        validate_tree(work)
+        # Bind session data to this workspace instance, never a sibling checkout.
+        birth = subprocess.check_output(["/usr/bin/stat", "-c", "%w", "."], env={}).strip()
+        if birth == b"-":
+            raise SystemExit("workspace creation time unavailable")
+        key = hashlib.sha256(f"{work}:{work.stat().st_ino}".encode() + birth).hexdigest()
+        state = ROOT / "sessions" / key
+        if "--session" in args and not state.is_dir():
+            raise SystemExit("no local session store for this workspace")
+        state.mkdir(exist_ok=True)
+        sandbox.extend(["--bind", state, "/tmp/home/.local/share/opencode",
+                        "--bind", work, "/work", "--chdir", "/work"])
+        for name in (".git", ".itervox"):
+            path = work / name
+            if path.is_symlink():
+                raise SystemExit("invalid workspace metadata link")
+            if path.exists():
+                sandbox.extend(["--ro-bind", ROOT / "empty" if path.is_dir() else "/dev/null",
+                                "/work/" + name])
+        return subprocess.call(["/usr/bin/timeout", "--foreground", "-k", "10", "600", "/usr/bin/nice",
+                                "-n", "15", *sandbox, "/bin/sh", "/entry", *args], env=env)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

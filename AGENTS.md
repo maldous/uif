@@ -3,8 +3,8 @@
 Native Linear supplies issue scope, owners, dependencies and acceptance. Use
 [UIF-1348](https://linear.app/maldous/issue/UIF-1348) for commissioning. The
 appointed Foo-local Codex coordinator holds rollout authority. No chat session
-is a production dependency. Keep project grants, explicit stops, independent
-review, original receipts and uncertain outcomes intact. Never dispatch from a
+is a production dependency. Keep project grants, explicit stops, original
+receipts and uncertain outcomes intact. Never dispatch from a
 historical inventory. Leave the separate proof programme and Lean hold untouched.
 
 At startup compare the installed policy to its own verified manifest. Read the
@@ -16,12 +16,11 @@ At startup compare the installed policy to its own verified manifest. Read the
 for the selected work. Before Foo MCP access check [workspace routing](docs/agents/windmill-workspace.md).
 Operate as the verified checkout owner. Keep restricted data in its project.
 
-Only unmodified external releases and minimal native declarative settings may
-provide unattended delivery. Never implement orchestration here, including via
-scripts, prompts, custom flows, hooks, wrappers, service units or provider logic.
-Record missing product features. Preserve project-specific publication gates.
-Review the [qualification record](docs/stock-products.md) before enabling any
-route. No paid fallback, purchases or use of purchased credits.
+Prefer unmodified products and native settings. For a demonstrated gap, use
+only the smallest scoped, tested integration needed. Keep scheduling and
+recovery with the product wherever possible. Check the [qualification record](docs/stock-products.md)
+before enabling any route. No purchases, paid fallback or purchased credits,
+including during outages. Keep unavailable or uncertain routes closed.
 
 For this rollout request gpt-6.3-astra at medium effort for new Foo Codex work.
 Record the actual model and effort separately. Keep unrelated sessions intact.
@@ -32,9 +31,13 @@ effects verified at their destination.
 ## Integration and release evidence
 
 Use a feature branch from current develop for ordinary changes. Keep existing
-stacked pull requests on their intended bases. Reconcile changes from main by
-reviewed merge into develop before promotion. Preserve both histories. Check
-the latest candidate and base again after any push. Record independent review
-of the current changes, resolved discussions and applicable checks. Verify
-publication and any required deployment separately before Linear settlement.
+stacked pull requests on their intended bases. Merge changes from main into
+develop before promotion. Preserve both histories. Check
+the latest candidate and base again after any push. Current owner directions
+make review advisory even where an earlier policy requires independent review.
+Self-review is sufficient. Record who reviewed the change.
+Never wait for a reply, approval, GitHub approval count or reviewer model.
+Assess actual findings, correct defects and verify resolved threads, trusted
+checks and publisher permissions under the [procedure](docs/operating-procedure.md).
+Verify publication and any required deployment separately before Linear settlement.
 A merge alone grants no release, activation or change to project holds.

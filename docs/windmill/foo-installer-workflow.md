@@ -22,9 +22,9 @@ unavailable. No project settings, schedules or services change under this guide.
 
 1. Keep one accountable, authenticated release owner on the existing
    protected application route. Use the accepted source head/tree and the
-   actual owner and publisher roles. A reviewer must be independent of both
-   the owner and source author. Preserve that recognized review and existing
-   approval for the same scope.
+   actual owner and publisher roles. Retain existing review evidence and
+   release authorization for that scope. Source review is advisory. Do not
+   wait for a reviewer or treat advice as a protected release grant.
 2. Reserve one immutable application original to the reviewed source and
    authenticated evidence for each input's source, role, digest and approved
    custody. The verified owner supplies the exact preflight, current

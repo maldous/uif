@@ -6,7 +6,7 @@ selection. No project is active by virtue of this table.
 
 | Linear project | Repository | Baseline | Outstanding evidence |
 | --- | --- | --- | --- |
-| P-UIF-16 UIF | maldous/uif | develop | One slot only. Stock product, funding, independent review, exact publication, destination and two settlements outstanding. |
+| P-UIF-16 UIF | maldous/uif | develop | One slot only. Product qualification, funding, exact publication, destination and two settlements outstanding. |
 | P-UIF-18 ANQR | maldous/anqr-v3 | develop | Preserve holds. No retry exception or verified stock intake. |
 | P-UIF-14 OffMenu | maldous/offmenu | develop | Project custody and protected publication remain separate. No qualified replacement target or stock release receipt. |
 | P-UIF-17 CircularQuay | maldous/CircularQuay | feature/initial-implementation | Revalidate the documented branch exception before any checkout or publication. |
@@ -15,4 +15,8 @@ selection. No project is active by virtue of this table.
 
 The five project roles and assigned infrastructure role remain distinct.
 No Foo host capability confers project permissions. Treat historical statuses
-as evidence only. Keep each project's review and publication controls.
+as evidence only. Review is advisory. Apply [UIF publication checks](operating-procedure.md#publication-checks)
+only to UIF. CircularQuay ruleset `26444118` has zero required approvals and
+no latest-push approval requirement. Keep its eight strict checks and code
+scanning in force. Verify current rules, resolved threads, grants and release
+conditions separately for every destination.

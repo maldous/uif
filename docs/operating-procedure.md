@@ -2,7 +2,7 @@
 
 Read [project scope](project-integration.md), [product qualification](stock-products.md)
 and [live acceptance](operations/business-as-usual.md). There is no approved
-start command in this edition. No production settings have changed.
+unattended start command in this edition.
 
 Use native Linear to recheck the project, issue, state, assignment, blockers,
 scope and prior outcomes. Confirm the current remote base with
@@ -11,8 +11,28 @@ scope and prior outcomes. Confirm the current remote base with
 Use `codex --version` and `codex login status` to check the local client.
 Neither proves funding. For a known pull request inspect
 `gh pr view NUMBER --repo maldous/uif --json headRefOid,baseRefName,reviews,statusCheckRollup,mergeCommit`.
-Verify the reviewed head, checks and actual destination independently before
-recording settlement. A changed head needs fresh review.
+
+## Publication checks
+
+Review is advisory. Never wait for a reviewer, model, response, approval or
+GitHub approval count. Assess available findings against the current change.
+Fix confirmed defects and rerun affected checks. Explain dismissed findings
+and verify discussions are resolved. Do not mark a discussion resolved just
+to unblock a merge. Handle late findings against the actual published state.
+
+The standing UIF rules on `develop` and `main` require zero approvals and a
+strict GitGuardian check from GitHub App `46505`. Verify the current rules,
+check source and terminal results on the exact candidate. Inspect review
+threads separately from the PR summary. Confirm the branch is up to date,
+all applicable checks pass, required threads are resolved and the publisher
+has permission. Recheck the base and head after every change and bind merge
+to the expected head. Never bypass protections or substitute a similarly
+named status. Verify the merged revision and actual destination before
+recording settlement.
+
+[PR #352](https://github.com/maldous/uif/pull/352) reconciled `main` into
+`develop` at `ebe5191ed79cd7d68bd29c8dec4a39e0d942ce3b`. That receipt covers
+the source merge only.
 
 ## Interruption and rollback
 
@@ -22,10 +42,16 @@ through native controls if a grant, account, budget or project binding changes.
 Do not claim restart safety until a real interruption was reconciled without
 a duplicate effect. Preserve evidence through any rollback.
 
-For the current evaluation, discard only unused isolated product downloads
-after recording their hashes. No daemon, credentials, grants or production
-configuration need reverting. For a later qualified release, pause intake,
-reconcile in-flight work, verify data-format compatibility and restore only
-the last verified stock version and its exact approved settings. If none exists,
+During outages keep authorized offline checks moving. Preserve queued work
+and original receipts. If access, capacity or zero additional cost cannot be
+verified, withhold dependent requests, including retries and fallback. Use
+only qualified local inference within project permissions and resource limits.
+Refresh remote evidence before any dependent publication or settlement.
+
+For a product evaluation, discard only unused isolated downloads after
+recording their hashes. Keep standing branch protections in force.
+For an authorized rollback, pause intake, reconcile in-flight work, verify
+data-format compatibility and restore only the last verified release with
+its exact settings and any matching tested integration. If none exists,
 leave admission closed. Never restore previously removed automation. Recheck
 all grants, holds, destination state and original receipts before resuming.

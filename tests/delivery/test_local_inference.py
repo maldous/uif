@@ -1,0 +1,58 @@
+"""Offline contract tests. No models, tokens or live services required."""
+import json
+from pathlib import Path
+import runpy
+import unittest
+
+LOCAL = Path(__file__).resolve().parents[2] / "tools/delivery/local"
+checked = runpy.run_path(str(LOCAL / "opencode"))["checked_args"]
+
+
+class LocalInferenceTest(unittest.TestCase):
+    def test_current_wire_format(self):
+        for suffix in ([], ["--session", "ses_A123"]):
+            for mode in ([], ["--auto"]):
+                args = checked(["run", "--format", "json", *suffix, *mode])
+                self.assertEqual(args, ["run", "--standalone", "--format", "json",
+                                        "--model", "local/qwen", *suffix])
+
+    def test_no_route_or_shell_override(self):
+        for suffix in (["--server", "https://example.org"], ["--model", "other"],
+                       ["--session", "../../other"], ["--auto", "--auto"],
+                       ["--session", "ses_a;id"], ["--continue"]):
+            with self.subTest(suffix=suffix), self.assertRaises(SystemExit):
+                checked(["run", "--format", "json", *suffix])
+
+    def test_only_loopback_allowed(self):
+        config = json.loads((LOCAL / "local-provider.json").read_text())
+        self.assertEqual(config["enabled_providers"], ["local"])
+        self.assertEqual(config["model"], config["small_model"])
+        self.assertEqual(config["provider"]["local"]["options"],
+                         {"baseURL": "http://127.0.0.1:11434/v1"})
+        self.assertEqual(config["permission"], {"*": "deny", "read": "allow", "edit": "allow"})
+
+    def test_refuse_agent_configuration_links_and_sockets(self):
+        import socket
+        import tempfile
+        validate = runpy.run_path(str(LOCAL / "opencode"))["validate_tree"]
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "file").write_text("safe")
+            validate(root)
+            for name in (".opencode", "opencode.json", "opencode.jsonc"):
+                (root / name).touch()
+                with self.assertRaises(SystemExit):
+                    validate(root)
+                (root / name).unlink()
+            (root / "link").hardlink_to(root / "file")
+            with self.assertRaises(SystemExit):
+                validate(root)
+            (root / "link").unlink()
+            (root / "link").symlink_to(root / "missing")
+            with self.assertRaises(SystemExit):
+                validate(root)
+            (root / "link").unlink()
+            with socket.socket(socket.AF_UNIX) as sock:
+                sock.bind(str(root / "socket"))
+                with self.assertRaises(SystemExit):
+                    validate(root)
