@@ -85,6 +85,14 @@ class ReviewerLaunchTest(unittest.TestCase):
         self.adapters["install_decision_callback"].assert_called_once()
         self.assertIs(p[4].call_args.kwargs["observe_guarded"], b["terminal_observe"])
 
+    def test_passes_optional_retained_wake_hook_to_worker_without_adding_a_port(self):
+        b = self._bindings()
+        wake = Mock()
+        with self._patches(b) as p:
+            ports, _ = launcher.build_reviewer_role_ports(**self.adapters, on_retained_verdict=wake)
+        self.assertEqual(set(ports), {'review', 'terminal-receipt', 'verdict-read'})
+        self.assertIs(p[5].call_args.kwargs['on_retained_verdict'], wake)
+
     def test_submit_reserves_before_running_guard_and_publishes_only_afterward(self):
         request, current = Mock(), Mock()
         reservation = Mock(request=request)

@@ -47,7 +47,8 @@ class FooControlSiteTest(unittest.TestCase):
              patch.object(site, 'bind_control_completion_recovery', return_value=recover):
             binding = site.build_control_binding(material=self.material, sources=sources)
         self.assertIs(binding.completion_ingress, completion)
-        self.assertIs(binding.recovery_tick, recover)
+        self.assertIsNot(binding.recovery_tick, recover)
+        self.assertTrue(hasattr(binding.recovery_tick, 'wake_event'))
         self.assertIs(binding.prepare_candidates, sources.prepare_candidates)
         self.assertIsInstance(binding.transport, site.AccessTransport)
         self.assertEqual(binding.transport.host, 'uif-shared-authority.uif-black-brook-8df3.workers.dev')
