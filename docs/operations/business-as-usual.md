@@ -3,7 +3,7 @@
 The UIF service runs Itervox 0.3.3 with OpenCode 2.3.2 and a shared
 tool pool. The 64-issue ceiling is shared across authorized work. Count active
 claims, model requests and verified completions separately. Automatic pickup and refill can succeed even when publication needs
-operator assistance. Record that assistance separately.
+operator assistance. Record assistance. Only UIF is active. The Foo rollout owner drains active work before using systemctl --user stop uif-1348.service. For rollback, restore verified configuration and matching source, reconcile outstanding effects, then use systemctl --user start uif-1348.service and check native Linear intake.
 
 The [product comparison](../stock-products.md) records an incompatible
 combination. Itervox 0.3.3 supplied sandbox flags that Codex 0.177.4
