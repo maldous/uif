@@ -90,6 +90,13 @@ events, extra files and lost final newlines prevent success. Reconcile
 failed attempts in place. A commit receipt alone cannot prove task quality.
 Do not remove worktrees or session evidence to clear an error.
 
+A clean report can use the native Itervox handoff without a project commit.
+The launcher rechecks the source and refuses a pre-existing staged branch.
+Itervox skips the push when the branch has no new commit. Its local handoff
+may still create a metadata commit. Verify the report against the requested
+evidence before settlement. An empty diff never proves an implementation
+request complete.
+
 ## Limits, recovery and rollback
 
 The tested command clears inherited credentials and exposes no external network
