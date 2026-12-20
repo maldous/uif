@@ -14,7 +14,7 @@ class LocalInferenceTest(unittest.TestCase):
             for mode in ([], ["--auto"]):
                 args = checked(["run", "--format", "json", *suffix, *mode])
                 self.assertEqual(args, ["run", "--standalone", "--format", "json",
-                                        "--model", "local/qwen", *suffix])
+                                        *suffix])
 
     def test_no_route_or_shell_override(self):
         for suffix in (["--server", "https://example.org"], ["--model", "other"],
@@ -25,9 +25,9 @@ class LocalInferenceTest(unittest.TestCase):
 
     def test_only_loopback_allowed(self):
         config = json.loads((LOCAL / "local-provider.json").read_text())
-        self.assertEqual(config["enabled_providers"], ["local"])
+        self.assertEqual(config["enabled_providers"], ["pool"])
         self.assertEqual(config["model"], config["small_model"])
-        self.assertEqual(config["provider"]["local"]["options"],
+        self.assertEqual(config["provider"]["pool"]["options"],
                          {"baseURL": "http://127.0.0.1:11434/v1"})
         self.assertEqual(config["permission"], {"*": "deny", "read": "allow", "edit": "allow"})
 
@@ -66,7 +66,7 @@ class LocalInferenceTest(unittest.TestCase):
             root = Path(tmp)
             private = root / "shared"
             private.mkdir(mode=0o700)
-            path = private / "qwen.sock"
+            path = private / "pool.sock"
             server.bind(str(path))
             with ExitStack() as first, ExitStack() as second, ExitStack() as third:
                 with chdir(root):
@@ -89,7 +89,7 @@ class LocalInferenceTest(unittest.TestCase):
             root = Path(tmp)
             private = root / "shared"
             private.mkdir(mode=0o700)
-            path = private / "qwen.sock"
+            path = private / "pool.sock"
             with self.assertRaises(FileNotFoundError):
                 reserve(locks, root)
             path.touch()
@@ -102,7 +102,7 @@ class LocalInferenceTest(unittest.TestCase):
                 with self.assertRaises(SystemExit):
                     reserve(locks, root)
 
-    def test_missing_model_stops_before_any_session(self):
+    def test_missing_socket_stops_before_any_session(self):
         import subprocess
         import tempfile
         with tempfile.TemporaryDirectory() as tmp:
@@ -110,7 +110,7 @@ class LocalInferenceTest(unittest.TestCase):
             workspace = root / "workspaces/test"
             workspace.mkdir(parents=True)
             (root / "sessions").mkdir()
-            (root / "SHA256SUMS").write_text("0" * 64 + "  qwen.gguf\n")
+            (root / "SHA256SUMS").write_text("0" * 64 + "  opencode\n")
             result = subprocess.run([str(LOCAL / "opencode"), "run", "--format", "json"],
                                     cwd=workspace, input=b"no inference", env={"HOME": tmp},
                                     capture_output=True, timeout=5)

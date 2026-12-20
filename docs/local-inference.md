@@ -1,94 +1,29 @@
-# Local inference during hosted quota outages
+# Isolated OpenCode delivery
 
-The [local OpenCode command](../tools/delivery/local/opencode) provides isolated
-CPU inference for editing and advisory review. It uses no paid
-tokens and requires no host model service. Electricity and CPU time are still
-consumed. Keep independent deterministic checks running if the model is unavailable.
-Preserve any incomplete work and reconcile it before retrying.
+Use the [OpenCode command](../tools/delivery/local/opencode) with a single
+[logical provider](../tools/delivery/local/local-provider.json) for normal
+UIF work. The command has no default local model or automatic local fallback.
+The previous model files and service configuration remain in operator custody
+for manually enabled emergency use only. Never restart them during a retry.
 
-## Supported test configuration
+## Normal configuration
 
-| Component | Tested input |
-| --- | --- |
-| [Qwen3 4B](https://huggingface.co/Qwen/Qwen3-4B-GGUF/tree/bc640142c66e1fdd12af0bd68f40445458f3869b) | Apache 2.0, Q4_K_M GGUF, SHA-256 `7485fe6f11af29433bc51cab58009521f205840f5b4ae3a32fa7f92e8534fdf5` |
-| [Ollama 0.40.25](https://github.com/ollama/ollama/releases/tag/v0.40.25) | Linux amd64 tar.zst, SHA-256 `48dae470e2cf4a5d42d36dcf8a9364facef4bd277bf2a7a5e7518a9991d4ef99` |
-| OpenCode 2.3.2 | Linux executable SHA-256 `e6543f6e5c39c40971ba38afd1819ac852c29ac735b5a89065d3d148d47f27ad` |
-| Bubblewrap 0.9.0 | Ubuntu x86-64, Python 3.12, coreutils, curl and jq |
-| [Itervox 0.3.3](https://github.com/vnovick/itervox/releases/tag/v0.3.3) | OpenCode backend, self-review permitted, automatic reviewer off |
+OpenCode 2.3.2 runs inside Bubblewrap with only read and edit tools.
+Verify the executable against SHA-256
+`e6543f6e5c39c40971ba38afd1819ac852c29ac735b5a89065d3d148d47f27ad`
+in `SHA256SUMS.opencode` under `$HOME/.local/share/uif/local-inference`.
+The worker uses socat to reach the account-owned socket `shared/pool.sock`
+inside a mode 0700 directory. Expose only chat completions and liveness.
+Keep administrative endpoints and all provider credentials outside the worker.
+Use a new OpenCode session when changing provider boundaries.
 
-OpenCode uses [one local provider](../tools/delivery/local/local-provider.json).
-The [entry command](../tools/delivery/local/entry) starts the llama-server
-bundled in Ollama on namespace-local loopback. That internal binary is a
-version-specific dependency. Recheck it with every upgrade. The regular
-Ollama endpoint exceeded the 180-second test deadline. Loading the bundled
-server directly allows explicit CPU, context and reasoning settings.
-The model used about 5.2 GiB resident at 8,192 context tokens. Allow additional
-memory for the client and other users of the machine. Check available memory,
-pressure and swap activity before admission.
-
-## Sharing a local model
-
-For concurrent worktrees use the same verified model server with a Unix
-socket in `$root/shared/qwen.sock`. Keep that directory private to the service
-account (mode 0700). Run the server in its own network namespace with
-`--offline --no-webui --no-slots --reasoning off --parallel 1 --kv-unified-per-slot 8192`,
-alias `qwen` and the socket path as `--host`. Keep the model lock for the
-server lifetime. Set `UIF_SHARED_MODEL=1` on the worker service and install
-`socat`. Each isolated client mounts only the socket and relays its local
-loopback requests to it. The model server queues requests for one inference slot.
-Workspaces and session directories remain separate. A shared server does
-not create another provider or an independent quota pool.
-
-Without the shared setting the local command still starts its own
-single-session server under the same exclusive model lock. Use one mode at
-a time. Native turn limits apply to managed work. An individual edit error
-can be corrected in the same turn. Only a clean final stop and verified
-nonempty change can produce a candidate.
-
-## Provision an isolated evaluation
-
-Use a dedicated unprivileged account and a trusted, immutable checkout of the
-launcher outside all candidate workspaces. Preserve previous versions separately.
-Set `root=$HOME/.local/share/uif/local-inference`. Create the private root
-and its `workspaces`, `empty` and `sessions` directories with mode 0700.
-Keep `empty` empty. Verify the three input hashes above against trusted
-distributions **before** extracting or executing anything. Put the model at
-`$root/qwen.gguf`, OpenCode at `$root/opencode`, and extract the Ollama
-archive to `$root/ollama` retaining the bundled CPU libraries and license files.
-The test excluded the cuda and vulkan library directories. In the root, record
-a trusted installation manifest and protect it from candidate writes.
-
-```sh
-umask 077
-find ollama -type f -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
-sha256sum opencode qwen.gguf >> SHA256SUMS
-sha256sum --strict --quiet -c SHA256SUMS
-```
-
-This manifest detects drift of listed files. Preserve the original manifest.
-Do not regenerate it after an unexplained change. Retain the trusted release
-revision and verify executable permissions and symlink targets separately.
-
-From the trusted checkout, set `runner=$PWD/tools/delivery/local/opencode`.
-With an unused scratch directory under `$root/workspaces`, run
-
-```sh
-"$runner" --version
-mkdir -m 700 "$root/workspaces/example"
-cd "$root/workspaces/example"
-printf 'Delivery is pendng.\n' > example.txt
-printf '%s\n' 'Fix the spelling error in example.txt.' | "$runner" run --format json
-cat example.txt
-```
-
-Check for completed read and edit events, the actual file contents and no
-unrelated changes. A new invocation with `--session SESSION_ID` uses the
-same workspace's private OpenCode store. Never infer successful delivery
-from the process exit code. Preserve the workspace and original JSONL when
-a timeout occurs. A recreated workspace must start with a new session.
-Never run two workers in a shared directory. Test only with trusted,
-credential-free inputs. Exclude secrets and unrelated source before mounting.
-Review the host's read-only /usr content before use.
+Configure the approved tool routes under one LiteLLM 1.114.2 model name,
+`uif-tools`. Apply zero price limits and a zero-budget key with no alternate
+upstream or paid fallback. Treat aliases sharing a key as one quota pool.
+Use ordinary UIF task summaries and public repository context. Exclude
+authenticated issue bodies, prior local sessions, restricted records,
+credentials and unrelated projects. Reconcile the original before resuming
+any previously interrupted work.
 
 ## Scoped document worktrees
 
@@ -160,15 +95,15 @@ still requires actual verification. Self-review is sufficient and advisory.
 Record failed or unavailable reviews without delaying eligible deterministic work.
 
 Use an absolute command with no arguments for Itervox. Set the native read
-timeout above cold-start latency (tested setting 240000 ms), one concurrent
-worker, no automatic reviewer and no automatic provider retries to paid routes.
+timeout above cold-start latency (tested setting 240000 ms), the shared 64-issue
+ceiling, no automatic reviewer and no automatic provider retries to paid routes.
 Do not nest Bubblewrap inside another namespace that prevents sandbox startup.
 Do not relax isolation to make a failing invocation work.
 
 For live intake verify native eligibility and a clean remote base. Confirm
 that changes outside the assigned scope are prevented, a trusted
-publisher can bind a commit and PR to the exact issue, and the next admission
-cannot precede settlement. Itervox can reuse a stale checkout, finish without
+publisher can bind a commit and PR to the exact issue, and conflicting effects
+remain serialized through settlement. Itervox can reuse a stale checkout, finish without
 a PR and reset attempt numbers after restart. Its dashboard merge action lacks
 an expected-head check. Do not use it for promotion.
 
@@ -277,7 +212,7 @@ disposable publisher separate from live credentials and repositories.
   suggested branch at pickup and verify the issue key. The workspace
   uses `feature/identifier-title`. Never rename an existing
   branch to match a new suggestion.
-- Keep the model inside its isolated network namespace. In two disconnected
+- Keep the client inside its isolated network namespace. In two disconnected
   attempts, adding an outer Itervox process sandbox prevented the inner
   namespace from starting. Bubblewrap failed at namespace creation and
   Landlock denied the UID mapping. Neither attempt published a change.
