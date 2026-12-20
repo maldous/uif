@@ -75,6 +75,9 @@ class FooReviewerSources:
     read_decision_callback: object
     recover_guarded: object
     validate_prepared_scope: object = None
+    # Absent for ordinary work.  If supplied, this is the one exact,
+    # owner-proven retained-intent recovery, never a generic historical port.
+    first_guarded_recovery: object = None
 
     def __post_init__(self):
         require(all(callable(value) for value in (
@@ -125,6 +128,7 @@ def build_reviewer_inputs(*, material, sources):
         'resource_check': sources.resource_check,
         'recover_guarded': sources.recover_guarded,
         'validate_prepared_scope': sources.validate_prepared_scope,
+        'first_guarded_recovery': sources.first_guarded_recovery,
     }
 
 

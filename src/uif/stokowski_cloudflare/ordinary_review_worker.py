@@ -32,6 +32,45 @@ class ReviewEvaluationReceipt:
     accepted: bool
 
 
+@dataclass(frozen=True)
+class FirstGuardedRecoveryEvidence:
+    """Authenticated owner evidence that this exact intent never entered guard custody."""
+
+    owner: AuthorityIdentity
+    request: ReviewEvaluationRequest
+    intent_sha256: str
+    evidence_sha256: str
+    evaluator_profile_sha256: str
+    authenticated: bool
+    no_guard_reservation: bool
+    no_guard_start: bool
+
+
+@dataclass(frozen=True)
+class FirstGuardedBootstrapEligibility:
+    """One durable create-only eligibility, separate from guard reservation."""
+
+    owner: AuthorityIdentity
+    original_id: str
+    intent_sha256: str
+    evidence_sha256: str
+    evaluator_profile_sha256: str
+    eligibility_id: str
+    created: bool
+
+
+@dataclass(frozen=True)
+class FirstGuardedRecoveryBinding:
+    """Optional protected owner port; this worker never manufactures this authority."""
+
+    owner: AuthorityIdentity
+    observe_first_guarded: object
+    reserve_first_guarded: object
+    # A first-launch exception must be named, not inferred from a missing
+    # observation for an unrelated ordinary review.
+    original_id: str = None
+
+
 def _retained_receipt(custody, request):
     fd = _directory(custody)
     try:
@@ -54,7 +93,8 @@ def _retained_receipt(custody, request):
 
 
 def bind_ordinary_review_worker(*, custody, evaluator_profile_sha256, resolve_current,
-                                submit_evaluation, observe_evaluation):
+                                submit_evaluation, observe_evaluation,
+                                first_guarded_recovery=None):
     """Resolve, reserve, evaluate or observe under the existing reviewer UID.
 
     The installed resolver obtains the authorized native original. Submit
@@ -65,7 +105,54 @@ def bind_ordinary_review_worker(*, custody, evaluator_profile_sha256, resolve_cu
     """
     require(type(custody) is ReviewCustody and all(callable(p) for p in (
         resolve_current,submit_evaluation,observe_evaluation)), 'ordinary_review_worker_binding')
+    require(first_guarded_recovery is None or (
+        type(first_guarded_recovery) is FirstGuardedRecoveryBinding
+        and type(first_guarded_recovery.owner) is AuthorityIdentity
+        and first_guarded_recovery.owner != custody.reviewer
+        and callable(first_guarded_recovery.observe_first_guarded)
+        and callable(first_guarded_recovery.reserve_first_guarded)
+        and (first_guarded_recovery.original_id is None
+             or type(first_guarded_recovery.original_id) is str)),
+        'ordinary_review_worker_first_guarded_binding')
     profile = pinned_sha(evaluator_profile_sha256)
+
+    def recover_first_guarded(request, current, intent):
+        """Permit only a proven, never-started preexisting exact intent once."""
+        if first_guarded_recovery is None:
+            return None
+        evidence = first_guarded_recovery.observe_first_guarded(request, intent.producer_sha256)
+        if evidence is None:
+            return None
+        require(type(evidence) is FirstGuardedRecoveryEvidence
+                and evidence.owner == first_guarded_recovery.owner
+                and evidence.request == request
+                and evidence.intent_sha256 == intent.producer_sha256
+                and evidence.evidence_sha256 == request.evidence_sha256
+                and evidence.evaluator_profile_sha256 == request.evaluator_profile_sha256
+                and evidence.authenticated is True
+                and evidence.no_guard_reservation is True
+                and evidence.no_guard_start is True,
+                'ordinary_review_worker_first_guarded_evidence')
+        eligibility = first_guarded_recovery.reserve_first_guarded(evidence)
+        if eligibility is None:
+            return None
+        require(type(eligibility) is FirstGuardedBootstrapEligibility
+                and eligibility.owner == first_guarded_recovery.owner
+                and eligibility.original_id == request.original_id
+                and eligibility.intent_sha256 == intent.producer_sha256
+                and eligibility.evidence_sha256 == request.evidence_sha256
+                and eligibility.evaluator_profile_sha256 == request.evaluator_profile_sha256
+                and type(eligibility.created) is bool,
+                'ordinary_review_worker_first_guarded_eligibility')
+        token(eligibility.eligibility_id)
+        if eligibility.created is not True:
+            return None
+        try:
+            return submit_evaluation(request, current)
+        except OSError:
+            # The durable bootstrap eligibility closes retry; only the exact
+            # evaluator observation can reconcile a lost first-send reply.
+            return observe_evaluation(request)
 
     def review(signal):
         require(type(signal) is OrdinaryCompletionSignal and os.geteuid()==custody.reviewer_uid,
@@ -99,7 +186,11 @@ def bind_ordinary_review_worker(*, custody, evaluator_profile_sha256, resolve_cu
                 receipt = submit_evaluation(request,current)
             except OSError:
                 pass
-        if receipt is None:
+        if receipt is None and not intent.created:
+            receipt = observe_evaluation(request)
+            if receipt is None:
+                receipt = recover_first_guarded(request, current, intent)
+        if receipt is None and intent.created:
             receipt = observe_evaluation(request)
         if receipt is None:
             return None
