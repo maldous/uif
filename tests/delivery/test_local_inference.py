@@ -57,6 +57,51 @@ class LocalInferenceTest(unittest.TestCase):
                 with self.assertRaises(SystemExit):
                     validate(root)
 
+    def test_shared_workers_exclude_only_the_same_workspace(self):
+        from contextlib import ExitStack, chdir
+        import socket
+        import tempfile
+        reserve = runpy.run_path(str(LOCAL / "opencode"))["shared_socket"]
+        with tempfile.TemporaryDirectory() as tmp, socket.socket(socket.AF_UNIX) as server:
+            root = Path(tmp)
+            private = root / "shared"
+            private.mkdir(mode=0o700)
+            path = private / "qwen.sock"
+            server.bind(str(path))
+            with ExitStack() as first, ExitStack() as second, ExitStack() as third:
+                with chdir(root):
+                    self.assertEqual(reserve(first, root), path)
+                    with self.assertRaises(BlockingIOError):
+                        reserve(second, root)
+                with chdir(private):
+                    self.assertEqual(reserve(second, root), path)
+                self.assertEqual(reserve(third, root), path)
+                first.close()
+                with chdir(root):
+                    self.assertEqual(reserve(third, root), path)
+
+    def test_shared_socket_must_be_private(self):
+        from contextlib import ExitStack
+        import socket
+        import tempfile
+        reserve = runpy.run_path(str(LOCAL / "opencode"))["shared_socket"]
+        with tempfile.TemporaryDirectory() as tmp, ExitStack() as locks:
+            root = Path(tmp)
+            private = root / "shared"
+            private.mkdir(mode=0o700)
+            path = private / "qwen.sock"
+            with self.assertRaises(FileNotFoundError):
+                reserve(locks, root)
+            path.touch()
+            with self.assertRaises(SystemExit):
+                reserve(locks, root)
+            path.unlink()
+            with socket.socket(socket.AF_UNIX) as server:
+                server.bind(str(path))
+                private.chmod(0o755)
+                with self.assertRaises(SystemExit):
+                    reserve(locks, root)
+
     def test_missing_model_stops_before_any_session(self):
         import subprocess
         import tempfile

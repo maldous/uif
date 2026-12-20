@@ -1,7 +1,7 @@
 # Local inference during hosted quota outages
 
-The [local OpenCode command](../tools/delivery/local/opencode) provides one
-CPU inference slot for isolated editing and advisory review. It uses no paid
+The [local OpenCode command](../tools/delivery/local/opencode) provides isolated
+CPU inference for editing and advisory review. It uses no paid
 tokens and requires no host model service. Electricity and CPU time are still
 consumed. Keep independent deterministic checks running if the model is unavailable.
 Preserve any incomplete work and reconcile it before retrying.
@@ -25,6 +25,25 @@ server directly allows explicit CPU, context and reasoning settings.
 The model used about 5.2 GiB resident at 8,192 context tokens. Allow additional
 memory for the client and other users of the machine. Check available memory,
 pressure and swap activity before admission.
+
+## Sharing a local model
+
+For concurrent worktrees use the same verified model server with a Unix
+socket in `$root/shared/qwen.sock`. Keep that directory private to the service
+account (mode 0700). Run the server in its own network namespace with
+`--offline --no-webui --no-slots --reasoning off --kv-unified-per-slot 8192`,
+alias `qwen` and the socket path as `--host`. Keep the model lock for the
+server lifetime. Set `UIF_SHARED_MODEL=1` on the worker service and install
+`socat`. Each isolated client mounts only the socket and relays its local
+loopback requests to it. The model server handles batching and queueing.
+Workspaces and session directories remain separate. A shared server does
+not create another provider or an independent quota pool.
+
+Without the shared setting the local command still starts its own
+single-session server under the same exclusive model lock. Use one mode at
+a time. Native turn limits apply to managed work. An individual edit error
+can be corrected in the same turn. Only a clean final stop and verified
+nonempty change can produce a candidate.
 
 ## Provision an isolated evaluation
 

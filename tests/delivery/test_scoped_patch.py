@@ -142,7 +142,9 @@ class StreamTest(unittest.TestCase):
         done = dict(type="step_finish", sessionID="s", part={"reason": "stop"})
         start = dict(type="step_start", sessionID="s")
         error = dict(type="error", sessionID="s")
+        missed = dict(type="tool_use", sessionID="s", part={"state": {"status": "error"}})
         for events, expected in (([start, done], True), ([start], False),
+                                 ([start, missed, start, done], True), ([start, missed], False),
                                  ([error, done], False), ([], False),
                                  ([start, dict(done, sessionID="b")], False),
                                  ([done, error], False)):

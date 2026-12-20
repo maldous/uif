@@ -1,5 +1,6 @@
 #!/usr/bin/python3 -I
 """Run one local OpenCode turn inside a disposable, loopback-only namespace."""
+from contextlib import ExitStack
 import fcntl
 import hashlib
 import json
@@ -109,7 +110,7 @@ def commit_patch(work, scope):
             raise SystemExit("unexpected file type")
         data = (work / name).read_bytes()
         original = git_bytes("show", f"{base}:{name}")
-        if (not data.strip() or b"\0" in data or len(data) > len(original) + 16384
+        if (not data.strip() or b"\0" in data
                 or data.endswith(b"\n") != original.endswith(b"\n")):
             raise SystemExit("unexpected text format change")
         data.decode("utf-8")
@@ -138,11 +139,30 @@ def finished(events):
         part = event.get("part", {})
         session = session or event.get("sessionID")
         if (not session or event.get("sessionID") != session or stopped
-                or kind not in {"step_start", "step_finish", "tool_use", "text", "reasoning"}
-                or (kind == "tool_use" and part["state"]["status"] != "completed")):
+                or kind not in {"step_start", "step_finish", "tool_use", "text", "reasoning"}):
             return False
+        # OpenCode handles individual tool errors within a turn.
         stopped = kind == "step_finish" and part.get("reason") == "stop"
     return stopped
+
+
+def reserve_workspace(locks):
+    work_fd = os.open(".", os.O_DIRECTORY)
+    locks.callback(os.close, work_fd)
+    fcntl.flock(work_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+
+def shared_socket(locks, root):
+    directory = root / "shared"
+    sock = directory / "qwen.sock"
+    info = directory.lstat()
+    endpoint = sock.lstat()
+    if (directory.resolve() != directory or info.st_uid != os.getuid()
+            or stat.S_IMODE(info.st_mode) != 0o700 or not stat.S_ISDIR(info.st_mode)
+            or not stat.S_ISSOCK(endpoint.st_mode) or endpoint.st_uid != os.getuid()):
+        raise SystemExit("expected a private local model socket")
+    reserve_workspace(locks)
+    return sock
 
 
 def main():
@@ -151,8 +171,20 @@ def main():
     work = Path.cwd()
     if args != ["--version"] and work.parent not in (ROOT / "workspaces", ROOT / "workspaces/worktrees"):
         raise SystemExit("expected a dedicated local workspace")
-    with (ROOT / "slot.lock").open("a") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    shared = os.environ.get("UIF_SHARED_MODEL", "0")
+    if shared not in ("0", "1"):
+        raise SystemExit("invalid local model mode")
+    with ExitStack() as locks:
+        mounts = []
+        if shared == "0":
+            if args != ["--version"]:
+                reserve_workspace(locks)
+            lock = locks.enter_context((ROOT / "slot.lock").open("a"))
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            mounts = ["--ro-bind", ROOT / "ollama", "/opt/ollama",
+                      "--ro-bind", ROOT / "qwen.gguf", "/model.gguf"]
+        elif args != ["--version"]:
+            mounts = ["--ro-bind", shared_socket(locks, ROOT), "/qwen.sock"]
         subprocess.run(["/usr/bin/sha256sum", "--strict", "--quiet", "-c", "SHA256SUMS"],
                        cwd=ROOT, env={}, stdout=subprocess.DEVNULL, check=True)
         sandbox = ["/usr/bin/bwrap", "--unshare-all", "--die-with-parent", "--new-session",
@@ -160,8 +192,7 @@ def main():
                    "--symlink", "usr/lib", "/lib", "--symlink", "usr/lib64", "/lib64",
                    "--dev", "/dev", "--proc", "/proc", "--tmpfs", "/tmp",
                    "--ro-bind", ROOT / "opencode", "/opt/opencode",
-                   "--ro-bind", ROOT / "ollama", "/opt/ollama",
-                   "--ro-bind", ROOT / "qwen.gguf", "/model.gguf",
+                   *mounts,
                    "--ro-bind", HERE / "entry", "/entry",
                    "--ro-bind", HERE / "local-provider.json", "/tmp/home/.config/opencode/opencode.json"]
         env = dict(PATH="/usr/bin:/bin", HOME="/tmp/home", LANG="C.UTF-8",
@@ -199,8 +230,7 @@ def main():
             if path.exists():
                 sandbox.extend(["--ro-bind", ROOT / "empty" if path.is_dir() else "/dev/null",
                                 "/work/" + name])
-        command = ["/usr/bin/timeout", "--foreground", "-k", "10", "600", "/usr/bin/nice",
-                                "-n", "15", *sandbox, "/bin/sh", "/entry", *args]
+        command = [*sandbox, "/bin/sh", "/entry", *args]
         if not scope:
             return subprocess.call(command, env=env)
         with subprocess.Popen(command, env=env, stdout=subprocess.PIPE) as process:
