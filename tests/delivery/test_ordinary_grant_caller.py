@@ -7,7 +7,7 @@ from uif.effect_authority import AuthorityIdentity, Scope, SourcePin
 from uif.handoff_store import Hold, digest
 from uif.quota_handoff import LinearKey
 from uif.stokowski_cloudflare.ordinary_grant_caller import (
-    FirstOrdinaryGrant, FixedOrdinaryGrantCaller,
+    FirstOrdinaryGrant, FixedOrdinaryGrantCaller, MorganDispatch,
 )
 from uif.stokowski_cloudflare.remote_authority import AccessTransport, AuthorityUnavailable
 
@@ -57,6 +57,32 @@ class FixedOrdinaryGrantTest(unittest.TestCase):
         self.assertEqual(self.caller(self.original), self.expected)
         self.assertEqual(self.calls, ['/v1/status', '/v1/transition/original', '/v1/grant',
                                      '/v1/transition/original'])
+
+    def test_exact_worker_session_set_is_canonicalized_into_grant_and_retention(self):
+        original = replace(self.original, worker_sessions=('native', 'morgan'))
+        self.assertEqual(original.worker_sessions, ('morgan', 'native'))
+        body = original.body()['grant']
+        self.assertEqual(body['sessions'], ['morgan', 'native'])
+        self.assertEqual(body['result_retention']['readers'], ['morgan', 'native'])
+
+    def test_worker_session_set_requires_a_primary_member_and_has_no_control_identity(self):
+        with self.assertRaisesRegex(Hold, 'ordinary_grant_worker_sessions'):
+            replace(self.original, worker_sessions=())
+        with self.assertRaisesRegex(Hold, 'ordinary_grant_worker_sessions'):
+            replace(self.original, worker_sessions=('native', 'native'))
+        with self.assertRaisesRegex(Hold, 'ordinary_grant_worker_sessions'):
+            replace(self.original, worker_sessions=('morgan',))
+        control_selected = replace(self.original, worker_sessions=('native', self.identity.session_id))
+        with self.assertRaisesRegex(Hold, 'ordinary_grant_original_required'):
+            self.caller(control_selected)
+
+    def test_morgan_selection_emits_the_retained_dispatch_only_for_enrolled_session(self):
+        dispatch = MorganDispatch('f' * 64, 'morgan')
+        original = replace(self.original, worker_sessions=('native', 'morgan'), morgan_dispatch=dispatch)
+        self.assertEqual(original.body()['morgan_dispatch'],
+                         {'dispatch_id': 'f' * 64, 'session_id': 'morgan'})
+        with self.assertRaisesRegex(Hold, 'ordinary_grant_morgan_dispatch'):
+            replace(self.original, morgan_dispatch=dispatch)
 
     def test_existing_original_is_not_sent(self):
         self.known = self.expected

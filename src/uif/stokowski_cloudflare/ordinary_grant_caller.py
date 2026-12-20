@@ -28,12 +28,33 @@ class FirstOrdinaryGrant:
     valid_until: int
     retention_evidence_sha256: str
     max_response_bytes: int
+    worker_sessions: tuple[str, ...] | None = None
+    morgan_dispatch: 'MorganDispatch | None' = None
 
     def __post_init__(self):
         require(type(self.scope) is Scope and type(self.source) is SourcePin,
                 'ordinary_grant_scope')
         for value in (self.request_id, self.worker_session, self.attempt_id):
             token(value)
+        sessions = (self.worker_session,) if self.worker_sessions is None else self.worker_sessions
+        # Canonical JSON decodes the retained tuple as a list; accept only
+        # that bounded representation before re-canonicalizing it below.
+        require(type(sessions) in (tuple, list) and 1 <= len(sessions) <= 2,
+                'ordinary_grant_worker_sessions')
+        sessions = tuple(sessions)
+        for value in sessions:
+            token(value)
+        require(self.worker_session in sessions and len(set(sessions)) == len(sessions),
+                'ordinary_grant_worker_sessions')
+        # The authority receives a set of already enrolled authenticated
+        # sessions. Canonicalize that set before retaining the first-control
+        # original, so a harmless caller ordering difference cannot create a
+        # different grant or a second issuance attempt.
+        object.__setattr__(self, 'worker_sessions', tuple(sorted(sessions)))
+        require(self.morgan_dispatch is None or
+                (type(self.morgan_dispatch) is MorganDispatch
+                 and self.morgan_dispatch.session_id in self.worker_sessions),
+                'ordinary_grant_morgan_dispatch')
         pinned_sha(self.reconstruction_sha256)
         pinned_sha(self.retention_evidence_sha256)
         wire_seconds(self.valid_until)
@@ -41,16 +62,31 @@ class FirstOrdinaryGrant:
                 'ordinary_grant_response_bound')
 
     def body(self):
-        return {'request_id': self.request_id, 'previous_sha256': None, 'grant': {
+        body = {'request_id': self.request_id, 'previous_sha256': None, 'grant': {
             'scope': asdict(self.scope), 'source': asdict(self.source),
-            'sessions': [self.worker_session], 'attempt_ids': [self.attempt_id],
+            'sessions': list(self.worker_sessions), 'attempt_ids': [self.attempt_id],
             'reconstruction_sha256': self.reconstruction_sha256,
             'valid_until': self.valid_until, 'allow_comments': False,
             'allow_uploads': False, 'allow_provider': True, 'review_of': {},
             'result_retention': {'max_response_bytes': self.max_response_bytes,
-                                 'max_retained_results': 1, 'readers': [self.worker_session],
+                                 'max_retained_results': 1, 'readers': list(self.worker_sessions),
                                  'evidence_sha256': self.retention_evidence_sha256},
         }}
+        if self.morgan_dispatch is not None:
+            body['morgan_dispatch'] = asdict(self.morgan_dispatch)
+        return body
+
+
+@dataclass(frozen=True)
+class MorganDispatch:
+    """Control-retained Morgan launch selector for this exact fresh grant."""
+
+    dispatch_id: str
+    session_id: str
+
+    def __post_init__(self):
+        pinned_sha(self.dispatch_id)
+        token(self.session_id)
 
 
 class FixedOrdinaryGrantCaller:
@@ -137,7 +173,8 @@ class FixedOrdinaryGrantCaller:
         return reply
 
     def __call__(self, original):
-        require(type(original) is FirstOrdinaryGrant and original.worker_session != self._control.session_id,
+        require(type(original) is FirstOrdinaryGrant
+                and self._control.session_id not in original.worker_sessions,
                 'ordinary_grant_original_required')
         record = wire({'body': original.body(), 'control': asdict(self._control),
                        'installation_sha256': self._installation})

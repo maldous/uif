@@ -15,7 +15,7 @@ from ..quota_handoff import LinearKey
 from .control_bootstrap import (
     ControlBootstrapOriginal, FixedControlBootstrap, register_control_bootstrap,
 )
-from .ordinary_grant_caller import FirstOrdinaryGrant
+from .ordinary_grant_caller import FirstOrdinaryGrant, MorganDispatch
 from .remote_authority import AccessTransport, protected_record
 
 _CARRIER_SCHEMA = 'uif.control-bootstrap-carrier/1'
@@ -32,6 +32,8 @@ def _original(record):
         key = LinearKey(**g['scope']['key'])
         g['scope'] = Scope(repository_id=g['scope']['repository_id'], key=key)
         g['source'] = SourcePin(**g['source'])
+        if g.get('morgan_dispatch') is not None:
+            g['morgan_dispatch'] = MorganDispatch(**g['morgan_dispatch'])
         d['grant'] = FirstOrdinaryGrant(**g)
         original = ControlBootstrapOriginal(**d)
     except (KeyError, TypeError, ValueError):

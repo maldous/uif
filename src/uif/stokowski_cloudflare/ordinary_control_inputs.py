@@ -9,7 +9,7 @@ from ..quota_handoff import LinearKey
 from .launcher import OrdinaryAdmissionCandidate
 from .ordinary_admission_evidence import ApprovedOrdinaryAdmission, OrdinaryAdmissionEvidence
 from .ordinary_admission_reconcile import WorkspaceAbsent
-from .ordinary_grant_caller import FirstOrdinaryGrant
+from .ordinary_grant_caller import FirstOrdinaryGrant, MorganDispatch
 from .ordinary_provisioning import OrdinaryPlan
 from .ordinary_provisioning_caller import ReviewedOrdinaryWorkspace
 from .remote_authority import NativeAssignment, protected_record
@@ -37,6 +37,8 @@ def _plan(raw):
                        attempts=tuple(attempt['attempts']))
         plan.update(attempt=NativeAssignment(**attempt), read_paths=tuple(plan['read_paths']))
         grant = dict(raw['grant'])
+        if grant.get('morgan_dispatch') is not None:
+            grant['morgan_dispatch'] = MorganDispatch(**grant['morgan_dispatch'])
         grant.update(scope=_scope(grant['scope']), source=SourcePin(**grant['source']))
         entry = ApprovedOrdinaryAdmission(OrdinaryPlan(**plan), FirstOrdinaryGrant(**grant),
             _absolute(raw['workspace_root']), pinned_sha(raw['approved_workspace_sha256']),
