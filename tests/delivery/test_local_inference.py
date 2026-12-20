@@ -56,3 +56,21 @@ class LocalInferenceTest(unittest.TestCase):
                 sock.bind(str(root / "socket"))
                 with self.assertRaises(SystemExit):
                     validate(root)
+
+    def test_missing_model_stops_before_any_session(self):
+        import subprocess
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / ".local/share/uif/local-inference"
+            workspace = root / "workspaces/test"
+            workspace.mkdir(parents=True)
+            (root / "sessions").mkdir()
+            (root / "SHA256SUMS").write_text("0" * 64 + "  qwen.gguf\n")
+            result = subprocess.run([str(LOCAL / "opencode"), "run", "--format", "json"],
+                                    cwd=workspace, input=b"no inference", env={"HOME": tmp},
+                                    capture_output=True, timeout=5)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertEqual(result.stdout, b"")
+            self.assertIn(b"Local turn refused", result.stderr)
+            self.assertEqual(list((root / "sessions").iterdir()), [])
+            self.assertEqual(list(workspace.iterdir()), [])

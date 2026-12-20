@@ -132,3 +132,31 @@ the private slot lock is free. Restore the previous verified command,
 configuration and matching artifacts together, or leave the route disabled.
 Repeat the scratch edit and interruption checks before reuse. Never enable a
 hosted provider as an implicit fallback.
+
+## Tracker and interruption observations
+
+An isolated Itervox 0.3.3 local tracker accepted a run with no project commit.
+The worktree check rejected a subsequent no-change test. A separate worker
+then committed and pushed one document to a disposable local Git remote.
+PR creation was deliberately unavailable. Itervox nevertheless released its
+worker. Keep the native merge action disabled and require a verified PR and
+destination before settlement. Inspect the remote commit directly. A later
+local handoff commit can differ from the published candidate.
+
+The local tracker test used one slot, automated review off and
+`agent.pause_dispatch_when_any_in_state` including In Review. The daemon
+must observe the review state at startup and terminal transitions afterward.
+Omitting In Review from the polled states admitted the next test too early.
+Omitting Done left the previous pause in memory. Polling both and retaining
+Done in `terminal_states` held the waiting fixture and automatically picked
+it up after the first fixture's state changed. The ungranted worker was
+refused before inference. This tests local admission only. Verify the Linear
+filter, state transitions, withdrawal and current grant independently before
+allowing a live issue to write. Never use a label as the grant.
+
+A controlled shutdown left a status and comment in the native outbox. On
+restart the tracker received both, with no duplicate dispatch or push.
+A separate forced termination while idle tested systemd recovery. Verify
+crashes during publication separately. The attempt counter restarted at
+zero in a timeout test, so a process-local retry count cannot establish
+a durable launch limit.
