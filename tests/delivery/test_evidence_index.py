@@ -36,6 +36,22 @@ class EvidenceIndexTests(unittest.TestCase):
     def baseline(self):
         return self.apply(1, upserts=(self.original, self.receipt), complete=True)
 
+    def test_lookup_with_status(self):
+        lookup = self.index.lookup_with_status
+        self.assertEqual(lookup("core", issue="UIF-1362"), (None, ()))
+        self.baseline()
+        other = EvidenceIndex(self.directory, (Scope("other", "maldous/uif", ("receipts/other",)),))
+        self.assertEqual(other.lookup_with_status("other", issue="UIF-1362"), (None, ()))
+        current = self.index.status("core")
+        self.assertEqual(lookup("core", sha256="c" * 64), (current, ()))
+        key = dict(issue_uuid=self.receipt.issue_uuid, sha256=self.receipt.sha256)
+        self.assertEqual(lookup("core", **key), (current, self.index.lookup("core", **key)))
+        held = self.index.note_unavailable("core", state="partial", observed_at=self.at(2),
+                                          provenance="source-readback")
+        self.assertEqual(lookup("core", **key), (held, ()))
+        with self.assertRaises(EvidenceIndexError):
+            lookup("core")
+
     def test_explicit_delta_and_restart(self):
         self.assertIsNone(self.index.status("core"))
         first = self.baseline()

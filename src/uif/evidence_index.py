@@ -490,6 +490,13 @@ class EvidenceIndex:
     def lookup(self, scope, *, issue=None, issue_uuid=None, sha256=None, limit=50,
                forensic=False, snapshot=None):
         """Query observed evidence, or explicitly inspect a held or historical point."""
+        return self._lookup(scope, issue, issue_uuid, sha256, limit, forensic=forensic, snapshot=snapshot)[1]
+
+    def lookup_with_status(self, scope, *, issue=None, issue_uuid=None, sha256=None, limit=50):
+        """Only an observed scope with no hits establishes a miss."""
+        return self._lookup(scope, issue, issue_uuid, sha256, limit, with_status=True)
+
+    def _lookup(self, scope, issue, issue_uuid, sha256, limit, *, forensic=False, snapshot=None, with_status=False):
         scope = self._scope(scope)
         fields = {"issue": issue, "issue_uuid": issue_uuid, "sha256": sha256}
         try:
@@ -509,14 +516,21 @@ class EvidenceIndex:
         if not os.path.lexists(self._db):
             if snapshot is not None:
                 raise EvidenceIndexError("Unknown exact evidence snapshot in this scope")
-            return ()
+            return None, ()
         with self._connect() as db:
+            db.execute("BEGIN")
             self._bind(db, scope)
+            observation = None
+            if with_status:
+                head = self._head(db, scope.name)
+                if head is None:
+                    return None, ()
+                observation = self._observation(head)
             if snapshot is None:
                 rows = self._current_hits(db, scope, active, limit, forensic)
             else:
                 rows = self._historical_hits(db, scope, active, limit, snapshot)
-            return tuple(EvidenceHit(row[0], scope.repository, *tuple(row)[1:]) for row in rows)
+            return observation, tuple(EvidenceHit(row[0], scope.repository, *tuple(row)[1:]) for row in rows)
 
     @staticmethod
     def _current_hits(db, scope, active, limit, forensic):
