@@ -89,6 +89,16 @@ zero restarts. Native Core posted its receiving record once. SHA-256 readback
 matched the prior report and review binding and all eight historical
 settlements. [Activation status](https://windmill.aldous.info/run/01a23a40-842e-7bca-5329-a10d505bb154?workspace=foo) · [Native receipt](https://linear.app/maldous/issue/UIF-93#comment-e0fc2aa0-b6c0-42c7-9598-68a9aa11fb2a)
 
+For the PR #303 rollout, do not reconstruct an effective configured-project
+roster from `state.pool.projects`. That object contains only currently
+running, per-cap, or paused keys, so it omitted enabled-idle UIF and OffMenu.
+Use top-level `state.projects` to read the configured effective pause roster;
+use `state.pool` only for slot counts and the shared cap. The activation helper
+terminal remains a timeout, not a success or a reason to replay its original.
+The later verification is a separate receipt: it must read the effective
+systemd `ExecStart` and PID, the installed manifest, and the eight original
+comparisons before reporting the service outcome. [Original helper terminal](https://windmill.aldous.info/run/01a23b40-3ad5-7561-8a1d-4181f06fcdbc?workspace=foo) · [Later verified readback](https://windmill.aldous.info/run/01a23b43-866f-891c-8bfe-f8a56ad92bc3?workspace=foo)
+
 Before selecting a reviewed release, resolve the unit's effective service UID.
 Check that this UID can traverse each parent directory and read the selected
 launcher, runtime modules, workflow and other files the launcher needs. Check
