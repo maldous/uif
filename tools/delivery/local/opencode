@@ -95,10 +95,15 @@ EDIT_ROOTS = {"docs": ".md", "src/uif": ".py", "tests": ".py"}
 
 def commit_patch(work, scope):
     """Keep related tracked source, test and documentation edits in one private commit."""
-    base, branch, _ = scope
+    base, branch, origin = scope
     status = git("status", "--porcelain=v1", "-uall", "--ignored")
-    if not status or patch_scope(work) != scope:
-        raise SystemExit("missing or stale patch")
+    if patch_scope(work) != scope:
+        raise SystemExit("stale patch")
+    if not status:
+        # Itervox records a summary without pushing. Never reuse an older stage.
+        if git("ls-remote", "--heads", push_destination(origin), "refs/heads/" + branch):
+            raise SystemExit("reconcile the existing staged branch")
+        return
     files = {}
     for line in status.splitlines():
         change = re.fullmatch(r" M ((?:[A-Za-z0-9_-]+/)+[A-Za-z0-9_-]+[.][a-z]+)", line)

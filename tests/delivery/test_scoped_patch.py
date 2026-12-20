@@ -69,8 +69,16 @@ class ScopedPatchTest(unittest.TestCase):
             commit(self.work, self.scope)
         self.assertEqual(git("rev-parse", "HEAD"), self.base)
 
-    def test_reject_no_change_or_format_loss(self):
-        for value in ("before\n", "after", "\n", "changed\0\n"):
+    def test_clean_report_leaves_no_commit_or_stage(self):
+        commit(self.work, self.scope)
+        self.assertEqual(git("rev-parse", "HEAD"), self.base)
+        self.assertEqual(git("ls-remote", "--heads", "origin", self.scope[1]), "")
+        git("push", "-q", "origin", self.scope[1])
+        with self.assertRaisesRegex(SystemExit, "existing staged branch"):
+            commit(self.work, self.scope)
+
+    def test_reject_format_loss(self):
+        for value in ("after", "\n", "changed\0\n"):
             Path("docs/example.md").write_text(value)
             with self.assertRaises(SystemExit):
                 commit(self.work, self.scope)
