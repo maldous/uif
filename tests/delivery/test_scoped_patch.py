@@ -220,6 +220,40 @@ class ScopedPatchTest(unittest.TestCase):
 
 
 class StreamTest(unittest.TestCase):
+    def test_only_generated_handoff_is_adapted(self):
+        adapt = commands["managed_prompt"]
+        issue = b"Preserve this quote: Commit your work on the issue branch and end the run;"
+        prefix = issue + b"\n\n## Operator Reply Channel\n\nKeep the operator channel."
+        context = """
+
+## Run Context
+
+- run.timestamp: `2026-12-20T20-22-28.740Z`
+- run.handoff_path: `.itervox/handoff/2026-12-20T20-22-28.740Z_agent.md`
+- run.decisions_path: `.itervox/handoff/2026-12-20T20-22-28.740Z_agent.decisions.tsv`
+
+Write your deliverable Markdown to `run.handoff_path` before exiting.
+It will be visible to every subsequent agent on this branch as a prior handoff.
+
+Log each significant decision as you make it: append one line to `run.decisions_path`
+with four tab-separated fields — time (RFC 3339), the decision, why, and the alternative
+you considered. Operators read these as the run's decision timeline.
+
+## Publishing (patches only)
+
+Do not run `git push`. Commit your work on the issue branch and end the run;""".encode()
+        suffix = b"\n\n## Rules\n" + issue
+        original = prefix + context + suffix
+        result = adapt(original)
+        self.assertTrue(result.startswith(prefix) and result.endswith(suffix))
+        self.assertIn(b"Do not run `git push`.", result)
+        self.assertIn(b"final text", result)
+        self.assertNotIn(b".itervox/handoff", result)
+        self.assertEqual(result.count(b"Commit your work"), 2)
+        changed = original.replace(b"you considered.", b"you considered. Preserve this hold.")
+        self.assertEqual(adapt(changed), changed)
+        self.assertEqual(adapt(context), context)
+
     def test_resume_requires_requested_session(self):
         import io
         from unittest.mock import patch
