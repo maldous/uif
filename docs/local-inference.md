@@ -244,8 +244,8 @@ disposable publisher separate from live credentials and repositories.
 
 ## Applying the native settings
 
-- In Itervox 0.3.3 put team, project and required labels together in one
-  `tracker.filter` group. Omit the standalone `tracker.team` and
+- In Itervox 0.3.3 put the team and project together in one
+  `tracker.filter` group without a label filter. Omit the standalone `tracker.team` and
   `tracker.project_slug` fields when using that group. Run `itervox doctor`
   in the protected environment and compare its matched set with native
   Linear. A settings display alone missed a conflicting filter.

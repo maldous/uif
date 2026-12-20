@@ -79,7 +79,8 @@ class ScopedPatchTest(unittest.TestCase):
         root = self.work.parent
         stage = root / "outgoing.git"
         with patch.dict(destination.__globals__, ROOT=root):
-            self.assertEqual(destination(str(self.source)), str(self.source))
+            with self.assertRaises(SystemExit):
+                destination(str(self.source))
             git("init", "-q", "--bare", str(stage))
             stage.chmod(0o700)
             self.assertEqual(destination(origin), str(stage))

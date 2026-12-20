@@ -60,8 +60,6 @@ def git(*args):
 
 def push_destination(origin):
     """Keep daemon pushes local while checking develop against the source."""
-    if Path(origin).is_absolute():
-        return origin
     if origin != "https://github.com/maldous/uif.git":
         raise SystemExit("unexpected document source")
     stage = ROOT / "outgoing.git"
@@ -82,7 +80,6 @@ def patch_scope(work):
     branch = git("branch", "--show-current")
     base = git("rev-parse", "HEAD")
     if (git("rev-parse", "--show-toplevel") != str(work)
-            or origin != "https://github.com/maldous/uif.git"
             or git("remote", "get-url", "--push", "--all", "origin") != push_destination(origin)
             or not re.fullmatch(r"feature/" + issue.lower() + r"(?:-[a-z0-9_-]+)?", branch.lower())
             or git("ls-remote", "--exit-code", "origin", "refs/heads/develop")

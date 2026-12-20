@@ -7,8 +7,8 @@ does not establish runtime readiness.
 ## Native UIF pickup
 
 Native Linear eligibility is standing permission for work in the authorized
-UIF team and project. During the trial, admit one `Ready` issue carrying the
-current trial label when the single slot is free. Verify the issue UUID,
+UIF team and project. Select eligible `Ready` work directly when the single
+slot is free. No label is required. Verify the issue UUID,
 scope, assignment, dependencies, holds and prior outcomes. Respect explicit
 stops, existing ownership and unresolved effects. No separate per-ticket
 grant, plan, profile, manual checkout or Git settings are required.
