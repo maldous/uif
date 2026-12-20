@@ -160,3 +160,51 @@ A separate forced termination while idle tested systemd recovery. Verify
 crashes during publication separately. The attempt counter restarted at
 zero in a timeout test, so a process-local retry count cannot establish
 a durable launch limit.
+
+## Native publication and destination verification
+
+Use [Linear's GitHub integration](https://linear.app/docs/github) for PR
+association and team workflow transitions. Include the issue key in the branch
+and verify the linked PR on the issue. For partial work use a non-closing
+reference such as `Refs UIF-123` in the PR description. Check the effective
+rule for the **target** branch. A merge must leave the issue open wherever
+additional destination evidence is required. Preserve existing overrides.
+If the link or mapping is unexpected, reconcile it before relying on refill.
+
+Use the protected repository's normal merge path. In a trusted publisher
+checkout, compare the current base and remote PR head with the granted base
+and accepted candidate. Verify the one-file diff, links, required checks and
+their source apps, resolved threads and applicable holds. Pin the head with
+`gh pr merge "$pr" --merge --match-head-commit "$head"` only within the
+publication grant. Never bypass protection or enable automatic merging.
+On an uncertain response inspect the original PR before any further effect.
+
+For a single commit on the granted base, use GitHub and Git to verify the
+destination. Supply the trusted repository, PR number, base and head from
+the original operation. Stop on any mismatch or incomplete read.
+
+```sh
+gh pr view "$pr" --repo "$repo" --json state,baseRefName,headRefOid,mergeCommit,files
+git fetch origin develop
+git show -s --format='%H %P %T' "$merge" "$head"
+git diff --exit-code "$head" "$merge"
+git merge-base --is-ancestor "$merge" origin/develop
+```
+
+Set `merge` from the merged PR's mergeCommit OID after verifying the repository,
+develop target, exact head and granted file. Expect the merge parents in base,
+head order and the head's sole parent equal to base. Confirm matching trees
+and verify the accepted document at the current destination. Record any
+required installation and no-effect probe separately. A branch rule cannot
+compare these trees or attest an installation.
+
+Record the destination receipt and settlement under the original operation
+before releasing the slot. Read back the terminal Linear state and slot
+release separately. An unavailable PR, missing grant or uncertain outcome
+keeps the dependent admission on hold.
+
+In a disconnected two-document trial both workers pushed their scoped edits.
+The second started automatically from the first merge after the operator
+verified and merged the first edit, pinned the second base and updated the
+local tracker. The operator also verified and merged the second edit.
+This leaves automatic grant issuance, publication and live settlement unproven.
