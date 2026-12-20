@@ -88,27 +88,40 @@ def patch_scope(work):
     return base, branch, origin
 
 
+# The model never writes to Git metadata, workflow settings or the launcher.
+EDIT_ROOTS = {"docs": ".md", "src/uif": ".py", "tests": ".py"}
+
+
 def commit_patch(work, scope):
-    """Stage one tracked documentation edit for protected publication."""
+    """Keep related tracked source, test and documentation edits in one private commit."""
     base, branch, _ = scope
     status = git("status", "--porcelain=v1", "-uall", "--ignored")
-    change = re.fullmatch(r" M (docs/(?:[A-Za-z0-9_-]+/)*[A-Za-z0-9_-]+[.]md)", status)
-    if not change or patch_scope(work) != scope:
-        raise SystemExit("missing, stale or out-of-scope patch")
-    name = change[1]
-    target = work / name
-    data = target.read_bytes()
-    original = git_bytes("show", f"{base}:{name}")
-    if (not data.strip() or b"\0" in data or len(data) > len(original) + 16384
-            or data.endswith(b"\n") != original.endswith(b"\n")
-            or git("diff", "--summary", "--", name)):
-        raise SystemExit("unexpected document format change")
-    data.decode("utf-8")
-    git("diff", "--check", "--", name)
-    git("commit", "--only", "-m", f"{work.name} Update {name}", "--", name)
+    if not status or patch_scope(work) != scope:
+        raise SystemExit("missing or stale patch")
+    files = {}
+    for line in status.splitlines():
+        change = re.fullmatch(r" M ((?:[A-Za-z0-9_-]+/)+[A-Za-z0-9_-]+[.][a-z]+)", line)
+        if not change:
+            raise SystemExit("out-of-scope patch")
+        name = change[1]
+        if not any(name.startswith(root + "/") and name.endswith(ext)
+                   for root, ext in EDIT_ROOTS.items()):
+            raise SystemExit("unexpected file type")
+        data = (work / name).read_bytes()
+        original = git_bytes("show", f"{base}:{name}")
+        if (not data.strip() or b"\0" in data or len(data) > len(original) + 16384
+                or data.endswith(b"\n") != original.endswith(b"\n")):
+            raise SystemExit("unexpected text format change")
+        data.decode("utf-8")
+        files[name] = data
+    if git("diff", "--summary"):
+        raise SystemExit("unexpected mode change")
+    git("diff", "--check")
+    subject = next(iter(files)) if len(files) == 1 else "related files"
+    git("commit", "--only", "-m", f"{work.name} Update {subject}", "--", *files)
     if (git("rev-parse", "HEAD^") != base or git("branch", "--show-current") != branch
-            or git_bytes("show", "HEAD:" + name) != data
-            or git("diff", "--name-only", base, "HEAD") != name
+            or set(git("diff", "--name-only", base, "HEAD").splitlines()) != set(files)
+            or any(git_bytes("show", "HEAD:" + name) != data for name, data in files.items())
             or git("status", "--porcelain=v1", "-uall", "--ignored")):
         raise SystemExit("candidate requires reconciliation")
 
@@ -177,7 +190,8 @@ def main():
         sandbox.extend(["--bind", state, "/tmp/home/.local/share/opencode",
                         "--ro-bind" if scope else "--bind", work, "/work", "--chdir", "/work"])
         if scope:
-            sandbox.extend(["--bind", work / "docs", "/work/docs"])
+            for directory in EDIT_ROOTS:
+                sandbox.extend(["--bind", work / directory, "/work/" + directory])
         for name in (".git", ".itervox"):
             path = work / name
             if path.is_symlink():

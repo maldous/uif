@@ -78,16 +78,20 @@ dedicated clone with worktrees at `$root/workspaces/worktrees/ISSUE-ID`.
 The outside launcher must be under operator control. The assigned worker
 must have read authority for the entire clean source tree. The model gets
 read-only access to that tree with the Git and agent metadata masked and
-writable access limited to the docs directory in the isolated worktree.
-Only one modified tracked Markdown file can be committed. The publisher
-compares its path and contents to Linear. The parent uses Git outside that network
-namespace to verify the remote and create one local commit.
+writable access limited to `docs`, `src/uif` and `tests` in the isolated worktree.
+The launcher can commit related edits to existing Markdown documents under
+`docs` and Python files under `src/uif` and `tests`. It refuses additions,
+deletions and mode changes. The parent verifies the remote and every changed
+blob before handing off one private commit. Keep the entire candidate private
+until its paths, content and behavior have been checked against Linear.
+Run candidate tests in isolation without operator credentials. A private
+commit alone establishes neither public suitability nor delivery.
 
 For the UIF trial, [native Linear eligibility](operating-procedure.md#native-uif-pickup)
 is standing project permission. Use one slot. At pickup derive the branch
-from the current Linear suggestion and the document and acceptance criteria
+from the current Linear suggestion and the files and acceptance criteria
 from the issue. Start a clean, isolated worktree from fresh remote `develop`.
-Use the normal sandboxed document edit. Do not require a separate issue
+Use the sandboxed editor. Do not require a separate issue
 grant, plan, profile, manual checkout or issue-specific Git configuration.
 If scope is ambiguous or conflicts with a hold, preserve the original and
 defer that work.
@@ -196,7 +200,7 @@ If the link or mapping is unexpected, reconcile it before relying on refill.
 
 Use the protected repository's normal merge path. In a trusted publisher
 checkout, compare the current base and remote PR head with the base recorded at pickup
-and accepted candidate. Verify the one-file diff, links, required checks and
+and accepted candidate. Verify the complete diff, links, required checks and
 their source apps, resolved threads and applicable holds. Pin the head with
 `gh pr merge "$pr" --merge --match-head-commit "$head"` only within the
 publication grant. Never bypass protection or enable automatic merging.
