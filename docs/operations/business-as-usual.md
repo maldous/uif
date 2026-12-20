@@ -1,10 +1,13 @@
 # Unattended delivery acceptance
 
-No product has been selected or activated for unattended delivery. The
-[product comparison](../stock-products.md) records the evaluation. Itervox
-0.3.3 supplied sandbox flags that the installed Codex 0.177.4 rejected.
-Reassess Itervox in isolation with sandbox restrictions intact. Keep the
-failing combination out of production until compatibility is demonstrated.
+The one-slot UIF trial runs Itervox 0.3.3 with OpenCode 2.3.2 and local
+Qwen3. Automatic pickup and refill can succeed even when publication needs
+operator assistance. Record that assistance separately.
+
+The [product comparison](../stock-products.md) records an incompatible
+combination. Itervox 0.3.3 supplied sandbox flags that Codex 0.177.4
+rejected. Keep that pairing out of production until compatibility is
+demonstrated with sandbox restrictions intact.
 
 ## What can proceed
 
@@ -26,6 +29,18 @@ deterministic work. Use a local model only with verified availability, rights,
 project scope and capacity. Preserve work that needs an unavailable service
 until it can resume safely. Never wait for advice, a model or an approval to
 advance otherwise eligible work.
+
+## Check automatic refill
+
+1. Confirm the first issue reached its intended destination. Record the
+   verified revision, settlement and release of the worker slot.
+2. Match the waiting issue's distinct Linear UUID to the next scheduler
+   claim. Confirm it was eligible before the slot became available.
+3. Check the dispatch event and the new worktree. Its starting commit must
+   match remote `develop` at pickup, including the first publication.
+4. Record how the second issue finished. A free slot alone shows capacity.
+   Manual dispatch and synthetic runs do not demonstrate automatic refill
+   from the live queue.
 
 ## What to verify
 
