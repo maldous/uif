@@ -31,12 +31,11 @@
   },
   "plugins": [
     "-opencode.tools",
-    "-opencode.tool.write",
     "-opencode.tool.skill"
   ],
   "agents": {
     "build": {
-      "system": "Follow the repository instructions and the assigned issue. Only read and edit are available, within the assigned scope. The host handles tests, Git, publication and all .itervox metadata. Return the handoff and decisions as final text. Never access .itervox or attempt shell commands. Report any missing evidence accurately."
+      "system": "Follow the repository instructions and the assigned issue. Use read and edit for existing files and write for new files within the assigned scope. Match short unique text, including its exact indentation. The host handles tests, Git, publication and all .itervox metadata. Return the handoff and decisions as final text. Never access .itervox or attempt shell commands. Report any missing evidence accurately."
     },
     "title": {
       "disabled": true

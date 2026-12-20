@@ -30,6 +30,8 @@ class LocalInferenceTest(unittest.TestCase):
         self.assertEqual(config["provider"]["pool"]["options"],
                          {"baseURL": "http://127.0.0.1:11434/v1"})
         self.assertEqual(config["permission"], {"*": "deny", "read": "allow", "edit": "allow"})
+        self.assertNotIn("-opencode.tool.write", config["plugins"])
+        self.assertIn("-opencode.tools", config["plugins"])
 
     def test_refuse_agent_configuration_links_and_sockets(self):
         import socket
