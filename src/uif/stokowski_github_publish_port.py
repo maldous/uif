@@ -32,9 +32,14 @@ _PR_FIELDS = (
 _HEALTH_FIELDS = (
     "number,url,state,isDraft,headRefOid,headRefName,baseRefName,"
     "headRepository,mergeable,mergeStateStatus,reviewDecision,"
-    "statusCheckRollup,autoMergeRequest"
+    "autoMergeRequest"
 )
 _OUTPUT_LIMIT = 2 * 1024 * 1024
+_CHECK_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9 ._:/()\[\]-]{0,127}")
+_APP_SLUG = re.compile(r"[a-z0-9][a-z0-9-]{0,99}")
+_PENDING_CHECK_STATES = {
+    "queued", "in_progress", "waiting", "requested", "pending",
+}
 
 
 @dataclass(frozen=True)
@@ -58,6 +63,29 @@ class CliResult:
 
 CliExecutor = Callable[[CliCommand], Awaitable[CliResult]]
 Pause = Callable[[float], Awaitable[None]]
+
+
+@dataclass(frozen=True)
+class RequiredCheck:
+    """One existing repository acceptance check and its trusted GitHub App."""
+
+    name: str
+    app_slug: str
+
+
+@dataclass(frozen=True)
+class RequiredChecks:
+    """Installed repository requirements bound to this exact candidate."""
+
+    repo: str
+    base: str
+    candidate: str
+    checks: tuple[RequiredCheck, ...]
+
+
+CheckRequirements = Callable[
+    [ProtectedGitPublicationRequest], Awaitable[RequiredChecks]
+]
 
 
 @dataclass(frozen=True)
@@ -105,9 +133,10 @@ class GitHubCliPublisher:
     """Publish one exact candidate through normal protected GitHub controls."""
 
     execute: CliExecutor
+    requirements: CheckRequirements
     pause: Pause = asyncio.sleep
-    poll_attempts: int = 5
-    poll_interval_seconds: float = 2.0
+    poll_attempts: int = 20
+    poll_interval_seconds: float = 30.0
     timeout_seconds: int = 60
 
     def _command(self, workspace: Path, *argv: str) -> CliCommand:
@@ -219,7 +248,6 @@ class GitHubCliPublisher:
                 or value.get("mergeable") not in {"MERGEABLE", "UNKNOWN", "CONFLICTING"}
                 or not isinstance(value.get("mergeStateStatus"), str)
                 or not isinstance(value.get("reviewDecision"), str)
-                or type(value.get("statusCheckRollup")) is not list
                 or value.get("autoMergeRequest") is not None
                 and type(value.get("autoMergeRequest")) is not dict
             ):
@@ -235,6 +263,92 @@ class GitHubCliPublisher:
             raise ValueError("Exact reviewed candidate conflicts with current integration")
         return last
 
+    async def _requirements(self, request: ProtectedGitPublicationRequest) -> RequiredChecks:
+        try:
+            value = await self.requirements(request)
+        except Exception as exc:
+            raise ValueError("Trusted repository check requirements are unavailable") from exc
+        checks = value.checks if type(value) is RequiredChecks else None
+        if (
+            type(value) is not RequiredChecks
+            or value.repo != request.binding.repo
+            or value.base != request.binding.base
+            or value.candidate != request.binding.candidate
+            or type(checks) is not tuple
+            or not checks
+            or any(
+                type(check) is not RequiredCheck
+                or type(check.name) is not str
+                or not _CHECK_NAME.fullmatch(check.name)
+                or type(check.app_slug) is not str
+                or not _APP_SLUG.fullmatch(check.app_slug)
+                for check in checks
+            )
+            or len({(check.name, check.app_slug) for check in checks}) != len(checks)
+        ):
+            raise ValueError("Trusted repository check requirements are invalid")
+        return value
+
+    async def _accepted_checks(
+        self, request: ProtectedGitPublicationRequest, required: RequiredChecks,
+    ) -> bool:
+        b = request.binding
+        value = _json(await self._read(self._command(
+            request.workspace, "gh", "api",
+            (
+                f"repos/{b.repo}/commits/{b.candidate}/check-runs"
+                "?filter=latest&per_page=100"
+            ),
+        )))
+        if (
+            type(value) is not dict
+            or type(value.get("total_count")) is not int
+            or type(value.get("check_runs")) is not list
+            or value["total_count"] != len(value["check_runs"])
+            or value["total_count"] > 100
+        ):
+            raise ValueError("Exact-head GitHub check readback is incomplete")
+        rows = value["check_runs"]
+        pending = False
+        for check in required.checks:
+            matches = [
+                row for row in rows
+                if type(row) is dict
+                and row.get("name") == check.name
+                and type(row.get("app")) is dict
+                and row["app"].get("slug") == check.app_slug
+            ]
+            if not matches:
+                if any(
+                    type(row) is dict and row.get("name") == check.name
+                    for row in rows
+                ):
+                    raise ValueError("Existing required check has an untrusted identity")
+                pending = True
+                continue
+            if len(matches) != 1 or matches[0].get("head_sha") != b.candidate:
+                raise ValueError("Existing required acceptance check is ambiguous")
+            status = matches[0].get("status")
+            conclusion = matches[0].get("conclusion")
+            if status == "completed":
+                if conclusion != "success":
+                    raise ValueError("Existing required acceptance check failed")
+            elif status in _PENDING_CHECK_STATES and conclusion is None:
+                pending = True
+            else:
+                raise ValueError("Existing required acceptance check is not successful")
+        return not pending
+
+    async def _wait_for_accepted_checks(
+        self, request: ProtectedGitPublicationRequest, required: RequiredChecks,
+    ) -> None:
+        for index in range(self.poll_attempts):
+            if await self._accepted_checks(request, required):
+                return
+            if index + 1 < self.poll_attempts:
+                await self.pause(self.poll_interval_seconds)
+        raise ValueError("Existing required acceptance checks did not finish in time")
+
     async def __call__(
         self, request: ProtectedGitPublicationRequest,
     ) -> ProtectedGitPublicationReceipt:
@@ -249,6 +363,7 @@ class GitHubCliPublisher:
                 or request.observation not in {"absent", "branch-present", "open"}
                 or not callable(request.assert_current)
                 or not callable(self.execute)
+                or not callable(self.requirements)
                 or not callable(self.pause)
                 or type(self.poll_attempts) is not int
                 or not 1 <= self.poll_attempts <= 20
@@ -266,6 +381,8 @@ class GitHubCliPublisher:
                 return ProtectedGitPublicationReceipt(
                     request.binding, request.operation, request.binding.candidate, remote.pr_url
                 )
+
+            required = await self._requirements(request)
 
             if remote.state == "absent":
                 await request.assert_current()
@@ -286,6 +403,11 @@ class GitHubCliPublisher:
                     )
 
             if remote.state == "branch-present":
+                current_required = await self._requirements(request)
+                if current_required != required:
+                    raise ValueError(
+                        "Trusted repository check requirements changed before PR creation"
+                    )
                 await request.assert_current()
                 effects += 1
                 started = await self._write(self._command(
@@ -315,6 +437,20 @@ class GitHubCliPublisher:
                 return ProtectedGitPublicationReceipt(
                     request.binding, request.operation, request.binding.candidate, remote.pr_url
                 )
+
+            # An existing auto-merge request is already an in-flight effect of
+            # this registered operation.  Any later inability to prove its
+            # acceptance checks must therefore reconcile, never invite replay.
+            if health.get("autoMergeRequest") is not None:
+                effects = max(effects, 1)
+
+            fresh_required = await self._requirements(request)
+            if fresh_required != required:
+                raise ValueError("Trusted repository check requirements changed before merge")
+            await self._wait_for_accepted_checks(request, fresh_required)
+            final_required = await self._requirements(request)
+            if final_required != required:
+                raise ValueError("Trusted repository check requirements changed before merge")
 
             # An already registered auto-merge is the same original operation;
             # poll it rather than issuing a duplicate merge request.

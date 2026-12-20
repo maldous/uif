@@ -8,6 +8,8 @@ from uif.native_model_adapter import Unavailable, UnconfirmedTurn
 from uif.stokowski_github_publish_port import (
     CliResult,
     GitHubCliPublisher,
+    RequiredCheck,
+    RequiredChecks,
 )
 from uif.stokowski_native_git_publisher import (
     GitPublicationBinding,
@@ -28,6 +30,25 @@ class FakeExecutor:
         self.commands = []
         self.fault = None
         self.read_failure = False
+        self.check_runs = [
+            {
+                "name": "offline-qualification",
+                "app": {"slug": "github-actions"},
+                "head_sha": binding.candidate,
+                "status": "completed",
+                "conclusion": "success",
+            },
+            {
+                "name": "GitGuardian Security Checks",
+                "app": {"slug": "gitguardian"},
+                "head_sha": binding.candidate,
+                "status": "completed",
+                "conclusion": "success",
+            },
+        ]
+        self.check_run_snapshots = None
+        self.check_read_count = 0
+        self.total_count_override = None
 
     @property
     def url(self):
@@ -71,7 +92,10 @@ class FakeExecutor:
             return self.result(self.fetch_url)
         if argv == ("git", "remote", "get-url", "--push", "--all", "origin"):
             return self.result(self.push_url)
-        if argv[:2] == ("gh", "api"):
+        if argv[:2] == ("gh", "api") and argv[2] == (
+            f"repos/{self.binding.repo}/git/matching-refs/heads/"
+            f"{self.binding.branch}"
+        ):
             refs = []
             if self.branch:
                 refs.append({
@@ -79,6 +103,25 @@ class FakeExecutor:
                     "object": {"sha": self.remote_candidate},
                 })
             return self.result(json.dumps(refs))
+        if argv[:2] == ("gh", "api") and argv[2] == (
+            f"repos/{self.binding.repo}/commits/{self.binding.candidate}/"
+            "check-runs?filter=latest&per_page=100"
+        ):
+            check_runs = self.check_runs
+            if self.check_run_snapshots:
+                check_runs = self.check_run_snapshots[min(
+                    self.check_read_count, len(self.check_run_snapshots) - 1,
+                )]
+            self.check_read_count += 1
+            total_count = (
+                len(check_runs)
+                if self.total_count_override is None
+                else self.total_count_override
+            )
+            return self.result(json.dumps({
+                "total_count": total_count,
+                "check_runs": check_runs,
+            }))
         if argv[:3] == ("gh", "pr", "list"):
             return self.result(json.dumps([self.pr()] if self.pr_state else []))
         if argv[:3] == ("gh", "pr", "view"):
@@ -88,7 +131,6 @@ class FakeExecutor:
                 "mergeable": self.mergeable,
                 "mergeStateStatus": "CLEAN" if self.mergeable == "MERGEABLE" else "UNKNOWN",
                 "reviewDecision": "APPROVED",
-                "statusCheckRollup": [{"status": "COMPLETED", "conclusion": "SUCCESS"}],
                 "autoMergeRequest": {"enabledAt": "fixture"} if self.auto_merge else None,
             })
             return self.result(json.dumps(value))
@@ -130,10 +172,21 @@ class GitHubCliPublisherTests(IsolatedAsyncioTestCase):
         )
         self.assert_current = self.request.assert_current
         self.pause = AsyncMock()
+        self.required = RequiredChecks(
+            self.binding.repo,
+            self.binding.base,
+            self.binding.candidate,
+            (
+                RequiredCheck("offline-qualification", "github-actions"),
+                RequiredCheck("GitGuardian Security Checks", "gitguardian"),
+            ),
+        )
+        self.requirements = AsyncMock(return_value=self.required)
 
-    def publisher(self, executor, *, polls=2):
+    def publisher(self, executor, *, polls=2, requirements=None):
         return GitHubCliPublisher(
-            executor, pause=self.pause, poll_attempts=polls,
+            executor, self.requirements if requirements is None else requirements,
+            pause=self.pause, poll_attempts=polls,
             poll_interval_seconds=0, timeout_seconds=30,
         )
 
@@ -178,7 +231,215 @@ class GitHubCliPublisherTests(IsolatedAsyncioTestCase):
         health_reads = [argv for argv in executor.commands if argv[:3] == ("gh", "pr", "view")]
         self.assertEqual(len(health_reads), 1)
         self.assertIn("reviewDecision", health_reads[0][-1])
-        self.assertIn("statusCheckRollup", health_reads[0][-1])
+        self.assertNotIn("statusCheckRollup", health_reads[0][-1])
+        self.assertIn(
+            (
+                "gh", "api",
+                f"repos/{self.binding.repo}/commits/{self.binding.candidate}/"
+                "check-runs?filter=latest&per_page=100",
+            ),
+            executor.commands,
+        )
+        self.assertEqual(self.requirements.await_count, 4)
+
+    async def test_unmounted_requirements_refuse_before_any_effect(self):
+        executor = FakeExecutor(self.binding)
+        publisher = GitHubCliPublisher(
+            executor, None, pause=self.pause, poll_attempts=2,
+            poll_interval_seconds=0, timeout_seconds=30,
+        )
+
+        with self.assertRaises(Unavailable):
+            await publisher(self.request)
+
+        self.assertEqual(self.writes(executor, "push"), [])
+        self.assertEqual(self.writes(executor, "create"), [])
+        self.assertEqual(self.writes(executor, "merge"), [])
+        self.assert_current.assert_not_awaited()
+
+    async def test_requirements_are_bound_to_exact_repository_base_and_candidate(self):
+        executor = FakeExecutor(self.binding)
+        invalid = RequiredChecks(
+            self.binding.repo, self.binding.base, "0" * 40,
+            self.required.checks,
+        )
+        requirements = AsyncMock(return_value=invalid)
+
+        with self.assertRaises(Unavailable):
+            await self.publisher(executor, requirements=requirements)(self.request)
+
+        self.assertEqual(self.writes(executor, "push"), [])
+        self.assertEqual(self.writes(executor, "create"), [])
+        self.assertEqual(self.writes(executor, "merge"), [])
+        self.assert_current.assert_not_awaited()
+
+    async def test_exact_head_checks_must_uniquely_succeed_from_trusted_apps(self):
+        for case in (
+            "missing",
+            "wrong-app",
+            "wrong-head",
+            "pending",
+            "failure",
+            "duplicate",
+            "truncated",
+        ):
+            with self.subTest(case=case):
+                executor = FakeExecutor(self.binding)
+                executor.branch = True
+                executor.pr_state = "OPEN"
+                if case == "missing":
+                    executor.check_runs = executor.check_runs[1:]
+                elif case == "wrong-app":
+                    executor.check_runs[0] = {
+                        **executor.check_runs[0], "app": {"slug": "untrusted"},
+                    }
+                elif case == "wrong-head":
+                    executor.check_runs[0] = {
+                        **executor.check_runs[0], "head_sha": "0" * 40,
+                    }
+                elif case == "pending":
+                    executor.check_runs[0] = {
+                        **executor.check_runs[0],
+                        "status": "in_progress", "conclusion": None,
+                    }
+                elif case == "failure":
+                    executor.check_runs[0] = {
+                        **executor.check_runs[0], "conclusion": "failure",
+                    }
+                elif case == "duplicate":
+                    executor.check_runs.append(dict(executor.check_runs[0]))
+                elif case == "truncated":
+                    executor.total_count_override = len(executor.check_runs) + 1
+                assert_current = AsyncMock()
+                request = ProtectedGitPublicationRequest(
+                    self.workspace, self.binding, self.request.operation,
+                    self.request.record_sha256, "open", assert_current,
+                )
+
+                with self.assertRaises(Unavailable):
+                    await self.publisher(executor)(request)
+
+                self.assertEqual(self.writes(executor, "merge"), [])
+                assert_current.assert_not_awaited()
+
+    async def test_new_pr_waits_for_pending_exact_checks_then_merges_once(self):
+        executor = FakeExecutor(self.binding)
+        executor.branch = True
+        pending = [dict(row) for row in executor.check_runs]
+        pending[0] = {
+            **pending[0], "status": "in_progress", "conclusion": None,
+        }
+        executor.check_run_snapshots = [pending, executor.check_runs]
+        request = ProtectedGitPublicationRequest(
+            self.workspace, self.binding, self.request.operation,
+            self.request.record_sha256, "branch-present", self.assert_current,
+        )
+
+        receipt = await self.publisher(executor, polls=3)(request)
+
+        self.assertEqual(receipt.pr_url, executor.url)
+        self.assertEqual(self.writes(executor, "push"), [])
+        self.assertEqual(len(self.writes(executor, "create")), 1)
+        self.assertEqual(len(self.writes(executor, "merge")), 1)
+        self.assertEqual(executor.check_read_count, 2)
+        self.pause.assert_awaited_once_with(0)
+        self.assertEqual(self.assert_current.await_count, 2)
+
+    async def test_new_pr_pending_check_deadline_preserves_original_without_replay(self):
+        executor = FakeExecutor(self.binding)
+        executor.branch = True
+        executor.check_run_snapshots = [[]]
+        request = ProtectedGitPublicationRequest(
+            self.workspace, self.binding, self.request.operation,
+            self.request.record_sha256, "branch-present", self.assert_current,
+        )
+
+        with self.assertRaises(UnconfirmedTurn):
+            await self.publisher(executor, polls=2)(request)
+
+        self.assertEqual(len(self.writes(executor, "create")), 1)
+        self.assertEqual(self.writes(executor, "merge"), [])
+        self.assertEqual(executor.check_read_count, 2)
+        self.assertEqual(self.pause.await_count, 1)
+
+    async def test_requirements_cannot_change_before_pr_creation(self):
+        executor = FakeExecutor(self.binding)
+        executor.branch = True
+        changed = RequiredChecks(
+            self.binding.repo, self.binding.base, self.binding.candidate,
+            (RequiredCheck("offline-qualification", "github-actions"),),
+        )
+        requirements = AsyncMock(side_effect=[self.required, changed])
+        request = ProtectedGitPublicationRequest(
+            self.workspace, self.binding, self.request.operation,
+            self.request.record_sha256, "branch-present", self.assert_current,
+        )
+
+        with self.assertRaises(Unavailable):
+            await self.publisher(executor, requirements=requirements)(request)
+
+        self.assertEqual(self.writes(executor, "create"), [])
+        self.assert_current.assert_not_awaited()
+
+    async def test_requirements_cannot_change_between_admission_and_merge(self):
+        executor = FakeExecutor(self.binding)
+        executor.branch = True
+        executor.pr_state = "OPEN"
+        changed = RequiredChecks(
+            self.binding.repo, self.binding.base, self.binding.candidate,
+            (RequiredCheck("offline-qualification", "github-actions"),),
+        )
+        requirements = AsyncMock(side_effect=[self.required, changed])
+        request = ProtectedGitPublicationRequest(
+            self.workspace, self.binding, self.request.operation,
+            self.request.record_sha256, "open", self.assert_current,
+        )
+
+        with self.assertRaises(Unavailable):
+            await self.publisher(executor, requirements=requirements)(request)
+
+        self.assertEqual(self.writes(executor, "merge"), [])
+        self.assert_current.assert_not_awaited()
+
+    async def test_requirements_are_rechecked_after_check_poll_before_merge(self):
+        executor = FakeExecutor(self.binding)
+        executor.branch = True
+        executor.pr_state = "OPEN"
+        changed = RequiredChecks(
+            self.binding.repo, self.binding.base, self.binding.candidate,
+            (RequiredCheck("offline-qualification", "github-actions"),),
+        )
+        requirements = AsyncMock(
+            side_effect=[self.required, self.required, changed],
+        )
+        request = ProtectedGitPublicationRequest(
+            self.workspace, self.binding, self.request.operation,
+            self.request.record_sha256, "open", self.assert_current,
+        )
+
+        with self.assertRaises(Unavailable):
+            await self.publisher(executor, requirements=requirements)(request)
+
+        self.assertEqual(executor.check_read_count, 1)
+        self.assertEqual(self.writes(executor, "merge"), [])
+        self.assert_current.assert_not_awaited()
+
+    async def test_existing_auto_merge_with_unavailable_checks_requires_reconciliation(self):
+        executor = FakeExecutor(self.binding)
+        executor.branch = True
+        executor.pr_state = "OPEN"
+        executor.auto_merge = True
+        executor.check_runs = []
+        request = ProtectedGitPublicationRequest(
+            self.workspace, self.binding, self.request.operation,
+            self.request.record_sha256, "open", self.assert_current,
+        )
+
+        with self.assertRaises(UnconfirmedTurn):
+            await self.publisher(executor)(request)
+
+        self.assertEqual(self.writes(executor, "merge"), [])
+        self.assert_current.assert_not_awaited()
 
     async def test_each_lost_response_continues_only_from_exact_readback(self):
         for effect in ("push", "create", "merge"):
