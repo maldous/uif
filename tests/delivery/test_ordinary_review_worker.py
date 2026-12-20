@@ -27,10 +27,10 @@ class OrdinaryReviewWorkerTest(unittest.TestCase):
         self.observe=Mock(return_value=None)
         self.current=Mock(return_value=self.case.current)
 
-    def worker(self, profile='f'*64, recovery=None):
+    def worker(self, profile='f'*64, recovery=None, on_retained_verdict=None):
         return worker.bind_ordinary_review_worker(custody=self.custody,evaluator_profile_sha256=profile,
             resolve_current=self.current,submit_evaluation=self.submit,observe_evaluation=self.observe,
-            first_guarded_recovery=recovery)
+            first_guarded_recovery=recovery, on_retained_verdict=on_retained_verdict)
 
     def preexisting(self, profile='f'*64):
         pins = asdict(worker.verified_review_verdict(self.custody, self.case.current, verdict=False))
@@ -80,6 +80,33 @@ class OrdinaryReviewWorkerTest(unittest.TestCase):
         self.assertFalse(result.accepted)
         self.submit.assert_called_once()
         self.observe.assert_not_called()
+
+    def test_emits_one_way_wake_only_after_fresh_or_recovered_durable_verdict(self):
+        events = []
+        self.submit.side_effect = lambda req, _: worker.ReviewEvaluationReceipt(req, 'run-1', False)
+
+        def wake(event):
+            # The hook observes a record which already exists; it does not
+            # receive a decision or turn acknowledgement as its payload.
+            retained = journal.observe_review_verdict(self.custody, event.signal)
+            self.assertIsNotNone(retained)
+            self.assertEqual(event.verdict_sha256, digest(asdict(retained)))
+            events.append(event)
+
+        review = self.worker(on_retained_verdict=wake)
+        self.assertFalse(review(self.case.signal).accepted)
+        # A replacement/recovery read emits the same non-authoritative wake.
+        self.assertFalse(review(self.case.signal).accepted)
+        self.assertEqual([event.signal for event in events], [self.case.signal, self.case.signal])
+        self.submit.assert_called_once()
+
+    def test_wake_outage_cannot_repeat_or_hide_a_durable_verdict(self):
+        self.submit.side_effect = lambda req, _: worker.ReviewEvaluationReceipt(req, 'run-1', True)
+        wake = Mock(side_effect=OSError('wake unavailable'))
+        self.assertEqual(self.worker(on_retained_verdict=wake)(self.case.signal), self.case.approval)
+        self.assertEqual(journal.observe_review_verdict(self.custody, self.case.signal), self.case.approval)
+        self.submit.assert_called_once()
+        wake.assert_called_once()
 
     def test_preexisting_intent_observes_then_uses_one_create_only_first_guarded_eligibility(self):
         request, intent = self.preexisting()

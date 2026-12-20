@@ -23,8 +23,14 @@ _ADMISSION_BATCH = 'ordinary-admission-batch'
 ADMISSION_BATCH_LIMIT = 16
 _COMPLETION = 'ordinary-completion'
 _REVIEW = 'ordinary-independent-review'
+REVIEWER_DECISION_WAKE = 'ordinary-reviewer-decision-wake'
+CONTROL_OUTCOME_WAKE = 'ordinary-control-outcome-wake'
+_SETTLEMENT_WAKE_TYPES = frozenset((REVIEWER_DECISION_WAKE, CONTROL_OUTCOME_WAKE))
+_COMPLETION_SIGNAL_TYPES = frozenset((_COMPLETION, _REVIEW, *_SETTLEMENT_WAKE_TYPES))
 _TYPES = {_ADMISSION: OrdinaryAdmissionCandidate, _COMPLETION: OrdinaryCompletionSignal,
-          _REVIEW: OrdinaryCompletionSignal}
+          _REVIEW: OrdinaryCompletionSignal,
+          REVIEWER_DECISION_WAKE: OrdinaryCompletionSignal,
+          CONTROL_OUTCOME_WAKE: OrdinaryCompletionSignal}
 
 
 def _uid(value):
@@ -66,10 +72,10 @@ def _hint(body, kind, release):
                 and val['kind'] == kind and val['release_sha256'] == release
                 and type(val['hint']) is dict, 'ordinary_owner_transport_scope')
         fields = val['hint']
-        if kind in (_COMPLETION, _REVIEW):
+        if kind in _COMPLETION_SIGNAL_TYPES:
             fields = {**fields, 'fence': _fence(fields['fence'])}
         hint = _TYPES[kind](**fields)
-        if kind in (_COMPLETION, _REVIEW):
+        if kind in _COMPLETION_SIGNAL_TYPES:
             token(hint.project)
             token(hint.attempt_id)
             pinned_sha(hint.claim_request_id)
@@ -135,6 +141,49 @@ def _notify(endpoint, release, kind, hint, timeout):
     _notify_body(endpoint, _packet(kind, release, hint), timeout)
 
 
+def settlement_wake_port(*, endpoint, release_sha256, kind, timeout=5):
+    """Return a one-way advisory wake sender for one enrolled peer.
+
+    A received transport acknowledgement proves only that the peer received a
+    retained signal locator.  It is never an authority, decision, acceptance,
+    or settlement acknowledgement.
+    """
+    release = pinned_sha(release_sha256)
+    require(type(endpoint) is OwnerEndpoint and type(kind) is str
+            and kind in _SETTLEMENT_WAKE_TYPES
+            and type(timeout) is int and 1 <= timeout <= 60,
+            'ordinary_settlement_wake_binding')
+
+    def wake(signal):
+        _notify(endpoint, release, kind, signal, timeout)
+
+    return wake
+
+
+def settlement_wake_ingress(*, kind, sender_uid, release_sha256, receive, timeout=5):
+    """Return the authenticated owner inlet for an advisory settlement wake.
+
+    The installed owner independently reads and verifies the protected
+    original.  This bounded framing has no authority or acceptance effect.
+    """
+    release = pinned_sha(release_sha256)
+    uid = _uid(sender_uid)
+    require(type(kind) is str and kind in _SETTLEMENT_WAKE_TYPES and callable(receive)
+            and type(timeout) is int and 1 <= timeout <= 60,
+            'ordinary_settlement_wake_binding')
+
+    def serve(connection):
+        with connection:
+            require(connection.family == socket.AF_UNIX and connection.type == socket.SOCK_STREAM,
+                    'ordinary_owner_transport_socket')
+            _peer_equals(connection, uid)
+            signal = _hint(_read_deadline(connection, timeout), kind, release)
+            receive(signal)
+            connection.sendall(_ACK)
+
+    return serve
+
+
 def native_owner_ports(*, admission, completion, release_sha256, timeout=5, reviewer=None,
                        admission_timeout=None, candidate_batch=False):
     """Client-only callbacks for the exact generated native launcher."""
@@ -183,7 +232,8 @@ def owner_ingress(*, kind, native_uid, release_sha256, receive, timeout=5, batch
     """
     release = pinned_sha(release_sha256)
     uid = _uid(native_uid)
-    require(kind in _TYPES and callable(receive) and type(timeout) is int and 1 <= timeout <= 60,
+    require(kind in {_ADMISSION, _COMPLETION, _REVIEW} and callable(receive)
+            and type(timeout) is int and 1 <= timeout <= 60,
             'ordinary_owner_transport_binding')
     require(batch_consume is None or (kind == _ADMISSION and callable(batch_consume)),
             'ordinary_owner_transport_batch_binding')
