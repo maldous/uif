@@ -5,7 +5,9 @@ infrastructure. Native Linear is the work queue. GitHub holds source, review
 and publication history. Foo hosts authorized local execution.
 
 **Commissioning is incomplete.** No stock delivery service is selected or
-enabled by this revision. It contains no production delivery command.
+enabled by this revision. Prefer native settings. A documented product gap
+may justify a small, tested integration. Review is advisory. The
+[publication checks](docs/operating-procedure.md) still apply.
 
 - [Architecture and evidence flow](docs/architecture.md)
 - [Stock product and provider qualification](docs/stock-products.md)

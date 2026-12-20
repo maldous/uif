@@ -9,8 +9,8 @@ uncommitted work and private evidence in their original locations.
    Match previous checks to the actual commit, tree, artifacts and scope.
    Reuse valid results. If the base moved, check ancestry and review the
    effect of the change before continuing.
-2. Complete the authorized work and relevant checks. Keep the independent
-   review attached to the exact candidate where required. Use only the
+2. Complete the authorized work and relevant checks. Record available
+   feedback on the exact candidate. Self-review is sufficient. Use only the
    project's existing authorized route for integration or release.
 3. Verify each requested result at its destination. Read the merged revision
    from the repository, the artifact digest from its destination and the

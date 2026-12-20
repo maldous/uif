@@ -1,0 +1,32 @@
+{
+  "enabled_providers": [
+    "local"
+  ],
+  "model": "local/qwen",
+  "small_model": "local/qwen",
+  "autoupdate": false,
+  "share": "disabled",
+  "provider": {
+    "local": {
+      "npm": "@ai-sdk/openai-compatible",
+      "name": "Local",
+      "options": {
+        "baseURL": "http://127.0.0.1:11434/v1"
+      },
+      "models": {
+        "qwen": {
+          "name": "qwen",
+          "limit": {
+            "context": 8192,
+            "output": 2048
+          }
+        }
+      }
+    }
+  },
+  "permission": {
+    "*": "deny",
+    "read": "allow",
+    "edit": "allow"
+  }
+}
