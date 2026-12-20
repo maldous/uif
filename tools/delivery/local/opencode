@@ -10,6 +10,7 @@ import re
 import stat
 import subprocess
 import sys
+import tempfile
 
 HERE = Path(__file__).resolve().parent
 ROOT = Path.home() / ".local/share/uif/local-inference"
@@ -166,6 +167,34 @@ def commit_patch(work, scope):
         raise SystemExit("candidate requires reconciliation")
 
 
+def managed_prompt(prompt):
+    """Route Itervox 0.3.3's generated file instructions to its native summary handoff."""
+    before, marker, run = prompt.rpartition(b"\n\n## Run Context\n\n")
+    if not marker or b"## Operator Reply Channel\n" not in before:
+        return prompt
+    fields, _, instructions = run.partition(b"\n\n")
+    if not re.fullmatch(
+        rb"- run.timestamp: `([0-9T.Z-]+)`\n"
+        rb"- run.handoff_path: `(\.itervox/handoff/\1_agent)\.md`\n"
+        rb"- run.decisions_path: `\2\.decisions\.tsv`", fields
+    ):
+        return prompt
+    handoff, publish, tail = instructions.partition(b"\n\n## Publishing (patches only)\n\n")
+    if not publish or handoff != (
+        "Write your deliverable Markdown to `run.handoff_path` before exiting.\n"
+        "It will be visible to every subsequent agent on this branch as a prior handoff.\n\n"
+        "Log each significant decision as you make it: append one line to `run.decisions_path`\n"
+        "with four tab-separated fields — time (RFC 3339), the decision, why, and the alternative\n"
+        "you considered. Operators read these as the run's decision timeline."
+    ).encode():
+        return prompt
+    policy, newline, rest = tail.partition(b"\n")
+    policy = policy.replace(b"Commit your work on the issue branch and end the run;",
+                            b"The host commits the edits after your final response;", 1)
+    return (before + marker + b"Return your handoff and decisions as final text. "
+            b"The host handles all metadata, tests and Git." + publish + policy + newline + rest)
+
+
 def finished(events, session=None):
     """Forward the native progress stream. Only a clean final stop can yield a patch."""
     stopped = False
@@ -263,7 +292,10 @@ def main():
         command = [*sandbox, "/bin/sh", "/entry", *args]
         if not scope:
             return subprocess.call(command, env=env)
-        with subprocess.Popen(command, env=env, stdout=subprocess.PIPE) as process:
+        prompt = locks.enter_context(tempfile.TemporaryFile())
+        prompt.write(managed_prompt(sys.stdin.buffer.read()))
+        prompt.seek(0)
+        with subprocess.Popen(command, env=env, stdin=prompt, stdout=subprocess.PIPE) as process:
             try:
                 expected = args[-1] if "--session" in args else None
                 if not finished(process.stdout, expected) or process.wait() != 0:
