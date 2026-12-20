@@ -203,8 +203,39 @@ before releasing the slot. Read back the terminal Linear state and slot
 release separately. An unavailable PR, missing grant or uncertain outcome
 keeps the dependent admission on hold.
 
-In a disconnected two-document trial both workers pushed their scoped edits.
-The second started automatically from the first merge after the operator
-verified and merged the first edit, pinned the second base and updated the
-local tracker. The operator also verified and merged the second edit.
-This leaves automatic grant issuance, publication and live settlement unproven.
+## What the disconnected runs established
+
+The initial two-document run needed an operator to merge each edit, refresh
+the second base and record settlement. In the next run one Itervox slot and
+the local model processed two new issues. A separate, temporary publisher
+checked the expected document bytes and Git history, merged into a file-only
+destination and verified the result. It bound the next base to that merge
+and recorded the first outcome through the native tracker API. Itervox
+picked up the waiting issue automatically. Both issues reached Done with
+an empty outbox and a free slot. No operator intervened between issues.
+
+The publisher knew each expected document in advance. This run demonstrates
+local sequencing. Ordinary work still needs acceptance against the issue,
+protected GitHub publication and authoritative Linear readback. Keep the
+disposable publisher separate from live credentials and repositories.
+
+## Applying the native settings
+
+- In Itervox 0.3.3 put team, project and required labels together in one
+  `tracker.filter` group. Omit the standalone `tracker.team` and
+  `tracker.project_slug` fields when using that group. Run `itervox doctor`
+  in the protected environment and compare its matched set with native
+  Linear. A settings display alone missed a conflicting filter.
+- Verify the issue UUID, owner, project, current scope and blockers in
+  Linear. The operator view lacks the full ownership record. Resolve the
+  suggested branch at pickup and check it against the actual grant. The
+  workspace uses `feature/identifier-title`. Never rename an existing
+  branch to match a new suggestion.
+- Keep the model inside its isolated network namespace. In two disconnected
+  attempts, adding an outer Itervox process sandbox prevented the inner
+  namespace from starting. Bubblewrap failed at namespace creation and
+  Landlock denied the UID mapping. Neither attempt published a change.
+  Preserve the original attempt and reconcile the tracker before retrying.
+- The native issue state operation triggers a refresh. Capture the verified
+  destination and settlement evidence before the transition. Read the
+  result from the owning tracker and verify slot release separately.
