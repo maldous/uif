@@ -108,3 +108,24 @@ class RoleDriverTest(unittest.TestCase):
                 make_ports=Mock(), stop=stopped, recovery_interval=1, on_bound=Mock(), on_hold=on_hold)
         self.assertEqual(calls,['admission'])
         handler.assert_called_once()
+
+    def test_listener_failure_reports_only_lane_and_exception_type(self):
+        stopped = Event()
+        listener = MagicMock()
+        listener.accept.return_value = (MagicMock(), None)
+        handler = Mock(side_effect=ValueError('protected fixture detail'))
+
+        @contextmanager
+        def assembly(*_, **__):
+            yield {'workspace': (listener, handler)}, None
+
+        failures = []
+        with patch.object(driver, 'load_enrolled_assembly'), \
+             patch.object(driver, 'activate_enrolled_assembly', assembly):
+            with self.assertRaisesRegex(ValueError, 'protected fixture detail'):
+                driver.drive_enrolled_role(
+                    manifest=Path('/etc/fixture/role.json'), manifest_sha256='1' * 64,
+                    make_ports=Mock(), stop=stopped, recovery_interval=1,
+                    on_bound=Mock(), on_hold=Mock(),
+                    on_failure=lambda lane, exception_type: failures.append((lane, exception_type)))
+        self.assertEqual(failures, [('workspace', 'ValueError')])

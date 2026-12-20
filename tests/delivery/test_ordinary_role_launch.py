@@ -21,6 +21,18 @@ def native_assembly(role='native', guarded=False):
 
 
 class RoleLaunchTest(unittest.TestCase):
+    def test_role_reports_driver_failure_without_exception_payload(self):
+        def drive(**binding):
+            binding['on_failure']('workspace', 'ValueError')
+
+        with (patch.object(launch, 'drive_enrolled_role', side_effect=drive),
+              patch.object(launch, '_report') as report):
+            launch.run_role(role='native', manifest='/protected/assembly.json',
+                            manifest_sha256='a' * 64, site='/protected/role_site.py',
+                            site_sha256='b' * 64, recovery_interval=15, stop=Event())
+        report.assert_called_once_with(event='listener_failed', role='native', lane='workspace',
+                                       exception_type='ValueError')
+
     def test_native_mounts_distinct_readers_and_skips_paused_root(self):
         roots = {'UIF': Path('/private/uif'), 'OffMenu': Path('/private/offmenu'),
                  'CIX': Path('/private/cix')}

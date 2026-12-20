@@ -11,7 +11,7 @@ _ACCEPT_WAIT = 0.25
 
 
 def drive_enrolled_role(*, manifest, manifest_sha256, make_ports, stop, recovery_interval,
-                        on_bound, on_hold):
+                        on_bound, on_hold, on_failure=None):
     """Entrypoint for the installed, reviewed role wrapper.
 
     The host wrapper supplies its fixed authenticated adapters, existing stop
@@ -21,15 +21,26 @@ def drive_enrolled_role(*, manifest, manifest_sha256, make_ports, stop, recovery
     receiving that receipt.
     """
     require(isinstance(stop, Event) and callable(on_bound) and callable(on_hold)
+            and (on_failure is None or callable(on_failure))
             and type(recovery_interval) is int and 1 <= recovery_interval <= 3600,
             'ordinary_role_driver_binding')
+    if on_failure is None:
+        on_failure = lambda _lane, _exception_type: None
     assembly = load_enrolled_assembly(manifest, expected_sha256=manifest_sha256)
     failures = SimpleQueue()
 
-    def run_lane(callback):
+    def run_lane(lane, callback):
         try:
             callback()
         except Exception as exc:
+            # Keep diagnostics bounded to the static listener lane and Python
+            # exception class. Request bytes and exception messages can carry
+            # protected issue, authority, workspace, or credential context.
+            try:
+                on_failure(lane, type(exc).__name__)
+            except Exception:
+                # Reporting cannot replace the original listener failure.
+                pass
             failures.put(exc)
             stop.set()
 
@@ -80,11 +91,12 @@ def drive_enrolled_role(*, manifest, manifest_sha256, make_ports, stop, recovery
                 stop.wait(recovery_interval)
 
     with activate_enrolled_assembly(assembly, make_ports=make_ports) as (listeners, tick):
-        threads = [Thread(target=run_lane, args=(lambda n=name, l=listener, h=handler:serve(n,l,h),),
+        threads = [Thread(target=run_lane, args=(name,
+                          lambda n=name, l=listener, h=handler:serve(n,l,h)),
                           name='ordinary-'+name)
                    for name, (listener,handler) in listeners.items()]
         if tick is not None:
-            threads.append(Thread(target=run_lane, args=(lambda:recover(tick),),
+            threads.append(Thread(target=run_lane, args=('recovery', lambda:recover(tick)),
                                   name='ordinary-recovery'))
         launched = []
         try:
