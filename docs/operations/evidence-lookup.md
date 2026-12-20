@@ -1,0 +1,42 @@
+# Look up a receipt by issue or digest
+
+Run the reader from the repository root as the user who owns the configured
+index. For example, to look up an illustrative issue, run
+
+```sh
+python3 -I tools/delivery/evidence_lookup.py --issue UIF-9
+```
+
+The operator provisions `~/.config/uif/evidence-lookup.json` with exactly
+`directory`, `scope`, `repository` and `path_prefixes`. The last field is a
+list. Use a regular file owned by the caller with no group or other access
+(mode 0600) and a private index directory (0700). The reader rejects a
+symlink in place of the configuration file. Keep the configuration and
+receipt data out of the repository.
+
+Supply at least one exact selector. Each may appear once. All supplied
+selectors must match the same entry.
+
+| Selector | Value |
+| --- | --- |
+| `--issue` | Issue key such as `UIF-9` |
+| `--issue-uuid` | Canonical lowercase issue UUID with hyphens |
+| `--sha256` | 64 lowercase hexadecimal digits for the receipt digest |
+
+Read the JSON `state` before using `hits`. Exit status 0 covers two outcomes.
+
+| State | Exit | Interpretation |
+| --- | --- | --- |
+| `hit` | 0 | Matching metadata exists in this observed snapshot. |
+| `miss` | 0 | No match in this observed scope and snapshot. Other scopes and later events remain unknown. |
+| `held` | 1 | The scope has an observation but its current state prevents use. Check freshness and preserve the hold. |
+| `unavailable` | 1 | The reader could not establish an observation. Check selectors, configuration and index access before drawing conclusions. |
+
+Exit 2 indicates a command-line error such as missing or repeated selectors.
+Read the diagnostic on standard error instead of expecting a JSON result.
+
+Compare `freshness` and `snapshot` before combining results. Hits include
+the issue identity, digest, source revision, observation time and provenance.
+When `truncated` is true, only the first 50 matches are shown. Narrow the
+query with another selector. Use the original operation and destination
+records to reconcile uncertain outcomes. A receipt never authorizes replay.
