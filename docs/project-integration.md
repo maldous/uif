@@ -6,7 +6,7 @@ selection. No project is active by virtue of this table.
 
 | Linear project | Repository | Baseline | Outstanding evidence |
 | --- | --- | --- | --- |
-| P-UIF-16 UIF | maldous/uif | develop | One slot only. Product qualification, funding, exact publication, destination and two settlements outstanding. |
+| P-UIF-16 UIF | maldous/uif | develop | One slot. Automatic refill observed. Both document publications required coordinator assistance. Unattended settlement remains open. |
 | P-UIF-18 ANQR | maldous/anqr-v3 | develop | Preserve holds. No retry exception or verified stock intake. |
 | P-UIF-14 OffMenu | maldous/offmenu | develop | Project custody and protected publication remain separate. No qualified replacement target or stock release receipt. |
 | P-UIF-17 CircularQuay | maldous/CircularQuay | feature/initial-implementation | Revalidate the documented branch exception before any checkout or publication. |
