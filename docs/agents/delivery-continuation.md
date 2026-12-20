@@ -26,5 +26,26 @@ uncommitted work and private evidence in their original locations.
    uncertainty and next concrete action. Keep credentials and private
    payloads out of public records.
 
+## Reciprocal blockers and reopened work
+
+Read both issues' current Linear states and blocking relations. If A and B
+each block the other and both are open, hold both paths. A previous Done
+receipt for B cannot clear A after B reopens. Continue unrelated eligible
+work through native admission. If Linear refuses a reciprocal relation,
+record that limitation and the actual edges observed.
+
+Ask the current owner to correct any mistaken edge in Linear. If B no
+longer depends on A, B can be reconsidered under the normal admission
+checks. A still depends on B until current evidence shows B has completed
+or the owner corrects that relation too. Recheck remaining blockers and
+holds before proceeding.
+
+The [read-only reconstruction](../../tools/white_room/remote_evidence.py)
+reads a target and its direct blockers twice. Stable reciprocal relations
+can be observed. A change during the reads makes the result inconclusive.
+Neither result grants execution authority. The fixture exercises evidence
+collection only. Linear supplies the relations and the native worker makes
+the dispatch decision.
+
 For examples, see [prior issue outcomes](ordinary-issue-pickup.md) and
 [UIF publication destinations](../operations/uif-publication-destinations.md).
