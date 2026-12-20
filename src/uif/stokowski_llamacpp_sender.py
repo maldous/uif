@@ -84,7 +84,7 @@ class LlamaCppSender:
             try:
                 if call.assert_current is None:
                     raise ValueError("Author has no current-stage callback")
-                pin = _pin_author_workspace(stage, self.author_artifact_path, self.author_scope_sha256)
+                pin = _pin_author_workspace(stage, turn, self.author_artifact_path, self.author_scope_sha256)
                 await call.assert_current()
             except Exception as exc:
                 raise Unavailable("Local llama.cpp author workspace is unavailable before invocation") from exc
@@ -242,20 +242,25 @@ def _write_author_artifact(pin, stage, turn, artifact_path, response_id, tool_ca
         }
         try:
             raw_receipt = json.dumps(receipt, sort_keys=True, separators=(",", ":")).encode("ascii")
-            receipt_path = f"{token}.author-receipt.json"
+            receipt_path = _receipt_path(turn, artifact_path)
             _atomic_new_file(metadata, receipt_path, raw_receipt, f".{token}.receipt.tmp")
             observed_receipt = _read_exact_file(metadata, receipt_path)
+            report = _author_report(stage, turn, artifact_path, artifact_sha256, receipt_path)
+            raw_report = json.dumps(report, sort_keys=True, separators=(",", ":")).encode("ascii")
+            _atomic_new_file(metadata, "report.json", raw_report, f".{token}.report.tmp")
+            observed_report = _read_exact_file(metadata, "report.json")
         finally:
             os.close(metadata)
         observed = _read_exact_file(directory, artifact_path)
-        if observed != content or sha256(observed).hexdigest() != artifact_sha256 or observed_receipt != raw_receipt:
+        if (observed != content or sha256(observed).hexdigest() != artifact_sha256
+                or observed_receipt != raw_receipt or observed_report != raw_report):
             raise ValueError("Author artifact readback differs")
         return receipt
     finally:
         os.close(directory)
 
 
-def _pin_author_workspace(stage, artifact_path, scope_sha256):
+def _pin_author_workspace(stage, turn, artifact_path, scope_sha256):
     if stage.scope_sha256 != scope_sha256 or not _is_sha256(scope_sha256) or not _valid_leaf(artifact_path):
         raise ValueError("Author binding lacks exact scope or relative leaf")
     root = stage.workspace.absolute()
@@ -273,6 +278,12 @@ def _pin_author_workspace(stage, artifact_path, scope_sha256):
             raise FileExistsError(name)
         metadata = _open_metadata(directory)
         try:
+            for name in ("report.json", _receipt_path(turn, artifact_path)):
+                try:
+                    os.stat(name, dir_fd=metadata, follow_symlinks=False)
+                except FileNotFoundError:
+                    continue
+                raise FileExistsError(name)
             metadata_details = os.fstat(metadata)
         finally:
             os.close(metadata)
@@ -358,6 +369,23 @@ def _is_sha256(value):
 def _valid_leaf(value):
     return (type(value) is str and 0 < len(value) <= 128 and value not in {".", ".."}
             and "/" not in value and "\\" not in value and "\x00" not in value)
+
+
+def _receipt_path(turn, artifact_path):
+    token = sha256((turn.invocation + artifact_path).encode()).hexdigest()[:24]
+    return f"{token}.author-receipt.json"
+
+
+def _author_report(stage, turn, artifact_path, artifact_sha256, receipt_path):
+    return {
+        "summary": "Bounded local author saved the configured candidate artifact.",
+        "verdict": "complete",
+        "claims": [{"claim": "Configured author artifact persisted", "evidence": artifact_sha256,
+                    "source": f".stokowski/{receipt_path}"}],
+        "verification": [{"check": "author artifact receipt", "result": "pass",
+                          "detail": f"{artifact_path} sha256={artifact_sha256}"}],
+        "routing": {"issue": stage.issue_identifier, "state": stage.stage, "run": stage.run},
+    }
 
 
 async def _read_completion(reader: asyncio.StreamReader):
