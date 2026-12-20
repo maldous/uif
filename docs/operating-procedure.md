@@ -55,7 +55,7 @@ the source merge only.
 
 - Check if the service is stopped or running with paused intake
 - Verify worker status to confirm active processing
-- Identify the current deployed revision, proposed revision, and last verified rollback target
+- Match the running process and executable digest to the release, verify the loaded workflow, launcher and backend, then record the proposed revision and last verified rollback target
 - Confirm pending operations survive restart
 - Reconcile uncertain push by referencing the original state before retry
 
