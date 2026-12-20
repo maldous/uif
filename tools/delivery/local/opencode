@@ -12,12 +12,17 @@ import sys
 
 HERE = Path(__file__).resolve().parent
 ROOT = Path.home() / ".local/share/uif/local-inference"
+QWEN8_SUM = b"d98cdcbd03e17ce47681435b5150e34c1417f50b5c0019dd560e4882c5745785  qwen8.gguf"
 
 
 def checked_args(args):
     # Never pass --auto, arbitrary endpoints, model choices or shell text through.
     if args == ["--version"]:
-        return args
+        return "qwen", args
+    model = "qwen"
+    if args[:3] == ["run", "--model", "local/qwen8"]:
+        model = "qwen8"
+        args = ["run", *args[3:]]
     if args[:3] != ["run", "--format", "json"]:
         raise SystemExit("expected run --format json")
     rest = args[3:]
@@ -26,7 +31,7 @@ def checked_args(args):
     if rest and not (len(rest) == 2 and rest[0] == "--session"
                      and re.fullmatch(r"ses_[a-zA-Z0-9]+", rest[1])):
         raise SystemExit("unsupported OpenCode arguments")
-    return ["run", "--standalone", "--format", "json", "--model", "local/qwen", *rest]
+    return model, ["run", "--standalone", "--format", "json", "--model", "local/qwen", *rest]
 
 
 def validate_tree(work):
@@ -133,14 +138,19 @@ def finished(events):
 
 
 def main():
-    args = checked_args(sys.argv[1:])
+    model, args = checked_args(sys.argv[1:])
     os.umask(0o077)
     work = Path.cwd()
     if args != ["--version"] and work.parent not in (ROOT / "workspaces", ROOT / "workspaces/worktrees"):
         raise SystemExit("expected a dedicated local workspace")
     with (ROOT / "slot.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        subprocess.run(["/usr/bin/sha256sum", "--strict", "--quiet", "-c", "SHA256SUMS"],
+        manifest = ROOT / "SHA256SUMS"
+        if model == "qwen8":
+            manifest = ROOT / "SHA256SUMS.qwen8"
+            if QWEN8_SUM not in manifest.read_bytes().split(b"\n"):
+                raise SystemExit("missing pinned Qwen3 8B checksum")
+        subprocess.run(["/usr/bin/sha256sum", "--strict", "--quiet", "-c", manifest],
                        cwd=ROOT, env={}, stdout=subprocess.DEVNULL, check=True)
         sandbox = ["/usr/bin/bwrap", "--unshare-all", "--die-with-parent", "--new-session",
                    "--ro-bind", "/usr", "/usr", "--symlink", "usr/bin", "/bin",
@@ -148,7 +158,7 @@ def main():
                    "--dev", "/dev", "--proc", "/proc", "--tmpfs", "/tmp",
                    "--ro-bind", ROOT / "opencode", "/opt/opencode",
                    "--ro-bind", ROOT / "ollama", "/opt/ollama",
-                   "--ro-bind", ROOT / "qwen.gguf", "/model.gguf",
+                   "--ro-bind", ROOT / f"{model}.gguf", "/model.gguf",
                    "--ro-bind", HERE / "entry", "/entry",
                    "--ro-bind", HERE / "local-provider.json", "/tmp/home/.config/opencode/opencode.json"]
         env = dict(PATH="/usr/bin:/bin", HOME="/tmp/home", LANG="C.UTF-8",
@@ -170,6 +180,8 @@ def main():
         if birth == b"-":
             raise SystemExit("workspace creation time unavailable")
         key = hashlib.sha256(f"{work}:{work.stat().st_ino}".encode() + birth).hexdigest()
+        if model == "qwen8":
+            key += "-qwen8"
         state = ROOT / "sessions" / key
         if "--session" in args and not state.is_dir():
             raise SystemExit("no local session store for this workspace")

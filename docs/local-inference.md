@@ -22,7 +22,7 @@ bundled in Ollama on namespace-local loopback. That internal binary is a
 version-specific dependency. Recheck it with every upgrade. The regular
 Ollama endpoint exceeded the 180-second test deadline. Loading the bundled
 server directly allows explicit CPU, context and reasoning settings.
-The model used about 5.2 GiB resident at 8,192 context tokens. Allow additional
+The 4B model used about 5.2 GiB resident at 8,192 context tokens. Allow additional
 memory for the client and other users of the machine. Check available memory,
 pressure and swap activity before admission.
 
@@ -49,6 +49,18 @@ sha256sum --strict --quiet -c SHA256SUMS
 This manifest detects drift of listed files. Preserve the original manifest.
 Do not regenerate it after an unexplained change. Retain the trusted release
 revision and verify executable permissions and symlink targets separately.
+
+For optional 8B evaluation, place the [Qwen3 8B Q4_K_M GGUF](https://huggingface.co/Qwen/Qwen3-8B-GGUF/blob/7c41481f57cb95916b40956ab2f0b139b296d974/Qwen3-8B-Q4_K_M.gguf)
+(Apache 2.0, 5,027,783,488 bytes) at `$root/qwen8.gguf`. From that private
+root, derive a separate manifest from the trusted original. Verify the
+publisher's digest before use. Preserve the original 4B installation.
+
+```sh
+umask 077
+sed '/  qwen[.]gguf$/d' SHA256SUMS > SHA256SUMS.qwen8
+printf '%s  qwen8.gguf\n' d98cdcbd03e17ce47681435b5150e34c1417f50b5c0019dd560e4882c5745785 >> SHA256SUMS.qwen8
+sha256sum --strict --quiet -c SHA256SUMS.qwen8
+```
 
 From the trusted checkout, set `runner=$PWD/tools/delivery/local/opencode`.
 With an unused scratch directory under `$root/workspaces`, run
@@ -136,7 +148,16 @@ or settlement authority is conveyed. A local edit
 still requires actual verification. Self-review is sufficient and advisory.
 Record failed or unavailable reviews without delaying eligible deterministic work.
 
-Use an absolute command with no arguments for Itervox. Set the native read
+Use the absolute launcher path alone for 4B. For 8B append only
+`--model local/qwen8` to that Itervox command. Itervox invokes
+`"$runner" run --model local/qwen8 --format json` for a fresh sandbox turn.
+The launcher mounts the selected file read-only at `/model.gguf` and retains
+the private `local/qwen` alias. Each model has its own session store.
+Resume only with the original model. The version check uses the default 4B
+installation. Qualify 8B separately with the scratch edit and measure memory
+and cold-start time before admission.
+
+Set the native read
 timeout above cold-start latency (tested setting 240000 ms), one concurrent
 worker, no automatic reviewer and no automatic provider retries to paid routes.
 Do not nest Bubblewrap inside another namespace that prevents sandbox startup.

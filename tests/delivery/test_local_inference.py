@@ -12,9 +12,21 @@ class LocalInferenceTest(unittest.TestCase):
     def test_current_wire_format(self):
         for suffix in ([], ["--session", "ses_A123"]):
             for mode in ([], ["--auto"]):
-                args = checked(["run", "--format", "json", *suffix, *mode])
+                model, args = checked(["run", "--format", "json", *suffix, *mode])
+                self.assertEqual(model, "qwen")
+                self.assertEqual(checked(["run", "--model", "local/qwen8", "--format",
+                                          "json", *suffix, *mode]), ("qwen8", args))
                 self.assertEqual(args, ["run", "--standalone", "--format", "json",
                                         "--model", "local/qwen", *suffix])
+
+    def test_fixed_model_selection(self):
+        self.assertEqual(checked(["--version"]), ("qwen", ["--version"]))
+        for flags in (["--model", "other"], ["--model", "local/../../other"],
+                      ["--model", "local/qwen8"] * 2, ["--model=local/qwen8"]):
+            with self.subTest(flags=flags), self.assertRaises(SystemExit):
+                checked(["run", *flags, "--format", "json"])
+        with self.assertRaises(SystemExit):
+            checked(["run", "--format", "json", "--model", "local/qwen8"])
 
     def test_no_route_or_shell_override(self):
         for suffix in (["--server", "https://example.org"], ["--model", "other"],
