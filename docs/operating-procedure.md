@@ -61,6 +61,11 @@ the source merge only.
 - Confirm pending operations survive restart
 - Reconcile uncertain push by referencing the original state before retry
 
+Check the issue-specific publication unit and its original run in the
+publication log. A held operation reports failure. A successful unit exit
+can mean the issue no longer matched, so verify the destination and the
+linked Linear outcome before reporting completion.
+
 Read the product's native status, Linear history, GitHub head and destination
 before retrying. Keep uncertain work with its original owner. Stop new admission
 through native controls if a grant, account, budget or project binding changes.

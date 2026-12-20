@@ -114,10 +114,12 @@ OpenCode uses the [shared tool route](local-inference.md). LiteLLM 1.114.2
 selects the least busy eligible deployment for each request. NVIDIA
 Nemotron 3.5 Lightning Free and Liquid LFM 3.1 1.7B Free each served requests
 after throttling. Intellect 4 Free via Prime Intellect returned a read call
-and a streamed edit call at zero cost. Its installation is verified.
-An accepted issue using that deployment remains unverified.
+and a streamed edit call at zero cost. Recursive Flint v1.1 Free also
+returned both tool calls at zero cost with native reasoning and without
+a forced `tool_choice`. Both deployments appeared in the live registry.
+Their use on an accepted issue remains unverified.
 
-All three draw from one OpenRouter account. The key budget includes BYOK
+These deployments share one OpenRouter account. The key budget includes BYOK
 and is set to zero. Each deployment permits only its named free upstream.
 A catalog listing does not add a model to the group. Check effective routes,
 tool support, project scope, funding and shared quota before use. During
