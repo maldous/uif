@@ -68,6 +68,36 @@ class ScopedPatchTest(unittest.TestCase):
         with self.assertRaises(SystemExit):
             scope(self.work)
 
+    def test_private_push_destination(self):
+        from unittest.mock import patch
+
+        destination = commands["push_destination"]
+        origin = "https://github.com/maldous/uif.git"
+        root = self.work.parent
+        stage = root / "outgoing.git"
+        with patch.dict(destination.__globals__, ROOT=root):
+            self.assertEqual(destination(str(self.source)), str(self.source))
+            git("init", "-q", "--bare", str(stage))
+            stage.chmod(0o700)
+            self.assertEqual(destination(origin), str(stage))
+            with self.assertRaises(SystemExit):
+                destination("https://github.com/other/uif.git")
+            with patch("os.getuid", return_value=stage.stat().st_uid + 1):
+                with self.assertRaises(SystemExit):
+                    destination(origin)
+            stage.chmod(0o750)
+            with self.assertRaises(SystemExit):
+                destination(origin)
+            stage.chmod(0o700)
+            git("--git-dir", str(stage), "config", "core.bare", "false")
+            with self.assertRaises(SystemExit):
+                destination(origin)
+            git("--git-dir", str(stage), "config", "core.bare", "true")
+            moved = stage.rename(root / "moved.git")
+            stage.symlink_to(moved, target_is_directory=True)
+            with self.assertRaises(SystemExit):
+                destination(origin)
+
     def test_different_push_destination(self):
         git("remote", "set-url", "--push", "origin", "file:///unexpected")
         with self.assertRaises(SystemExit):
