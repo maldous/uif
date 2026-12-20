@@ -17,7 +17,7 @@
         "qwen": {
           "name": "qwen",
           "limit": {
-            "context": 8192,
+            "context": 16384,
             "output": 2048
           }
         }

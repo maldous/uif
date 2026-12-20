@@ -3,7 +3,7 @@ if [ -S /qwen.sock ]; then
     /usr/bin/socat TCP4-LISTEN:11434,bind=127.0.0.1,reuseaddr,fork UNIX-CONNECT:/qwen.sock </dev/null &
 else
     /opt/ollama/lib/ollama/llama-server --offline --no-webui --reasoning off \
-        -m /model.gguf -a qwen -c 8192 -np 1 \
+        -m /model.gguf -a qwen -c 16384 -np 1 \
         --cache-ram 0 --host 127.0.0.1 --port 11434 </dev/null >/tmp/model.log 2>&1 &
 fi
 server=$!

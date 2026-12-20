@@ -22,16 +22,27 @@ bundled in Ollama on namespace-local loopback. That internal binary is a
 version-specific dependency. Recheck it with every upgrade. The regular
 Ollama endpoint exceeded the 180-second test deadline. Loading the bundled
 server directly allows explicit CPU, context and reasoning settings.
-The model used about 5.2 GiB resident at 8,192 context tokens. Allow additional
+The 4B model used about 5.2 GiB resident at 8,192 context tokens. Allow additional
 memory for the client and other users of the machine. Check available memory,
 pressure and swap activity before admission.
+
+## Local coding configuration
+
+The shared server can use [Qwen3 Coder 30B A3B Q4_K_M](https://huggingface.co/unsloth/Qwen3-Coder-30B-A3B-Instruct-GGUF/tree/b17cb02dd882d5b6ab62fc777ad2995f19668350).
+Verify SHA-256 `fadc3e5f8d42bf7e894a785b05082e47daee4df26680389817e2093056f088ad`
+before loading the file as the sole model. On Foo it used about 31 GiB
+resident at 8,192 tokens. Reading an implementation and its tests together
+triggered automatic compaction and repeated reads at that size. Configure
+both OpenCode and the server for 16,384 tokens so both files fit alongside
+the tool definitions and output. Confirm actual memory pressure and the
+server's reported context after changing either side.
 
 ## Sharing a local model
 
 For concurrent worktrees use the same verified model server with a Unix
 socket in `$root/shared/qwen.sock`. Keep that directory private to the service
 account (mode 0700). Run the server in its own network namespace with
-`--offline --no-webui --no-slots --reasoning off --parallel 1 --kv-unified-per-slot 8192`,
+`--offline --no-webui --no-slots --reasoning off --parallel 1 --kv-unified-per-slot 16384`,
 alias `qwen` and the socket path as `--host`. Keep the model lock for the
 server lifetime. Set `UIF_SHARED_MODEL=1` on the worker service and install
 `socat`. Each isolated client mounts only the socket and relays its local
