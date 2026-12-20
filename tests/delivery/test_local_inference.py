@@ -26,7 +26,11 @@ class LocalInferenceTest(unittest.TestCase):
     def test_only_loopback_allowed(self):
         config = json.loads((LOCAL / "local-provider.json").read_text())
         self.assertEqual(config["enabled_providers"], ["pool"])
-        self.assertEqual(config["model"], config["small_model"])
+        self.assertEqual(config["model"], "pool/uif-tools")
+        self.assertNotIn("small_model", config)
+        self.assertTrue(config["agents"]["title"]["disabled"])
+        for agent in config["agents"].values():
+            self.assertNotIn("model", agent)
         self.assertEqual(config["provider"]["pool"]["options"],
                          {"baseURL": "http://127.0.0.1:11434/v1"})
         self.assertEqual(config["permission"], {"*": "deny", "read": "allow", "edit": "allow"})

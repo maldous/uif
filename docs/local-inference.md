@@ -6,6 +6,22 @@ UIF work. The command has no default local model or automatic local fallback.
 Local models are excluded from this effort, including manual fallback.
 Leave their files in custody and their service disabled.
 
+## Which stages use inference?
+
+| Stage | Execution on Foo |
+| --- | --- |
+| Intake, dependency checks and dispatch | Itervox reads Linear directly. No model ranks issues. |
+| Planning, edits, self-review and corrections during a turn | OpenCode uses `pool/uif-tools` for each request. No agent selects a particular deployment. |
+| Retry | The same logical route can select another eligible deployment. A new request does not grant permission to replay an external write. |
+| Handoff | The worker returns final text through the same route. Itervox records it without a separate summarizer. |
+| Host tests, protected publication, destination verification and settlement | Deterministic operations outside the model pool. |
+
+No separate analyst or reviewer runs automatically. A failed host check
+does not establish an automatic correction cycle. All current deployments
+share an account limit. Model selection cannot restore exhausted account
+quota. Keep the title agent disabled and omit its unused `small_model`
+override.
+
 ## Normal configuration
 
 OpenCode 2.3.2 runs inside Bubblewrap with only read, edit and write tools.
