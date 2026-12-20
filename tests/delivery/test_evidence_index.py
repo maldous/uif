@@ -63,6 +63,15 @@ class EvidenceIndexTests(unittest.TestCase):
         self.assertEqual(lookup("core", sha256=self.receipt.sha256, provenance="run-2"), (status, ()))
         with self.assertRaises(EvidenceIndexError):
             lookup("core", provenance="invalid run")
+        # Revision "a" repeated 40 times alone must return the retained receipt
+        status_a, hits_a = lookup("core", provenance="native-manifest", source_revision="a" * 40, limit=1)
+        self.assertEqual([hit.path for hit in hits_a], [self.receipt.path])
+        # Revision "b" repeated 40 times combined with the receipt digest must miss
+        status_b, hits_b = lookup("core", provenance="native-manifest", source_revision="b" * 40, limit=1)
+        self.assertEqual(hits_b, ())
+        # Reject an abbreviated revision
+        with self.assertRaises(EvidenceIndexError):
+            lookup("core", provenance="native-manifest", source_revision="a")
 
     def test_explicit_delta_and_restart(self):
         self.assertIsNone(self.index.status("core"))
