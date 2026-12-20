@@ -128,13 +128,16 @@ class FooControlSources:
     observe_source: object
     resolve_approved: object = None
     prepare_candidate: object = None
+    prepare_candidates: object = None
 
     def __post_init__(self):
         require(all(callable(value) for value in (
             self.observe_native_scope, self.observe_authority_issue, self.observe_source,
         )), 'ordinary_foo_control_site_sources')
-        require((self.resolve_approved is None and self.prepare_candidate is None)
-                or (callable(self.resolve_approved) and callable(self.prepare_candidate)),
+        require((self.resolve_approved is None and self.prepare_candidate is None
+                 and self.prepare_candidates is None)
+                or (callable(self.resolve_approved) and callable(self.prepare_candidate)
+                    and (self.prepare_candidates is None or callable(self.prepare_candidates))),
                 'ordinary_foo_control_site_standing_sources')
 
 

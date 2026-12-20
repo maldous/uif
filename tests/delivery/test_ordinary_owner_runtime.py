@@ -36,6 +36,21 @@ class OrdinaryOwnerRuntimeTest(unittest.TestCase):
             mount.assert_called_once_with(admission=self.admission, completion=self.completion,
                                           release_sha256=self.release)
 
+    def test_candidate_batch_is_opt_in_and_preserves_legacy_rendered_bytes(self):
+        legacy = self._render()
+        self.assertEqual(legacy, self._render())
+        batch = runtime.render_native_client_member(**self.target, release_binding_sha256=self.release,
+            admission=self.admission, completion=self.completion, candidate_batch=True)
+        self.assertNotEqual(batch, legacy)
+        members = {}
+        with patch('uif.stokowski_cloudflare.ordinary_owner_transport.native_owner_ports') as mount:
+            exec(compile(batch, 'fixture-owner-member.py', 'exec'), members)
+            members['build_ports'](**self.target)
+        self.assertTrue(mount.call_args.kwargs['candidate_batch'])
+        with self.assertRaisesRegex(Hold, 'candidate_batch'):
+            runtime.render_native_client_member(**self.target, release_binding_sha256=self.release,
+                admission=self.admission, completion=self.completion, candidate_batch=1)
+
     def test_review_ingress_invokes_only_under_distinct_enrolled_uid(self):
         from uif.effect_authority import AuthorityIdentity
         from uif.stokowski_cloudflare.ordinary_review_journal import ReviewCustody
@@ -54,6 +69,23 @@ class OrdinaryOwnerRuntimeTest(unittest.TestCase):
         with patch.object(runtime.os, 'geteuid', return_value=883):
             self.assertIsNone(receive('fixture-signal'))
         review.assert_called_once_with('fixture-signal')
+
+    def test_reconciling_admission_exposes_batch_consume_only_when_configured(self):
+        from uif.stokowski_cloudflare.ordinary_admission_evidence import OrdinaryAdmissionEvidence
+        evidence = OrdinaryAdmissionEvidence(authorization=Mock(), observe_issue=Mock(),
+            observe_source=Mock(), observe_workspace=Mock())
+        args = dict(release_binding_sha256=self.release, native_uid=1000, evidence=evidence,
+            observe_workspace=Mock(), prepare_workspace=Mock(), workspace_roots={'UIF':Path('/private/uif')},
+            identity=Mock(), transport=Mock(), control_identity=Mock(), installation_sha256='5' * 64,
+            publish_owner=Mock())
+        with patch.object(runtime, 'owner_ingress') as ingress:
+            runtime.bind_reconciling_admission(**args, prepare_candidates=lambda hints: (None,) * len(hints))
+        consume = ingress.call_args.kwargs['batch_consume']
+        hint = Mock()
+        self.assertEqual(consume((hint,)), (None,))
+        with patch.object(runtime, 'owner_ingress') as ingress:
+            runtime.bind_reconciling_admission(**args)
+        self.assertIsNone(ingress.call_args.kwargs['batch_consume'])
 
     def test_commissioned_review_connects_authenticated_observer_not_native_ack(self):
         prefix = 'uif.stokowski_cloudflare.'
