@@ -77,3 +77,18 @@ class ControlHostBindingTest(unittest.TestCase):
                    return_value=Mock()):
             _, sources = host.load_control_host_binding(assembly=self.assembly, broker=self.broker)
         self.assertTrue(callable(sources.prepare_candidates))
+
+    def test_optional_native_completion_ready_is_pinned_to_native_only(self):
+        configured = {**self.data, 'endpoints': {**self.data['endpoints'],
+            'native_completion_ready': {'path': '/run/uif/completion-ready.sock', 'uid': 1000}}}
+        with patch.object(host, 'protected_record', return_value=configured), \
+             patch.dict(os.environ, {host._PIN_ENV:digest(configured)}, clear=False):
+            material, _ = host.load_control_host_binding(assembly=self.assembly, broker=self.broker)
+        self.assertEqual(material.native_completion_ready_endpoint.uid, material.native_uid)
+
+        wrong = {**configured, 'endpoints': {**configured['endpoints'],
+            'native_completion_ready': {'path': '/run/uif/completion-ready.sock', 'uid': 1002}}}
+        with patch.object(host, 'protected_record', return_value=wrong), \
+             patch.dict(os.environ, {host._PIN_ENV:digest(wrong)}, clear=False):
+            with self.assertRaisesRegex(Exception, 'host_shape'):
+                host.load_control_host_binding(assembly=self.assembly, broker=self.broker)
