@@ -54,6 +54,17 @@ class EvidenceLookupTests(unittest.TestCase):
         self.assertEqual(self.query("--run", "git", "--sha256", self.entry.sha256)["state"], "hit")
         self.assertEqual(self.query("--run", "git", "--source-revision", "c" * 40)["state"], "miss")
 
+    def test_receipt_key(self):
+        self.baseline()
+        key = ("--receipt-key", self.entry.path)
+        self.assertEqual(self.query(*key)["hits"][0]["path"], self.entry.path)
+        self.assertEqual(self.query(*key, "--issue", "UIF-10")["state"], "miss")
+        self.assertEqual(self.query("--receipt-key", "other/a.json", code=1)["state"], "unavailable")
+        conflict = subprocess.run([sys.executable, "-I", str(CLI), *key, "--pr", "42"],
+                                  cwd=self.home, env={"HOME": str(self.home)}, capture_output=True, timeout=10)
+        self.assertEqual(conflict.returncode, 2)
+        self.assertEqual(conflict.stdout, b"")
+
     def test_publication_number(self):
         self.entry = Entry("receipts/42.json", self.entry.issue, self.entry.issue_uuid, self.entry.sha256)
         self.baseline()
