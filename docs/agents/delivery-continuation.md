@@ -9,6 +9,9 @@ uncommitted work and private evidence in their original locations.
    Match previous checks to the actual commit, tree, artifacts and scope.
    Reuse valid results. If the base moved, check ancestry and review the
    effect of the change before continuing.
+   At fresh pickup, compare the worktree base with the remote develop commit.
+   If fetch fails or the base changes, preserve the original work
+   and reconcile it before retrying.
 2. Complete the authorized work and relevant checks. Record available
    feedback on the exact candidate. Self-review is sufficient. Use only the
    project's existing authorized route for integration or release.
