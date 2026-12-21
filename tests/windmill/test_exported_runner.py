@@ -6,7 +6,7 @@ import sys
 import types
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 SOURCE = Path(__file__).resolve().parents[2] / 'config/windmill/source/foo_root_jobs.py'
 
@@ -17,6 +17,8 @@ class RunnerTests(unittest.TestCase):
         self.secret_reads = []
         self.connections = []
         self.output = b''
+        self.reply = None
+        self.exited = True
         self.receipt_job = None
         outer = self
         class Channel:
@@ -25,14 +27,17 @@ class RunnerTests(unittest.TestCase):
             def sendall(self, raw):
                 request = json.loads(raw)
                 outer.requests.append(request)
+                if outer.reply is not None:
+                    outer.output = outer.reply
+                    return
                 outer.output = json.dumps({'version': 1, 'job_id': outer.receipt_job or request['job_id'], 'status': 'succeeded'}).encode()
             def shutdown_write(self): pass
             def recv_ready(self): return bool(outer.output)
             def recv(self, size):
-                result, outer.output = outer.output, b''
+                result, outer.output = outer.output[:size], outer.output[size:]
                 return result
             def recv_stderr_ready(self): return False
-            def exit_status_ready(self): return True
+            def exit_status_ready(self): return outer.exited
             def recv_exit_status(self): return 0
         class Client:
             def get_host_keys(self): return self
@@ -75,6 +80,28 @@ class RunnerTests(unittest.TestCase):
         self.receipt_job = 'other-job'
         with self.assertRaisesRegex(RuntimeError, 'ROOT_RECEIPT_INVALID'):
             self.main(action='status', job_id='job-1')
+
+    def test_output_limit_requires_reconciliation_without_resending(self):
+        self.reply = b'x' * (262144 + 1)
+        clock = Mock()
+        clock.monotonic.return_value = 0
+        with patch.dict(self.main.__globals__, time=clock):
+            with self.assertRaisesRegex(RuntimeError, '^ROOT_TRANSPORT_OUTPUT_LIMIT_RECONCILE_JOB_ID$'):
+                self.main(action='run', job_id='oversized', command='synthetic')
+        self.assertEqual(self.output, b'')
+        self.assertEqual([(r['action'], r['job_id']) for r in self.requests], [('run', 'oversized')])
+
+    def test_timeout_requires_reconciliation_without_resending(self):
+        self.reply = b''
+        self.exited = False
+        clock = Mock()
+        # Five seconds of execution plus the transport's 30-second grace.
+        clock.monotonic.side_effect = [0, 34, 35]
+        with patch.dict(self.main.__globals__, time=clock):
+            with self.assertRaisesRegex(RuntimeError, '^ROOT_TRANSPORT_TIMEOUT_RECONCILE_JOB_ID$'):
+                self.main(action='run', job_id='timeout-job', command='synthetic', timeout_seconds=5)
+        clock.sleep.assert_called_once()
+        self.assertEqual([(r['action'], r['job_id']) for r in self.requests], [('run', 'timeout-job')])
 
 
 if __name__ == '__main__': unittest.main()
