@@ -35,24 +35,26 @@ For op-A, queue is 5 minutes, execution is 20 minutes and settlement is 7 minute
 
 ---
 
-## Example: outcome and cache denominators in timing
+## Work per accepted outcome
 
-The following example illustrates key metrics reported in the UIF timing guide, including input and output token units, provider-reported cached reads, and the difference from semantic reuse. Elapsed time is shown per accepted outcome, and unknowns are explicitly indicated where evidence is absent. Invented values are clearly marked as examples.
+These invented figures illustrate two jobs of the same type. Each row
+sums only the provider responses linked to that original operation.
+In this example the provider counts cached input within total input.
 
-| Metric | op-Example1 (Accepted) | op-Example2 (Interrupted) | Notes |
-| --- | --- | --- | --- |
-| Input tokens (units) | 10,000 | 8,000 | Tokens in original intake claim; estimate only |
-| Output tokens (units) | 9,500 | 7,000 | Tokens in accepted outcome; derivable from request and actual output |
-| Provider cached reads (count) | 1,500 | 1,200 | Read counts reported by provider during operation; may include automatic cache hits not semantic reuse |
-| Semantic reuse (count) | 800 | 600 | Estimated semantic reuse for identical or effectively reused data segments |
-| Queue elapsed time | 4m | 3m | From intake claim event to implementation start |
-| Execution elapsed time | 16m | unknown | From implementation start to verification complete; unknown for interrupted case |
-| Settlement elapsed time | 6m | unknown | From verification complete to settlement readback; unknown for interrupted case |
-| Outcome | Accepted | Interrupted | Stated by outcome metadata and evidence receipts |
+| Original | Outcome | Input tokens | Cached input tokens | Output tokens | Claim to settlement |
+| --- | --- | ---: | ---: | ---: | ---: |
+| A | Accepted | 10,000 | 1,500 | 950 | 26 minutes |
+| B | Interrupted | 8,000 | Unknown | 700 | Unknown |
 
-**Notes:**
-- Provider cached reads may differ from semantic reuse because they include lower-level automatic caching and are reported by operational monitoring.
-- Unknown elapsed times occur when evidence for start or end events is missing or not timestamped.
-- Report all unknowns explicitly without substitution.
+One of two originals settled. For the accepted job alone, cached input
+was 1,500 / 10,000 = 15%. Its elapsed time per accepted outcome was
+26 minutes / 1. Across both jobs, observed resource use per accepted
+outcome was (10,000 + 8,000) / 1 = 18,000 input tokens and
+(950 + 700) / 1 = 1,650 output tokens. Include the interrupted work in
+that resource measure without attributing its tokens to A.
 
-This example is purely illustrative and does not represent live telemetry or recorded events. It demonstrates how denominators and timing can be compared across different job outcomes with clear marking of evidence limitations.
+B lacks a settlement time and a cache breakdown. Both the combined
+cache fraction and total elapsed time across originals remain unknown.
+When no job settles, report the totals and leave per-acceptance ratios
+undefined. Provider cache hits cannot establish whether an agent reused
+an earlier decision or result. That requires a separate evidence link.
