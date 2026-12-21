@@ -48,6 +48,21 @@ The example is a template, not a submitted or reusable operation. Use the actual
 full hexadecimal commit, an existing branch and an unused operation identity.
 For `status`, omit `source_branch`, target and setup arguments.
 
+## Project source, checks and handoff
+
+The source profiles and project boundaries below identify each project repository and baseline; they do not establish a live check catalog. The only check catalog documented here is the historical UIF catalog in the next section. Treat other projects' targets as unknown until their current helper catalog and project definitions are verified. Do not infer an action from a profile or a repository name.
+
+| Project | Repository | Baseline branch | Declared build/test action | Unsupported or unknown targets | Artifact handoff and documented destination owner |
+| --- | --- | --- | --- | --- | --- |
+| UIF | `maldous/uif` | `develop` | Historical catalog lists `check`, `test`, `compile`, `build`, `environment`; verify current catalog. | No lint or publication target in the dated catalog; current targets require revalidation. | Shared project-check receipt remains with original custody; Cloud owns the shared helper. A build receipt is not release evidence. |
+| OffMenu | `maldous/offmenu` | `develop` | No current project-check action verified in this checkout. | Current targets unknown. The draft `offmenu-native-upgrade-v1` is explicitly disabled and denies; it is not a build/test route. | Keep private reports and transaction records in OffMenu custody; no upgrade artifact or publication handoff is established. |
+| ANQR | `maldous/anqr-v3` | `develop` | No current project-check action verified in this checkout. | Current targets unknown. | Preserve ANQR source and project custody; no artifact handoff or destination owner for check outputs is documented here. |
+| CircularQuay | `maldous/CircularQuay` | `feature/initial-implementation` (PR1 bootstrap exception; revalidate) | No current project-check action verified in this checkout. | Current targets unknown; retain the documented eight strict checks and code scanning. | Keep branch-specific source selection and review/publication at CircularQuay; no artifact handoff is documented here. |
+| CIX | `cix-project/cix`; `cix-project/cix-operations` | `develop` | No current project-check action verified in this checkout. | Current targets unknown; product and private operations stay separate. | Keep private operations isolated with CIX custody; no check artifact handoff is documented here. |
+| Cloud infrastructure | `maldous/aldous-info-platform` | `main` | Infrastructure assignment only; no project build/test action is declared here. | Check targets unknown; not a project-delivery-matrix member. | Infrastructure destination and grant require separate verification; Cloud owns the shared project-check helper, not other projects' artifacts. |
+
+Profiles and branches: `docs/agents/environment-profiles.json`, `docs/project-integration.md`. Handoff limits: `docs/operations/uif-publication-destinations.md`, `docs/windmill/reviewed-release-contract.md`, and `docs/windmill/qualification.md`. These references do not prove live qualification or authorize changing settings.
+
 ## Scope of the result
 
 The 16 November 2026 catalog listed `check`, `test`, `compile`, `build` and
