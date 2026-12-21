@@ -142,7 +142,8 @@ def patch_scope(work, resume=False, *, pickup_base=None):
 
             def changed(revision):
                 return set(git_bytes("diff", "--no-renames", "--name-only", "-z", base, revision).split(b"\0")[:-1])
-            if changed(head) & changed(tip):
+            pending = {os.fsencode(name) for name in patch_files(work)}
+            if (changed(head) | pending) & changed(tip):
                 raise SystemExit("reconcile overlapping changes")
     if head != base:
         identity = git("var", "GIT_AUTHOR_IDENT").rsplit(" ", 2)[0]
