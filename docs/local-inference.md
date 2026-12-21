@@ -19,6 +19,22 @@ Leave their files in custody and their service disabled.
 No separate analyst or reviewer runs automatically. A failed host check
 does not establish an automatic correction cycle. All current deployments belong to two account families. Five seeded OpenRouter Free deployments share a single zero-budget key including BYOK. Cloudflare Workers AI GPT-OSS 20B and 120B share the named UIF Workers Free allowance. The native account hard stop is 10,000 neurons per UTC day. The gateway checks token status, expiry and model availability on demand. New eligible OpenRouter endpoints receive a public tool check before selection. No paid or local fallback. Preserve unresolved writes; a recovered route may serve fresh requests without replay. Keep the title agent disabled and omit its unused `small_model` override.
 
+## Preserving existing files
+
+OpenCode 2.3.2 uses the same permission for creating and replacing files.
+Its native `write` tool can replace the entire document even after a read.
+The [worker plugin](../tools/delivery/local/create-only/server.js) changes
+the tool description and rejects that call before execution when the path
+exists or another creation is in flight. The editor can continue with a
+targeted `edit`. New files still use OpenCode's own permission checks and
+writer. This does not verify the content of edits.
+
+The launcher mounts the plugin read-only at `/opt/create-only`. Install it
+with the matching launcher and provider configuration. Check the hook with
+`node --test tests/delivery/create-only.test.mjs` on Node 24. Repeat the
+isolated editor check after an upgrade. Retire the plugin when the native
+writer can refuse replacement while keeping file creation and edits.
+
 ## Dynamic admission
 
 After a new OpenRouter tool check, LiteLLM 1.114.2 uses aapply with ChangeSet refresh_model_info on registration. Concurrent selections share the pending check. The service refreshes metadata from the provider catalogue. Refresh is best effort. Registration alone does not prove usable context, available quota or first live use. Never pin a context limit from the first observation. Keep administrative reads outside the worker.

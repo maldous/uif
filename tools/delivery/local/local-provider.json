@@ -30,7 +30,8 @@
   },
   "plugins": [
     "-opencode.tools",
-    "-opencode.tool.skill"
+    "-opencode.tool.skill",
+    "file:///opt/create-only"
   ],
   "agents": {
     "build": {

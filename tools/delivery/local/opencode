@@ -328,6 +328,7 @@ def main():
                    "--ro-bind", ROOT / "opencode", "/opt/opencode",
                    *mounts,
                    "--ro-bind", HERE / "entry", "/entry",
+                   "--ro-bind", HERE / "create-only", "/opt/create-only",
                    "--ro-bind", HERE / "local-provider.json", "/tmp/home/.config/opencode/opencode.json"]
         env = dict(PATH="/usr/bin:/bin", HOME="/tmp/home", LANG="C.UTF-8",
                    OPENCODE_DISABLE_PROJECT_CONFIG="1",
