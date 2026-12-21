@@ -32,3 +32,27 @@ All times below are fictional UTC event times from assumed matching receipts, no
 | op-B | claim-B | 10:00 | 10:04 | Missing | Missing | Interrupted after implementation began; original retained for reconciliation |
 
 For op-A, queue is 5 minutes, execution is 20 minutes and settlement is 7 minutes. For op-B, queue is 4 minutes; execution and settlement are unknown because their required endpoints are missing. An index observation at 10:30 would only say when evidence was seen, not when verification or settlement happened. Do not treat op-B as completed, replace its missing times with 10:30, or attach a later retry's receipts to it without an explicit linkage and a separately defined measure.
+
+---
+
+## Example: outcome and cache denominators in timing
+
+The following example illustrates key metrics reported in the UIF timing guide, including input and output token units, provider-reported cached reads, and the difference from semantic reuse. Elapsed time is shown per accepted outcome, and unknowns are explicitly indicated where evidence is absent. Invented values are clearly marked as examples.
+
+| Metric | op-Example1 (Accepted) | op-Example2 (Interrupted) | Notes |
+| --- | --- | --- | --- |
+| Input tokens (units) | 10,000 | 8,000 | Tokens in original intake claim; estimate only |
+| Output tokens (units) | 9,500 | 7,000 | Tokens in accepted outcome; derivable from request and actual output |
+| Provider cached reads (count) | 1,500 | 1,200 | Read counts reported by provider during operation; may include automatic cache hits not semantic reuse |
+| Semantic reuse (count) | 800 | 600 | Estimated semantic reuse for identical or effectively reused data segments |
+| Queue elapsed time | 4m | 3m | From intake claim event to implementation start |
+| Execution elapsed time | 16m | unknown | From implementation start to verification complete; unknown for interrupted case |
+| Settlement elapsed time | 6m | unknown | From verification complete to settlement readback; unknown for interrupted case |
+| Outcome | Accepted | Interrupted | Stated by outcome metadata and evidence receipts |
+
+**Notes:**
+- Provider cached reads may differ from semantic reuse because they include lower-level automatic caching and are reported by operational monitoring.
+- Unknown elapsed times occur when evidence for start or end events is missing or not timestamped.
+- Report all unknowns explicitly without substitution.
+
+This example is purely illustrative and does not represent live telemetry or recorded events. It demonstrates how denominators and timing can be compared across different job outcomes with clear marking of evidence limitations.
