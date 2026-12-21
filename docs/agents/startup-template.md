@@ -27,6 +27,29 @@ mutation. Keep project-specific pauses in force. Continue unaffected work
 when a needed capability is unavailable. Keep Cloud infrastructure outside
 the five-product delivery matrix.
 
+## Source-only startup
+
+For a generic isolated checkout with no installed policy, no live profile
+and no inherited credentials, the executor must verify the selected
+repository and its exact revision/tree before any operation. Use only the
+source instructions below; do not assume a configured host, grants, publisher
+rights or service activation.
+
+| Field | What to verify |
+| --- | --- |
+| Repository | The exact remote and branch or reference (e.g. `maldous/uif` on `develop`) |
+| Revision / tree | The pinned commit SHA or tag that defines the checkout; record the digest |
+| Source instructions | The project's AGENTS.md and any nested instructions; read-only, no modification |
+| Toolchain | The minimal toolchain required (e.g. `python` from the project's `pyproject.toml`); dependency lockfile if present |
+| Dependency lock | The resolved dependency manifest (e.g. `pyproject.toml` `requires-python` and any `uv.lock` / `requirements.txt`); report if unavailable |
+| Report unavailable checks | If any field cannot be verified (no network, no lockfile, no manifest), record `report-unknown` with the exact missing item and preserve the record; do not infer or substitute |
+
+A source-only checkout is distinguished from a configured host by the absence of
+any installed policy, live profile, publisher grant or service activation. The
+executor works from the bare source tree only; no credentials, grants or
+entitlements are inherited. If a capability is unavailable, report it as
+`report-unknown` and continue unaffected work, keeping project roles intact.
+
 ## Collaborative subtask creation
 
 Where delegation is authorized, keep the task bounded and pass the verified
