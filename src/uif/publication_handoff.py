@@ -4,7 +4,7 @@ No credentials, source bodies, artifact bytes, commands, URLs or provider IDs en
 """
 import copy,datetime,hashlib,json,re
 SCHEMA='native-publication-handoff/1'
-PROJECTS={'Cloud','UIF','OffMenu','Circular Quay','ANQR','CIX'}
+PROJECTS={'Cloud','UIF','OffMenu','Circular Quay','CircularQuay','ANQR','CIX'}
 ROUTES={
  'cloud_worker_assets':{'project':'Cloud','native_tools':['mcp__codex_apps__cloudflare_execute'],'capability':'selected dashboard publisher exercised; destination/artifact/authority must be freshly bound'},
  'cloud_site_source':{'project':'Cloud','native_tools':['mcp__codex_apps__sites_save_site_version','mcp__codex_apps__sites_deploy_site_version','mcp__codex_apps__sites_get_deployment_status'],'capability':'existing original Site native publisher; no replacement Site or provider migration'},
