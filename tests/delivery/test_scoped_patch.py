@@ -452,7 +452,42 @@ class ScopedPatchTest(unittest.TestCase):
         self.assertEqual(receipt["next"], 1)
 
 
+    def test_finished_quota_receipt_requires_original_quota_429(self):
+        import io
+        import json
+
+        def event(kind, session="ses_original", **fields):
+            result = dict(type=kind, **fields)
+            if session is not None:
+                result["sessionID"] = session
+            return result
+
+        start = event("step_start")
+
+        def quota_error(error_type="provider.quota", status=429, session="ses_original"):
+            return event("error", session=session,
+                         error=dict(type=error_type, status=status))
+
+        cases = (
+            ([start, quota_error()], ["ses_original"]),
+            ([start, quota_error(session="ses_other")], []),
+            ([start, quota_error(session=None)], []),
+            ([start, event("step_finish", part={"reason": "stop"}), quota_error()], []),
+            ([start, quota_error("provider.rate-limit", 429)], []),
+            ([start, quota_error("provider.free-limit", 429)], []),
+            ([start, quota_error("provider.quota", 503)], []),
+        )
+        for events, expected_quota in cases:
+            with self.subTest(events=events):
+                quota = []  # Each stream gets an isolated receipt list.
+                lines = [json.dumps(item).encode() for item in events]
+                with patch("sys.stdout", io.TextIOWrapper(io.BytesIO())):
+                    self.assertFalse(commands["finished"](lines, quota=quota))
+                self.assertEqual(quota, expected_quota)
+
+
 class StreamTest(unittest.TestCase):
+
     def test_only_generated_handoff_is_adapted(self):
         adapt = commands["managed_prompt"]
         issue = b"Preserve this quote: Commit your work on the issue branch and end the run;"
