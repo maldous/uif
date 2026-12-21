@@ -168,6 +168,10 @@ class ScopedPatchTest(unittest.TestCase):
         Path("docs/example.md").write_text("corrected\n")
         commit(self.work, active)
         self.assertEqual(git("rev-parse", "HEAD^"), self.base)
+
+    def test_resume_refuses_changed_upstream(self):
+        Path("docs/example.md").write_text("one\n")
+        commit(self.work, self.scope)
         with chdir(self.source):
             Path("docs/example.md").write_text("other edit\n")
             git("commit", "-qam", "overlapping change")

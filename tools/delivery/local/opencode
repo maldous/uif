@@ -135,9 +135,11 @@ def patch_scope(work, resume=False, *, pickup_base=None):
         # Preserve the original parent across a concurrent fast-forward.
         # Only the publisher may refresh an owned PR and revalidate it.
         git("fetch", "--no-tags", "--no-write-fetch-head", "--no-auto-maintenance", origin, tip)
-        if git("merge-base", "--all", head, tip) != base:
-            raise SystemExit("reconcile changed ancestry")
+        git("merge-base", "--is-ancestor", base, tip)
         if resume:
+            if git("merge-base", "--all", head, tip) != base:
+                raise SystemExit("reconcile changed ancestry")
+
             def changed(revision):
                 return set(git_bytes("diff", "--no-renames", "--name-only", "-z", base, revision).split(b"\0")[:-1])
             if changed(head) & changed(tip):
