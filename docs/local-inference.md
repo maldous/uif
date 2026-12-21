@@ -196,17 +196,30 @@ edits. Itervox owns the retry. The next native attempt starts a fresh
 model invocation in the original worktree. It can read the preserved edits
 without resuming the failed model session.
 
-The launcher checks the issue identity and revision, task, provider settings,
-branch, base, attempt number and file digests. Changed inputs, a published
-branch, steered work or an interruption without a matching record require
-reconciliation. A read timeout alone supplies no quota receipt. Preserve the
-original files and session store. Never fabricate a record or clear the tree
-to trigger another attempt.
+### Itervox 0.3.3 "confirmation" summary bug
 
-For rollback, drain active work and restore the matching workflow and
-launcher together. Check the effective command and original run history.
-Keep the provider exclusions in force. Installation alone does not establish
-live recovery.
+Itervox 0.3.3 sometimes emits a numbered completion summary that mentions
+`confirmation`. Such a summary can trigger an `input_required` state, dropping
+the host's test feedback (test identifier, line and error category when reported).
+This leaves the caller seeing nothing and having to resume manually. Inspect the
+host report for a test ID, line number and error category; if none exists, the
+failure lies elsewhere.
+
+### Verifying the real question, worktree, session, run, candidate tree and message status
+
+Before sending a scoped response through native input, confirm:
+
+- **Question**: match the gateway's `session` field to the OpenCode session-start entry in the Itervox log and its Linear issue UUID.
+- **Worktree**: the isolated worktree root must permit read/write only on `docs/`, `src/uif/` and `tests/`; all other paths, including `tools/`, remain read-only.
+- **Session / run / candidate tree / message**: locate the original OpenCode session start, run id, candidate tree (fresh remote `develop`), and message status (`In Review`, `Done`, …) in the Itervox log. Compare the current worktree to see which permitted files changed.
+
+Only then provide a scoped answer via native input. Preserve genuine permission requests (e.g., explicit `write` calls) and flag uncertain outcomes rather than asserting certainty.
+
+### Assisted recovery vs. unattended success
+
+Assisted recovery relies on the launcher's checks—issue identity, revision, branch, base, attempt number, file digests—to surface missing feedback while keeping the original edits intact. Unattended success would be allowing the system to finish without verifying the preserved record; never skip the verification step even if the process appears complete.
+
+For rollback, drain active work and restore the matching workflow and launcher together. Keep provider exclusions in force. Installation alone does not establish live recovery.
 
 ## Tracker and interruption observations
 
