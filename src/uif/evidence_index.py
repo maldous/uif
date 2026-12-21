@@ -494,17 +494,21 @@ class EvidenceIndex:
             return self._observation(row) if row is not None else None
 
     def lookup(self, scope, *, issue=None, issue_uuid=None, sha256=None, limit=50,
-               forensic=False, snapshot=None, receipt_key=None, original_locator=None):
+               forensic=False, snapshot=None, receipt_key=None, original_locator=None,
+               provenance=None, source_revision=None):
         """Query observed evidence, or explicitly inspect a held or historical point.
 
         original_locator matches the stored locator column exactly; the value
         must be an approved relative path or an approved HTTPS locator.
         receipt_key matches the stored path column exactly; it is treated as an
         explicit receipt identifier and is bound to ``e.path`` in historical mode.
+        provenance and source_revision match the snapshot that supplied
+        each entry, including when a later snapshot retains it unchanged.
         """
         return self._lookup(scope, issue, issue_uuid, sha256, limit, forensic=forensic,
                             snapshot=snapshot, receipt_key=receipt_key,
-                            original_locator=original_locator)[1]
+                            original_locator=original_locator, provenance=provenance,
+                            source_revision=source_revision)[1]
 
     def lookup_with_status(self, scope, *, issue=None, issue_uuid=None, sha256=None, limit=50,
                            provenance=None, source_revision=None, receipt_key=None,
@@ -609,6 +613,10 @@ class EvidenceIndex:
                 column = "e.locator"
             elif key == "receipt_key":
                 column = "e.path"
+            elif key == "provenance":
+                column = "s.provenance"
+            elif key == "source_revision":
+                column = "s.revision"
             else:
                 column = f"e.{key}"
             where_parts.append(f"{column}=?")

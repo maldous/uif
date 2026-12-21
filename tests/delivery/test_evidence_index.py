@@ -242,6 +242,26 @@ class EvidenceIndexTests(unittest.TestCase):
             # Two initial entries and three path changes. Unchanged entries are not copied.
             self.assertEqual(db.execute("SELECT count(*) FROM entry_versions").fetchone()[0], 5)
 
+    def test_lookup_by_originating_run_historical(self):
+        first = self.baseline()
+        second = self.index.apply(Manifest(
+            "core", "b" * 40, self.at(2), "run-2", base=first.snapshot,
+            upserts=(self.entry(self.original.path, "c"),),
+        ))
+
+        def paths(point, revision="a", run="native-manifest"):
+            hits = self.index.lookup("core", forensic=True, snapshot=point.snapshot,
+                                     provenance=run, source_revision=revision * 40)
+            return {hit.path for hit in hits}
+
+        self.assertEqual(paths(first), {self.original.path, self.receipt.path})
+        self.assertEqual(paths(second), {self.receipt.path})
+        self.assertEqual(paths(second, "b", "run-2"), {self.original.path})
+        self.assertEqual(paths(second, "b"), set())
+        self.assertEqual(paths(second, "a", "run-2"), set())
+        with self.assertRaises(EvidenceIndexError):
+            self.index.lookup("core", forensic=True, snapshot=first.snapshot, source_revision="a")
+
     def test_killed_writer_hot_journal_permission_and_recovery(self):
         entries = tuple(self.entry(f"receipts/core/{n:03}.json", "e") for n in range(128))
         initial = self.apply(1, upserts=entries, complete=True)
