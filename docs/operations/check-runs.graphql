@@ -1,0 +1,38 @@
+# Reusable read-only GitHub CheckRun query
+#
+# Usage: gh api graphql -F query=@docs/operations/check-runs.graphql -f "ids[]=$CHECK_ID"
+# where $CHECK_ID is a recorded Actions CheckRun node ID.
+#
+# This query retrieves CheckRun metadata matching the given IDs,
+# using the existing publication check receipt rather than branch or newest-run search.
+# Missing node or workflowRun means the check is not build proof;
+# the job link identifies the run, not retained artifacts or deployment.
+
+query($ids: [ID!]!) {
+  nodes(ids: $ids) {
+    ... on CheckRun {
+      id
+      name
+      conclusion
+      completedAt
+      detailsUrl
+      checkSuite {
+        app {
+          databaseId
+        }
+        commit {
+          oid
+          repository {
+            nameWithOwner
+          }
+        }
+        workflowRun {
+          databaseId
+          runNumber
+          event
+          url
+        }
+      }
+    }
+  }
+}
