@@ -389,8 +389,10 @@ class ScopedPatchTest(unittest.TestCase):
             try:
                 reserve(ExitStack())
                 os._exit(0)
-            except BaseException:
+            except BlockingIOError:
                 os._exit(1)
+            except BaseException:
+                os._exit(2)
         _, status = os.waitpid(pid, 0)
         self.assertEqual(os.waitstatus_to_exitcode(status), 1)
 
@@ -409,8 +411,14 @@ class ScopedPatchTest(unittest.TestCase):
             try:
                 prepare(self.work, self.scope, marker, retry, False)
                 os._exit(0)
-            except SystemExit:
+            except SystemExit as exc:
+                # The fresh child must observe SystemExit with code "reconcile unverified edits"
+                # from retry_input after receipt consumption. Only the expected refusal exits 1.
+                if exc.code != "reconcile unverified edits":
+                    os._exit(2)
                 os._exit(1)
+            except BaseException:
+                os._exit(2)
         _, status = os.waitpid(pid, 0)
         self.assertEqual(os.waitstatus_to_exitcode(status), 1)
 
