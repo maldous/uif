@@ -17,6 +17,8 @@ class RunnerTests(unittest.TestCase):
         self.secret_reads = []
         self.connections = []
         self.output = b''
+        self.stderr = b''
+        self.exit_code = 0
         self.reply = None
         self.exited = True
         self.receipt_job = None
@@ -36,9 +38,13 @@ class RunnerTests(unittest.TestCase):
             def recv(self, size):
                 result, outer.output = outer.output[:size], outer.output[size:]
                 return result
-            def recv_stderr_ready(self): return False
+            def recv_stderr_ready(self): return bool(outer.stderr)
+            def recv_stderr(self, size):
+                result, outer.stderr = outer.stderr[:size], outer.stderr[size:]
+                return result
             def exit_status_ready(self): return outer.exited
-            def recv_exit_status(self): return 0
+            def recv_exit_status(self):
+                return outer.exit_code
         class Client:
             def get_host_keys(self): return self
             def add(self, host, kind, key): pass
@@ -102,6 +108,21 @@ class RunnerTests(unittest.TestCase):
                 self.main(action='run', job_id='timeout-job', command='synthetic', timeout_seconds=5)
         clock.sleep.assert_called_once()
         self.assertEqual([(r['action'], r['job_id']) for r in self.requests], [('run', 'timeout-job')])
+
+    def test_failed_transport_requires_reconciliation_without_replaying_run(self):
+        self.reply = json.dumps({'version': 1, 'job_id': 'transport-job', 'status': 'succeeded'}).encode()
+        self.stderr = b'transport failure observed after receipt'
+        self.exit_code = 23
+        with self.assertRaisesRegex(RuntimeError, '^ROOT_TRANSPORT_FAILED_RECONCILE_JOB_ID$'):
+            self.main(action='run', job_id='transport-job', command='synthetic')
+        self.reply = None
+        self.stderr = b''
+        self.exit_code = 0
+        status = self.main(action='status', job_id='transport-job')
+        self.assertEqual(status, {'version': 1, 'job_id': 'transport-job', 'status': 'succeeded'})
+        self.assertEqual([(r['action'], r['job_id']) for r in self.requests],
+                         [('run', 'transport-job'), ('status', 'transport-job')])
+        self.assertNotIn('command', self.requests[1])
 
 
 if __name__ == '__main__': unittest.main()
