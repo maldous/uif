@@ -4,11 +4,7 @@
 
 [UIF-1408](https://github.com/maldous/uif/pull/406) and
 [UIF-1409](https://github.com/maldous/uif/pull/409) reached develop and
-settled unattended. The [shared worker route](local-inference.md) has
-five tool-capable OpenRouter deployments under one account. UIF-1409
-received 38 successful NVIDIA responses and two Liquid responses.
-The run demonstrates selection across models. Independent account
-failover and recovery after a failed host check remain unverified.
+settled unattended. The [shared worker route](local-inference.md) has five seeded OpenRouter Free deployments that share a single zero‑budget key including BYOK, and Cloudflare Workers AI GPT‑OSS 20B and 120B share the named UIF Workers Free allowance. The native account hard stop is 10,000 neurons per UTC day. The gateway checks token status, expiry and model availability on demand. New eligible OpenRouter endpoints receive a public tool check before selection. No paid or local fallback. UIF-1409 received 38 successful NVIDIA responses and two Liquid responses. The run demonstrates selection across models. Independent account failover and recovery after a failed host check remain unverified.
 
 UIF-1410 required assistance after the model repeatedly requested a shell
 outside the configured tool set. All 44 successful responses came from
@@ -99,11 +95,11 @@ access to any other project or provider.
 | --- | --- |
 | Included Codex | Point-in-time allowance evidence is retained privately. [Credits can be used after included limits](https://help.openai.com/en/articles/12642688-chatgpt-rate-card-for-plus-pro-and-business). Automatic reload setting and durable prevention of paid use remain unverified. |
 | Complimentary OpenAI API | No verified isolated grant, eligible model allocation or hard stop before purchased usage. |
-| OpenRouter Free | NVIDIA Nemotron 3.5 Lightning and Liquid LFM 3.1 1.7B returned tool calls with zero cost under one zero-budget binding. These routes share capacity. |
+| OpenRouter Free | Five seeded OpenRouter Free deployments share a single zero‑budget key including BYOK. NVIDIA Nemotron 3.5 Lightning and Liquid LFM 3.1 1.7B returned tool calls with zero cost under this shared key. |
 | Groq and Gemini | Access remains unqualified. Preserve any denials. |
 | xAI Grok | No verified included entitlement or hard spending boundary. |
 | Cerebras | Three catalog entries had positive prices. No separate verified grant. |
-| Cloudflare Workers AI | Account-wide included capacity and hard stop unverified. |
+| Cloudflare Workers AI | Cloudflare Workers AI GPT‑OSS 20B and 120B share the named UIF Workers Free allowance. Native account hard stop is 10,000 neurons per UTC day. The gateway checks token status, expiry and model availability on demand. No paid or local fallback. |
 | OpenCode | Client availability and a free model label cannot establish upstream account funding. |
 | [Antigravity](https://antigravity.google/docs/cli/credits/) | Native credit opt-out documented. Effective account, opt-out and permitted data scope unverified. |
 | Local inference | [Qwen3 4B in a private network namespace](local-inference.md) edited a scratch file and reviewed supplied text. Excluded from this rollout, including manual fallback. |
@@ -147,9 +143,4 @@ Its 35 successful requests cost zero. Recursive Flint served 14,
 NVIDIA Nemotron 11 and Liquid LFM 8. Intellect 4 via Prime Intellect
 and GLM 5.3 via Decart each served one.
 
-These deployments share one OpenRouter account. The key budget includes BYOK
-and is set to zero. Each deployment permits only its named free upstream.
-A catalog listing does not add a model to the group. Check effective routes,
-tool support, project scope, funding and shared quota before use. During
-account exhaustion preserve original attempts and continue authorized
-deterministic work. Independent hosted failover remains unverified.
+Five seeded OpenRouter Free deployments share a single zero‑budget key including BYOK. Each deployment permits only its named free upstream. A catalog listing does not add a model to the group. Cloudflare Workers AI GPT‑OSS 20B and 120B share the named UIF Workers Free allowance. The native account hard stop is 10,000 neurons per UTC day. The gateway checks token status, expiry and model availability on demand. New eligible OpenRouter endpoints receive a public tool check before selection. No paid or local fallback. Check effective routes, tool support, project scope, funding and shared quota before use. During account exhaustion preserve original attempts and continue authorized deterministic work. Independent hosted failover remains unverified. A recovered route may serve fresh requests without replay. Preserve unresolved writes.
