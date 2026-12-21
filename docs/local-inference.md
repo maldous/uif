@@ -17,10 +17,7 @@ Leave their files in custody and their service disabled.
 | Host tests, protected publication, destination verification and settlement | Deterministic operations outside the model pool. |
 
 No separate analyst or reviewer runs automatically. A failed host check
-does not establish an automatic correction cycle. All current deployments
-share an account limit. Model selection cannot restore exhausted account
-quota. Keep the title agent disabled and omit its unused `small_model`
-override.
+does not establish an automatic correction cycle. All current deployments belong to two account families. Five seeded OpenRouter Free deployments share a single zero-budget key including BYOK. Cloudflare Workers AI GPT-OSS 20B and 120B share the named UIF Workers Free allowance. The native account hard stop is 10,000 neurons per UTC day. The gateway checks token status, expiry and model availability on demand. New eligible OpenRouter endpoints receive a public tool check before selection. No paid or local fallback. Preserve unresolved writes; a recovered route may serve fresh requests without replay. Keep the title agent disabled and omit its unused `small_model` override.
 
 ## Normal configuration
 
