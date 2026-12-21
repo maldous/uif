@@ -157,4 +157,12 @@ registered checkpoint, compatible metadata/wire version and no unresolved pendin
 writes. Origin-bound checkpoints retain their original evidence; successor resume
 requires an explicit reconciled origin-to-successor handoff, never rewritten
 historical ownership. Verify the owner and outstanding operations separately.
-A comparison or JSON report cannot grant permission to proceed.
+`uif.quota_handoff.LinearKey.from_record` and `RecoveryContext` enforce identity
+shape and lane/generation validation only: canonical workspace/project/issue UUIDs
+are required, malformed or non-canonical UUID text is rejected, boolean
+`generation` values are refused, and only `local` or `cloud` lanes are accepted.
+`LinearKey.identity` tracks the full workspace/project/issue tuple, while
+`claim_identity` keeps the workspace/issue claim boundary; a project change may
+alter identity without changing claim ownership. These checks validate the recovery
+identity contract, not actual claim possession or authorization. A comparison or
+JSON report cannot grant permission to proceed.
