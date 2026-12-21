@@ -494,14 +494,17 @@ class EvidenceIndex:
             return self._observation(row) if row is not None else None
 
     def lookup(self, scope, *, issue=None, issue_uuid=None, sha256=None, limit=50,
-               forensic=False, snapshot=None, original_locator=None):
+               forensic=False, snapshot=None, receipt_key=None, original_locator=None):
         """Query observed evidence, or explicitly inspect a held or historical point.
 
         original_locator matches the stored locator column exactly; the value
         must be an approved relative path or an approved HTTPS locator.
+        receipt_key matches the stored path column exactly; it is treated as an
+        explicit receipt identifier and is bound to ``e.path`` in historical mode.
         """
         return self._lookup(scope, issue, issue_uuid, sha256, limit, forensic=forensic,
-                            snapshot=snapshot, original_locator=original_locator)[1]
+                            snapshot=snapshot, receipt_key=receipt_key,
+                            original_locator=original_locator)[1]
 
     def lookup_with_status(self, scope, *, issue=None, issue_uuid=None, sha256=None, limit=50,
                            provenance=None, source_revision=None, receipt_key=None,
@@ -602,7 +605,12 @@ class EvidenceIndex:
         where_parts = []
         where_vals = []
         for key in active:
-            column = "e.locator" if key == "original_locator" else f"e.{key}"
+            if key == "original_locator":
+                column = "e.locator"
+            elif key == "receipt_key":
+                column = "e.path"
+            else:
+                column = f"e.{key}"
             where_parts.append(f"{column}=?")
             where_vals.append(active[key])
         where = " AND ".join(where_parts)
@@ -612,7 +620,7 @@ class EvidenceIndex:
             f"""SELECT e.scope,e.path,e.issue,e.issue_uuid,e.sha256,
                        s.revision,?,?,s.observed_at,s.provenance,e.locator,'historical',?
                 FROM entry_versions e JOIN snapshots s ON e.sequence=s.sequence
-                WHERE e.scope=? AND e.sequence<=? AND {where}
+                WHERE e.scope=? AND e.sequence<=? AND e.sha256 IS NOT NULL AND {where}
                 AND NOT EXISTS (
                     SELECT 1 FROM entry_versions later
                     WHERE later.scope=e.scope AND later.path=e.path

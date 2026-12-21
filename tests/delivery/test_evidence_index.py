@@ -383,3 +383,27 @@ with index._connect(write=True) as db:
         # lookup with relative locator should not create directories
         self.index.lookup("core", original_locator="receipts/core/receipt.json")
         self.assertFalse((self.directory / "receipts").exists())
+
+    def test_receipt_key_at_correction_and_deletion_snapshots(self):
+        first = self.baseline()
+        key = self.receipt.path
+        corrected = self.entry(key, "b", self.receipt.original_locator)
+        second = self.apply(2, base=first.snapshot, revision="b", upserts=(corrected,))
+        third = self.apply(3, base=second.snapshot, revision="c", deletions=(key,))
+
+        def at(point, **selectors):
+            return self.index.lookup("core", receipt_key=key, forensic=True,
+                                     snapshot=point.snapshot, **selectors)
+
+        original, = at(first, original_locator=self.receipt.original_locator)
+        self.assertEqual((original.path, original.sha256), (key, self.receipt.sha256))
+        updated, = at(second)
+        self.assertEqual((updated.sha256, updated.freshness), (corrected.sha256, "historical"))
+        self.assertEqual(at(second, sha256=self.receipt.sha256), ())
+        self.assertEqual(at(third), ())
+        self.assertEqual(self.index.lookup("core", receipt_key=key), ())
+        with self.assertRaises(EvidenceIndexError):
+            self.index.lookup("core", receipt_key=key, snapshot=first.snapshot)
+        with self.assertRaises(EvidenceIndexError):
+            self.index.lookup("core", receipt_key="other/path.json", forensic=True,
+                              snapshot=first.snapshot)
