@@ -163,6 +163,36 @@ class EvidenceIndexTests(unittest.TestCase):
             self.apply(2, base=first.snapshot)
         self.assertEqual(self.apply(5, base=first.snapshot).state, "observed")
 
+    def test_delayed_duplicate_events_cannot_release_hold(self):
+        last_accepted = Manifest("core", "a" * 40, self.at(1), "native-manifest", True,
+                                upserts=(self.original, self.receipt))
+        first = self.index.apply(last_accepted)
+        held = self.index.note_unavailable("core", state="partial", observed_at=self.at(2),
+                                           provenance="source-readback")
+        self.assertEqual(held.snapshot, first.snapshot)
+        self.index = EvidenceIndex(self.directory, (self.scope,))
+
+        duplicate = self.index.apply(last_accepted)
+        self.assertEqual((duplicate.snapshot, duplicate.state), (first.snapshot, "partial"))
+        self.assertEqual(self.index.lookup("core", sha256=self.receipt.sha256), ())
+        forensic_hit, = self.index.lookup("core", sha256=self.receipt.sha256, forensic=True)
+        self.assertEqual((forensic_hit.freshness, forensic_hit.provenance, forensic_hit.snapshot),
+                         ("partial", "native-manifest", first.snapshot))
+
+        updated = self.entry(self.original.path, "b", self.original.original_locator)
+        current = self.apply(3, base=first.snapshot, revision="b", upserts=(updated,))
+        self.assertEqual(current.state, "observed")
+        current_hit, = self.index.lookup("core", sha256=updated.sha256)
+        self.assertEqual((current_hit.path, current_hit.source_revision), (updated.path, "b" * 40))
+
+        with self.assertRaisesRegex(EvidenceIndexError, "current approved base"):
+            self.apply(4, complete=True, upserts=(self.original, self.receipt))
+        self.assertEqual((self.index.status("core").snapshot, self.index.status("core").state),
+                         (current.snapshot, "observed"))
+        self.assertEqual(self.index.lookup("core", sha256=self.original.sha256), ())
+        recovered_hit, = self.index.lookup("core", sha256=updated.sha256)
+        self.assertEqual((recovered_hit.path, recovered_hit.source_revision), (updated.path, "b" * 40))
+
     def test_bad_first_manifest_does_not_poison_empty_index(self):
         with self.assertRaisesRegex(EvidenceIndexError, "current approved base"):
             self.apply(1, base="d" * 64, upserts=(self.receipt,))
