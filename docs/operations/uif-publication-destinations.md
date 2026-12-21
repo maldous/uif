@@ -15,6 +15,18 @@ artifacts and observations with their owners.
 | Shared project checks | Verify the [exact source and target](project-checks-source-branch.md) and retain the original result. Cloud owns the shared helper. |
 | Private plugin | Reconcile source and package identity with the actual installed connection and grants under UIF-211. |
 
+## Per-channel evidence record
+
+Record one entry for each destination channel in scope; mark other known channels unselected. Use only non-secret environment details. Mark a channel or field **observed** only when its value is supported by destination evidence; use **unknown** when it has not been confirmed, **unsupported** when the destination does not expose that evidence, and **unselected** when the issue does not require that destination. Record the value alongside any observed status. Mark a digest not applicable when there is no applicable artifact. Do not treat unknown or unsupported as success.
+
+For each channel capture: status; non-secret environment; exact publisher identity; observed timestamp (with timezone); destination identity; source revision; artifact digest when applicable; and evidence locator (for example, the original receipt or destination record). Preserve the original receipt and owner; do not substitute a build receipt for destination evidence.
+
+Illustrative incomplete example — no deployment result asserted:
+
+| Channel | Status | Non-secret environment | Exact publisher | Observed timestamp | Destination identity | Source revision | Artifact digest | Evidence locator |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Installed software | unknown | `<environment not recorded>` | `<unknown>` | `<unknown>` | `<consumer not identified>` | `<unknown>` | `<not recorded>` | `<receipt locator not supplied>` |
+
 ## Recovery instructions
 
 Review is advisory; self-review suffices. Read existing checks and receipts
