@@ -61,6 +61,11 @@ class EvidenceLookupTests(unittest.TestCase):
                              "git", complete=True, upserts=(entry,)))
         result = self.query("--issue", entry.issue)
         self.assertEqual(result["hits"][0]["original_locator"], root + "/original")
+        self.assertEqual(self.query("--original-locator", entry.original_locator), result)
+        mismatch = self.query("--original-locator", entry.original_locator, "--sha256", "c" * 64)
+        self.assertEqual(mismatch["state"], "miss")
+        denied = self.query("--original-locator", "https://receipts.invalid/other", code=1)
+        self.assertEqual(denied["state"], "unavailable")
         settings["locator_roots"] = [root + "/other"]
         self.config.write_text(json.dumps(settings))
         self.assertEqual(self.query("--issue", entry.issue, code=1)["state"], "unavailable")

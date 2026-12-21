@@ -29,8 +29,12 @@ selectors must match the same entry.
 | `--sha256` | 64 lowercase hexadecimal digits for the receipt digest |
 | `--pr` | Positive PR number in a publication index with one configured prefix |
 | `--receipt-key` | Stored metadata key under a configured receipts prefix, such as `receipts/a.json` |
+| `--original-locator` | Exact stored original location, either an approved relative path or an HTTPS URL under a configured root. This can differ from the receipt key. The reader never opens it. |
 | `--run` | Exact originating run ID where the scope records it as provenance |
 | `--source-revision` | Full 40- or 64-digit lowercase hexadecimal source revision |
+
+If `original_locator` is null, use `--receipt-key` for the stored path.
+The reader never substitutes that path for a missing locator.
 
 For a publication index that stores receipts as `<number>.json`, use
 `--pr 42` to match the metadata key under the configured prefix. This
