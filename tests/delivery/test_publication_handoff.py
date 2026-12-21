@@ -1,10 +1,18 @@
-import copy,unittest
+import copy,hashlib,json,unittest
 from uif import publication_handoff as h
 
 
 class Tests(unittest.TestCase):
   def setUp(self):
     self.x={'schema':h.SCHEMA,'project':'Cloud','route':'cloud_worker_assets','operation_id':'graph-20261116-1230','source':{'kind':'generated_snapshot','identity':'a'*64,'tree':'b'*64},'artifact':{'sha256':'c'*64,'size_bytes':123},'destination_ref':'cloud.codex-production','publisher_ref':'cloud.current-original-publisher','evidence_refs':['review:exact','checks:original','rights:scope']}
+
+  def project_handoff(self,project):
+    x=copy.deepcopy(self.x);x['project']=project;x['route']='project_release'
+    return x
+
+  def expected_handoff_hash(self,value):
+    canonical=json.dumps(value,sort_keys=True,separators=(',',':'),allow_nan=False).encode()
+    return hashlib.sha256(canonical).hexdigest()
 
   def test_plan_is_not_effect(self):self.assertFalse(h.normalize(self.x)['publication_executed'])
   def test_no_foo_publish(self):self.assertFalse(h.catalog()['foo_publish_supported'])
@@ -35,6 +43,25 @@ class Tests(unittest.TestCase):
   def test_no_generic_release_success(self):
     self.x['project']='CIX';self.x['route']='project_release';r=self.receipt()
     with self.assertRaises(ValueError):h.bind_receipt(self.x,r)
+  def test_project_circular_quay_spelling(self):
+    x=self.project_handoff('CircularQuay')
+    result=h.normalize(x)
+    self.assertEqual(result['project'],'CircularQuay')
+    self.assertEqual(result['handoff_sha256'],self.expected_handoff_hash(x))
+  def test_project_circular_quay_space_spelling(self):
+    x=self.project_handoff('Circular Quay')
+    result=h.normalize(x)
+    self.assertEqual(result['project'],'Circular Quay')
+    self.assertEqual(result['handoff_sha256'],self.expected_handoff_hash(x))
+  def test_project_unknown_refusal(self):
+    x=self.project_handoff('UnknownProj')
+    with self.assertRaises(ValueError):h.normalize(x)
+  def test_circular_quay_cloud_only_routes_refused(self):
+    for project in ('CircularQuay','Circular Quay'):
+      for route in ('cloud_worker_assets','cloud_site_source'):
+        with self.subTest(project=project,route=route):
+          x=self.project_handoff(project);x['route']=route
+          with self.assertRaises(ValueError):h.normalize(x)
   def test_normalize_unqualified_release_exposes_capability(self):
     x={'schema':h.SCHEMA,'project':'CIX','route':'project_release','operation_id':'graph-20261116-1230','source':{'kind':'generated_snapshot','identity':'a'*64,'tree':'b'*64},'artifact':{'sha256':'c'*64,'size_bytes':123},'destination_ref':'cloud.codex-production','publisher_ref':'cloud.current-original-publisher','evidence_refs':['review:exact','checks:original','rights:scope']}
     result=h.normalize(x)
