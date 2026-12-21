@@ -359,7 +359,7 @@ class ScopedPatchTest(unittest.TestCase):
     def test_competing_processes_single_ownership(self):
         """Verify one-time retry after the original lock holder exits abruptly.
 
-        Requirements (UIF-1473):
+        Requirements (UIF-1473, UIF-1565):
           - reserve_workspace's lock must block a competitor while held.
           - the original child must write the interruption marker and then exit
             abruptly (simulate crash) before consuming the retry.
@@ -371,8 +371,9 @@ class ScopedPatchTest(unittest.TestCase):
 
         Use only synthetic inputs; avoid native sessions/network.
         """
-        import os
         import json
+        import multiprocessing
+        import os
         from contextlib import ExitStack
 
         prepare = commands["retry_input"]
@@ -382,40 +383,65 @@ class ScopedPatchTest(unittest.TestCase):
         task = b"UIF-RETRY 11111111-1111-4111-8111-111111111111 UIF-1 revision feature/uif-1-edit 0\nEdit"
         retry = task.replace(b" 0\n", b" 1\n")
 
-        # Create the receipt and edits as-if a previous worker turn was interrupted by quota.
-        body, record = prepare(self.work, self.scope, marker, task, False)
-        self.assertEqual(body, b"Edit")
-        Path("docs/example.md").write_text("partial\n")
-        Path("docs/notes.md").write_text("new\n")
-        record("ses_original")
-        self.assertTrue(marker.is_file())
+        body = b"Edit"
+        ctx = multiprocessing.get_context("fork")
+        parent, child = ctx.Pipe()
 
-        # The original lock holder (child) must hold the lock and then exit abruptly.
-        pid = os.fork()
-        if pid == 0:
-            try:
-                locks = ExitStack()
+        def holder():
+            parent.close()
+            with ExitStack() as locks:
                 reserve(locks)
-                os._exit(3)  # Do not run cleanup; simulate abrupt termination.
-            except BaseException:
+                seen, record = prepare(self.work, self.scope, marker, task, False)
+                if seen != body:
+                    os._exit(2)
+                Path("docs/example.md").write_text("partial\n")
+                Path("docs/notes.md").write_text("new\n")
+                record("ses_original")
+                child.send_bytes(b"ready")
+                if child.poll(10) and child.recv_bytes() == b"exit":
+                    os._exit(3)  # Do not run cleanup; simulate abrupt termination.
                 os._exit(2)
-        _, status = os.waitpid(pid, 0)
-        self.assertEqual(os.waitstatus_to_exitcode(status), 3)
 
-        # While the lock is held (by a separate process), another process must be refused.
-        # (This is a racy window; the lock holder exits abruptly, so we contend immediately.)
-        competitor = os.fork()
-        if competitor == 0:
-            try:
-                reserve(ExitStack())
-                os._exit(0)
-            except BlockingIOError:
-                os._exit(1)
-            except BaseException:
-                os._exit(2)
-        _, status = os.waitpid(competitor, 0)
-        # Either the competitor races after the abrupt exit (and succeeds), or it hits the lock.
-        self.assertIn(os.waitstatus_to_exitcode(status), (0, 1))
+        process = ctx.Process(target=holder)
+        process.start()
+        child.close()
+        try:
+            self.assertTrue(parent.poll(10), "holder did not signal readiness")
+            self.assertEqual(parent.recv_bytes(), b"ready")
+            self.assertTrue(marker.is_file())
+
+            def contender():
+                parent.close()
+                try:
+                    with ExitStack() as locks:
+                        reserve(locks)
+                    os._exit(0)
+                except BlockingIOError:
+                    os._exit(1)
+                except BaseException:
+                    os._exit(2)
+
+            competitor = ctx.Process(target=contender)
+            competitor.start()
+            competitor.join(10)
+            if competitor.is_alive():
+                competitor.kill()
+                competitor.join(10)
+                self.fail("contender did not exit")
+            self.assertEqual(competitor.exitcode, 1)
+            parent.send_bytes(b"exit")
+            process.join(10)
+            self.assertFalse(process.is_alive(), "holder did not exit")
+            self.assertEqual(process.exitcode, 3)
+        finally:
+            parent.close()
+            if process.is_alive():
+                process.kill()
+            process.join(10)
+
+        # A fresh acquisition succeeds after the holder's abrupt exit.
+        with ExitStack() as locks:
+            reserve(locks)
 
         # Wrong attempt number must be refused and must not consume the marker.
         with self.assertRaisesRegex(SystemExit, "changed quota attempt"):
@@ -450,7 +476,6 @@ class ScopedPatchTest(unittest.TestCase):
         self.assertTrue(receipt_used.is_file())
         receipt = json.loads(receipt_used.read_bytes())
         self.assertEqual(receipt["next"], 1)
-
 
     def test_finished_quota_receipt_requires_original_quota_429(self):
         import io
