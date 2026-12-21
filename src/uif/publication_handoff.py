@@ -27,8 +27,11 @@ def catalog():return {'schema':SCHEMA,'routes':copy.deepcopy(ROUTES),'foo_publis
 
 def normalize(value):
  exact(value,['schema','project','route','operation_id','source','artifact','destination_ref','publisher_ref','evidence_refs'],'handoff')
- if value['schema']!=SCHEMA or value['project']not in PROJECTS or value['route']not in ROUTES:raise ValueError('Unsupported schema/project/route')
- route=ROUTES[value['route']]
+ project=value['project']
+ route_key=value['route']
+ if value['schema']!=SCHEMA or type(project)is not str or project not in PROJECTS or type(route_key)is not str or route_key not in ROUTES:
+  raise ValueError('Unsupported schema/project/route')
+ route=ROUTES[route_key]
  if route['project']is not None and route['project']!=value['project']:raise ValueError('Route/project mismatch')
  ref(value['operation_id']);ref(value['destination_ref']);ref(value['publisher_ref'])
  source=value['source'];exact(source,['kind','identity','tree'],'source')

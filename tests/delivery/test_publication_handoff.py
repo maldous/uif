@@ -56,6 +56,18 @@ class Tests(unittest.TestCase):
   def test_project_unknown_refusal(self):
     x=self.project_handoff('UnknownProj')
     with self.assertRaises(ValueError):h.normalize(x)
+  def test_project_array_refusal(self):
+    x=self.project_handoff(['Cloud'])
+    with self.assertRaises(ValueError):h.normalize(x)
+  def test_project_object_refusal(self):
+    x=self.project_handoff({'name':'Cloud'})
+    with self.assertRaises(ValueError):h.normalize(x)
+  def test_route_array_refusal(self):
+    x=self.project_handoff('Cloud');x['route']=['project_release']
+    with self.assertRaises(ValueError):h.normalize(x)
+  def test_route_object_refusal(self):
+    x=self.project_handoff('Cloud');x['route']={'name':'project_release'}
+    with self.assertRaises(ValueError):h.normalize(x)
   def test_circular_quay_cloud_only_routes_refused(self):
     for project in ('CircularQuay','Circular Quay'):
       for route in ('cloud_worker_assets','cloud_site_source'):
