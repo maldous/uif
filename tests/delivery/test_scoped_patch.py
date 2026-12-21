@@ -356,6 +356,73 @@ class ScopedPatchTest(unittest.TestCase):
             prepare(self.work, self.scope, marker1, retry1, False)
 
 
+    def test_competing_processes_single_ownership(self):
+        """Two OS processes contend for one workspace with an interrupted edit.
+
+        The first worker owns the workspace through reserve_workspace; the
+        competitor is refused while it owns the workspace, the matching
+        retry is accepted exactly once, and a fresh process after release
+        cannot consume the original quota receipt again. The interrupted
+        edit is preserved.
+        """
+        import os
+        from contextlib import ExitStack
+        prepare = commands["retry_input"]
+        reserve = commands["reserve_workspace"]
+        marker = self.source.parent / "workspace.quota"
+        task = b"UIF-RETRY 11111111-1111-4111-8111-111111111111 UIF-1 revision feature/uif-1-edit 0\nEdit"
+        retry = task.replace(b" 0\n", b" 1\n")
+        body, record = prepare(self.work, self.scope, marker, task, False)
+        self.assertEqual(body, b"Edit")
+        Path("docs/example.md").write_text("partial\n")
+        Path("docs/notes.md").write_text("new\n")
+        record("ses_original")
+        self.assertTrue(marker.is_file())
+
+        # The test process is the first owner: hold the workspace lock.
+        stack = ExitStack()
+        reserve(stack)
+
+        # A competing process must be refused while the owner holds the lock.
+        pid = os.fork()
+        if pid == 0:
+            try:
+                reserve(ExitStack())
+                os._exit(0)
+            except BaseException:
+                os._exit(1)
+        _, status = os.waitpid(pid, 0)
+        self.assertEqual(os.waitstatus_to_exitcode(status), 1)
+
+        # The matching retry succeeds exactly once.
+        first = prepare(self.work, self.scope, marker, retry, False)[0]
+        self.assertEqual(first, body)
+        with self.assertRaises(SystemExit):
+            prepare(self.work, self.scope, marker, retry, False)
+
+        # Release the lock.
+        stack.close()
+
+        # A fresh process after release cannot consume the receipt again.
+        pid = os.fork()
+        if pid == 0:
+            try:
+                prepare(self.work, self.scope, marker, retry, False)
+                os._exit(0)
+            except SystemExit:
+                os._exit(1)
+        _, status = os.waitpid(pid, 0)
+        self.assertEqual(os.waitstatus_to_exitcode(status), 1)
+
+        # The interrupted edit is preserved.
+        self.assertEqual(git("rev-parse", "HEAD"), self.base)
+        self.assertEqual(Path("docs/example.md").read_text(), "partial\n")
+        self.assertEqual(Path("docs/notes.md").read_text(), "new\n")
+        self.assertEqual(git("diff", "--cached", "--name-only"), "")
+        self.assertFalse(marker.is_file())
+        self.assertTrue(marker.with_suffix(".ses_original.used").is_file())
+
+
 class StreamTest(unittest.TestCase):
     def test_only_generated_handoff_is_adapted(self):
         adapt = commands["managed_prompt"]
