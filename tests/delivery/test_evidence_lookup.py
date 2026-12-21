@@ -48,6 +48,40 @@ class EvidenceLookupTests(unittest.TestCase):
         self.assertFalse(result["truncated"])
         self.assertEqual(result["hits"], [asdict(self.index.lookup("core", issue=self.entry.issue)[0])])
 
+    def test_issue_lookup_paginates_at_fifty_and_receipt_key_selects_omitted_hit(self):
+        issue = "UIF-1563"
+        uuid = self.entry.issue_uuid
+
+        def entries(count):
+            return tuple(
+                Entry(f"receipts/uif1563_{number:03d}.json", issue, uuid, f"{number + 1:064x}")
+                for number in range(count)
+            )
+
+        first_fifty = entries(50)
+        expected_first_fifty = [entry.path for entry in first_fifty]
+        first = self.index.apply(Manifest("core", "d" * 40, "2026-12-20T00:02:00Z", "git",
+                                          complete=True, upserts=first_fifty))
+        result = self.query("--issue", issue)
+        self.assertEqual(result["snapshot"], first.snapshot)
+        self.assertFalse(result["truncated"])
+        self.assertEqual([hit["path"] for hit in result["hits"]], expected_first_fifty)
+
+        fifty_one = entries(51)
+        omitted = fifty_one[-1]
+        later = self.index.apply(Manifest("core", "e" * 40, "2026-12-20T00:03:00Z", "git",
+                                          complete=True, base=first.snapshot, upserts=fifty_one))
+        result = self.query("--issue", issue)
+        self.assertEqual(result["snapshot"], later.snapshot)
+        self.assertTrue(result["truncated"])
+        self.assertEqual([hit["path"] for hit in result["hits"]], expected_first_fifty)
+
+        exact = self.query("--receipt-key", omitted.path)
+        self.assertEqual(exact["state"], "hit")
+        self.assertEqual(exact["snapshot"], later.snapshot)
+        self.assertFalse(exact["truncated"])
+        self.assertEqual([hit["path"] for hit in exact["hits"]], [omitted.path])
+
     def test_reader_matches_configured_locator_roots_without_fetching(self):
         root = "https://receipts.invalid/uif"
         scope = Scope("hosted", "maldous/uif", ("receipts",), (root,))
