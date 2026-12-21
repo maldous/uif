@@ -41,6 +41,34 @@ _REPO = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
 _ISSUE = re.compile(r"[A-Z][A-Z0-9]{0,31}-[1-9][0-9]{0,11}")
 _COMPONENT = re.compile(r"[A-Za-z0-9_.@+-][A-Za-z0-9_.@+ -]{0,127}")
 
+# Mapping of each allowed lookup selector to its SQL column expression.
+# Used by both _current_hits and _historical_hits to build the predicate clauses.
+_SELECTOR_COLUMNS = {
+    "issue": "e.issue",
+    "issue_uuid": "e.issue_uuid",
+    "sha256": "e.sha256",
+    "receipt_key": "e.path",
+    "original_locator": "e.locator",
+    "provenance": "s.provenance",
+    "source_revision": "s.revision",
+}
+
+
+def _selector_predicates(active):
+    """Return the ``where_parts`` and ``where_vals`` lists for the given active fields.
+
+    ``active`` is the subset of ``fields`` whose values are non-None. Every allowed
+    selector is covered by the fixed mapping above; only keys present in ``active``
+    contribute a predicate and a bound value.
+    """
+    where_parts = []
+    where_vals = []
+    for key, column in _SELECTOR_COLUMNS.items():
+        if key in active:
+            where_parts.append(f"{column}=?")
+            where_vals.append(active[key])
+    return where_parts, where_vals
+
 
 class EvidenceIndexError(ValueError):
     """Invalid metadata, stale base, or unavailable local ownership."""
@@ -569,24 +597,7 @@ class EvidenceIndex:
     @staticmethod
     def _current_hits(db, scope, active, limit, forensic):
         # Identifiers come only from the fixed keys; caller inputs are bound.
-        where_parts = []
-        where_vals = []
-        for key in active:
-            if key == "provenance":
-                where_parts.append("s.provenance=?")
-                where_vals.append(active[key])
-            elif key == "source_revision":
-                where_parts.append("s.revision=?")
-                where_vals.append(active[key])
-            elif key == "receipt_key":
-                where_parts.append("e.path=?")
-                where_vals.append(active[key])
-            elif key == "original_locator":
-                where_parts.append("e.locator=?")
-                where_vals.append(active[key])
-            else:
-                where_parts.append(f"e.{key}=?")
-                where_vals.append(active[key])
+        where_parts, where_vals = _selector_predicates(active)
         where = " AND ".join(where_parts)
         return db.execute(
             f"""SELECT e.scope,e.path,e.issue,e.issue_uuid,e.sha256,
@@ -606,21 +617,7 @@ class EvidenceIndex:
         ).fetchone()
         if point is None:
             raise EvidenceIndexError("Unknown exact evidence snapshot in this scope")
-        where_parts = []
-        where_vals = []
-        for key in active:
-            if key == "original_locator":
-                column = "e.locator"
-            elif key == "receipt_key":
-                column = "e.path"
-            elif key == "provenance":
-                column = "s.provenance"
-            elif key == "source_revision":
-                column = "s.revision"
-            else:
-                column = f"e.{key}"
-            where_parts.append(f"{column}=?")
-            where_vals.append(active[key])
+        where_parts, where_vals = _selector_predicates(active)
         where = " AND ".join(where_parts)
         # Look up the last operation per matching path at this point. A later
         # tombstone or a change to a non-matching SHA/issue suppresses the old hit.
