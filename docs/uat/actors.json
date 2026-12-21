@@ -1,0 +1,45 @@
+{
+  "schemaVersion": 1,
+  "actors": [
+    {
+      "id": "UAT-001",
+      "name": "Alex Example",
+      "email": "alex.uat-001@example.test",
+      "locale": "en-AU",
+      "country": "AU",
+      "projectRole": "novice"
+    },
+    {
+      "id": "UAT-002",
+      "name": "Camila Example",
+      "email": "camila.uat-002@example.test",
+      "locale": "es-MX",
+      "country": "MX",
+      "projectRole": "migration"
+    },
+    {
+      "id": "UAT-003",
+      "name": "Nour Example",
+      "email": "nour.uat-003@example.test",
+      "locale": "ar",
+      "country": "JO",
+      "projectRole": "right-to-left keyboard and assistive technology"
+    },
+    {
+      "id": "UAT-004",
+      "name": "Ren Example",
+      "email": "ren.uat-004@example.test",
+      "locale": "ja-JP",
+      "country": "JP",
+      "projectRole": "concurrent session"
+    },
+    {
+      "id": "UAT-005",
+      "name": "Sam Example",
+      "email": "sam.uat-005@example.test",
+      "locale": "en-GB",
+      "country": "GB",
+      "projectRole": "reviewer"
+    }
+  ]
+}
