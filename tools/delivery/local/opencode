@@ -110,7 +110,7 @@ def check_candidate(base, revision):
 
 
 def patch_scope(work, resume=False, *, pickup_base=None):
-    """Resume only an unpublished, single-parent candidate on current develop."""
+    """Resume only an unpublished, single-parent candidate from develop."""
     issue = work.name
     if not re.fullmatch(r"UIF-[1-9][0-9]*", issue):
         raise SystemExit("invalid UIF worktree identity")
@@ -129,11 +129,19 @@ def patch_scope(work, resume=False, *, pickup_base=None):
         raise SystemExit("unexpected upstream or published branch")
     tip = remote.split("\t")[0]
     base = pickup_base or tip
+    if resume and head != tip and pickup_base is None:
+        base = git("rev-parse", head + "^")
     if base != tip:
         # Preserve the original parent across a concurrent fast-forward.
         # Only the publisher may refresh an owned PR and revalidate it.
         git("fetch", "--no-tags", "--no-write-fetch-head", "--no-auto-maintenance", origin, tip)
-        git("merge-base", "--is-ancestor", base, tip)
+        if git("merge-base", "--all", head, tip) != base:
+            raise SystemExit("reconcile changed ancestry")
+        if resume:
+            def changed(revision):
+                return set(git_bytes("diff", "--no-renames", "--name-only", "-z", base, revision).split(b"\0")[:-1])
+            if changed(head) & changed(tip):
+                raise SystemExit("reconcile overlapping changes")
     if head != base:
         identity = git("var", "GIT_AUTHOR_IDENT").rsplit(" ", 2)[0]
         if (not resume or git("show", "-s", "--format=%P%n%an <%ae>%n%cn <%ce>%n%B", head)
