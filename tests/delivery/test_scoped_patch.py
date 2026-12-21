@@ -1,3 +1,4 @@
+#!/usr/bin/python3 -I
 """Exercise the local patch boundary against a disposable Git remote."""
 from contextlib import chdir
 from pathlib import Path
@@ -284,6 +285,75 @@ class ScopedPatchTest(unittest.TestCase):
         Path("other.md").write_text("other\n")
         with self.assertRaises(SystemExit):
             commit(self.work, self.scope)
+
+    def test_focused_regression_two_issues_quota_receipt(self):
+        """Focused regression for two issues in distinct worktrees/branches.
+
+        Issue UIF-1 has an interrupted unpublished edit and quota receipt on disk.
+        Issue UIF-2 completes its own private commit in a separate worktree/branch.
+        Verify that:
+          - retry_input accepts the matching retry once for UIF-1 and refuses a duplicate.
+          - UIF-2 does not inherit UIF-1's files or publish a shared branch.
+          - Neither workspace receives the other's edit.
+        Reuse the disposable Git fixture (local_git) and actual retry_input helpers.
+        """
+        import io
+        import json
+
+        prepare = commands["retry_input"]
+
+        # --- Issue UIF-1 (original workspace) ---
+        marker1 = self.source.parent / "workspace.quota"
+        task1 = b"UIF-RETRY 11111111-1111-4111-8111-111111111111 UIF-1 revision feature/uif-1-edit 0\nEdit"
+        retry1 = task1.replace(b" 0\n", b" 1\n")
+        body1, record = prepare(self.work, self.scope, marker1, task1, False)
+        self.assertEqual(body1, b"Edit")
+        extra1 = Path("docs/notes.md")
+        extra1.write_text("new\n")
+        quota = []
+        events = [dict(type="step_start"), dict(type="error", error=dict(type="provider.quota", status=429))]
+        with patch("sys.stdout", io.TextIOWrapper(io.BytesIO())):
+            lines = [json.dumps(dict(event, sessionID="ses_original")).encode() for event in events]
+            self.assertFalse(commands["finished"](lines, quota=quota))
+        record(*quota)
+        self.assertEqual(git("rev-parse", "HEAD"), self.base)
+
+        # --- Issue UIF-2 (distinct worktree/branch) ---
+        work2 = self.source.parent / "UIF-2"
+        git("clone", "-q", str(self.source), str(work2))
+        with chdir(work2):
+            git("config", "user.name", "Test")
+            git("config", "user.email", "test@example.invalid")
+            git("switch", "-qc", "feature/uif-2-edit")
+            scope2 = scope(work2)
+            marker2 = work2.parent / "workspace2.quota"
+            task2 = b"UIF-RETRY 11111111-1111-4111-8111-111111111112 UIF-2 revision feature/uif-2-edit 0\nEdit"
+            body2, _ = prepare(work2, scope2, marker2, task2, False)
+            self.assertEqual(body2, b"Edit")
+            Path("docs/second.md").write_text("second\n")
+            commit(work2, scope2)
+            self.assertEqual(git("rev-parse", "HEAD^"), self.base)
+            self.assertEqual(git("show", "HEAD:docs/second.md"), "second")
+        # Neither issue publishes a branch on the shared remote.
+        for branch in ("feature/uif-1-edit", "feature/uif-2-edit"):
+            self.assertEqual(git("ls-remote", "--heads", "origin", branch), "")
+        # UIF-1 must not receive UIF-2's edit.
+        self.assertFalse((self.work / "docs" / "second.md").exists())
+        # UIF-2 must not receive UIF-1's notes edit.
+        self.assertFalse((work2 / "docs" / "notes.md").exists())
+        # A retry for UIF-2 must be refused in UIF-1's workspace.
+        task2_refused = b"UIF-RETRY 11111111-1111-4111-8111-111111111112 UIF-2 revision feature/uif-2-edit 0\nEdit"
+        with self.assertRaises(SystemExit):
+            prepare(self.work, self.scope, marker1, task2_refused, False)
+        # Reopen UIF-1's original receipt from disk.
+        receipt = json.loads(marker1.read_bytes())
+        self.assertEqual(receipt["next"], 1)
+        self.assertEqual(receipt["session"], "ses_original")
+        # Accept the matching retry once.
+        self.assertEqual(prepare(self.work, self.scope, marker1, retry1, False)[0], body1)
+        # Duplicate use is refused.
+        with self.assertRaises(SystemExit):
+            prepare(self.work, self.scope, marker1, retry1, False)
 
 
 class StreamTest(unittest.TestCase):
