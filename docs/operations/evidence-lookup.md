@@ -60,6 +60,40 @@ A lookup by `--run` can return both keys, so identify each hit by its path.
 Older publications can lack a check receipt. A miss establishes neither
 a failed check nor permission to replay the original operation.
 
+## Resolve recorded GitHub check IDs to their original Actions runs
+
+Use the existing publication check receipt rather than searching by branch
+or newest run. A publication index with the prefix `publish-next/pr-receipts`
+stores both a PR receipt (`<number>.json`) and a check receipt
+(`<number>.checks.json`) for each settled PR.
+
+1. Look up the PR receipt with `--pr <number>` to obtain the
+   `source_revision`, `issue_uuid` and `provenance`.
+2. Look up the corresponding check receipt with
+   `--receipt-key publish-next/pr-receipts/<number>.checks.json`.
+   The check receipt records Actions CheckRun node IDs under the
+   same provenance.
+3. Verify the receipt digest before reading its checks — each file has
+   its own SHA-256 digest that must match.
+4. Pass the recorded CheckRun node IDs to the reusable GraphQL query
+   defined in `docs/operations/check-runs.graphql`:
+   ```
+   gh api graphql -F query=@docs/operations/check-runs.graphql -f "ids[]=$CHECK_ID"
+   ```
+   with `CHECK_ID` set to a recorded Actions CheckRun node ID.
+
+The CLI index returns metadata, not check file contents. Match `ID`,
+`trusted app` (from `checkSuite.app.databaseId`), `name`, `repository`
+(`checkSuite.commit.repository.nameWithOwner`), exact `PR head` and
+`conclusion`. A missing node or `workflowRun` is not build proof; the job
+link identifies the run, not the retained artifact or deployment.
+
+To use this workflow, first locate a published PR number in the
+`publish-next/pr-receipts` scope, then retrieve both the PR and check
+receipts from the same top-level `snapshot` before comparing them. Older
+publications may lack a check receipt; a miss establishes neither a failed
+check nor permission to replay the original operation.
+
 ## Trace a receipt in both directions
 
 Read `provenance` and `source_revision` from the hit. In a scope that records
