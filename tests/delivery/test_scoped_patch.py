@@ -39,6 +39,8 @@ class ScopedPatchTest(unittest.TestCase):
         def local_git(*args):
             if args == ("remote", "get-url", "--all", "origin"):
                 return "https://github.com/maldous/uif.git"
+            if args[0] == "fetch" and args[-2] == "https://github.com/maldous/uif.git":
+                return git(*args[:-2], "origin", args[-1])
             return git(*args)
 
         self.enterContext(patch.dict(scope.__globals__, git=local_git,
@@ -155,11 +157,24 @@ class ScopedPatchTest(unittest.TestCase):
         with self.assertRaises(SystemExit):
             scope(self.work, resume=True)
 
+    def test_resume_keeps_parent_across_disjoint_merge(self):
+        Path("docs/example.md").write_text("one\n")
+        commit(self.work, self.scope)
+        with chdir(self.source):
+            Path("tests/test_example.py").write_text("assert value > 0\n")
+            git("commit", "-qam", "concurrent change")
+        active = scope(self.work, resume=True)
+        self.assertEqual(active[0], self.base)
+        Path("docs/example.md").write_text("corrected\n")
+        commit(self.work, active)
+        self.assertEqual(git("rev-parse", "HEAD^"), self.base)
+
     def test_resume_refuses_changed_upstream(self):
         Path("docs/example.md").write_text("one\n")
         commit(self.work, self.scope)
         with chdir(self.source):
-            git("commit", "-q", "--allow-empty", "-m", "concurrent change")
+            Path("docs/example.md").write_text("other edit\n")
+            git("commit", "-qam", "overlapping change")
         with self.assertRaises(SystemExit):
             scope(self.work, resume=True)
 
