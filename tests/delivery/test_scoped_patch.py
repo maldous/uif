@@ -169,6 +169,22 @@ class ScopedPatchTest(unittest.TestCase):
         commit(self.work, active)
         self.assertEqual(git("rev-parse", "HEAD^"), self.base)
 
+    def test_resume_refuses_new_overlap_before_amendment(self):
+        Path("docs/example.md").write_text("one\n")
+        commit(self.work, self.scope)
+        active = scope(self.work, resume=True)
+        with chdir(self.source):
+            Path("tests/test_example.py").write_text("assert value > 0\n")
+            git("commit", "-qam", "concurrent test change")
+        pending = Path("tests/test_example.py")
+        pending.write_text("assert value != 0\n")
+        with self.assertRaisesRegex(SystemExit, "overlapping changes"):
+            commit(self.work, active)
+        self.assertEqual(git("rev-parse", "HEAD"), active[3])
+        self.assertEqual(git("rev-parse", "HEAD^"), self.base)
+        self.assertEqual(git("diff", "--cached", "--name-only"), "")
+        self.assertEqual(pending.read_text(), "assert value != 0\n")
+
     def test_resume_refuses_changed_upstream(self):
         Path("docs/example.md").write_text("one\n")
         commit(self.work, self.scope)
