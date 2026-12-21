@@ -17,7 +17,23 @@ Leave their files in custody and their service disabled.
 | Host tests, protected publication, destination verification and settlement | Deterministic operations outside the model pool. |
 
 No separate analyst or reviewer runs automatically. A failed host check
-does not establish an automatic correction cycle. All current deployments belong to two account families. Five seeded OpenRouter Free deployments share a single zero-budget key including BYOK. Cloudflare Workers AI GPT-OSS 20B and 120B share the named UIF Workers Free allowance. The native account hard stop is 10,000 neurons per UTC day. The gateway checks token status, expiry and model availability on demand. New eligible OpenRouter endpoints receive a public tool check before selection. No paid or local fallback. Preserve unresolved writes; a recovered route may serve fresh requests without replay. Keep the title agent disabled and omit its unused `small_model` override.
+does not establish an automatic correction cycle. The installed shared pool
+now spans four account families under the same unordered route. Five
+seeded OpenRouter Free deployments share a single zero-budget key
+including BYOK. Cloudflare Workers AI GPT-OSS 20B and 120B share the
+named UIF Workers Free allowance. The native account hard stop is 10,000
+neurons per UTC day. The signed-in ChatGPT plan shared with Codex and the
+direct OpenAI Responses API project service identity are separate families
+with distinct credentials and allowances even when they expose the same
+model name. Direct API models must pass linked tool calls and use the
+linked subscription API grant. There is no routine paid fallback,
+automatic top-up or local fallback. The prepaid cutoff can lag slightly.
+The gateway checks token status, expiry and model availability on demand.
+New eligible OpenRouter endpoints receive a public tool check before
+selection. If one account family is exhausted, keep the other eligible
+accounts available. Preserve unresolved writes; a recovered route may
+serve fresh requests without replaying uncertain writes. Keep the title
+agent disabled and omit its unused `small_model` override.
 
 ## Preserving existing files
 
