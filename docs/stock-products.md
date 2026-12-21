@@ -131,17 +131,23 @@ Verify exact source and destination after any interruption.
 ### Hosted pool on 20 December 2026
 
 OpenCode uses the [shared tool route](local-inference.md). LiteLLM 1.114.2
-then selected the least busy eligible deployment for each request. NVIDIA
-Nemotron 3.5 Lightning Free and Liquid LFM 3.1 1.7B Free each served requests
-after throttling. Intellect 4 Free via Prime Intellect returned a read call
-and a streamed edit call at zero cost. Recursive Flint v1.1 Free also
-returned both tool calls at zero cost with native reasoning and without
-a forced `tool_choice`. Both deployments appeared in the live registry.
-Their use on an accepted issue remains unverified.
+uses its default `simple-shuffle` to pick among healthy, eligible
+deployments for each request. NVIDIA Nemotron 3.5 Lightning Free and Liquid
+LFM 3.1 1.7B Free each served requests after throttling. Intellect 4 Free
+via Prime Intellect returned a read call and a streamed edit call at zero
+cost. Recursive Flint v1.1 Free also returned both tool calls at zero
+cost with native reasoning and without a forced `tool_choice`. Both
+deployments appeared in the live registry.
 
-These deployments share one OpenRouter account. The key budget includes BYOK
-and is set to zero. Each deployment permits only its named free upstream.
-A catalog listing does not add a model to the group. Check effective routes,
-tool support, project scope, funding and shared quota before use. During
-account exhaustion preserve original attempts and continue authorized
-deterministic work. Independent hosted failover remains unverified.
+The accepted work in PR #434 used all five deployments across 35
+successful zero-cost requests. Recursive Flint served 14, NVIDIA Nemotron
+11, Liquid LFM 8, Prime Intellect 4 served 1 and GLM 5.3 via Decart served
+1. Result attributed to the pooled session.
+
+These deployments share one OpenRouter account. The key budget includes
+BYOK and is set to zero. Each deployment permits only its named free
+upstream. A catalog listing does not add a model to the group. Check
+effective routes, tool support, project scope, funding and shared quota
+before use. During account exhaustion preserve original attempts and
+continue authorized deterministic work. Independent hosted failover
+remains unverified.
