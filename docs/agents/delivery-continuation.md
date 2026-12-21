@@ -6,6 +6,10 @@ ownership, holds and acceptance. Keep one writer per shared resource. Preserve
 uncommitted work and private evidence in their original locations.
 
 1. Identify the requested outcome, destination and last verified result.
+   For each outcome, identify the check that would demonstrate success.
+   Compare the evidence with those checks and list the work still needed,
+   its dependencies and its owner. Run independent work in parallel within
+   the project's existing permissions and available capacity.
    Match previous checks to the actual commit, tree, artifacts and scope.
    Reuse valid results. If the base moved, check ancestry and review the
    effect of the change before continuing.
@@ -31,6 +35,10 @@ uncommitted work and private evidence in their original locations.
    project's existing authorized route for integration or release.
    Fix only authorized defects; after fixing one, repeat the affected checks
    before continuing.
+   When the parts are integrated, run the full set of applicable checks
+   against that revision. Summarize results and outstanding work in the
+   original issue and pull request. The owner stays responsible through
+   handoff until each result is verified or explicitly transferred.
 3. Verify each requested result at its destination. Read the merged revision
    from the repository, the artifact digest from its destination and the
    active revision from the actual consumer when applicable. Confirm any
