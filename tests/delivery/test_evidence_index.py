@@ -289,3 +289,97 @@ with index._connect(write=True) as db:
         (self.directory / "db-copy").hardlink_to(self.directory / "evidence.sqlite3")
         with self.assertRaisesRegex(EvidenceIndexError, "singly linked"):
             self.index.lookup("core", issue="UIF-1362")
+
+    def test_lookup_by_original_locator(self):
+        self.baseline()
+        lookup_with_status = self.index.lookup_with_status
+        status, hits = lookup_with_status("core", original_locator="https://linear.app/maldous/issue/UIF-1362")
+        self.assertEqual(status, self.index.status("core"))
+        self.assertEqual(len(hits), 1)
+        self.assertEqual(hits[0].path, self.original.path)
+        self.assertEqual(hits[0].original_locator, "https://linear.app/maldous/issue/UIF-1362")
+        # relative locator selector
+        status, hits = lookup_with_status("core", original_locator="receipts/core/receipt.json")
+        self.assertEqual([hit.path for hit in hits], [self.receipt.path])
+        # exact stored column only: a path is never a stored locator
+        _, hits = lookup_with_status("core", original_locator=self.original.path)
+        self.assertEqual(hits, ())
+        # miss for an unstored locator
+        _, hits = lookup_with_status("core", original_locator="https://linear.app/maldous/issue/UIF-9999")
+        self.assertEqual(hits, ())
+        # intersection with an existing filter
+        status, hits = lookup_with_status("core", original_locator="https://linear.app/maldous/issue/UIF-1362",
+                                           sha256=self.receipt.sha256)
+        self.assertEqual(hits, ())
+        status, hits = lookup_with_status("core", original_locator="https://linear.app/maldous/issue/UIF-1362",
+                                           sha256=self.original.sha256)
+        self.assertEqual([hit.path for hit in hits], [self.original.path])
+
+    def test_lookup_by_original_locator_scope_rejection(self):
+        self.baseline()
+        for locator in (
+            "https://linear.app/not-maldous/issue/UIF-1362",
+            "other/path.json",
+            "docs",
+            "https://linear.app/maldous/issue/../unsafe",
+        ):
+            with self.subTest(locator=locator):
+                with self.assertRaises(EvidenceIndexError):
+                    self.index.lookup("core", original_locator=locator)
+                with self.assertRaises(EvidenceIndexError):
+                    self.index.lookup_with_status("core", original_locator=locator)
+
+    def test_lookup_by_original_locator_held_and_missing_evidence(self):
+        self.baseline()
+        self.index.note_unavailable("core", state="missing", observed_at=self.at(2), provenance="source-readback")
+        url = "https://linear.app/maldous/issue/UIF-1362"
+        # held evidence is only visible with forensic authorization
+        hit, = self.index.lookup("core", original_locator=url, forensic=True)
+        self.assertEqual(hit.path, self.original.path)
+        self.assertEqual(hit.freshness, "missing")
+        # without forensic the held entry is excluded
+        self.assertEqual(self.index.lookup("core", original_locator=url), ())
+        # held for receipt too
+        hit, = self.index.lookup("core", original_locator="receipts/core/receipt.json", forensic=True)
+        self.assertEqual(hit.path, self.receipt.path)
+        # a locator that was never stored is a miss even with forensic
+        self.assertEqual(self.index.lookup("core", original_locator="https://linear.app/maldous/issue/UIF-9999", forensic=True), ())
+        # status view reports missing with no hits
+        status, hits = self.index.lookup_with_status("core", original_locator=url)
+        self.assertEqual(status.state, "missing")
+        self.assertEqual(hits, ())
+
+    def test_lookup_by_original_locator_historical(self):
+        first = self.baseline()
+        url = "https://linear.app/maldous/issue/UIF-1362"
+        hit, = self.index.lookup("core", original_locator=url, forensic=True, snapshot=first.snapshot)
+        self.assertEqual(hit.path, self.original.path)
+        self.assertEqual(hit.freshness, "historical")
+        # unstored locator at that point is a miss
+        self.assertEqual(self.index.lookup("core", original_locator="https://linear.app/maldous/issue/UIF-9999",
+                                             forensic=True, snapshot=first.snapshot), ())
+        # intersection with an existing filter in historical mode
+        hit, = self.index.lookup("core", original_locator=url, forensic=True, snapshot=first.snapshot,
+                                 sha256=self.original.sha256)
+        self.assertEqual(hit.path, self.original.path)
+        self.assertEqual(self.index.lookup("core", original_locator=url, forensic=True, snapshot=first.snapshot,
+                                           sha256=self.receipt.sha256), ())
+
+    def test_lookup_by_original_locator_tracks_stored_locator(self):
+        first = self.baseline()
+        updated = self.entry(self.original.path, "c", "https://linear.app/maldous/issue/UIF-9999")
+        second = self.apply(2, base=first.snapshot, upserts=(updated,))
+        self.assertEqual(self.index.lookup("core", original_locator="https://linear.app/maldous/issue/UIF-1362"), ())
+        hits = self.index.lookup("core", original_locator="https://linear.app/maldous/issue/UIF-9999")
+        self.assertEqual([hit.path for hit in hits], [self.original.path])
+
+    def test_lookup_by_original_locator_no_side_effects(self):
+        # ensure no paths are opened or fetched for the original_locator selector
+        self.baseline()
+        self.assertFalse((self.directory / "receipts").exists())
+        # lookup with https locator should not create any directories
+        self.index.lookup("core", original_locator="https://linear.app/maldous/issue/UIF-1362")
+        self.assertFalse((self.directory / "receipts").exists())
+        # lookup with relative locator should not create directories
+        self.index.lookup("core", original_locator="receipts/core/receipt.json")
+        self.assertFalse((self.directory / "receipts").exists())
