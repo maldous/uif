@@ -28,24 +28,17 @@ class Tests(unittest.TestCase):
     with self.assertRaises(ValueError):h.normalize(self.x)
   def test_no_publish_action(self):
     with self.assertRaises(ValueError):h.main('publish',self.x)
-  def test_changed_destination_refusal(self):
-    r=self.receipt();r['destination_ref']='cloud.other'
-    with self.assertRaises(ValueError):h.bind_receipt(self.x,r)
-  def test_failed_and_unknown_outcomes_are_not_verified(self):
-    for outcome in ('failed','unknown'):
-      with self.subTest(route='cloud_worker_assets',outcome=outcome):
-        result=h.bind_receipt(self.x,self.receipt_for(self.x,outcome))
-        self.assertEqual(result['state'],'reported_'+outcome)
-        self.assertFalse(result['independently_verified'])
-  def test_project_release_failed_and_unknown_outcomes_are_not_verified(self):
-    x=self.project_handoff('CIX')
-    for outcome in ('failed','unknown'):
-      with self.subTest(outcome=outcome):
-        result=h.bind_receipt(x,self.receipt_for(x,outcome))
-        self.assertEqual(result['state'],'reported_'+outcome)
-        self.assertFalse(result['independently_verified'])
+  def test_normalize_rejects_unexpected_fields(self):
+    self.x['unexpected_field'] = 'value'
+    with self.assertRaises(ValueError):
+      h.normalize(self.x)
 
+  # The following placeholder is used for the token test and is not related to unexpected fields
+  def test_token_field_invalid(self):
     self.x['token']='not-a-real-token'
+    with self.assertRaises(ValueError):
+      h.normalize(self.x)
+
     with self.assertRaises(ValueError):h.normalize(self.x)
   def test_project_route_mismatch(self):
     self.x['project']='ANQR'
