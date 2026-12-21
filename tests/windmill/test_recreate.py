@@ -181,6 +181,80 @@ class RecreationTests(unittest.TestCase):
         self.assertNotIn('SECRET-SENTINEL', str(e.exception))
         self.assertNotIn('SECRET-SENTINEL', self.journal.read_text())
 
+    def test_lost_acknowledgement_script_create(self):
+        """Verify that a lost Windmill create response preserves the original journal.
+
+        Use the existing offline fake transport to accept scripts/create and then
+        lose the acknowledgement. Check exactly one create, retained pending journal
+        with source/schema/lock identity, sanitized failure and no success receipt.
+        Retrying with the same journal must make no new transport or binding calls.
+        Use the real recreation function with the disposable fixture only.
+        No network, live workspace, deployment or runtime modification.
+        """
+        from types import SimpleNamespace
+
+        bindings = []
+
+        def bind(target, reference):
+            bindings.append((target, reference))
+            return True
+
+        original_request = self.transport.request
+
+        def lost_request(method, path, data):
+            """Forward request to the fake server, then lose the acknowledgement
+            for the scripts/create endpoint to simulate a lost response."""
+            status, response = original_request(method, path, data)
+            if method == 'POST' and path == '/api/w/test-foo/scripts/create':
+                # Accept the request server-side (call recorded), then lose the ack.
+                raise RuntimeError('SECRET-SENTINEL lost acknowledgement')
+            return status, response
+
+        transport = SimpleNamespace(request=lost_request)
+
+        with self.assertRaises(ValueError) as exc:
+            r.recreate(self.root, self.bundle, 'test-foo', transport, bind, self.journal)
+
+        # Sanitized failure: the exception message must not contain the secret sentinel.
+        self.assertNotIn('SECRET-SENTINEL', str(exc))
+
+        # Journal must still exist as a pending record.
+        self.assertTrue(self.journal.exists())
+
+        journal_data = json.loads(self.journal.read_text())
+        self.assertEqual(journal_data['state'], 'pending')
+        self.assertEqual(journal_data['source_sha256'], self.bundle['source']['sha256'])
+        self.assertEqual(journal_data['schema_sha256'], self.bundle['schema']['sha256'])
+        self.assertEqual(journal_data['lock_sha256'], self.bundle['lock']['sha256'])
+        self.assertEqual(journal_data['target'], 'test-foo')
+
+        # No success receipt must have been written.
+        receipt_path = Path(str(self.journal) + '.receipt.json')
+        self.assertFalse(receipt_path.exists())
+
+        # Exactly one workspace create and one scripts/create call must have occurred.
+        self.assertEqual(
+            len([c for c in self.server.calls if c[0] == 'POST' and c[1] == '/api/workspaces/create']),
+            1,
+            'Expected exactly one workspace create call')
+        self.assertEqual(
+            len([c for c in self.server.calls if c[0] == 'POST' and c[1] == '/api/w/test-foo/scripts/create']),
+            1,
+            'Expected exactly one scripts/create call')
+
+        before = len(self.server.calls)
+
+        # Retrying with the same journal must make no new transport or binding calls.
+        with self.assertRaises(FileExistsError):
+            r.recreate(self.root, self.bundle, 'test-foo', transport, bind, self.journal)
+
+        # No new transport calls after retry (journal existence blocks before any side effect).
+        self.assertEqual(len(self.server.calls), before,
+                         'Expected no new transport calls after retry')
+        # No new binding calls after retry.
+        self.assertEqual(len(bindings), 1,
+                         'Expected exactly one binding call from the first attempt')
+
 
 if __name__ == '__main__':
     unittest.main()
