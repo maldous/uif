@@ -54,3 +54,24 @@ branch refusal. The second query lists the historical decision headings.
 git grep -E '^\| UIF-(RESUME|PUBLISHED) ' -- docs/architecture/state-machines/README.md docs/operations/receipt-index.md
 git grep '^## `UIF-' -- docs/architecture/state-machines
 ```
+
+## Resuming after develop advances
+
+The UIF-STALE row records edition D1. At `6e2fe262`, the
+[launcher](../../../tools/delivery/local/opencode) checks the paths that
+changed as well as the parent commit. In `patch_scope`, an explicit
+`--session` resume can retain an unpublished candidate on its original
+parent when that parent remains an ancestor of `develop` and upstream
+changes are disjoint. The worker does not rebase the candidate.
+
+If upstream touches a candidate path, stop and reconcile the original.
+The same applies if a pending edit introduces an overlap before
+`commit_patch` amends the candidate. Preserve the tip and the edits.
+The [source tests](../../../tests/delivery/test_scoped_patch.py) cover
+these cases in `test_resume_keeps_parent_across_disjoint_merge`,
+`test_resume_refuses_changed_upstream` and
+`test_resume_refuses_new_overlap_before_amendment`.
+
+A [quota retry](../../local-inference.md) starts a fresh invocation.
+A matching single-use receipt can identify unfinished edits in the original
+worktree. It does not resume the failed model session or prove publication.
