@@ -18,8 +18,9 @@ Leave their files in custody and their service disabled.
 
 No separate analyst or reviewer runs automatically. A failed host check
 does not establish an automatic correction cycle. All current deployments
-share an account limit.
-Model selection cannot restore exhausted account quota. Keep the title agent disabled and omit its unused `small_model` override.
+share an account limit. Model selection cannot restore exhausted account
+quota. Keep the title agent disabled and omit its unused `small_model`
+override.
 
 ## Normal configuration
 
@@ -32,7 +33,7 @@ On the OpenCode-only daemon, set `agent.max_turns` to `1` in
 standalone session while its issue is still Ready. One invocation can
 perform multiple model and tool steps. Native retries and operator replies
 remain separate. Reassess this daemon-wide setting before adding another
-backend. Check the running daemon's settings layers and issue history
+backend. Check the running daemon’s settings layers and issue history
 after changing it. A final stop alone cannot establish acceptance.
 
 Verify the executable against SHA-256
@@ -64,7 +65,7 @@ Allow OpenCode to
 supply reasoning effort. Combining it with a gateway reasoning token limit
 can cause OpenRouter to reject the request. Keep automatic local fallback off.
 
-For request attribution, match the gateway's `session` field to the
+For request attribution, match the gateway’s `session` field to the
 OpenCode session-start entry in the Itervox log and its Linear issue UUID.
 The client supplies `X-Opencode-Session-Id`. Keep this value in the private
 access log alongside the gateway call and generation identifiers. Omit
@@ -153,14 +154,23 @@ request complete.
 
 The tested command clears inherited credentials and exposes no external network
 interface to the model. It rejects arbitrary client arguments, removes
---auto, masks top-level Git and Itervox metadata, and denies shell tools.
+`--auto`, masks top-level Git and Itervox metadata, and denies shell tools.
 Only a constrained worktree can produce a local commit. No push, release
 or settlement authority is conveyed. A local edit
 still requires actual verification. Self-review is sufficient and advisory.
 Record failed or unavailable reviews without delaying eligible deterministic work.
 
-Use an absolute command with no arguments for Itervox. Set the native read timeout above cold-start latency with read_timeout_ms=3600000 (the installed Itervox 0.3.3 setting); the native one-hour turn deadline still applies. Keep the shared 64-issue ceiling, no automatic reviewer and no automatic provider retries to paid routes. Set `stall_timeout_ms` to `0` because OpenCode JSON output may be silent during an active streamed response. Do not nest Bubblewrap inside another namespace that prevents sandbox startup.
+Use an absolute command with no arguments for Itervox. On Foo, Itervox
+0.3.3 uses `agent.read_timeout_ms=3600000` and `agent.stall_timeout_ms=0`.
+OpenCode can stream a response without emitting a complete JSON event.
+The native one-hour turn deadline still applies. Keep the shared 64-issue
+ceiling, automatic review off and paid fallback disabled.
 
+Queued OpenCode steering needs a resumed turn. When a run ends, Itervox
+drops undelivered messages. A retry starts with a fresh inbox. Check the
+original run, message and worktree before acting on missing feedback.
+
+Do not nest Bubblewrap inside another namespace that prevents sandbox startup.
 Do not relax isolation to make a failing invocation work.
 
 For live intake verify native eligibility and a clean remote base. Confirm
@@ -170,10 +180,11 @@ remain serialized through settlement. Itervox can reuse a stale checkout, finish
 a PR and reset attempt numbers after restart. Its dashboard merge action lacks
 an expected-head check. Do not use it for promotion.
 
-To roll back, stop new admissions through the product, reconcile active turns and retain
-worktrees and session evidence. Confirm the worker subprocess has exited, and that the worktree
-lock is free. Restore the previous verified command, configuration and matching artifacts together,
-or leave the route disabled. Repeat the scratch edit and interruption checks before reuse. Never enable a
+To roll back, stop new admissions through the product, reconcile active turns
+and retain worktrees and session evidence. Confirm the worker subprocess has
+exited and the worktree lock is free. Restore the previous verified command,
+configuration and matching artifacts together, or leave the route disabled.
+Repeat the scratch edit and interruption checks before reuse. Never enable a
 hosted provider as an implicit fallback.
 
 ## Recover interrupted edits
