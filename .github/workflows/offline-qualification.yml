@@ -103,7 +103,17 @@ jobs:
           sha256sum --check "$RUNNER_TEMP/uif-wheel.sha256"
           python -m venv "$RUNNER_TEMP/uif-smoke"
           "$RUNNER_TEMP/uif-smoke/bin/python" -m pip install --no-index "$RUNNER_TEMP/uif-wheels/"*.whl
-          "$RUNNER_TEMP/uif-smoke/bin/python" -I -c "from uif.white_room.transition import WhiteRoomVerifier"
+          "$RUNNER_TEMP/uif-smoke/bin/python" -I - <<'PY'
+          from pathlib import Path
+          import uif
+          from uif.white_room.transition import WhiteRoomVerifier
+
+          def modules(directory):
+              return {p.name: p.read_bytes() for p in directory.glob("*.py")}
+
+          if modules(Path(uif.__file__).parent) != modules(Path("src/uif")):
+              raise SystemExit("Installed UIF modules differ from the checked-out source")
+          PY
       - name: Validate and plan offline configuration
         run: |
           python tools/windmill/white_room.py validate
