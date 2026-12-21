@@ -43,6 +43,8 @@ class EvidenceIndexTests(unittest.TestCase):
                 ("by_run", ["provenance", "scope", "identity"]),
                 ("by_revision", ["revision", "scope", "identity"]),
                 ("by_snapshot", ["snapshot", "scope", "path"]),
+                ("by_locator", ["scope", "locator", "path"]),
+                ("history_locator", ["scope", "locator", "path", "sequence"]),
             ):
                 rows = db.execute("SELECT name FROM pragma_index_info(?) ORDER BY seqno", (name,))
                 self.assertEqual([row[0] for row in rows], columns, name)
