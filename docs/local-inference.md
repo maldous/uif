@@ -180,6 +180,27 @@ configuration and matching artifacts together, or leave the route disabled.
 Repeat the scratch edit and interruption checks before reuse. Never enable a
 hosted provider as an implicit fallback.
 
+## Recover interrupted edits
+
+With [PR #418](https://github.com/maldous/uif/pull/418) and the matching
+workflow, an ordinary OpenCode run that ends with a confirmed
+`provider.quota` 429 can leave a private, single-use record for unfinished
+edits. Itervox owns the retry. The next native attempt starts a fresh
+model invocation in the original worktree. It can read the preserved edits
+without resuming the failed model session.
+
+The launcher checks the issue identity and revision, task, provider settings,
+branch, base, attempt number and file digests. Changed inputs, a published
+branch, steered work or an interruption without a matching record require
+reconciliation. A read timeout alone supplies no quota receipt. Preserve the
+original files and session store. Never fabricate a record or clear the tree
+to trigger another attempt.
+
+For rollback, drain active work and restore the matching workflow and
+launcher together. Check the effective command and original run history.
+Keep the provider exclusions in force. Installation alone does not establish
+live recovery.
+
 ## Tracker and interruption observations
 
 An isolated Itervox 0.3.3 local tracker accepted a run with no project commit.
