@@ -620,7 +620,7 @@ class EvidenceIndex:
             f"""SELECT e.scope,e.path,e.issue,e.issue_uuid,e.sha256,
                        s.revision,?,?,s.observed_at,s.provenance,e.locator,'historical',?
                 FROM entry_versions e JOIN snapshots s ON e.sequence=s.sequence
-                WHERE e.scope=? AND e.sequence<=? AND {where}
+                WHERE e.scope=? AND e.sequence<=? AND e.sha256 IS NOT NULL AND {where}
                 AND NOT EXISTS (
                     SELECT 1 FROM entry_versions later
                     WHERE later.scope=e.scope AND later.path=e.path

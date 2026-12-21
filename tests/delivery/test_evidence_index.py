@@ -384,35 +384,26 @@ with index._connect(write=True) as db:
         self.index.lookup("core", original_locator="receipts/core/receipt.json")
         self.assertFalse((self.directory / "receipts").exists())
 
-    def test_lookup_receipt_key_before_after_and_after_deletion(self):
+    def test_receipt_key_at_correction_and_deletion_snapshots(self):
         first = self.baseline()
-        lookup = self.index.lookup
-        receipt_key = self.receipt.path
-        # verify the same key resolves the recorded receipt entry before any change
-        hits = lookup("core", receipt_key=receipt_key)
-        self.assertEqual([hit.path for hit in hits], [receipt_key])
-        hits = lookup("core", receipt_key=receipt_key, sha256=self.receipt.sha256)
-        self.assertEqual([hit.path for hit in hits], [receipt_key])
-        # mismatched digest with the same key must not match any evidence
-        self.assertEqual(lookup("core", receipt_key=receipt_key, sha256="d" * 64), ())
-        # out-of-scope key must be rejected
+        key = self.receipt.path
+        corrected = self.entry(key, "b", self.receipt.original_locator)
+        second = self.apply(2, base=first.snapshot, revision="b", upserts=(corrected,))
+        third = self.apply(3, base=second.snapshot, revision="c", deletions=(key,))
+
+        def at(point, **selectors):
+            return self.index.lookup("core", receipt_key=key, forensic=True,
+                                     snapshot=point.snapshot, **selectors)
+
+        original, = at(first, original_locator=self.receipt.original_locator)
+        self.assertEqual((original.path, original.sha256), (key, self.receipt.sha256))
+        updated, = at(second)
+        self.assertEqual((updated.sha256, updated.freshness), (corrected.sha256, "historical"))
+        self.assertEqual(at(second, sha256=self.receipt.sha256), ())
+        self.assertEqual(at(third), ())
+        self.assertEqual(self.index.lookup("core", receipt_key=key), ())
         with self.assertRaises(EvidenceIndexError):
-            lookup("core", receipt_key="other/path.json")
-        # after a correction (change to another path for the original entry),
-        # the receipt key still resolves the receipt entry
-        changed = self.entry(self.original.path, "b", self.original.original_locator)
-        second = self.apply(2, base=first.snapshot, revision="b", upserts=(changed,))
-        hits = lookup("core", receipt_key=receipt_key)
-        self.assertEqual([hit.path for hit in hits], [receipt_key])
-        # historical selection: binding receipt_key -> e.path at the first point
-        hit, = lookup("core", receipt_key=receipt_key, forensic=True, snapshot=first.snapshot)
-        self.assertEqual(hit.path, receipt_key)
-        self.assertEqual(hit.freshness, "historical")
-        # in historical mode receipt_key binds to e.path and original_locator to e.locator
-        hit, = lookup("core", receipt_key=receipt_key, original_locator="receipts/core/receipt.json",
-                       forensic=True, snapshot=first.snapshot)
-        self.assertEqual(hit.path, receipt_key)
-        self.assertEqual(hit.freshness, "historical")
-        # after deleting the receipt entry, the key no longer resolves anything
-        third = self.apply(3, base=second.snapshot, revision="c", deletions=(self.receipt.path,))
-        self.assertEqual(lookup("core", receipt_key=receipt_key), ())
+            self.index.lookup("core", receipt_key=key, snapshot=first.snapshot)
+        with self.assertRaises(EvidenceIndexError):
+            self.index.lookup("core", receipt_key="other/path.json", forensic=True,
+                              snapshot=first.snapshot)
