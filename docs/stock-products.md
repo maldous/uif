@@ -65,9 +65,9 @@ funding and rollback have been independently verified.
 
 ### Operator note (21 Dec 2026 isolated Codex result)
 
-Codex 0.177.4 completed a scratch edit and same‑session resume with `gpt‑6.3‑astra` at medium effort through its own subscription. Permission flags before `exec` fixed parsing; the root approval flag alone still recorded on‑request. Explicit `-c approval_policy=never` and `-c sandbox_mode=workspace-write` before `exec` recorded `never` and `workspace‑write` for both turns. The stock Itervox 0.3.3 launcher remains incompatible; no live Codex pool admission or service sign‑in follows.
+Codex 0.177.4 completed a scratch edit and same-session resume with `gpt-6.3-astra` at medium effort through its own subscription. Permission flags before `exec` fixed parsing; the root approval flag alone still recorded on-request. Explicit `-c approval_policy=never` and `-c sandbox_mode=workspace-write` before `exec` recorded `never` and `workspace-write` for both turns. The stock Itervox 0.3.3 launcher remains incompatible; no live Codex pool admission or service sign-in follows.
 
-The direct API binding here is assessment‑only; the grant is distinct from Codex. Purchased credits can follow grant exhaustion and monthly spending limits can lag. See the [ChatGPT‑API credits guide](https://developers.openai.com/api/docs/guides/chatgpt-api-credits) and the [spending‑limits guide](https://developers.openai.com/api/docs/guides/spend-limits) for further detail.
+The direct API binding here is assessment-only; the grant is distinct from Codex. Purchased credits can follow grant exhaustion and monthly spending limits can lag. See the [ChatGPT-API credits guide](https://developers.openai.com/api/docs/guides/chatgpt-api-credits) and the [spending-limits guide](https://developers.openai.com/api/docs/guides/spend-limits) for further detail.
 
 ## First-pass evidence
 
