@@ -124,3 +124,32 @@ class EvidenceLookupTests(unittest.TestCase):
         self.baseline()
         self.config.chmod(0o644)
         self.assertEqual(self.query("--sha256", self.entry.sha256, code=1), unavailable)
+
+    def test_joint_pr_and_check_receipt(self):
+        """Regression: publisher indexes PR receipt and check receipt in one manifest."""
+        issue = self.entry.issue
+        issue_uuid = self.entry.issue_uuid
+        pr_entry = Entry("receipts/42.json", issue, issue_uuid, "a" * 64)
+        check_entry = Entry("receipts/42.checks.json", issue, issue_uuid, "b" * 64)
+        applied = self.index.apply(
+            Manifest("core", "c" * 40, "2026-12-20T00:00:00Z", "git",
+                       complete=True, upserts=(pr_entry, check_entry))
+        )
+        # --run returns both paths independently of order
+        run = self.query("--run", "git")
+        self.assertEqual(run["state"], "hit")
+        hit_paths = sorted(hit["path"] for hit in run["hits"])
+        self.assertEqual(hit_paths, ["receipts/42.checks.json", "receipts/42.json"])
+        # Two distinct SHA-256 values are present
+        run_shas = {hit["sha256"] for hit in run["hits"]}
+        self.assertEqual(len(run_shas), 2)
+        # --pr selects only the PR receipt
+        pr_result = self.query("--pr", "42")
+        self.assertEqual([h["path"] for h in pr_result["hits"]], ["receipts/42.json"])
+        # --receipt-key selects only the check receipt
+        check_result = self.query("--receipt-key", "receipts/42.checks.json")
+        self.assertEqual([h["path"] for h in check_result["hits"]], ["receipts/42.checks.json"])
+        # All three lookups refer to the same snapshot
+        self.assertEqual(applied.snapshot, run["snapshot"])
+        self.assertEqual(applied.snapshot, pr_result["snapshot"])
+        self.assertEqual(applied.snapshot, check_result["snapshot"])
