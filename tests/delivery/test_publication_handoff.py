@@ -28,7 +28,23 @@ class Tests(unittest.TestCase):
     with self.assertRaises(ValueError):h.normalize(self.x)
   def test_no_publish_action(self):
     with self.assertRaises(ValueError):h.main('publish',self.x)
-  def test_unexpected_credential_field(self):
+  def test_changed_destination_refusal(self):
+    r=self.receipt();r['destination_ref']='cloud.other'
+    with self.assertRaises(ValueError):h.bind_receipt(self.x,r)
+  def test_failed_and_unknown_outcomes_are_not_verified(self):
+    for outcome in ('failed','unknown'):
+      with self.subTest(route='cloud_worker_assets',outcome=outcome):
+        result=h.bind_receipt(self.x,self.receipt_for(self.x,outcome))
+        self.assertEqual(result['state'],'reported_'+outcome)
+        self.assertFalse(result['independently_verified'])
+  def test_project_release_failed_and_unknown_outcomes_are_not_verified(self):
+    x=self.project_handoff('CIX')
+    for outcome in ('failed','unknown'):
+      with self.subTest(outcome=outcome):
+        result=h.bind_receipt(x,self.receipt_for(x,outcome))
+        self.assertEqual(result['state'],'reported_'+outcome)
+        self.assertFalse(result['independently_verified'])
+
     self.x['token']='not-a-real-token'
     with self.assertRaises(ValueError):h.normalize(self.x)
   def test_project_route_mismatch(self):
@@ -86,10 +102,35 @@ class Tests(unittest.TestCase):
 
   def receipt(self):return {'handoff_sha256':h.normalize(self.x)['handoff_sha256'],'operation_id':self.x['operation_id'],'destination_ref':self.x['destination_ref'],'artifact_sha256':'c'*64,'native_receipt_ref':'native:original-operation','readback_ref':'live:matching-version','outcome':'succeeded'}
 
+  def receipt_for(self,x,outcome):
+    return {'handoff_sha256':h.normalize(x)['handoff_sha256'],'operation_id':x['operation_id'],'destination_ref':x['destination_ref'],'artifact_sha256':x['artifact']['sha256'],'native_receipt_ref':'native:original-operation','readback_ref':'live:matching-version','outcome':outcome}
+
   def test_receipt_binding_not_attestation(self):self.assertFalse(h.bind_receipt(self.x,self.receipt())['independently_verified'])
   def test_changed_destination_refusal(self):
     r=self.receipt();r['destination_ref']='cloud.other'
     with self.assertRaises(ValueError):h.bind_receipt(self.x,r)
+  def test_changed_operation_id_refusal(self):
+    r=self.receipt();r['operation_id']='graph-20261116-1231'
+    with self.assertRaises(ValueError):h.bind_receipt(self.x,r)
+  def test_changed_artifact_digest_refusal(self):
+    r=self.receipt();r['artifact_sha256']='d'*64
+    with self.assertRaises(ValueError):h.bind_receipt(self.x,r)
+  def test_changed_original_handoff_digest_refusal(self):
+    r=self.receipt();r['handoff_sha256']='0'+r['handoff_sha256'][1:]
+    with self.assertRaises(ValueError):h.bind_receipt(self.x,r)
+  def test_failed_and_unknown_outcomes_are_not_verified(self):
+    for outcome in ('failed','unknown'):
+      with self.subTest(route='cloud_worker_assets',outcome=outcome):
+        result=h.bind_receipt(self.x,self.receipt_for(self.x,outcome))
+        self.assertEqual(result['state'],'reported_'+outcome)
+        self.assertFalse(result['independently_verified'])
+  def test_project_release_failed_and_unknown_outcomes_are_not_verified(self):
+    x=self.project_handoff('CIX')
+    for outcome in ('failed','unknown'):
+      with self.subTest(outcome=outcome):
+        result=h.bind_receipt(x,self.receipt_for(x,outcome))
+        self.assertEqual(result['state'],'reported_'+outcome)
+        self.assertFalse(result['independently_verified'])
   def test_immutable_copy(self):
     r=h.normalize(self.x);r['handoff']['artifact']['size_bytes']=2;self.assertEqual(self.x['artifact']['size_bytes'],123)
 
