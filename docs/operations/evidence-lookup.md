@@ -38,6 +38,24 @@ lookup never opens the receipt. For a stored key such as `receipts/a.json`,
 use `--receipt-key receipts/a.json` instead of `--pr`. Combining the two
 selectors is a command-line error.
 
+## Match a publication to its GitHub checks
+
+In a publication scope with the prefix `publish-next/pr-receipts`, a new
+settlement can record both the publication and its checks. For PR 42,
+look up each key separately.
+
+```sh
+python3 -I tools/delivery/evidence_lookup.py --pr 42
+python3 -I tools/delivery/evidence_lookup.py --receipt-key publish-next/pr-receipts/42.checks.json
+```
+
+Both commands read indexed metadata only. Require two hits in the same
+top-level `snapshot` before comparing them. Match `source_revision`,
+`issue_uuid` and `provenance` on the hits. Each file has its own digest.
+A lookup by `--run` can return both keys, so identify each hit by its path.
+Older publications can lack a check receipt. A miss establishes neither
+a failed check nor permission to replay the original operation.
+
 ## Trace a receipt in both directions
 
 Read `provenance` and `source_revision` from the hit. In a scope that records
