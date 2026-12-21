@@ -173,6 +173,14 @@ def _validate_scope(scope):
         raise EvidenceIndexError("An explicit repository and approved scope are required")
 
 
+def _validate_original_locator(locator, scope):
+    if locator is not None and not (
+        (_path(locator) and _within(locator, scope.path_prefixes))
+        or (_https(locator) and _within(locator, scope.locator_roots))
+    ):
+        raise EvidenceIndexError("Original locator is outside its approved scope")
+
+
 def _validate_entry(entry, scope):
     try:
         valid_uuid = type(entry.issue_uuid) is str and str(UUID(entry.issue_uuid)) == entry.issue_uuid
@@ -184,12 +192,7 @@ def _validate_entry(entry, scope):
         or not _within(entry.path, scope.path_prefixes)
     ):
         raise EvidenceIndexError("Evidence metadata is invalid or outside its approved path scope")
-    locator = entry.original_locator
-    if locator is not None and not (
-        (_path(locator) and _within(locator, scope.path_prefixes))
-        or (_https(locator) and _within(locator, scope.locator_roots))
-    ):
-        raise EvidenceIndexError("Original locator is outside its approved scope")
+    _validate_original_locator(entry.original_locator, scope)
 
 
 def _private_file(info):
@@ -491,17 +494,35 @@ class EvidenceIndex:
             return self._observation(row) if row is not None else None
 
     def lookup(self, scope, *, issue=None, issue_uuid=None, sha256=None, limit=50,
-               forensic=False, snapshot=None):
-        """Query observed evidence, or explicitly inspect a held or historical point."""
-        return self._lookup(scope, issue, issue_uuid, sha256, limit, forensic=forensic, snapshot=snapshot)[1]
+               forensic=False, snapshot=None, original_locator=None):
+        """Query observed evidence, or explicitly inspect a held or historical point.
 
-    def lookup_with_status(self, scope, *, issue=None, issue_uuid=None, sha256=None, limit=50, provenance=None, source_revision=None, receipt_key=None):
-        """Only an observed scope with no hits establishes a miss."""
-        return self._lookup(scope, issue, issue_uuid, sha256, limit, with_status=True, provenance=provenance, source_revision=source_revision, receipt_key=receipt_key)
+        original_locator matches the stored locator column exactly; the value
+        must be an approved relative path or an approved HTTPS locator.
+        """
+        return self._lookup(scope, issue, issue_uuid, sha256, limit, forensic=forensic,
+                            snapshot=snapshot, original_locator=original_locator)[1]
 
-    def _lookup(self, scope, issue, issue_uuid, sha256, limit, *, forensic=False, snapshot=None, with_status=False, provenance=None, source_revision=None, receipt_key=None):
+    def lookup_with_status(self, scope, *, issue=None, issue_uuid=None, sha256=None, limit=50,
+                           provenance=None, source_revision=None, receipt_key=None,
+                           original_locator=None):
+        """Only an observed scope with no hits establishes a miss.
+
+        original_locator matches the stored locator column exactly; the value
+        must be an approved relative path or an approved HTTPS locator.
+        """
+        return self._lookup(scope, issue, issue_uuid, sha256, limit, with_status=True,
+                            provenance=provenance, source_revision=source_revision,
+                            receipt_key=receipt_key, original_locator=original_locator)
+
+    def _lookup(self, scope, issue, issue_uuid, sha256, limit, *, forensic=False, snapshot=None,
+                with_status=False, provenance=None, source_revision=None, receipt_key=None,
+                original_locator=None):
         scope = self._scope(scope)
-        fields = {"issue": issue, "issue_uuid": issue_uuid, "sha256": sha256, "provenance": provenance, "source_revision": source_revision, "receipt_key": receipt_key}
+        _validate_original_locator(original_locator, scope)
+        fields = {"issue": issue, "issue_uuid": issue_uuid, "sha256": sha256, "provenance": provenance,
+                  "source_revision": source_revision, "receipt_key": receipt_key,
+                  "original_locator": original_locator}
         try:
             valid_uuid = issue_uuid is None or (type(issue_uuid) is str and str(UUID(issue_uuid)) == issue_uuid)
         except ValueError:
@@ -553,6 +574,9 @@ class EvidenceIndex:
             elif key == "receipt_key":
                 where_parts.append("e.path=?")
                 where_vals.append(active[key])
+            elif key == "original_locator":
+                where_parts.append("e.locator=?")
+                where_vals.append(active[key])
             else:
                 where_parts.append(f"e.{key}=?")
                 where_vals.append(active[key])
@@ -575,7 +599,13 @@ class EvidenceIndex:
         ).fetchone()
         if point is None:
             raise EvidenceIndexError("Unknown exact evidence snapshot in this scope")
-        where = " AND ".join(f"e.{key}=?" for key in active)
+        where_parts = []
+        where_vals = []
+        for key in active:
+            column = "e.locator" if key == "original_locator" else f"e.{key}"
+            where_parts.append(f"{column}=?")
+            where_vals.append(active[key])
+        where = " AND ".join(where_parts)
         # Look up the last operation per matching path at this point. A later
         # tombstone or a change to a non-matching SHA/issue suppresses the old hit.
         return db.execute(
@@ -590,5 +620,5 @@ class EvidenceIndex:
                 )
                 ORDER BY e.path LIMIT ?""",
             (snapshot, point["revision"], point["observed_at"], scope.name, point["sequence"],
-             *active.values(), point["sequence"], limit),
+             *where_vals, point["sequence"], limit),
         )
