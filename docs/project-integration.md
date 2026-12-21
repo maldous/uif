@@ -2,7 +2,7 @@
 
 Source baselines come from the [environment profiles](agents/environment-profiles.json).
 Revalidate the exact Linear project, repository, branch and current grants at
-selection. Select one or more project IDs in the Linear tracker filter for team UIF. Each repository needs its own branch, permissions, provider quota and stop controls. Selection alone does not activate a project.
+selection. Select one or more project IDs in the Linear tracker filter for team UIF. Each repository needs its own branch, permissions, provider quota and stop controls. Selection alone does not activate a project. For the documented client surfaces, configuration, lifecycle, consent and verification boundaries by product, see [Client integration boundaries by product](operations/client-capabilities.md).
 
 | Linear project | Repository | Baseline | Outstanding evidence |
 | --- | --- | --- | --- |
