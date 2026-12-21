@@ -7,11 +7,17 @@ import sys
 import unittest
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT/'tools'/'white_room'))
-from remote_evidence import Target, ReadFailure, reconstruct, sha
+from remote_evidence import ProjectScope, Target, ReadFailure, reconstruct, sha
 from check import evaluate
 
 A, B, C = 'a'*40, 'b'*40, 'c'*40
 TEAM = '12345678-1234-1234-1234-123456789abc'
+WORKSPACE_ID = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa'
+PROJECT_ID = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb'
+ISSUE_UUID = 'cccccccc-cccc-cccc-cccc-cccccccccccc'
+OTHER_ISSUE_UUID = 'dddddddd-dddd-dddd-dddd-dddddddddddd'
+OTHER_TEAM = 'eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee'
+OTHER_PROJECT_ID = 'ffffffff-ffff-ffff-ffff-ffffffffffff'
 NOW = datetime(2026, 11, 9, 12, tzinfo=timezone.utc)
 
 def work(key='UIF-247'):
@@ -52,6 +58,62 @@ class RemoteEvidence(unittest.TestCase):
         for key in ('execution_authorized','runtime_readiness_verified','saved_json_is_authenticated','discovery_complete'):self.assertIs(result[key],False)
         for key in ('ownership','checkpoint','pending_operations'):self.assertEqual(result[key],{'state':'unknown'})
         self.assertNotIn('recovery',result)
+    def explicit_target(self):
+        scope = ProjectScope('maldous/uif', 'develop', 'uif', 'cloud',
+                             WORKSPACE_ID, TEAM, PROJECT_ID, 'UIF')
+        return replace(self.target, linear_project_id=PROJECT_ID,
+                       scope=scope, issue_uuid=ISSUE_UUID)
+
+    def explicit_reader(self):
+        reader = Fake()
+        reader.responses['linear.issue'].update(
+            projectId=PROJECT_ID, workspaceId=WORKSPACE_ID, uuid=ISSUE_UUID)
+        return reader
+
+    def test_explicit_scope_mismatch_refused_before_read(self):
+        target = self.explicit_target()
+        cases = [
+            ('repository', 'maldous/offmenu'), ('ref', 'main'),
+            ('profile', 'foo'), ('project', 'cix'),
+            ('linear_team_id', OTHER_TEAM), ('linear_project_id', OTHER_PROJECT_ID),
+            ('linear_project_id', None), ('issue', 'CIX-3'),
+            ('issue_uuid', None), ('issue_uuid', 'invalid'),
+        ]
+        for field, value in cases:
+            with self.subTest(field=field, value=value):
+                reader = self.explicit_reader()
+                with self.assertRaises(ValueError):
+                    reconstruct(replace(target, **{field: value}), reader, lambda: NOW)
+                self.assertEqual(reader.calls, [])
+
+    def test_explicit_scope_valid_binding_uses_stub_readers(self):
+        reader = self.explicit_reader()
+        result = reconstruct(self.explicit_target(), reader, lambda: NOW)
+        self.assertEqual(result['status'], 'observed')
+        self.assertEqual(result['repository'], 'maldous/uif')
+        self.assertEqual(result['project'], 'uif')
+        self.assertEqual(result['profile'], 'cloud')
+        self.assertEqual(result['work']['project_id'], PROJECT_ID)
+        self.assertEqual(result['work']['uuid'], ISSUE_UUID)
+        self.assertEqual(result['work']['workspace_id'], WORKSPACE_ID)
+        self.assertEqual([kind for kind, _ in reader.calls],
+                         ['github.branch', 'github.commit', 'github.pr', 'github.compare',
+                          'linear.issue', 'github.branch', 'github.pr', 'linear.issue'])
+        self.assertEqual(reader.calls[0][1], {'repository': 'maldous/uif', 'ref': 'develop'})
+        self.assertEqual(reader.calls[4][1], {'id': 'UIF-247'})
+
+    def test_explicit_scope_response_identity_mismatch_is_inconclusive(self):
+        for field, value in [('teamId', OTHER_TEAM), ('projectId', OTHER_PROJECT_ID),
+                             ('id', 'UIF-248'), ('uuid', OTHER_ISSUE_UUID),
+                             ('workspaceId', OTHER_TEAM)]:
+            with self.subTest(field=field):
+                reader = self.explicit_reader()
+                reader.responses['linear.issue'][field] = value
+                result = reconstruct(self.explicit_target(), reader, lambda: NOW)
+                self.assertEqual(result['status'], 'inconclusive')
+                self.assertEqual(result['observations'], [])
+                self.assertEqual(result['failed_read_kind'], 'linear.issue')
+
     def test_wrong_caller_target_refused_before_read(self):
         for field,value in [('repository','maldous/offmenu'),('profile','foo'),('project','cix'),('ref','main'),('issue','CIX-3'),('acceptance_pr',True)]:
             target=copy.copy(self.target);object.__setattr__(target,field,value)
