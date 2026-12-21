@@ -19,6 +19,10 @@ Leave their files in custody and their service disabled.
 No separate analyst or reviewer runs automatically. A failed host check
 does not establish an automatic correction cycle. All current deployments belong to two account families. Five seeded OpenRouter Free deployments share a single zero-budget key including BYOK. Cloudflare Workers AI GPT-OSS 20B and 120B share the named UIF Workers Free allowance. The native account hard stop is 10,000 neurons per UTC day. The gateway checks token status, expiry and model availability on demand. New eligible OpenRouter endpoints receive a public tool check before selection. No paid or local fallback. Preserve unresolved writes; a recovered route may serve fresh requests without replay. Keep the title agent disabled and omit its unused `small_model` override.
 
+## Dynamic admission
+
+After a new OpenRouter tool check, LiteLLM 1.114.2 uses aapply with ChangeSet refresh_model_info on registration. Concurrent selections share the pending check. The service refreshes metadata from the provider catalogue. Refresh is best effort. Registration alone does not prove usable context, available quota or first live use. Never pin a context limit from the first observation. Keep administrative reads outside the worker.
+
 ## Workers Free account exhaustion
 
 When the gateway returns Code 3036 or 4006 with the explicit
@@ -224,16 +228,21 @@ hosted provider as an implicit fallback.
 With [PR #418](https://github.com/maldous/uif/pull/418) and the matching
 workflow, an ordinary OpenCode run that ends with a confirmed
 `provider.quota` 429 can leave a private, single-use record for unfinished
-edits. Itervox owns the retry. The next native attempt starts a fresh
+edits. The observed OpenCode Zen `provider.free-limit` HTTP 429 is distinct
+from `provider.quota`. The current launcher only records `provider.quota`
+for partial edits. Respect the returned retry interval.
+Itervox owns the retry. The next native attempt starts a fresh
 model invocation in the original worktree. It can read the preserved edits
-without resuming the failed model session.
+without resuming the failed model session. Zen remains outside the live
+pool.
 
 The launcher checks the issue identity and revision, task, provider settings,
 branch, base, attempt number and file digests. Changed inputs, a published
 branch, steered work or an interruption without a matching record require
 reconciliation. A read timeout alone supplies no quota receipt. Preserve the
-original files and session store. Never fabricate a record or clear the tree
-to trigger another attempt.
+original files and session store. Preserve existing work and reconcile any
+other interruption without manual replay. Never fabricate a record or clear
+the tree to trigger another attempt.
 
 For rollback, drain active work and restore the matching workflow and
 launcher together. Check the effective command and original run history.
