@@ -160,9 +160,16 @@ or settlement authority is conveyed. A local edit
 still requires actual verification. Self-review is sufficient and advisory.
 Record failed or unavailable reviews without delaying eligible deterministic work.
 
-Use an absolute command with no arguments for Itervox. Set the native read
-timeout above cold-start latency (tested setting 240000 ms), the shared 64-issue
-ceiling, no automatic reviewer and no automatic provider retries to paid routes.
+Use an absolute command with no arguments for Itervox. On Foo, Itervox
+0.3.3 uses `agent.read_timeout_ms=3600000` and `agent.stall_timeout_ms=0`.
+OpenCode can stream a response without emitting a complete JSON event.
+The native one-hour turn deadline still applies. Keep the shared 64-issue
+ceiling, automatic review off and paid fallback disabled.
+
+Queued OpenCode steering needs a resumed turn. When a run ends, Itervox
+drops undelivered messages. A retry starts with a fresh inbox. Check the
+original run, message and worktree before acting on missing feedback.
+
 Do not nest Bubblewrap inside another namespace that prevents sandbox startup.
 Do not relax isolation to make a failing invocation work.
 
@@ -174,8 +181,8 @@ a PR and reset attempt numbers after restart. Its dashboard merge action lacks
 an expected-head check. Do not use it for promotion.
 
 To roll back, stop new admissions through the product, reconcile active turns
-and retain worktrees and session evidence. Confirm the child model exited and
-the private slot lock is free. Restore the previous verified command,
+and retain worktrees and session evidence. Confirm the worker subprocess has
+exited and the worktree lock is free. Restore the previous verified command,
 configuration and matching artifacts together, or leave the route disabled.
 Repeat the scratch edit and interruption checks before reuse. Never enable a
 hosted provider as an implicit fallback.
