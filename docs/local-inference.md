@@ -19,6 +19,26 @@ Leave their files in custody and their service disabled.
 No separate analyst or reviewer runs automatically. A failed host check
 does not establish an automatic correction cycle. All current deployments belong to two account families. Five seeded OpenRouter Free deployments share a single zero-budget key including BYOK. Cloudflare Workers AI GPT-OSS 20B and 120B share the named UIF Workers Free allowance. The native account hard stop is 10,000 neurons per UTC day. The gateway checks token status, expiry and model availability on demand. New eligible OpenRouter endpoints receive a public tool check before selection. No paid or local fallback. Preserve unresolved writes; a recovered route may serve fresh requests without replay. Keep the title agent disabled and omit its unused `small_model` override.
 
+## Workers Free account exhaustion
+
+When the gateway returns Code 3036 or 4006 with the explicit
+"daily free allocation exhausted" message, the entire
+Workers Free account is exhausted. This is different from
+an unrelated model throttle.
+
+The gateway preserves the exhaustion observation across
+restarts and rechecks the account on demand after the native
+00:00 UTC reset.
+
+Do not clear the observation, rotate credentials, pay,
+manually pick another model, or replay an interrupted
+operation. Other eligible accounts continue. A token must
+still be valid. Newly discovered Workers AI candidates require
+tool capability, no paid-plan requirement, and two successful
+synthetic streamed tool calls including continuation before
+admission; registration alone does not establish current
+availability.
+
 ## Normal configuration
 
 OpenCode 2.3.2 runs inside Bubblewrap with only read, edit and write tools.
