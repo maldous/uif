@@ -11,7 +11,7 @@ selection. Select one or more project IDs in the Linear tracker filter for team 
 | P-UIF-14 OffMenu | maldous/offmenu | develop | Project custody and protected publication remain separate. No qualified replacement target or stock release receipt. |
 | P-UIF-17 CircularQuay | maldous/CircularQuay | feature/initial-implementation | Revalidate the documented branch exception before any checkout or publication. |
 | P-UIF-15 CIX | cix-project/cix and cix-project/cix-operations | develop | Keep current state. No pause, start, restart, dispatch or transfer. Keep private operations isolated. |
-| P-UIF-19 Cloud | maldous/aldous-info-platform | main | Infrastructure assignment only. Verify separately scoped destination and grant before publication. |
+| P-UIF-19 Cloud | maldous/aldous-info-platform | current remote develop for ordinary source work; main remains the published infrastructure baseline | Infrastructure assignment only. Cloud Windmill `project_checks` is source lint/build/test only. Verify separately scoped destination, publisher grant, Site source and activation before publication. |
 
 The five project roles and assigned infrastructure role remain distinct.
 No Foo host capability confers project permissions. Treat historical statuses
