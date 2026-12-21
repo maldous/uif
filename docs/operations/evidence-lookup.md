@@ -89,3 +89,20 @@ the issue identity, digest, source revision, observation time and provenance.
 When `truncated` is true, only the first 50 matches are shown. Narrow the
 query with another selector. Use the original operation and destination
 records to reconcile uncertain outcomes. A receipt never authorizes replay.
+
+## Find blockers and dependents
+
+Check both **Blocks** and **Blocked by** in Linear. Check sub-issues
+separately because an unfinished child can block its parent. A **Related**
+link alone does not establish a dependency.
+
+In Itervox 0.3.3, an authorized viewer can pass the Linear issue key as
+`identifier` to `explain_blockers` for unresolved blockers. In the
+`dependencyGraphEdges` view, match that key against `targetIdentifier` to
+find blockers or `sourceIdentifier` to find dependents. Check whether each
+edge is resolved and distinguish tracker edges from inferred ones.
+
+An empty graph, stale sync, missing state or incomplete page cannot prove
+that no dependency exists. Check the current Linear records. For each
+authorized issue, use its Linear UUID with `--issue-uuid` to find receipt
+metadata. Compare freshness and snapshot before combining results.
