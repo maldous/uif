@@ -170,6 +170,21 @@ Queued OpenCode steering needs a resumed turn. When a run ends, Itervox
 drops undelivered messages. A retry starts with a fresh inbox. Check the
 original run, message and worktree before acting on missing feedback.
 
+Itervox 0.3.3 can mistake a numbered completion summary that mentions
+confirmation for a question. If the run stops at `input_required`, read
+the actual question. Keep genuine permission requests with the owner.
+Never automatically answer or dismiss them.
+
+Match the Linear issue and worktree to the original OpenCode session and
+Itervox run. Compare the unpublished candidate tree with the tree in the
+host feedback. Check whether the message was queued, delivered or dropped.
+The feedback can include a test identifier, line and error category.
+If a summary stopped the run and the matching feedback was dropped, use
+native input to return the specific finding to the original session.
+Preserve uncertain effects and reconcile any mismatch before acting.
+Record a manual response as assisted recovery. Verify the corrected tree,
+checks and destination before settlement.
+
 Do not nest Bubblewrap inside another namespace that prevents sandbox startup.
 Do not relax isolation to make a failing invocation work.
 
