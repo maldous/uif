@@ -49,7 +49,7 @@ class Parser(argparse.ArgumentParser):
 
 def main():
     parser = Parser(description=__doc__, allow_abbrev=False)
-    for key in ("issue", "issue-uuid", "sha256", "source-revision", "receipt-key"):
+    for key in ("issue", "issue-uuid", "sha256", "source-revision", "receipt-key", "original-locator"):
         parser.add_argument("--" + key, action="append")
     parser.add_argument("--pr", action="append", metavar="NUMBER",
                         help="publication receipt number in a single-prefix PR index")
