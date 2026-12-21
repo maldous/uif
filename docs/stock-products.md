@@ -137,7 +137,15 @@ after throttling. Intellect 4 Free via Prime Intellect returned a read call
 and a streamed edit call at zero cost. Recursive Flint v1.1 Free also
 returned both tool calls at zero cost with native reasoning and without
 a forced `tool_choice`. Both deployments appeared in the live registry.
-Their use on an accepted issue remains unverified.
+
+### Accepted work on 21 December 2026
+
+LiteLLM 1.114.2 now uses its default `simple-shuffle` strategy across
+eligible deployments. The pooled session for
+[PR #434](https://github.com/maldous/uif/pull/434) used all five.
+Its 35 successful requests cost zero. Recursive Flint served 14,
+NVIDIA Nemotron 11 and Liquid LFM 8. Intellect 4 via Prime Intellect
+and GLM 5.3 via Decart each served one.
 
 These deployments share one OpenRouter account. The key budget includes BYOK
 and is set to zero. Each deployment permits only its named free upstream.
