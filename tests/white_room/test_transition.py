@@ -226,6 +226,19 @@ class Transition(unittest.TestCase):
         self.assertEqual(record.metadata['uif_recovery'], original)
         self.assertEqual(original['owner'], 'foo-worker')
         self.assertEqual(original['completed'], ['coding', 'validation'])
+
+        # Transfer bindings must be all-or-nothing and reference an older
+        # predecessor generation.
+        missing_generation = SimpleNamespace(**{**self.context.__dict__, 'origin_owner': 'foo-worker'})
+        with self.assertRaisesRegex(RecoveryHold, 'checkpoint_transfer_binding'):
+            self.verifier()(missing_generation)
+        for gen in (True, 0, self.context.generation, self.context.generation + 1):
+            invalid = SimpleNamespace(**{**self.context.__dict__, 'origin_owner': 'foo-worker', 'origin_generation': gen})
+            with self.subTest(origin_generation=gen), self.assertRaisesRegex(
+                    RecoveryHold, 'checkpoint_transfer_binding'):
+                self.verifier()(invalid)
+        self.assertEqual(record.metadata['uif_recovery'], original)
+
         stale = SimpleNamespace(**{**self.context.__dict__, 'origin_owner':'other-worker', 'origin_generation':1})
         with self.assertRaisesRegex(RecoveryHold, 'checkpoint_task_binding'):
             self.verifier()(stale)
