@@ -370,6 +370,8 @@ class EvidenceIndex:
             "CREATE INDEX by_run ON snapshots(provenance, scope, identity)",
             "CREATE INDEX by_revision ON snapshots(revision, scope, identity)",
             "CREATE INDEX by_snapshot ON entries(snapshot, scope, path)",
+            "CREATE INDEX by_locator ON entries(scope,locator,path)",
+            "CREATE INDEX history_locator ON entry_versions(scope,locator,path,sequence)",
             f"PRAGMA user_version={_SCHEMA}",
         ):
             db.execute(statement)
