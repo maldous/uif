@@ -90,16 +90,19 @@ When `truncated` is true, only the first 50 matches are shown. Narrow the
 query with another selector. Use the original operation and destination
 records to reconcile uncertain outcomes. A receipt never authorizes replay.
 
-## Check an issue for blockers and dependents (both directions)
+## Find blockers and dependents
 
-Native Linear maintains explicit blocking relationships via `blocked-by` and `sub-issue` fields. A `Related` link alone does **not** indicate a blocker—it only shows association. In Itervox 0.3.3 an authorized viewer may use `explain_blockers <issue-uuid>` to surface unresolved blockers for an issue.
+Check both **Blocks** and **Blocked by** in Linear. Check sub-issues
+separately because an unfinished child can block its parent. A **Related**
+link alone does not establish a dependency.
 
-In the existing `dependencyGraphEdges` view, `targetIdentifier` represents the dependent and `sourceIdentifier` represents the blocker. To discover blockers for a given issue, filter by `target` (rows whose `targetIdentifier` equals the issue UUID). To discover dependents of a blocker, filter by `source`. These inferred edges differ from tracker‑maintained edges; treat them separately and do not merge with manual notes or sync artefacts.
+In Itervox 0.3.3, an authorized viewer can pass the Linear issue key as
+`identifier` to `explain_blockers` for unresolved blockers. In the
+`dependencyGraphEdges` view, match that key against `targetIdentifier` to
+find blockers or `sourceIdentifier` to find dependents. Check whether each
+edge is resolved and distinguish tracker edges from inferred ones.
 
-Missing state, stale syncs, incomplete pages, or an empty graph cannot prove the absence of a relationship. Use the built‑in `--issue-uuid` selector to locate evidence for each authorized issue and compare snapshots and freshness before combining results. Do not rely on raw state exports, new services, authorization changes, or dispatch instructions as sources.
-
-Example (authorized viewer):
-```sh
-python3 -I tools/delivery/evidence_lookup.py --issue-uuid <UUID>
-python3 -I tools/delivery/evidence_lookup.py --issue <KEY>
-```
+An empty graph, stale sync, missing state or incomplete page cannot prove
+that no dependency exists. Check the current Linear records. For each
+authorized issue, use its Linear UUID with `--issue-uuid` to find receipt
+metadata. Compare freshness and snapshot before combining results.
