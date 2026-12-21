@@ -49,11 +49,29 @@ advance otherwise eligible work.
    capacity is occupied, even if the queue appears empty.
 2. Check Linear for independent Ready work after ownership, dependencies
    and holds. With a free slot and no eligible work, intake is empty.
-3. Compare the protected Foo checkout’s HEAD and local `origin/develop`
+3. If there is an eligible `Ready` issue and at least one free slot, do a
+   read-only check for a native runner-wide account/provider cooldown (for
+   example a subscription-cap error backoff) before concluding intake is empty.
+   Compare (a) the eligible issue’s UUID, (b) free capacity, and (c) the
+   runner/account cooldown window. A cooldown that blocks dispatch matches the
+   [UIF-1633](https://linear.app/maldous/issue/UIF-1633/keep-independent-providers-usable-after-a-subscription-cap-reaches)
+   failure mode.
+4. When a cooldown is present, distinguish what actually happens:
+   - **Immediate failover**: another eligible provider dispatches a different
+     issue while the cooled-down account remains blocked.
+   - **Recovery of the interrupted original**: the held issue resumes (or is
+     retried) once the cooldown clears.
+   - **Fresh continuation after the hold**: once the cooldown clears, the next
+     eligible issue begins without intervention even if the interrupted issue
+     remains held.
+   Use the completed unattended-refill evidence under
+   [UIF-1348](https://linear.app/maldous/issue/UIF-1348/uif-commission-autonomous-delivery-on-foo-and-verify-unattended-refill)
+   as the ordinary-work baseline and record which path you observed.
+5. Compare the protected Foo checkout’s HEAD and local `origin/develop`
    with `git ls-remote origin refs/heads/develop`. Report any mismatch to
    the source owner under the [operating procedure](../operating-procedure.md).
    Matching revisions are necessary for fresh work and grant no admission.
-4. For an existing attempt, use authenticated status and the original
+6. For an existing attempt, use authenticated status and the original
    receipt to check its destination. Follow [delivery continuation](../agents/delivery-continuation.md)
    with the owner if access or the outcome is uncertain. Do not resubmit.
 
