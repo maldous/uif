@@ -45,7 +45,13 @@ def normalize(value):
  if len(set(refs))!=len(refs):raise ValueError('Distinct bounded evidence references required')
  canonical=json.dumps(value,sort_keys=True,separators=(',',':'),allow_nan=False).encode()
  if len(canonical)>12000:raise ValueError('Handoff metadata too large')
- return {'schema':SCHEMA,'handoff_sha256':hashlib.sha256(canonical).hexdigest(),'handoff':copy.deepcopy(value),'native_tools':copy.deepcopy(route['native_tools']),'state':'native_verification_required'if route['native_tools']else'unsupported_release_route','publication_executed':False,'authority':'Metadata validity proves no permission, current claim, review acceptance, provider grant, artifact bytes or live state.'}
+ state='native_verification_required' if route['native_tools'] else 'unsupported_release_route'
+ result={'schema':SCHEMA,'handoff_sha256':hashlib.sha256(canonical).hexdigest(),'handoff':copy.deepcopy(value),'native_tools':copy.deepcopy(route['native_tools']),'state':state,'publication_executed':False,'authority':'Metadata validity proves no permission, current claim, review acceptance, provider grant, artifact bytes or live state.'}
+ if state=='unsupported_release_route':
+  result['project']=value['project']
+  result['publisher_ref']=value['publisher_ref']
+  result['capability']=route['capability']
+ return result
 
 def bind_receipt(handoff,receipt):
  normalized=normalize(handoff)
