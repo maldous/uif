@@ -10,6 +10,7 @@ This is the remaining shared-directory work referenced from UIF-494.
 ## Files
 
 - `actors.json` — canonical synthetic actor records (exactly five).
+- [UIF acceptance journeys](uif-journeys.md) — planned scenarios and acceptance evidence for the five actors.
 
 ## Schema (actors.json)
 
