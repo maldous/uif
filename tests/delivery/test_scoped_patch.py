@@ -48,6 +48,51 @@ class ScopedPatchTest(unittest.TestCase):
                                      push_destination=lambda origin: str(self.source)))
         self.scope = scope(self.work)
 
+    def test_native_scope_requires_exact_complete_launcher_context_and_git_root(self):
+        import os
+        helper=commands["native_scope"]
+        root=self.source.parent/"local-inference"
+        work=root/"workspaces/worktrees/UIF-1"
+        origin="https://github.com/maldous/uif.git"
+        branch="feature/uif-1-test"
+        native=dict(KEY="uif",ISSUE_ID="11111111-1111-4111-8111-111111111111",
+                    TEAM_ID="53f584e7-70a1-4b1e-b982-b815210e47d4",
+                    PROJECT_ID="ffb6c7d9-4eff-46eb-a805-99f0cc2edfa0",
+                    REPOSITORY=origin,STAGING=str(root/"outgoing.git"),BASE="develop",
+                    RUN_ID="run-abcd",BRANCH=branch,ROOT=str(root/"workspaces"))
+        env={"ITERVOX_ROUTE_"+k:v for k,v in native.items()}
+        with patch.dict(helper.__globals__, ROOT=root,git=lambda *args:str(root/"workspaces/.bare")):
+            with patch.dict(os.environ,{},clear=True):
+                self.assertFalse(helper(work,origin,branch))
+            with patch.dict(os.environ,env,clear=True):
+                self.assertTrue(helper(work,origin,branch))
+            for key in native:
+                bad=dict(env)
+                del bad["ITERVOX_ROUTE_"+key]
+                with self.subTest(key=key),patch.dict(os.environ,bad,clear=True),self.assertRaises(SystemExit):
+                    helper(work,origin,branch)
+            for key in ("TEAM_ID","PROJECT_ID","BRANCH","STAGING","ROOT","REPOSITORY","BASE","ISSUE_ID","RUN_ID"):
+                bad=dict(env,**{"ITERVOX_ROUTE_"+key:"foreign"})
+                with self.subTest(key=key),patch.dict(os.environ,bad,clear=True),self.assertRaises(SystemExit):
+                    helper(work,origin,branch)
+            with patch.dict(os.environ,env,clear=True),self.assertRaises(SystemExit):
+                helper(root/"foreign/UIF-1",origin,branch)
+
+    def test_native_commit_path_never_reads_or_pushes_staging(self):
+        helper=commands["native_scope"]
+        observed=[]
+        original_git=scope.__globals__["git"]
+        def routed_git(*args):
+            observed.append(args)
+            return original_git(*args)
+        with patch.dict(scope.__globals__,native_scope=lambda *args:True,git=routed_git,
+                        push_destination=lambda *_:self.fail("native stage access")):
+            self.assertEqual(scope(self.work),self.scope)
+            Path("docs/example.md").write_text("native candidate")
+            commit(self.work,self.scope)
+        self.assertTrue(observed)
+        self.assertFalse(any(args[0]=="push" or "--push" in args for args in observed))
+
     def test_quota_retry_only_accepts_original_unpublished_edits_once(self):
         import io
         import json

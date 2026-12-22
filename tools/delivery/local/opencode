@@ -109,6 +109,34 @@ def check_candidate(base, revision):
     git("diff", "--check", base, revision)
 
 
+def native_scope(work, origin, branch):
+    """The trusted native launcher passes only original route context here.
+    The inner model receives a fresh environment and no Git metadata.
+    Native scheduler, never this wrapper, owns staging and remote effects.
+    """
+    prefix = "ITERVOX_ROUTE_"
+    fields = ("KEY", "ISSUE_ID", "TEAM_ID", "PROJECT_ID", "REPOSITORY",
+              "STAGING", "BASE", "RUN_ID", "BRANCH", "ROOT")
+    values = {key: os.environ.get(prefix+key) for key in fields}
+    if all(value is None for value in values.values()):
+        return False
+    if not all(values.values()):
+        raise SystemExit("incomplete native route context")
+    root = ROOT/"workspaces"
+    if (values["TEAM_ID"] != "53f584e7-70a1-4b1e-b982-b815210e47d4"
+            or values["PROJECT_ID"] != "ffb6c7d9-4eff-46eb-a805-99f0cc2edfa0"
+            or values["REPOSITORY"] != origin
+            or origin != "https://github.com/maldous/uif.git"
+            or values["BASE"] != "develop" or values["BRANCH"] != branch
+            or values["ROOT"] != str(root) or values["STAGING"] != str(ROOT/"outgoing.git")
+            or not re.fullmatch(r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}", values["ISSUE_ID"])
+            or not re.fullmatch(r"run-[a-f0-9]+",values["RUN_ID"])
+            or work.parent != root/"worktrees"
+            or Path(git("rev-parse","--path-format=absolute","--git-common-dir")).resolve() != root/".bare"):
+        raise SystemExit("native route does not match enrolled UIF workspace")
+    return True
+
+
 def patch_scope(work, resume=False, *, pickup_base=None):
     """Resume only an unpublished, single-parent candidate from develop."""
     issue = work.name
@@ -117,12 +145,13 @@ def patch_scope(work, resume=False, *, pickup_base=None):
     origin = git("remote", "get-url", "--all", "origin")
     branch = git("branch", "--show-current")
     head = git("rev-parse", "HEAD")
+    routed = native_scope(work, origin, branch)
     if (git("rev-parse", "--show-toplevel") != str(work)
-            or git("remote", "get-url", "--push", "--all", "origin") != push_destination(origin)
+            or (not routed and git("remote", "get-url", "--push", "--all", "origin") != push_destination(origin))
             or not re.fullmatch(r"feature/" + issue.lower() + r"(?:-[a-z0-9_-]+)?", branch.lower())):
         raise SystemExit("branch or project mismatch")
     ref = "refs/heads/" + branch
-    if git("ls-remote", "--heads", push_destination(origin), ref):
+    if not routed and git("ls-remote", "--heads", push_destination(origin), ref):
         raise SystemExit("reconcile the existing staged branch")
     remote = git("ls-remote", "--exit-code", "origin", "refs/heads/develop", ref)
     if not re.fullmatch(r"[0-9a-f]{40}\trefs/heads/develop", remote):

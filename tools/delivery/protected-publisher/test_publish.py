@@ -316,6 +316,7 @@ class NativeProjectRoute(unittest.TestCase):
         self.module = runpy.run_path(str(ROOT / "finish-document"))
         self.binding = self.module["native_uif_binding"]
         self.automatic = self.module["automatic"]
+        self.stage_check = self.module["native_uif_stage"]
         self.svc = root / "service"
         self.state = self.svc / "state/.itervox"
         self.registry = self.state / "repository-routes"
@@ -333,21 +334,79 @@ class NativeProjectRoute(unittest.TestCase):
         self.sibling_run = self.make_run(self.sibling, "anqr", "maldous/anqr-v3", root / "anqr")
         self.write_original(self.uif, self.uif_run["repositoryRoute"])
         self.write_original(self.sibling, self.sibling_run["repositoryRoute"])
+        self.stage = Path(self.uif_run["repositoryRoute"]["route"]["staging_url"])
+        self.stage.mkdir(parents=True,mode=0o700)
+        self.stage.chmod(0o700)
+        self.work = root/"source"
+        def git(*args):
+            return native("git","-c","user.name=Test","-c","user.email=test@example.invalid", *args,
+                          env={"PATH":"/usr/bin:/bin","GIT_CONFIG_GLOBAL":"/dev/null",
+                               "GIT_CONFIG_NOSYSTEM":"1","GIT_ALLOW_PROTOCOL":"file"}).decode().strip()
+        self.git = git
+        git("init","--bare",str(self.stage))
+        git("init","-b","develop",str(self.work))
+        (self.work/"file").write_text("one")
+        git("-C",str(self.work),"add","file")
+        git("-C",str(self.work),"commit","-m","base")
+        base=git("-C",str(self.work),"rev-parse","HEAD")
+        branch=self.uif_run["branchName"]
+        git("-C",str(self.work),"switch","-c",branch)
+        (self.work/"file").write_text("two")
+        git("-C",str(self.work),"commit","-am","candidate")
+        head=git("-C",str(self.work),"rev-parse","HEAD")
+        tree=git("-C",str(self.work),"rev-parse","HEAD^{tree}")
+        git("-C",str(self.work),"push",str(self.stage),branch)
+        self.intent=dict(issue_id=self.uif["ID"],identifier=self.uif["Identifier"],route_key="uif",
+                    repository="https://github.com/maldous/uif.git",stage=str(self.stage),branch=branch,
+                    run_id=self.uif_run["runID"],head=head,base=base,tree=tree)
+        self.intent_path = self.registry/("stage-"+hashlib.sha256(self.uif["ID"].encode()).hexdigest()+".json")
+        self.write_intent(self.intent)
 
     def path(self,item):
         return self.registry / ("route-" + hashlib.sha256(item["ID"].encode()).hexdigest() + ".json")
 
     def make_run(self,item,key,repo,root):
-        return dict(Identifier=item["Identifier"], runID="run-abc", Status="succeeded",
-                    repositoryRoute={"issue_id":item["ID"],"identifier":item["Identifier"],
+        branch="feature/"+item["Identifier"].lower()+"-test"
+        stage=self.svc/"home/.local/share/uif/local-inference/outgoing.git" if key=="uif" else root/"outgoing.git"
+        return dict(Identifier=item["Identifier"], runID="run-abc", Status="succeeded",branchName=branch,
+                    repositoryRoute={"issue_id":item["ID"],"identifier":item["Identifier"],"branch_name":branch,
                         "route":{"key":key,"team_id":item["TeamID"],"project_id":item["ProjectID"],
                                  "clone_url":"https://github.com/"+repo+".git",
-                                 "base_branch":"develop","root":str(root.resolve())}})
+                                 "base_branch":"develop","root":str(root.resolve()),"staging_url":str(stage)}})
 
     def write_original(self,item,binding):
         p=self.path(item)
         p.write_text(json.dumps(binding))
         p.chmod(0o600)
+
+    def write_intent(self, value):
+        self.intent_path.write_text(json.dumps(value))
+        self.intent_path.chmod(0o600)
+
+    def test_native_stage_exact_original_or_no_effect(self):
+        binding=self.binding(self.uif,self.uif_run)
+        self.assertEqual(self.stage_check(self.uif,self.uif_run,binding),self.intent)
+        for key,value in self.intent.items():
+            changed=dict(self.intent,**{key:value+"-other"})
+            self.write_intent(changed)
+            with self.subTest(key=key),self.assertRaisesRegex(SystemExit,"stage differs from original intent"):
+                self.stage_check(self.uif,self.uif_run,binding)
+        self.intent_path.unlink()
+        with self.assertRaisesRegex(SystemExit,"original record unavailable"):
+            self.stage_check(self.uif,self.uif_run,binding)
+
+    def test_native_stage_legacy_matching_ref_never_adopted(self):
+        binding=self.binding(self.uif,self.uif_run)
+        self.intent_path.unlink()
+        with self.assertRaisesRegex(SystemExit,"original record unavailable"):
+            self.stage_check(self.uif,self.uif_run,binding)
+
+    def test_native_stage_ref_changed_cannot_publish(self):
+        binding=self.binding(self.uif,self.uif_run)
+        self.git("-C",str(self.work),"commit","--allow-empty","-m","third")
+        self.git("-C",str(self.work),"push",str(self.stage),self.uif_run["branchName"])
+        with self.assertRaisesRegex(SystemExit,"stage differs from original intent"):
+            self.stage_check(self.uif,self.uif_run,binding)
 
     def test_read_native_original_matches_fixed_uif_scope(self):
         self.assertEqual(self.binding(self.uif,self.uif_run),self.uif_run["repositoryRoute"])
@@ -365,8 +424,10 @@ class NativeProjectRoute(unittest.TestCase):
     def test_wake_only_the_enrolled_uif_project_from_shared_scheduler_history(self):
         runs={r["Identifier"]:r for r in (self.uif_run,self.sibling_run)}
         items={i["ID"]:i for i in (self.uif,self.sibling)}
+        self.assertEqual(self.stage_check(self.uif,self.uif_run,self.binding(self.uif,self.uif_run)),self.intent)
         with patch.dict(self.automatic.__globals__,latest=lambda:runs,
-                        read=lambda _ : {"Issues":items},pending=lambda _:False), \
+                        read=lambda _ : {"Issues":items},pending=lambda _:False,
+                        native_uif_stage=lambda item,run,binding:self.intent), \
              patch.object(subprocess,"run") as wake:
             self.automatic()
         wake.assert_called_once_with(["systemctl","--user","start","--no-block",
@@ -379,6 +440,8 @@ class NativeProjectRoute(unittest.TestCase):
         impostor["Identifier"]=self.uif["Identifier"]
         impostor["repositoryRoute"]["issue_id"]=self.uif["ID"]
         impostor["repositoryRoute"]["identifier"]=self.uif["Identifier"]
+        impostor["branchName"]=self.uif_run["branchName"]
+        impostor["repositoryRoute"]["branch_name"]=self.uif_run["branchName"]
         self.write_original(self.uif,impostor["repositoryRoute"])
         with self.assertRaisesRegex(SystemExit,"not the enrolled UIF destination"):
             self.binding(self.uif,impostor)
@@ -406,6 +469,7 @@ class NativeProjectRoute(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit,"differs from original route"):
             self.binding(self.uif,legacy)
         self.path(self.uif).unlink()
+        self.intent_path.unlink()
         self.assertIsNone(self.binding(self.uif,legacy))
         with self.assertRaisesRegex(SystemExit,"original route record unavailable"):
             self.binding(self.uif,self.uif_run)

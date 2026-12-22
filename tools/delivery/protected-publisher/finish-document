@@ -96,6 +96,25 @@ UIF_PROJECT = "ffb6c7d9-4eff-46eb-a805-99f0cc2edfa0"
 UIF_PROJECT_SLUG = "21558318e036"
 
 
+def private_original(path, *, missing=False):
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
+    except FileNotFoundError:
+        if missing:
+            return None
+        raise SystemExit("native original record unavailable") from None
+    with os.fdopen(fd, "rb") as original:
+        info = os.fstat(original.fileno())
+        require(stat.S_ISREG(info.st_mode) and info.st_uid == os.geteuid()
+                and not (info.st_mode & 0o077) and info.st_nlink == 1,
+                "native original route record not private")
+        data = original.read(16385)
+    require(len(data) <= 16384, "native original record too large")
+    result = json.loads(data)
+    require(type(result) is dict, "invalid native original record")
+    return result
+
+
 def native_uif_binding(item, run):
     """Read a native original route without conferring sibling publication rights.
 
@@ -119,31 +138,25 @@ def native_uif_binding(item, run):
     if not registry_exists:
         raise SystemExit("native route registry unavailable")
 
-    def private(info, *, directory=False):
-        expected = stat.S_ISDIR if directory else stat.S_ISREG
-        return (expected(info.st_mode) and info.st_uid == os.geteuid()
-                and not (info.st_mode & 0o077)
-                and (directory or info.st_nlink == 1))
-
-    require(private(registry.lstat(), directory=True), "native route registry not private")
-    try:
-        fd = os.open(record_path, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
-    except FileNotFoundError:
-        require(candidate is None and "repositoryRoute" not in run,
+    info = registry.lstat()
+    require(stat.S_ISDIR(info.st_mode) and info.st_uid == os.geteuid()
+            and not (info.st_mode & 0o077), "native route registry not private")
+    pinned = private_original(record_path, missing=True)
+    if pinned is None:
+        orphan=registry / ("stage-" + hashlib.sha256(uid.encode()).hexdigest() + ".json")
+        require(candidate is None and "repositoryRoute" not in run
+                and not orphan.exists() and not orphan.is_symlink(),
                 "native original route record unavailable")
         return None  # Legacy issue existing before native route configuration.
-    with os.fdopen(fd, "rb") as original:
-        require(private(os.fstat(original.fileno())), "native original route record not private")
-        data = original.read(16385)
-    require(len(data) <= 16384, "native original route record too large")
-    pinned = json.loads(data)
     require(type(candidate) is dict and candidate == pinned
-            and set(pinned) == {"issue_id", "identifier", "route"}
+            and set(pinned) == {"issue_id", "identifier", "branch_name", "route"}
             and pinned["issue_id"] == uid
-            and pinned["identifier"] == item.get("Identifier") == run.get("Identifier"),
+            and pinned["identifier"] == item.get("Identifier") == run.get("Identifier")
+            and pinned["branch_name"] == run.get("branchName")
+            and re.fullmatch(r"feature/"+pinned["identifier"].lower()+r"-[a-z0-9_-]+", pinned["branch_name"] or ""),
             "native completion differs from original route")
     route = pinned["route"]
-    fields = {"key", "team_id", "project_id", "clone_url", "base_branch", "root"}
+    fields = {"key", "team_id", "project_id", "clone_url", "base_branch", "root", "staging_url"}
     require(type(route) is dict
             and fields <= set(route) <= fields | {"existing_labels", "issue_ids"}
             and type(route["key"]) is str and bool(route["key"])
@@ -153,10 +166,43 @@ def native_uif_binding(item, run):
             and route["clone_url"] == "https://github.com/maldous/uif.git"
             and route["base_branch"] == "develop"
             and route["root"] == str((svc / "home/.local/share/uif/local-inference/workspaces").resolve())
+            and route["staging_url"] == str(svc / "home/.local/share/uif/local-inference/outgoing.git")
             and route.get("existing_labels", []) == []
             and route.get("issue_ids", []) in ([], [uid]),
             "native route is not the enrolled UIF destination")
     return pinned
+
+
+
+def native_uif_stage(item, run, binding):
+    if binding is None:
+        return None
+    stage = Path(binding["route"]["staging_url"])
+    info = stage.lstat()
+    require(stage.resolve() == stage and stat.S_ISDIR(info.st_mode)
+            and info.st_uid == os.geteuid() and stat.S_IMODE(info.st_mode) == 0o700,
+            "native stage not enrolled private repository")
+    original = private_original(state / "repository-routes" /
+                    ("stage-" + hashlib.sha256(item["ID"].encode()).hexdigest() + ".json"))
+    def git(*args):
+        return pub["run"]("git", "--no-replace-objects", "--git-dir="+str(stage), *args,
+                          env={"PATH":"/usr/bin:/bin","GIT_CONFIG_NOSYSTEM":"1",
+                               "GIT_CONFIG_GLOBAL":"/dev/null","GIT_ALLOW_PROTOCOL":"file"},
+                          timeout=4).decode().strip()
+    require(git("rev-parse", "--is-bare-repository") == "true", "native stage is not bare")
+    branch = binding["branch_name"]
+    head = git("rev-parse", "--verify", "refs/heads/"+branch)
+    parents = git("rev-list", "--parents", "-n", "1", head).split()
+    tree = git("rev-parse", head+"^{tree}")
+    require(len(parents) == 2 and parents[0] == head and
+            all(re.fullmatch(r"[a-f0-9]{40}", v) for v in (*parents, tree)),
+            "native stage has unexpected commit shape")
+    expected = dict(issue_id=item["ID"], identifier=item["Identifier"],
+                    route_key=binding["route"]["key"], repository=binding["route"]["clone_url"],
+                    stage=str(stage), branch=branch, run_id=run["runID"],
+                    head=head, base=parents[1], tree=tree)
+    require(original == expected, "native stage differs from original intent")
+    return expected
 
 
 def automatic(selected=None, *, effect_receiver=None, observe_linear_original=None):
@@ -173,7 +219,7 @@ def automatic(selected=None, *, effect_receiver=None, observe_linear_original=No
             require(not selected, "wrong project")
             continue
         try:
-            native_uif_binding(item, run)
+            native_uif_stage(item, run, native_uif_binding(item, run))
             if selected:
                 options = {}
                 if effect_receiver is not None:
@@ -283,7 +329,7 @@ def recover_reserved_wakes(receiver, *, wake=wake_native_publisher):
         item, = [i for i in read(state/"tracker_store.json")["Issues"].values()
                  if i["Identifier"]==key]
         run=latest()[key]
-        native_uif_binding(item,run)
+        native_uif_stage(item, run, native_uif_binding(item,run))
         require(not pending(item),"native tracker effects pending")
         branch=run["branchName"]
         require(re.fullmatch("feature/"+key.lower()+r"-[a-z0-9_-]+",branch),"unknown stage branch")
@@ -311,12 +357,15 @@ def reconcile(item, run, *, effect_receiver=None, observe_linear_original=None):
     require(re.fullmatch(r"UIF-[1-9][0-9]*",key) and
             re.fullmatch("feature/"+key.lower()+r"-[a-z0-9_-]+",branch),"unknown run")
     route = native_uif_binding(item,run)
+    staged_original = native_uif_stage(item,run,route)
     description = item["Description"]
     stage = svc/"home/.local/share/uif/local-inference/outgoing.git"
     def git(*args):
         return pub["run"]("git","--no-replace-objects","--git-dir="+str(stage),*args)
     head = git("rev-parse","--verify","refs/heads/"+branch).decode().strip()
     base = git("rev-parse","--verify",head+"^").decode().strip()
+    if staged_original is not None:
+        require((head,base)==(staged_original["head"],staged_original["base"]), "native stage changed")
     reentry = original_reentry_module()
     recorded_wake = reentry["read_wake"](pub["RECEIPTS"],key)
     marker = recorded_wake["binding"] if recorded_wake else None
@@ -373,6 +422,9 @@ def finish(branch, base, head, path, digest, correction=None, *, event=None,
     route = None
     if "repositoryRoute" in run or (state / "repository-routes").exists() or (state / "repository-routes").is_symlink():
         route = native_uif_binding(original,run)
+    original_stage = native_uif_stage(original,run,route)
+    if original_stage is not None:
+        require(not correction and (branch,base,head,digest)==tuple(original_stage[k] for k in ("branch","base","head","tree")), "native publication candidate changed")
     def current():
         data = linear("""query($id:String!){viewer{id} issue(id:$id){creator{id}
           history(first:50){nodes{updatedDescription actorId}pageInfo{hasNextPage}}
@@ -411,6 +463,7 @@ def finish(branch, base, head, path, digest, correction=None, *, event=None,
         if route is not None:
             fresh, = [i for i in read(state/"tracker_store.json")["Issues"].values() if i["Identifier"]==key]
             require(native_uif_binding(fresh,latest()[key]) == route,"native original route changed")
+            require(native_uif_stage(fresh,latest()[key],route) == original_stage,"native stage changed")
     def operation(receipt, action, target):
         return ("linear-publication", original["ID"], run["runID"], branch,
                 stage_head, receipt["merge"], action, target)
