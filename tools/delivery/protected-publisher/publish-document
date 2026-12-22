@@ -1,0 +1,578 @@
+#!/usr/bin/python3 -I
+"""Publish an accepted UIF commit. The caller owns identity and issue authority."""
+import fcntl
+from contextlib import nullcontext
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import runpy
+import subprocess
+import tempfile
+import time
+
+HERE = Path(__file__).resolve().parent
+READER = HERE.parent / "destination/read-document"
+REPO = "maldous/uif"
+URL = "https://github.com/maldous/uif.git"
+ENV = {k: os.environ[k] for k in ("HOME", "GH_CONFIG_DIR", "GH_TOKEN", "GITHUB_TOKEN") if k in os.environ}
+ENV.update(PATH="/usr/bin:/bin", GH_HOST="github.com", GH_PROMPT_DISABLED="1",
+           GIT_CONFIG_GLOBAL="/dev/null", GIT_CONFIG_NOSYSTEM="1", GIT_TERMINAL_PROMPT="0")
+
+
+def require(ok, reason):
+    if not ok:
+        raise SystemExit(reason)
+
+
+def run(*args, env=ENV, timeout=60, stdout=subprocess.PIPE):
+    return subprocess.run(args, cwd=HERE, env=env, check=True, stdout=stdout,
+                          stdin=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=timeout).stdout
+
+
+def api(endpoint, *args, timeout=60):
+    return json.loads(run("gh", "api", "--hostname", "github.com", endpoint, *args, timeout=timeout))
+
+
+def check_publisher():
+    info = api(f"repos/{REPO}")
+    require(info["full_name"] == REPO and info["permissions"]["push"] is True
+            and info["delete_branch_on_merge"] is False, "publisher permission or repository changed")
+
+
+RECEIPTS = HERE / "pr-receipts"
+
+
+def verify_tree(git, base, head):
+    return runpy.run_path(str(HERE / "verify-test"))["verify"](git, base, head)
+
+
+def record(file, data, *, exclusive=False):
+    # Never replace an intent with a partial result, even on interruption.
+    file.parent.mkdir(mode=0o700, exist_ok=True)
+    with tempfile.NamedTemporaryFile(dir=file.parent, mode="w", delete=False) as f:
+        json.dump(data, f)
+        f.flush()
+        os.fsync(f.fileno())
+    if exclusive:
+        try:
+            os.link(f.name, file)
+        finally:
+            os.unlink(f.name)
+    else:
+        os.replace(f.name, file)
+    directory = os.open(file.parent, os.O_DIRECTORY)
+    try:
+        os.fsync(directory)
+    finally:
+        os.close(directory)
+
+
+def prior_receipt(file, binding, pr, *, recover=False):
+    saved = json.loads(file.read_text())
+    require(saved["binding"] == binding and saved["node"] == pr["node_id"]
+            and saved["owner"] == pr["user"]["id"], "reconcile original owner")
+    if saved.get("pending"):
+        require(recover and pr["state"] == "open" and not pr["draft"]
+                and saved.get("ack_head") in (saved["head"], pr["head"]["sha"])
+                and saved.get("observed_head", pr["head"]["sha"]) == pr["head"]["sha"]
+                and saved["head"] != pr["head"]["sha"]
+                and saved["pending"] == pr["base"]["sha"]
+                and saved["owner"] == api("user")["id"]
+                and rebase_event(saved, saved["pending"], expected=pr["head"]["sha"]) == pr["head"]["sha"],
+                "reconcile original rebase")
+    else:
+        require(saved["head"] == pr["head"]["sha"], "reconcile original rebase")
+    return saved
+
+
+def rebase_event(saved, tip, *, expected=None):
+    # The mutation can acknowledge the request before GitHub updates the PR.
+    query = ("query($id:ID!){viewer{login} node(id:$id){... on PullRequest{headRefOid baseRefOid "
+             "timelineItems(last:1,itemTypes:[HEAD_REF_FORCE_PUSHED_EVENT]){nodes{"
+             "... on HeadRefForcePushedEvent{actor{login} beforeCommit{oid} afterCommit{oid}}}}}}}")
+    # GitHub registers the force-push asynchronously. Retry only this read,
+    # using the check-registration backoff. A conflicting event stays held.
+    expected = expected or saved.get("observed_head") or saved.get("ack_head") or saved["head"]
+    for retry in range(5):
+        reply = api("graphql", "-f", "query="+query, "-f", "id="+saved["node"])
+        require(not reply.get("errors"), "reconcile rebase readback")
+        node = reply["data"]["node"]
+        events = node["timelineItems"]["nodes"]
+        # During a second refresh, the last registered event may still
+        # be our previous update. Never follow two different new heads.
+        if events:
+            event = events[0]
+            current = node["headRefOid"]
+            require(expected == saved["head"] or current == expected,
+                    "conflicting rebase head")
+            if (len(events) != 1 or event["actor"]["login"] != reply["data"]["viewer"]["login"]
+                    or event["afterCommit"]["oid"] != saved["head"]
+                    or event["beforeCommit"]["oid"] == saved["head"]
+                    or node["baseRefOid"] not in (saved["base"], tip)
+                    or not re.fullmatch("[a-f0-9]{40}", current)):
+                break
+            expected = current
+        if retry == 4:
+            break
+        time.sleep(2 ** retry)
+    require(len(events) == 1 and events[0]["actor"]["login"] == reply["data"]["viewer"]["login"]
+            and events[0]["beforeCommit"]["oid"] == saved["head"]
+            and events[0]["afterCommit"]["oid"] == node["headRefOid"]
+            and node["baseRefOid"] == tip and node["headRefOid"] != saved["head"],
+            "reconcile original rebase event")
+    return node["headRefOid"]
+
+
+def refreshed(git, original, old_base, new_base, new_head, public):
+    git("fetch", "--no-tags", URL, "refs/heads/" + public)
+    require(git("rev-parse", "FETCH_HEAD").strip().decode() == new_head, "changed rebased branch")
+    require(git("show", "-s", "--format=%P", new_head).strip().decode() == new_base,
+            "unexpected rebase parent")
+    def authorship(commit):
+        return git("show", "-s", "--format=%an%x00%ae%x00%B", commit)
+    require(authorship(original) == authorship(new_head), "changed author or message")
+    def delta(start, end):
+        return git("diff-tree", "--no-commit-id", "-r", "-z", "--raw", "--no-abbrev",
+                   "--no-renames", start, end)
+    require(delta(old_base, original) == delta(new_base, new_head), "rebase changed file identities")
+    return verify_tree(git, new_base, new_head)
+
+
+def checks_pending(node, head):
+    query = ("query($id:ID!){node(id:$id){... on PullRequest{headRefOid "
+             "commits(last:1){nodes{commit{oid statusCheckRollup{state}}}}}}}")
+    reply = api("graphql", "-f", "query="+query, "-f", "id="+node)
+    pr = reply["data"]["node"]
+    commit = pr["commits"]["nodes"][0]["commit"]
+    return (not reply.get("errors") and pr["headRefOid"] == commit["oid"] == head
+            and (commit["statusCheckRollup"] or {}).get("state") == "PENDING")
+
+
+def wait_checks(number):
+    # GitHub may return a PR number before any checks are registered.
+    for retry in range(5):
+        try:
+            run("gh", "pr", "checks", number, "--repo", REPO, "--watch", "--fail-fast",
+                timeout=None, stdout=subprocess.DEVNULL)
+            break
+        except subprocess.CalledProcessError as error:
+            if retry == 4 or not (error.stderr or b"").strip().startswith(b"no checks reported"):
+                raise
+            time.sleep(2 ** retry)
+
+
+def publish(stage, branch, base, head, path, digest, *, check_scope, run_identity=None,
+            effect_receiver=None, wake_marker=None):
+    # The native finish-document entry requires the enrolled receiver. Direct
+    # calls without it are retained only for historical fixtures.
+    def egress():
+        if effect_receiver is None:
+            check_scope()
+            return nullcontext()
+        return effect_receiver.egress(authorize=check_scope)
+    key = re.fullmatch(r"feature/(uif-[1-9][0-9]*)(?:-[a-z0-9_-]+)?", branch.lower())
+    stage_base, stage_head = base, head
+    whole = path is None
+    require(key and (whole or re.fullmatch(r"(?:docs/(?:[a-zA-Z0-9_-]+/)*[a-zA-Z0-9_-]+[.]md|tests/(?:white_room|agents|delivery)/test_[a-zA-Z0-9_]+[.]py)", path))
+            and all(re.fullmatch("[a-f0-9]{40}", s) for s in (base, head))
+            and re.fullmatch("[a-f0-9]{40}" if whole else "[a-f0-9]{64}", digest), "invalid publication scope")
+    issue = key[1].upper()
+    public = f"feature/{issue.lower()}-{head[:12]}"
+    title, body = f"{issue} Update {path or 'related files'}", f"Refs {issue}"
+    target = f"repos/{REPO}/pulls"
+    # Keep the publisher's transport independent of the stage's hooks, remotes and config.
+    stage = Path(stage).resolve(strict=True)
+    ref = "refs/heads/" + branch
+    with tempfile.TemporaryDirectory(dir=HERE) as tmp:
+        run("git", "init", "--bare", "--template=", tmp)
+        require(":" not in str(stage) and '"' not in str(stage), "invalid stage path")
+        git_env = dict(ENV, GIT_ALTERNATE_OBJECT_DIRECTORIES=str(stage / "objects"),
+                       GIT_ALLOW_PROTOCOL="https")
+        def git(*args):
+            return run("git", "--git-dir=" + tmp, *args, env=git_env)
+        def staged():
+            return run("git", "--git-dir=" + str(stage), "rev-parse", "--verify", ref,
+                       env={"PATH": ENV["PATH"], "GIT_CONFIG_NOSYSTEM": "1",
+                            "GIT_CONFIG_GLOBAL": "/dev/null"}) == (stage_head+"\n").encode()
+        require(staged(), "staged branch changed")
+        headers, message = git("cat-file", "commit", head).split(b"\n\n", 1)
+        paths = sorted(git("diff-tree", "-r", "-z", "--no-renames", "--name-only", base, head)
+                       .decode().split("\0")[:-1])
+        require(paths and all(p.isprintable() for p in paths), "empty or invalid change")
+        titles = {title}
+        if whole and len(paths) == 1:
+            titles.add(f"{issue} Update {paths[0]}")
+        require(message in {(s+"\n").encode() for s in titles}
+                and [line.split(b" ", 1)[0] for line in headers.splitlines()] ==
+                [b"tree", b"parent", b"author", b"committer"]
+                and headers.splitlines()[1] == b"parent " + base.encode(),
+                "unexpected commit message or parent")
+        if whole:
+            require(git("rev-parse", head+"^{tree}") == (digest+"\n").encode(), "tree mismatch")
+        else:
+            require(paths == [path]
+                    and all(git("ls-tree", rev, "--", path).startswith(b"100644 blob ") for rev in (base, head))
+                    and hashlib.sha256(git("cat-file", "blob", head + ":" + path)).hexdigest() == digest,
+                    "document scope or digest mismatch")
+        git("diff", "--check", base, head)
+        def find_pr():
+            found = api(target, "-X", "GET", "-f", "state=all", "-f", f"head=maldous:{public}", "-F", "per_page=2")
+            require(isinstance(found, list) and len(found) <= 1, "ambiguous pull request history")
+            return found
+
+        prs = find_pr()
+        can_refresh = whole and bool(run_identity)
+        binding = [run_identity, stage_head, branch]
+        if wake_marker is not None:
+            require(effect_receiver is not None and can_refresh and len(prs)==1,
+                    "queued original PR not found")
+            require(binding == [wake_marker["run_identity"],wake_marker["staged_head"],wake_marker["branch"]]
+                    and issue==wake_marker["issue"], "queued original stage changed")
+            stable = runpy.run_path(str(HERE / "original_reentry.py"))
+            stable["verify_original_pr"](wake_marker,prs[0],api("user")["id"])
+        intent = RECEIPTS / ("create-" + stage_head + ".json")
+
+        def creation():
+            return dict(binding=binding, owner=api("user")["id"], base=base, tree=digest,
+                        repository=REPO, title=title, body=body)
+
+        def check_advance(tip):
+            git("fetch", "--no-tags", URL, "refs/heads/develop")
+            require(git("rev-parse", "FETCH_HEAD").strip().decode() == tip, "moving develop")
+            git("merge-base", "--is-ancestor", base, tip)
+            require(not git("--literal-pathspecs", "diff", "--name-only", "-z", "--no-renames", base, tip, "--", *paths),
+                    "develop changed a candidate path")
+
+        created = not prs
+        if created:
+            require(not intent.exists(), "reconcile unconfirmed PR creation")
+            check_publisher()
+            tip = api(f"repos/{REPO}/git/ref/heads/develop")["object"]["sha"]
+            dst = "refs/heads/" + public
+            remote = git("ls-remote", URL, dst)
+            require(remote in (b"", f"{head}\t{dst}\n".encode()), "public branch collision")
+            if tip != base:
+                require(can_refresh and not remote, "stale or unowned publication")
+                check_advance(tip)
+            def push():
+                # An empty lease only permits initial creation. Never replace an existing ref.
+                git("-c", "credential.helper=!gh auth git-credential", "push", "--force-with-lease="+dst+":",
+                    URL, head + ":" + dst)
+
+            if effect_receiver is not None:
+                require(can_refresh, "original GitHub branch operation not bound")
+                key = ("github", REPO, run_identity, stage_head, branch, "create-ref", dst, head)
+                def verify_ref(original):
+                    exact = f"{head}\t{dst}\n".encode()
+                    return (original, "observed") if git("ls-remote", URL, dst) == exact else None
+                if not remote:
+                    require(effect_receiver.perform(key, push, verify=verify_ref,
+                                                    authorize=check_scope) == key,
+                            "reconcile unconfirmed original branch creation")
+                elif effect_receiver.inspect(key) is not None:
+                    require(effect_receiver.reconcile(key, verify_ref, authorize=check_scope) == key,
+                            "reconcile unconfirmed original branch creation")
+            elif not remote:
+                check_scope()
+                push()
+            try:
+                with egress():
+                    if can_refresh:
+                        # Persist the original operation before GitHub can create a PR.
+                        record(intent, creation(), exclusive=True)
+                    prs = [api(target, "-X", "POST", "-f", "base=develop", "-f", "head="+public,
+                               "-f", "title="+title, "-f", "body="+body)]
+            except (subprocess.SubprocessError, ValueError):
+                if not can_refresh:
+                    raise
+                prs = find_pr()
+                require(prs, "reconcile unconfirmed PR creation")
+        pr, = prs
+        number = str(int(pr["number"]))
+        receipt_file = RECEIPTS / (number + ".json")
+        def matches(p):
+            return (p["head"]["repo"]["full_name"] == REPO and p["head"]["ref"] == public
+                    and p["base"]["ref"] == "develop" and p["title"] in titles and p["body"] == body)
+        require(matches(pr), "unexpected pull request")
+        saved = None
+        if can_refresh and (created or not receipt_file.exists()):
+            require(intent.is_file() and not receipt_file.exists(), "reconcile missing publisher receipt")
+            original = json.loads(intent.read_text())
+            check_scope()
+            require(original == creation()
+                    and pr["user"]["id"] == original["owner"] and pr["head"]["sha"] == stage_head
+                    and pr["base"]["repo"]["full_name"] == REPO
+                    and pr["state"] == "open" and pr["draft"] is False and pr["title"] == title
+                    and staged(), "unconfirmed original")
+            if pr["base"]["sha"] != base:
+                check_advance(pr["base"]["sha"])
+            saved = dict(binding=binding, node=pr["node_id"], owner=pr["user"]["id"],
+                         base=base, head=head, tree=digest)
+            record(receipt_file, saved, exclusive=True)
+        elif can_refresh:
+            require(receipt_file.is_file(), "reconcile missing publisher receipt")
+            saved = prior_receipt(receipt_file, binding, pr, recover=True)
+            base, head, digest = saved["base"], saved["head"], saved["tree"]
+            if saved.get("pending"):
+                base, head = saved["pending"], pr["head"]["sha"]
+                digest = refreshed(git, stage_head, stage_base, base, head, public)
+                check_scope()
+                require(staged() and saved == json.loads(receipt_file.read_text()),
+                        "changed rebase receipt")
+                saved = dict(binding=binding, node=saved["node"], owner=saved["owner"],
+                             base=base, head=head, tree=digest)
+                record(receipt_file, saved)
+            elif head != stage_head:
+                require(refreshed(git, stage_head, stage_base, base, head, public) == digest,
+                        "recovered tree mismatch")
+        require(pr["head"]["sha"] == head, "unexpected pull request head")
+
+        def refresh_bases(tip):
+            # check_advance fetched and verified this exact tip. GitHub can
+            # still report the develop revision seen at PR creation. Only
+            # first parents belong to that chain, never merged feature heads.
+            span = base + ".." + tip
+            chain = [line.split() for line in
+                     git("rev-list", "--first-parent", "--parents", span).decode().splitlines()]
+            require(chain and chain[0][0] == tip and chain[-1][1:2] == [base],
+                    "saved base is not on develop first-parent history")
+            # A change followed by a revert is invisible to the endpoint diff.
+            require(not git("--literal-pathspecs", "rev-list", "-1", "--first-parent",
+                            span, "--", *paths), "develop touched a candidate path")
+            return {base, *(row[0] for row in chain)}
+
+        def confirm_owner(allowed_bases):
+            current = api(f"{target}/{number}")
+            require(matches(current) and current["node_id"] == saved["node"]
+                    and current["state"] == "open" and current["draft"] is False
+                    and current["base"]["repo"]["full_name"] == REPO and current["base"]["sha"] in allowed_bases
+                    and current["head"]["sha"] == head and current["title"] == title
+                    and current["user"]["id"] == saved["owner"] == api("user")["id"]
+                    and staged(), "publication scope changed")
+
+        def readback(phase):
+            try:
+                receipt = json.loads(run(READER, phase, number, public, base, head, path or "-", digest))
+            except subprocess.CalledProcessError as error:
+                print("Destination verification failed", phase, "PR", number, "exit", error.returncode, flush=True)
+                raise
+            if whole:
+                require(receipt["tree"] == digest and receipt["paths"] == paths, "remote change mismatch")
+            return receipt
+
+        merge_file = RECEIPTS / ("merge-" + number + ".json")
+
+        def merge_payload(phase):
+            return dict(phase=phase, repo=REPO, pr=number, branch=public, issue=issue,
+                        binding=binding, node=saved["node"], owner=saved["owner"],
+                        base=base, head=head, tree=digest)
+
+        def merge_phase():
+            if not can_refresh or not merge_file.exists():
+                return None
+            try:
+                existing = json.loads(merge_file.read_text())
+            except (OSError, ValueError):
+                raise SystemExit("invalid merge intent") from None
+            for phase in ("reserved", "sending", "verified"):
+                if existing == merge_payload(phase):
+                    return phase
+            raise SystemExit("foreign or stale merge intent")
+
+        result = None
+        merge_status = merge_phase()
+        if pr["state"] == "open":
+            require(merge_status not in ("sending", "verified"), "reconcile unconfirmed original merge")
+        if pr["state"] != "open":
+            require(pr["state"] == "closed" and pr["merged_at"], "closed without merge")
+        else:
+            require(pr["draft"] is False, "draft pull request")
+            rewatched_head = None
+            while True:
+                wait_checks(number)
+                # Serialize final GitHub writes. CI and isolated validation run outside the lock.
+                with open(__file__, "rb") as lock:
+                    fcntl.flock(lock, fcntl.LOCK_EX)
+                    require(staged(), "staged branch changed while waiting")
+                    require(merge_phase() not in ("sending", "verified"), "reconcile unconfirmed original merge")
+                    check_publisher()
+                    check_scope()
+                    tip = api(f"repos/{REPO}/git/ref/heads/develop")["object"]["sha"]
+                    if wake_marker is not None:
+                        require(tip==base==wake_marker["remote_base"] and head==wake_marker["remote_head"]
+                                and merge_phase()=="reserved", "queued merge original no longer reserved")
+                    if tip == base:
+                        if saved:
+                            confirm_owner({base})
+                        try:
+                            readback("before")
+                        except subprocess.CalledProcessError:
+                            # A second check may register after gh exits. Rewatch that head once outside the lock.
+                            if rewatched_head == head or not saved or not checks_pending(saved["node"], head):
+                                raise
+                            rewatched_head = head
+                            continue
+                        if can_refresh and merge_phase() is None:
+                            record(merge_file, merge_payload("reserved"), exclusive=True)
+                        try:
+                            with egress():
+                                if wake_marker is not None:
+                                    queued = stable["read_wake"](RECEIPTS, issue)
+                                    require(queued is not None and queued["binding"] == wake_marker
+                                            and merge_phase() == "reserved"
+                                            and api(f"repos/{REPO}/git/ref/heads/develop")["object"]["sha"]
+                                                == wake_marker["remote_base"],
+                                            "queued merge original no longer current")
+                                    stable["verify_original_pr"](wake_marker,api(f"{target}/{number}"),
+                                                                 api("user")["id"])
+                                if can_refresh:
+                                    # An open PR cannot prove the absence of an
+                                    # ambiguous original merge.
+                                    record(merge_file, merge_payload("sending"))
+                                result = api(f"{target}/{number}/merge", "-X", "PUT", "-f", "sha="+head,
+                                             "-f", "merge_method=merge", "-f", "commit_title="+title, "-f", "commit_message="+body)
+                        except (subprocess.SubprocessError, json.JSONDecodeError):
+                            # A lost response can follow a successful merge. Use the
+                            # same exact after-read as recovery, never resend here.
+                            print("Unconfirmed merge response, checking PR", number, flush=True)
+                            break
+                        require(result["merged"] is True, "merge unconfirmed")
+                        break
+                require(saved and saved == json.loads(receipt_file.read_text()), "unowned or changed PR")
+                require(merge_phase() is None, "reconcile reserved merge before changing its base")
+                check_advance(tip)
+                allowed_bases = refresh_bases(tip)
+                with open(__file__, "rb") as lock:
+                    fcntl.flock(lock, fcntl.LOCK_EX)
+                    if api(f"repos/{REPO}/git/ref/heads/develop")["object"]["sha"] != tip:
+                        continue
+                    require(saved == json.loads(receipt_file.read_text()), "changed rebase receipt")
+                    confirm_owner(allowed_bases)
+                    query = ("query($id:ID!){node(id:$id){... on PullRequest{viewerCanUpdateBranch "
+                             "mergeable baseRefOid baseRef{target{oid}} headRefOid reviewThreads(first:100){totalCount nodes{isResolved}}}}}")
+                    info = api("graphql", "-f", "query="+query, "-f", "id="+saved["node"])
+                    node = info["data"]["node"]
+                    threads = node["reviewThreads"]
+                    require(not info.get("errors") and node["viewerCanUpdateBranch"]
+                            and node["mergeable"] == "MERGEABLE" and node["baseRefOid"] in allowed_bases
+                            and node["baseRef"]["target"]["oid"] == tip
+                            and node["headRefOid"] == head and len(threads["nodes"]) == threads["totalCount"]
+                            and all(t["isResolved"] for t in threads["nodes"]), "rebase not confirmed safe")
+                    mutation = ("mutation($id:ID!,$head:GitObjectID!){updatePullRequestBranch(input:"
+                                "{pullRequestId:$id,expectedHeadOid:$head,updateMethod:REBASE})"
+                                "{pullRequest{headRefOid baseRefOid}}}")
+                    with egress():
+                        record(receipt_file, dict(saved, pending=tip))
+                        reply = api("graphql", "-f", "query="+mutation, "-f", "id="+saved["node"], "-f", "head="+head)
+                    require(not reply.get("errors"), "unconfirmed rebase")
+                    updated = reply["data"]["updatePullRequestBranch"]["pullRequest"]
+                    new_head = updated["headRefOid"]
+                    # A pending intent alone never authorizes recovery.
+                    require(re.fullmatch("[a-f0-9]{40}", new_head), "missing rebase acknowledgement")
+                    acknowledged = dict(saved, pending=tip, ack_head=new_head)
+                    record(receipt_file, acknowledged)
+                if new_head == head or updated["baseRefOid"] != tip:
+                    new_head = rebase_event(acknowledged, tip)
+                    require(acknowledged["ack_head"] in (head, new_head), "conflicting rebase result")
+                    record(receipt_file, dict(acknowledged, observed_head=new_head))
+                require(new_head != head
+                        and re.fullmatch("[a-f0-9]{40}", new_head), "reconcile rebase response")
+                digest = refreshed(git, stage_head, stage_base, tip, new_head, public)
+                base, head = tip, new_head
+                saved.update(base=base, head=head, tree=digest)
+                record(receipt_file, saved)
+        receipt = readback("after")
+        require(result is None or result["sha"] == receipt["merge"], "merge receipt mismatch")
+        if merge_phase() == "sending":
+            with open(__file__, "rb") as lock:
+                fcntl.flock(lock, fcntl.LOCK_EX)
+                if merge_phase() == "sending":
+                    record(merge_file, merge_payload("verified"))
+        return dict(receipt, branch=public, issue=issue)
+
+def pending_merge_snapshot():
+    """Stable private marker names for one wake; no network operations."""
+    names = []
+    for file in sorted(RECEIPTS.glob("merge-*.json")):
+        if not re.fullmatch(r"merge-[1-9][0-9]*[.]json", file.name):
+            continue
+        try:
+            content = json.loads(file.read_text())
+            if not isinstance(content, dict) or content.get("phase") in ("sending", None):
+                names.append(file.name)
+        except (OSError, ValueError):
+            names.append(file.name)  # Don't silently discard malformed originals.
+    return tuple(names)
+
+
+def recover_original_merges(*, readback, snapshot=None, limit=64, after=0, read_timeout=None):
+    """Read exact pending merge intents; never cause a GitHub write."""
+    if type(limit) is not int or not 1 <= limit <= 64 or type(after) is not int or after < 0:
+        raise ValueError("invalid original merge page")
+    if read_timeout is not None and (type(read_timeout) is not int or not 1 <= read_timeout <= 30):
+        raise ValueError("invalid original readback timeout")
+    if snapshot is None:
+        snapshot = pending_merge_snapshot()
+    timeout_args = {} if read_timeout is None else {"timeout": read_timeout}
+    states = []
+    for name in snapshot[after:after+limit]:
+        if not isinstance(name, str) or not re.fullmatch(r"merge-[1-9][0-9]*[.]json", name):
+            states.append({"state":"held"})
+            continue
+        file = RECEIPTS / name
+        try:
+            original = json.loads(file.read_text())
+            require(isinstance(original, dict) and original.get("phase") in ("reserved","sending","verified"),
+                    "invalid original merge phase")
+            if original["phase"] != "sending":
+                continue
+            pr, key = original["pr"], original["issue"]
+            require(re.fullmatch(r"[1-9][0-9]*", pr) and file.name == "merge-"+pr+".json"
+                    and re.fullmatch(r"UIF-[1-9][0-9]*", key), "wrong original issue or PR")
+            require(original["repo"] == REPO and all(
+                re.fullmatch(r"[0-9a-f]{40}", original[o]) for o in ("base", "head", "tree")),
+                "invalid original merge identity")
+            run_id, staged, staged_branch = original["binding"]
+            require(re.fullmatch(r"[0-9a-f]{64}", run_id) and re.fullmatch(r"[0-9a-f]{40}", staged)
+                    and staged_branch.startswith("feature/"+key.lower()+"-")
+                    and original["branch"] == "feature/"+key.lower()+"-"+staged[:12],
+                    "invalid original run binding")
+            numbered = RECEIPTS / (pr+".json")
+            saved = json.loads(numbered.read_text())
+            for name in ("binding", "node", "owner", "base", "head", "tree"):
+                require(saved[name] == original[name] and not saved.get("pending"),
+                        "foreign or changed numbered receipt")
+            # The exact recorded merge is immutable. Network reads can wait
+            # outside both locks; revalidate local originals before settling.
+            remote = api(f"repos/{REPO}/pulls/{pr}", **timeout_args)
+            require(remote["node_id"] == original["node"]
+                    and remote["user"]["id"] == original["owner"] == api("user", **timeout_args)["id"]
+                    and remote["head"]["sha"] == original["head"]
+                    and remote["head"]["ref"] == original["branch"]
+                    and remote["base"]["ref"] == "develop",
+                    "remote does not identify the original")
+            require(remote["state"] == "closed" and remote.get("merged_at"),
+                    "original merge not observable")
+            receipt = json.loads(run_tool_readback(original, **timeout_args))
+            require(receipt["tree"] == original["tree"]
+                    and receipt["merge"] == remote["merge_commit_sha"],
+                    "original merge destination mismatch")
+            with open(__file__, "rb") as lock:
+                fcntl.flock(lock, fcntl.LOCK_EX)
+                with readback():
+                    require(original == json.loads(file.read_text())
+                            and saved == json.loads(numbered.read_text()), "original merge intent changed")
+                    record(file, dict(original, phase="verified"))
+            states.append({"issue":key, "pr":pr, "state":"verified", "merge":receipt["merge"]})
+        except (SystemExit, OSError, ValueError, KeyError, TypeError, RuntimeError,
+                subprocess.SubprocessError):
+            # One unknown or malformed original cannot prevent other readbacks.
+            states.append({"receipt":file.name,"state":"held"})
+    return states
+
+
+def run_tool_readback(original, **timeout):
+    return run(READER, "after", original["pr"], original["branch"],
+               original["base"], original["head"], "-", original["tree"], **timeout)

@@ -1,0 +1,11 @@
+[Unit]
+Description=Watch UIF run completion and delivery of tracker updates
+
+[Path]
+# Itervox 0.3.3 persists its pause set after loading history on startup.
+PathChanged=%h/.local/share/uif/stock-1348/service/logs/paused.json
+PathChanged=%h/.local/share/uif/stock-1348/service/logs/history.json
+PathChanged=%h/.local/share/uif/stock-1348/service/state/.itervox/outbox.json
+
+[Install]
+WantedBy=default.target

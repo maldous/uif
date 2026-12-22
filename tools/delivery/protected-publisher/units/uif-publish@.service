@@ -1,0 +1,15 @@
+[Unit]
+Description=Reconcile a completed UIF issue with its protected destination
+After=uif-1348.service
+Requisite=uif-1348.service
+
+[Service]
+Type=oneshot
+UMask=0077
+NoNewPrivileges=yes
+LimitCORE=0
+StandardOutput=append:%h/.local/share/uif/stock-1348/service/logs/publication.log
+StandardError=inherit
+ExecStart=:/usr/bin/env -i HOME=%h PATH=/usr/bin:/bin LANG=C.UTF-8 \
+    /usr/bin/bash --noprofile --norc -ec 'LINEAR_UIF_KEY=$(/usr/bin/sed -nE "s/^export LINEAR_UIF_KEY=([a-zA-Z0-9_-]+)$/\\\\1/p" "$1"); [[ $LINEAR_UIF_KEY =~ ^[a-zA-Z0-9_-]+$ ]]; export LINEAR_UIF_KEY; shift; exec "$@"' \
+    binding %h/.bashrc %h/.local/share/uif/stock-1348/publish-next/finish-document --issue %i

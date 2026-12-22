@@ -1,0 +1,306 @@
+"""Offline publisher exercises. All Git remotes are disposable local repositories."""
+import hashlib
+import json
+from pathlib import Path
+import runpy
+import subprocess
+import tempfile
+import unittest
+from unittest.mock import Mock, patch
+
+ROOT = Path(__file__).resolve().parent
+publish = runpy.run_path(str(ROOT / "publish-document"))["publish"]
+scope = publish.__globals__
+native = scope["run"]
+URL = scope["URL"]
+BRANCH = "feature/uif-9-private-description"
+DOC = "docs/example.md"
+TITLE = "UIF-9 Update " + DOC
+MERGE = "a"*40
+
+
+class TestPublication(unittest.TestCase):
+    def setUp(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory(dir=ROOT)))
+        self.stage, self.remote, self.wt = root/"stage.git", root/"remote.git", root/"work"
+        self.env = {"PATH": "/usr/bin:/bin", "HOME": str(root), "GIT_CONFIG_NOSYSTEM": "1",
+                    "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_ALLOW_PROTOCOL": "file"}
+        def git(*args):
+            return native("git", "-c", "user.name=Test", "-c", "user.email=test@example.invalid",
+                          "-C", str(root), *args, env=self.env).decode().strip()
+        self.git = git
+        git("init", "--bare", str(self.remote))
+        git("init", "-b", "develop", str(self.wt))
+        (self.wt/"docs").mkdir()
+        (self.wt/DOC).write_text("original\n")
+        git("-C", str(self.wt), "add", DOC)
+        git("-C", str(self.wt), "commit", "-m", "base")
+        self.base = git("-C", str(self.wt), "rev-parse", "HEAD")
+        git("-C", str(self.wt), "push", str(self.remote), "develop")
+        git("-C", str(self.wt), "switch", "-c", BRANCH)
+        (self.wt/DOC).write_text("accepted\n")
+        git("-C", str(self.wt), "commit", "-am", TITLE)
+        self.head = git("-C", str(self.wt), "rev-parse", "HEAD")
+        git("clone", "--bare", str(self.wt), str(self.stage))
+        self.digest = hashlib.sha256(b"accepted\n").hexdigest()
+        self.public = "feature/uif-9-" + self.head[:12]
+        self.args = [self.stage, BRANCH, self.base, self.head, DOC, self.digest]
+        self.effects, self.pr, self.fail = [], None, ""
+        self.enterContext(patch.dict(scope, run=self.run_fake, api=self.api_fake))
+
+    def run_fake(self, *args, **kwargs):
+        if args[0] == "git":
+            if "push" in args:
+                self.effects.append("push")
+                self.assertIn("--force-with-lease=refs/heads/"+self.public+":", args)
+                self.assertIn(URL, args)
+            env = dict(self.env)
+            if "GIT_ALTERNATE_OBJECT_DIRECTORIES" in kwargs.get("env", {}):
+                env["GIT_ALTERNATE_OBJECT_DIRECTORIES"] = kwargs["env"]["GIT_ALTERNATE_OBJECT_DIRECTORIES"]
+            return native(*(str(self.remote) if a == URL else a for a in args), env=env)
+        if args[0] == "gh":
+            self.assertEqual(args[1:3], ("pr", "checks"))
+            self.assertNotIn("--required", args)
+            self.assertIn("--watch", args)
+            self.assertIn("--fail-fast", args)
+            self.assertIsNone(kwargs["timeout"])
+            self.assertEqual(kwargs["stdout"], subprocess.DEVNULL)
+            if self.fail == "registering":
+                self.fail = ""
+                raise subprocess.CalledProcessError(1, "gh", stderr=b"no checks reported on the branch")
+            if self.fail == "failed check":
+                raise subprocess.CalledProcessError(1, "gh", stderr=b"check failed")
+            return b""
+        self.assertEqual(args[0], scope["READER"])
+        self.assertEqual(args[2:], ("17", self.public, self.base, self.head, DOC, self.digest))
+        if self.fail == args[1] or (args[1] == "after" and not self.pr.get("merged_at")):
+            raise subprocess.CalledProcessError(1, "read-document")
+        return json.dumps({"merge":MERGE})
+
+    def api_fake(self, endpoint, *args):
+        self.assertNotIn("private-description", str(args))
+        if not args:
+            if endpoint.endswith("/develop"):
+                return {"object":{"sha":self.base}}
+            return {"full_name":"maldous/uif", "permissions":{"push":True},"delete_branch_on_merge":False}
+        if args[1] == "GET":
+            return [] if not self.pr else [self.pr]
+        if args[1] == "POST":
+            self.effects.append("create")
+            self.assertIn("title="+TITLE, args)
+            self.assertIn("body=Refs UIF-9", args)
+            self.pr = {"head":{"repo":{"full_name":"maldous/uif"},"ref":self.public,"sha":self.head},
+                       "base":{"ref":"develop","sha":self.base}, "state":"open","draft":False,
+                       "number":17,"title":TITLE,"body":"Refs UIF-9"}
+            if self.fail == "create":
+                raise subprocess.TimeoutExpired("gh", 60)
+            return self.pr
+        self.assertEqual(args[1], "PUT")
+        self.assertIn("sha="+self.head, args)
+        self.assertIn("merge_method=merge", args)
+        self.effects.append("merge")
+        if self.fail == "unconfirmed":
+            raise subprocess.CalledProcessError(1, "gh", stderr=b"HTTP 502")
+        self.pr.update(state="closed", merged_at="timestamp")
+        if self.fail == "502":
+            raise subprocess.CalledProcessError(1, "gh", stderr=b"HTTP 502")
+        if self.fail == "merge":
+            raise subprocess.TimeoutExpired("gh", 60)
+        return {"merged":True,"sha":MERGE}
+
+    def check_scope(self):
+        if self.fail == "ownership" and self.pr:
+            raise SystemExit("ownership changed")
+
+    def test_registration_retries_only_the_read(self):
+        self.fail = "registering"
+        with patch("time.sleep") as pause:
+            self.assertEqual(publish(*self.args, check_scope=self.check_scope)["merge"], MERGE)
+        pause.assert_called_once()
+        self.assertEqual(self.effects, ["push","create","merge"])
+
+    def test_failed_check_never_retries_or_merges(self):
+        self.fail = "failed check"
+        with patch("time.sleep") as pause, self.assertRaises(subprocess.CalledProcessError):
+            publish(*self.args, check_scope=self.check_scope)
+        pause.assert_not_called()
+        self.assertEqual(self.effects, ["push","create"])
+
+    def test_changed_ownership_during_checks(self):
+        self.fail = "ownership"
+        with self.assertRaisesRegex(SystemExit, "ownership changed"):
+            publish(*self.args, check_scope=self.check_scope)
+        self.assertEqual(self.effects, ["push","create"])
+
+    def test_lost_responses(self):
+        self.fail = "create"
+        with self.assertRaises(subprocess.TimeoutExpired):
+            publish(*self.args, check_scope=self.check_scope)
+        self.fail = "merge"
+        self.assertEqual(publish(*self.args, check_scope=self.check_scope)["merge"], MERGE)
+        self.assertEqual(self.effects, ["push","create","merge"])
+        self.assertEqual(self.git("--git-dir="+str(self.remote),"rev-parse",self.public), self.head)
+
+    def test_merged_despite_502(self):
+        self.fail = "502"
+        self.assertEqual(publish(*self.args, check_scope=self.check_scope)["merge"], MERGE)
+        self.assertEqual(self.effects, ["push","create","merge"])
+
+    def test_502_without_destination(self):
+        self.fail = "unconfirmed"
+        with self.assertRaises(subprocess.CalledProcessError) as error:
+            publish(*self.args, check_scope=self.check_scope)
+        self.assertEqual(error.exception.cmd, "read-document")
+        self.assertEqual(self.effects, ["push","create","merge"])
+
+    def test_before_and_after_refusal(self):
+        for self.fail in ("before","after"):
+            with self.assertRaises(subprocess.CalledProcessError):
+                publish(*self.args, check_scope=self.check_scope)
+            self.assertEqual(self.effects.count("merge"), int(self.fail=="after"))
+        self.pr["merged_at"] = None
+        with self.assertRaises(SystemExit):
+            publish(*self.args, check_scope=self.check_scope)
+
+    def test_local_mismatch(self):
+        for i, wrong in [(1, "feature/uif-8"), (2, MERGE), (3, self.base), (4, "docs/b.md"), (5, "0"*64)]:
+            args = self.args.copy()
+            args[i] = wrong
+            with self.assertRaises((SystemExit, subprocess.CalledProcessError)):
+                publish(*args, check_scope=self.check_scope)
+        self.assertEqual(self.effects, [])
+
+    def test_branch_collision(self):
+        self.git("--git-dir="+str(self.remote), "update-ref", "refs/heads/"+self.public, self.base)
+        with self.assertRaises(SystemExit):
+            publish(*self.args, check_scope=self.check_scope)
+        self.assertEqual(self.effects, [])
+
+    def test_reject_extra_message_before_contacting_github(self):
+        self.git("-C", str(self.wt), "commit", "--amend", "-m", TITLE, "-m", "private details")
+        self.args[0] = self.stage.parent / "second.git"
+        self.git("clone", "--bare", str(self.wt), str(self.args[0]))
+        self.args[3] = self.git("-C", str(self.wt), "rev-parse", "HEAD")
+        with patch.dict(scope, api=lambda *args: self.fail_now()):
+            with self.assertRaisesRegex(SystemExit, "unexpected commit message"):
+                publish(*self.args, check_scope=self.check_scope)
+
+    def fail_now(self):
+        raise AssertionError("unexpected API call")
+
+
+class PublicationStatus(unittest.TestCase):
+    def test_held_issue_fails_its_unit_without_replaying_the_effect(self):
+        automatic = runpy.run_path(str(ROOT / "finish-document"))["automatic"]
+        item = {"Identifier": "UIF-9", "State": "In Review"}
+        run = {"runID": "original", "Status": "succeeded"}
+        reconcile = Mock(side_effect=subprocess.TimeoutExpired("gh", 60))
+        with patch.dict(automatic.__globals__, latest=lambda: {"UIF-9": run},
+                        read=lambda _: {"Issues": {"id": item}}, pending=lambda _: False,
+                        reconcile=reconcile), patch("builtins.print") as output:
+            with self.assertRaises(SystemExit) as stopped:
+                automatic("UIF-9")
+            self.assertEqual(stopped.exception.code, 1)
+            reconcile.assert_called_once_with(item, run)
+            self.assertEqual(json.loads(output.call_args.args[0]),
+                             {"issue": "UIF-9", "run": "original", "held": "TimeoutExpired"})
+
+
+class ReceiptIdentity(unittest.TestCase):
+    def test_changed_receipt_cannot_replace_an_existing_pr(self):
+        observe = runpy.run_path(str(ROOT / "finish-document"))["observe_publication"]
+        source = observe.__globals__["index_source"]
+        if not source.is_file():
+            source = ROOT.parents[2] / "candidate" / source.parents[2].name / "src/uif/evidence_index.py"
+        library = runpy.run_path(str(source))
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            here = root / "publish-next"
+            receipts = here / "pr-receipts"
+            receipts.mkdir(parents=True)
+            (here / "finish-document").touch()
+            storage = root / "gitflow/general-host/receipts/index-1362"
+            storage.mkdir(mode=0o700, parents=True)
+            scope = library["Scope"]("uif-publications", "maldous/uif", ("publish-next/pr-receipts",))
+            index = library["EvidenceIndex"](storage, [scope])
+            index.apply(library["Manifest"](scope.name, "b"*40, "2026-12-20T01:00:00Z",
+                                             "initial", complete=True))
+            issue = dict(Identifier="UIF-9", ID="11111111-1111-4111-8111-111111111111")
+            receipt = dict(pr=9, issue="UIF-9", phase="after", branch=BRANCH, checks=[dict(id="CR_original", name="offline-qualification", app=15368, conclusion="SUCCESS")], base="b"*40, head="c"*40, tree="d"*40, merge=MERGE)
+            saved = dict(receipt, binding=["identity", receipt["head"], BRANCH])
+            scope_record = observe.__globals__["pub"]["record"]
+            file = receipts / "9.json"
+            file.write_text(json.dumps(saved))
+            with patch.dict(observe.__globals__, here=here, pub={"RECEIPTS": receipts, "record": scope_record}), patch.object(
+                    runpy, "run_path", return_value=library):
+                first = observe(receipt, issue, "original", capture_checks=True)
+                checks = receipts / "9.checks.json"
+                self.assertEqual(json.loads(checks.read_bytes())["checks"], receipt["checks"])
+                _, (check,) = index.lookup_with_status(scope.name, receipt_key="publish-next/pr-receipts/9.checks.json")
+                self.assertEqual(check.sha256, hashlib.sha256(checks.read_bytes()).hexdigest())
+                self.assertEqual(check.snapshot, first)
+                with self.assertRaisesRegex(ValueError, "identity changed"):
+                    observe(dict(receipt, checks=[dict(receipt["checks"][0], id="CR_other")]), issue, "original")
+                self.assertEqual(json.loads(checks.read_bytes())["checks"], receipt["checks"])
+                self.assertEqual(observe(receipt, issue, "original"), first)
+                with self.assertRaisesRegex(ValueError, "identity changed"):
+                    observe(receipt, issue, "unrelated")
+                file.write_text(json.dumps(saved, indent=2))
+                with self.assertRaisesRegex(ValueError, "identity changed"):
+                    observe(receipt, issue, "original")
+                self.assertEqual(index.lookup(scope.name, issue="UIF-9")[0].snapshot, first)
+
+
+class HostFeedback(unittest.TestCase):
+    def test_feedback_goes_to_the_original_run_without_test_output(self):
+        host = runpy.run_path(str(ROOT / "finish-document"))
+        verifier = runpy.run_path(str(ROOT / "verify-test"))
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp) / "workspaces/worktrees/UIF-9"
+            session = dict(identifier="UIF-9", owner="itervox", backend="opencode",
+                           status="running", steering="resume", runId="run-abcdef", id="ses_original")
+            seen = dict(session, messages=[{"id": "msg-1", "status": "queued"}])
+            op = Mock(side_effect=[{"sessions": [dict(session, id="")]}, {"sessions": [session]},
+                                   {"message": {"id": "msg-1", "status": "queued"}},
+                                   {"sessions": [session]}, {"sessions": [seen]}])
+            launcher = dict(ROOT=Path(tmp), patch_scope=lambda *a, **k: ("base", "", "", "head"),
+                            git=Mock(side_effect=["", "tests/test_example.py", "tree", "head"]),
+                            git_bytes=Mock())
+            def fail(*args):
+                verifier["check"](Path(tmp), "python3", tests=True)
+            verifier["verify"] = fail
+            failure = subprocess.CompletedProcess([], 1, b"",
+                b"FAIL: test_name (test_example.C.test_name) [field]\nPRIVATE OUTPUT")
+            with patch.dict(host["feedback"].__globals__, operator=op), patch.object(
+                    Path, "cwd", return_value=work), patch.object(runpy, "run_path",
+                    side_effect=[launcher, verifier]), patch.object(subprocess, "run",
+                    return_value=failure), patch("builtins.print"):
+                host["feedback"]()
+            self.assertEqual(op.call_count, 5)
+            op.assert_any_call("sessions/run-abcdef/message", method="POST",
+                data={"message": "Automated host check failed in run-abcdef on tree tree: test_example.C.test_name"})
+
+    def test_feedback_includes_only_matching_test_line_and_known_category(self):
+        verify = runpy.run_path(str(ROOT / "verify-test"))
+        for name, suffix in ((b"test_name", " line 302 TypeError"), (b"other", "")):
+            failure = subprocess.CompletedProcess([], 1, b"",
+                b"ERROR: test_name (test_example.C.test_name)\nTraceback (most recent call last):\n"
+                b'  File "/work/tests/private/test_example.py", line 302, in ' + name +
+                b"\n    private_expression()\nTypeError: PRIVATE OUTPUT\n")
+            with patch.object(subprocess, "run", return_value=failure), self.assertRaises(verify["TestFailure"]) as caught:
+                verify["check"](ROOT, "python3", tests=True)
+            self.assertEqual(caught.exception.code, "test_example.C.test_name" + suffix)
+
+    def test_feedback_reports_only_the_innermost_changed_source_location(self):
+        verify = runpy.run_path(str(ROOT / "verify-test"))
+        failure = subprocess.CompletedProcess([], 1, b"",
+            b"ERROR: test_name (test_example.C.test_name)\nTraceback (most recent call last):\n"
+            b'  File "/work/tests/delivery/test_example.py", line 166, in test_name\n'
+            b'  File "/work/src/uif/index.py", line 251, in _connect\n'
+            b'  File "/work/src/uif/index.py", line 265, in _connect\n'
+            b'  File "/work/src/uif/other.py", line 44, in hidden\n'
+            b"AttributeError: PRIVATE OUTPUT\n")
+        for changed, suffix in (([], ""), (["src/uif/index.py"], " at src/uif/index.py:265")):
+            with patch.object(subprocess, "run", return_value=failure), self.assertRaises(verify["TestFailure"]) as caught:
+                verify["check"](ROOT, "python3", tests=True, changed_python=changed)
+            self.assertEqual(caught.exception.code, "test_example.C.test_name line 166 AttributeError" + suffix)

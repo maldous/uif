@@ -1,0 +1,158 @@
+"""Exact wake binding for a native publication original known not to be sent.
+
+No GitHub, Linear or systemd transport lives here. Callers must guard receipt
+updates with the existing protected receiver and revalidate at actual entry.
+"""
+import hashlib
+import json
+from pathlib import Path
+import re
+
+REPO = "maldous/uif"
+PROJECT = "21558318e036"
+KEY = re.compile(r"UIF-[1-9][0-9]*")
+PR = re.compile(r"[1-9][0-9]*")
+SHA = re.compile(r"[0-9a-f]{40}")
+IDENTITY = re.compile(r"[0-9a-f]{64}")
+FIELDS = {"issue", "issue_id", "run_id", "run_identity", "branch", "staged_head",
+          "pr", "node", "owner", "public_branch", "remote_head", "remote_base", "tree"}
+
+
+class ReentryError(RuntimeError):
+    pass
+
+
+def require(condition, message):
+    if not condition:
+        raise ReentryError(message)
+
+
+def read_json(path):
+    payload = json.loads(Path(path).read_text())
+    require(isinstance(payload, dict), "malformed original record")
+    return payload
+
+
+def validate_marker(marker):
+    require(type(marker) is dict and set(marker) == FIELDS
+            and all(type(marker[k]) is str and marker[k] for k in FIELDS-{"owner"})
+            and type(marker["owner"]) is int and marker["owner"] > 0
+            and KEY.fullmatch(marker["issue"]) and PR.fullmatch(marker["pr"])
+            and IDENTITY.fullmatch(marker["run_identity"])
+            and all(SHA.fullmatch(marker[k]) for k in ("staged_head","remote_head","remote_base","tree"))
+            and re.fullmatch("feature/"+marker["issue"].lower()+r"-[a-z0-9_-]+",marker["branch"])
+            and marker["public_branch"] == "feature/"+marker["issue"].lower()+"-"+marker["staged_head"][:12],
+            "malformed exact wake binding")
+    return marker
+
+
+def reserved_snapshot(receipt_dir):
+    """Only private numbered merge intents in reserved, never sending."""
+    matches=[]
+    for file in sorted(Path(receipt_dir).glob("merge-*.json")):
+        try:
+            original=read_json(file)
+            number=original.get("pr")
+            if (isinstance(number,str) and PR.fullmatch(number)
+                    and file.name=="merge-"+number+".json" and original.get("phase")=="reserved"):
+                matches.append(file.name)
+        except (OSError,ValueError,ReentryError):
+            continue
+    return tuple(matches)
+
+
+def resolve_reserved(receipt_dir, item, run, stage_head, pending_keys, *, original_name):
+    """Derive wake binding from exact staged bytes and the passing native run."""
+    root = Path(receipt_dir)
+    try:
+        key = item["Identifier"]
+        require(KEY.fullmatch(key) and item["State"] == "In Review"
+                and item["ProjectSlug"] == PROJECT and item["TeamKey"] == "UIF"
+                and item["Title"] == run["Title"] and run["Identifier"] == key
+                and run["Status"] == "succeeded" and not run["Kind"] and SHA.fullmatch(stage_head),
+                "native issue is not the same verified staged candidate")
+        branch=run["branchName"]
+        event = (key, run["runID"], item["ID"], item["Description"])
+        identity = hashlib.sha256(json.dumps([event, run["Title"]]).encode()).hexdigest()
+        require(isinstance(original_name,str) and re.fullmatch(r"merge-[1-9][0-9]*[.]json",original_name),
+                "invalid reserved receipt name")
+        original=read_json(root/original_name)
+        number=original["pr"]
+        require(PR.fullmatch(number) and original_name=="merge-"+number+".json"
+                and original["phase"]=="reserved" and original["issue"]==key and original["repo"]==REPO
+                and original["binding"]==[identity,stage_head,branch],
+                "original is not a demonstrably unsent merge")
+        saved=read_json(root/(number+".json"))
+        require(not saved.get("pending") and all(saved[name]==original[name]
+                for name in ("binding","node","owner","base","head","tree")), "original numbered receipt changed")
+        for pending in pending_keys:
+            require(not (len(pending)>3 and pending[:3]==("github",REPO,identity))
+                    and not (len(pending)>2 and pending[:3]==("linear-publication",item["ID"],run["runID"])),
+                    "an original effect remains uncertain")
+        # Other sidecars for the same native binding may not conflict.
+        for other in root.glob("merge-*.json"):
+            if other.name == original_name:
+                continue
+            previous = read_json(other)
+            require(previous.get("binding") != original["binding"],
+                    "more than one merge intent for the native original")
+        return validate_marker(dict(issue=key,issue_id=item["ID"],run_id=run["runID"],
+            run_identity=identity,branch=branch,staged_head=stage_head,pr=number,node=saved["node"],
+            owner=saved["owner"],public_branch=original["branch"],remote_head=saved["head"],
+            remote_base=saved["base"],tree=saved["tree"]))
+    except (OSError, KeyError, ValueError, TypeError) as exc:
+        raise ReentryError("incomplete exact original receipt or native identity") from exc
+
+
+def verify_original_pr(marker, pr, viewer):
+    validate_marker(marker)
+    try:
+        require(pr["node_id"]==marker["node"] and int(pr["number"])==int(marker["pr"])
+                and pr["user"]["id"]==marker["owner"]==viewer and pr["state"]=="open"
+                and pr["draft"] is False and not pr.get("merged_at")
+                and pr["head"]["repo"]["full_name"]==REPO and pr["head"]["ref"]==marker["public_branch"]
+                and pr["head"]["sha"]==marker["remote_head"]
+                and pr["base"]["repo"]["full_name"]==REPO and pr["base"]["ref"]=="develop"
+                and pr["base"]["sha"]==marker["remote_base"],
+                "remote is not the exact open original")
+    except (KeyError, ValueError, TypeError) as exc:
+        raise ReentryError("incomplete exact original PR") from exc
+    return marker
+
+
+def marker_path(root, issue):
+    require(isinstance(issue,str) and KEY.fullmatch(issue),"invalid exact wake issue")
+    return Path(root)/("wake-"+issue+".json")
+
+
+def read_wake(root, issue):
+    file=marker_path(root,issue)
+    if not file.exists():
+        return None
+    stored=read_json(file)
+    require(set(stored)=={"phase","binding"} and stored["phase"] in ("queued","retired")
+            and validate_marker(stored["binding"])["issue"]==issue, "invalid queued wake record")
+    return stored if stored["phase"]=="queued" else None
+
+
+def record_wake(root, marker, *, record):
+    """Caller holds enrolled custody lock. Same binding may be re-woken."""
+    issue=validate_marker(marker)["issue"]
+    file=marker_path(root,issue)
+    prior=read_wake(root,issue)
+    if prior is not None:
+        require(prior["binding"] == marker, "another original wake is still queued")
+        return marker
+    record(file,dict(phase="queued",binding=marker))
+    return marker
+
+
+def retire_wake(root, marker, *, record):
+    """Retire only this exact marker; source operation receipts remain intact."""
+    issue=validate_marker(marker)["issue"]
+    prior=read_wake(root,issue)
+    if prior is None:
+        return False
+    require(prior["binding"]==marker,"original wake changed")
+    record(marker_path(root,issue),dict(phase="retired",binding=marker))
+    return True

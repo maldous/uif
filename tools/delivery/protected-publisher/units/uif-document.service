@@ -1,0 +1,11 @@
+[Unit]
+Description=Start independent UIF publication checks
+After=uif-1348.service
+Requisite=uif-1348.service
+
+[Service]
+Type=oneshot
+UMask=0077
+NoNewPrivileges=yes
+LimitCORE=0
+ExecStart=%h/.local/share/uif/stock-1348/publish-next/finish-document --auto

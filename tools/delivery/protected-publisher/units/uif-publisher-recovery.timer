@@ -1,0 +1,11 @@
+[Unit]
+Description=Wake retained UIF publication reconciliation
+
+[Timer]
+OnActiveSec=15s
+OnUnitInactiveSec=60s
+AccuracySec=5s
+Unit=uif-publisher-recovery.service
+
+[Install]
+WantedBy=timers.target

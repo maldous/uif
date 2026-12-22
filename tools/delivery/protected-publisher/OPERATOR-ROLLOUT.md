@@ -1,0 +1,54 @@
+# Operator-only publisher rollout
+The owner is the existing sole UIF rollout writer. This package does not
+authorize a deployment, add another scheduler, or expand the worker's path
+scope. units/ contains the exact retained bulk, watcher and per-issue units
+plus optional recovery-only units. Verify everything from the reviewed
+protected source, with the original package and immutable provenance available.
+
+## Stage, do not install
+1. Fetch current remote develop, confirm exact reviewed head and scope. Stage
+   the reviewed package files, run ./source-manifest > SOURCE-SHA256SUMS and
+   review/stage the resulting manifest. In a clean checkout, verify
+   sha256sum -c SOURCE-SHA256SUMS and compare ./source-manifest to that file.
+2. Run all tests in an isolated network namespace and clean HOME, including
+   historical publication/rebase and concurrent owner/recovery checks.
+   Systemd syntax verification alone is not end-to-end evidence. Copy only
+   reviewed code and intended unit bytes into a private, non-live stage;
+   never include original receipts, state, journals or credentials.
+3. Have the existing owner verify the exact checked protected merge, package
+   digests and actual installed baseline. Capture only prior executable and
+   unit bytes, permissions, deployed paths and digests as rollback material.
+
+## Switch under existing ownership
+1. Confirm exclusive publisher custody. Direct manual starts are still
+   possible; coordinate all operators, do not equate a stopped watcher
+   with exclusive ownership. Stop only the existing uif-document.path (and
+   a previously enabled recovery timer if applicable); verify their stop
+   and let running bulk/per-issue units settle naturally. Read systemd jobs,
+   process identities, original receipts and outbox/destination evidence.
+   Do not terminate live publication, restart Itervox or replay effects.
+2. If any old or competing invocation may still start, stop before switching.
+   Existing publisher scripts flock their old inodes. A stable lock in a
+   new version cannot coordinate with an old version that never uses it.
+   Keep the original publish-next directory, bare staging, pr-receipts
+   directory, journal, lock namespace and destination reader. Only switch
+   reviewed executable/unit bytes under exclusive custody, with verified
+   owner permissions; do not swap the entire directory.
+3. Verify effective source/unit hashes, user identity and local custody.
+   Restore only watcher state that was enabled before. PathChanged does
+   not guarantee catch-up, so inspect retained pending originals and use
+   previously authorized reconciliation only. Enable the recovery timer
+   only after exact --recover-originals acceptance (see RECOVERY-CLI.md)
+   and existing per-issue authorization readback. No general job dispatch.
+4. Read back existing-flow protected check, exact merged destination,
+   settlement, and subsequent refill separately. Observe automatic recovery
+   of an authorized retained original without a path event, without inducing
+   a production failure or treating a dry run as live proof.
+
+## Roll back without losing effects
+Quiesce the same publishers and preserve all later effects and receipts.
+Restore only previous compatible executable/unit bytes and prior watcher
+state with existing bindings. Do not restore old journals, replace receipts,
+recreate originals, rewind remote refs, replay mutations, or reset Itervox.
+If any original remains uncertain, keep the affected route held and report
+the exact unresolved effect to the existing owner.
