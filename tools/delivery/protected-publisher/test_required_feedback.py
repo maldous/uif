@@ -32,6 +32,24 @@ class RequiredFeedback(unittest.TestCase):
                          {"docs/operations/business-as-usual.md"})
         self.assertEqual(scope("Delivery mode: implementation\nRequested tracked files: "
                                f"`{HELPER}`, `{TESTS}`"), {HELPER, TESTS})
+        self.assertEqual(scope("In maldous/uif on current develop update only "
+                               "tests/delivery/test_publication_handoff.py. "
+                               "PR #479 moved unexpected-field assertions."),
+                         {"tests/delivery/test_publication_handoff.py"})
+        self.assertEqual(scope("In maldous/uif develop extend tests/white_room/test_remote_evidence.py. "
+                               "Exercise the explicit ProjectScope path."),
+                         {"tests/white_room/test_remote_evidence.py"})
+        self.assertEqual(scope("Source-only edit to `docs/project-integration.md` "
+                               "in `maldous/uif` from current remote develop."),
+                         {"docs/project-integration.md"})
+        self.assertEqual(scope("In maldous/uif develop add a pure helper in "
+                               f"{HELPER} with focused tests in {TESTS}. Resolve bounded dependencies."),
+                         {HELPER, TESTS})
+        self.assertIsNone(scope("Read-only investigation. In maldous/uif develop extend "
+                                "tests/white_room/test_remote_evidence.py."))
+        self.assertIsNone(scope("Evaluate whether to update only tests/delivery/test_publication_handoff.py."))
+        self.assertIsNone(scope("Output report path: docs/report.md. Do not edit tests/source.py."))
+        self.assertIsNone(scope("In other/project develop update only tests/white_room/test_remote_evidence.py."))
         self.assertIsNone(scope(REPORT))
         self.assertIsNone(scope(f"Review `{HELPER}`. Do not edit `{HELPER}`."))
         self.assertIsNone(scope("Implementation notes may mention a path but no actual requested files."))
@@ -107,6 +125,21 @@ class RequiredFeedback(unittest.TestCase):
                 session["kind"] = "reviewer"
                 self.m["implementation_feedback"]()  # reviewer is not an implementation worker
                 session.pop("kind")
+                operator.side_effect = OSError("temporary read error")
+                with patch.object(self.m["implementation_feedback"].__globals__["time"], "sleep"):
+                    with self.assertRaisesRegex(SystemExit, "scope could not be verified"):
+                        self.m["implementation_feedback"]()
+                operator.side_effect = None
+                session["title"] = "Changed title"
+                with patch.object(self.m["implementation_feedback"].__globals__["time"], "sleep"):
+                    with self.assertRaisesRegex(SystemExit, "scope could not be verified"):
+                        self.m["implementation_feedback"]()
+                session["title"] = "Implementation"
+                operator.side_effect = [OSError("temporary read error"), {"sessions": [session]}]
+                with patch.object(self.m["implementation_feedback"].__globals__["time"], "sleep"):
+                    with self.assertRaisesRegex(SystemExit, "without requested tracked source change"):
+                        self.m["implementation_feedback"]()
+                operator.side_effect = None
                 item["Description"] = REPORT
                 self.m["implementation_feedback"]()
                 item["Description"] = DESCRIPTION

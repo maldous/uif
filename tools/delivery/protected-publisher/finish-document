@@ -66,18 +66,30 @@ def requested_source_paths(description):
         # An explicit implementation can still have the historic exact
         # prose scope below; do not invent file identities.
     else:
-        if re.search(r"(?im)^\s*(?:\*\s*)?Report-only\b", description):
+        if re.search(r"(?im)^\s*(?:\*\s*)?(?:Report-only|Read-only)\b", description):
             return None
 
     # Preserve the known owner-authored exact conventions: change only a
     # named file, edit a named file only, or a reference to uniquely named
     # source files (the UIF-1649 failure and UIF-1645 correction patterns).
     exact = set()
-    for match in re.finditer(
-            r"(?im)(?:^|[.!?:]\s+)(?:[ \t]*[-*]\s+)?(?:change|edit|update|modify|implement|replace)\s+(?:only\s+)?"
-            r"`?(" + _SOURCE_PATH + r")`?\s*(?:only\b|(?=[.;,\r\n]|$))",
-            description):
+    start = r"(?im)(?:^|[.!?:]\s+)(?:[ \t]*[-*]\s+)?"
+    # Permit the exact same-owner native repository/develop prefix used by
+    # existing tasks; an arbitrary repository or branch is not a scope.
+    prefix = r"(?:in `?maldous/uif`?\s+(?:on\s+)?(?:current\s+)?`?develop`?[, :]?\s+)?"
+    direct = (start + prefix + r"(?:change|edit|update|modify|implement|replace|extend|add)\s+"
+              r"(?:only\s+)?" + r"`?(" + _SOURCE_PATH + r")`?\s*(?:only\b|(?=[.;,\r\n]|$))")
+    for match in re.finditer(direct, description):
         exact.update(source_paths(match.group(1)))
+    # Explicit source-only edit followed by repo/context text (UIF-1639).
+    for match in re.finditer(start + r"source-only edit to `?(" + _SOURCE_PATH +
+                             r")`?(?=\s|[.;,]|$)", description):
+        exact.update(source_paths(match.group(1)))
+    # Concrete two-file helper + focused test directive (UIF-1572).
+    for match in re.finditer(start + prefix + r"add a pure helper in `?(" + _SOURCE_PATH +
+                             r")`?\s+with focused tests in `?(" + _SOURCE_PATH +
+                             r")`?(?=\s|[.;,]|$)", description):
+        exact.update(source_paths(match.group(1) + " " + match.group(2)))
     # Explicit list after "only"; the count is verified, not guessed.
     for match in re.finditer(r"(?im)\bimplement only these two paths\b", description):
         paths = source_paths(description[:match.start()])
@@ -127,16 +139,32 @@ def implementation_feedback():
     if item["ProjectSlug"] != "21558318e036" or item["TeamKey"] != "UIF":
         return
     if requested_source_paths(item["Description"]) is None:
+        if re.search(r"(?im)^Delivery mode: implementation\s*$", item["Description"]):
+            print("Implementation scope has no exact requested paths; existing protected checks retained",
+                  file=sys.stderr)
         return  # Report-only and unclassified prose preserve old behavior.
-    try:
-        sessions = [s for s in operator("sessions", timeout=4)["sessions"]
-                    if s["identifier"] == work.name and s["owner"] == "itervox"
-                    and s["status"] == "running" and not s.get("kind")
-                    and not s.get("workerHost") and s["title"] == item["Title"]]
-    except (OSError, ValueError, KeyError, TypeError):
-        return  # Preserve existing protected reconciliation if scope is unproven.
-    if len(sessions) != 1 or not re.fullmatch(r"run-[a-f0-9]+", sessions[0].get("runId", "")):
-        return  # Never apply implementation criteria to a reviewer or automation.
+    # An explicit implementation scope was established above. Do not report
+    # success just because the native session snapshot has not arrived yet.
+    # A positively identified reviewer/automation is not its implementer.
+    for attempt in range(3):
+        try:
+            sessions = [s for s in operator("sessions", timeout=2)["sessions"]
+                        if s["identifier"] == work.name and s["owner"] == "itervox"
+                        and s["status"] == "running"]
+            if len(sessions) == 1:
+                session = sessions[0]
+                if session.get("kind") in ("reviewer", "automation") or session.get("workerHost"):
+                    return
+                if (session.get("title") == item["Title"]
+                        and not session.get("kind")
+                        and re.fullmatch(r"run-[a-f0-9]+", session.get("runId", ""))):
+                    break
+        except (OSError, ValueError, KeyError, TypeError):
+            pass
+        if attempt < 2:
+            time.sleep(0.1)
+    else:
+        raise SystemExit("implementation source scope could not be verified")
     def git(*args):
         return subprocess.check_output(
             ["/usr/bin/git", "--no-replace-objects", "-C", str(work), *args],
