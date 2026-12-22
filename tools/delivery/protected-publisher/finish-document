@@ -1,6 +1,6 @@
 #!/usr/bin/python3 -I
 """Publish a verified staged tree and reconcile the same native Linear issue."""
-import subprocess, hashlib, json, os, re, runpy, sys
+import subprocess, hashlib, json, os, re, runpy, stat, sys
 from pathlib import Path
 from urllib.request import Request, build_opener, ProxyHandler, HTTPRedirectHandler
 
@@ -90,6 +90,75 @@ def pending(item):
     return any(entry["issue_id"] == item["ID"] or entry.get("identifier")==item["Identifier"]
                for entry in read(state/"outbox.json") or ())
 
+# The existing enrolled UIF destination has fixed, not agent-selected, scope.
+UIF_TEAM = "53f584e7-70a1-4b1e-b982-b815210e47d4"
+UIF_PROJECT = "ffb6c7d9-4eff-46eb-a805-99f0cc2edfa0"
+UIF_PROJECT_SLUG = "21558318e036"
+
+
+def native_uif_binding(item, run):
+    """Read a native original route without conferring sibling publication rights.
+
+    The operator must point the native scheduler's route_registry_root at this
+    private state location; a route in an agent message is not an enrollment.
+    Legacy UIF receipts lacking route metadata remain valid where no native
+    route record exists for that issue. A routed run must match its immutable
+    record and the already-enrolled, fixed UIF repository/workspace.
+    """
+    require(item.get("ProjectSlug") == UIF_PROJECT_SLUG and item.get("TeamKey") == "UIF",
+            "wrong project")
+    uid = item.get("ID")
+    registry = state / "repository-routes"
+    candidate = run.get("repositoryRoute")
+    registry_exists = registry.exists() or registry.is_symlink()
+    if not registry_exists and candidate is None and "repositoryRoute" not in run:
+        return None
+    require(re.fullmatch(r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}", uid or ""),
+            "native route issue identity unavailable")
+    record_path = registry / ("route-" + hashlib.sha256(uid.encode()).hexdigest() + ".json")
+    if not registry_exists:
+        raise SystemExit("native route registry unavailable")
+
+    def private(info, *, directory=False):
+        expected = stat.S_ISDIR if directory else stat.S_ISREG
+        return (expected(info.st_mode) and info.st_uid == os.geteuid()
+                and not (info.st_mode & 0o077)
+                and (directory or info.st_nlink == 1))
+
+    require(private(registry.lstat(), directory=True), "native route registry not private")
+    try:
+        fd = os.open(record_path, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
+    except FileNotFoundError:
+        require(candidate is None and "repositoryRoute" not in run,
+                "native original route record unavailable")
+        return None  # Legacy issue existing before native route configuration.
+    with os.fdopen(fd, "rb") as original:
+        require(private(os.fstat(original.fileno())), "native original route record not private")
+        data = original.read(16385)
+    require(len(data) <= 16384, "native original route record too large")
+    pinned = json.loads(data)
+    require(type(candidate) is dict and candidate == pinned
+            and set(pinned) == {"issue_id", "identifier", "route"}
+            and pinned["issue_id"] == uid
+            and pinned["identifier"] == item.get("Identifier") == run.get("Identifier"),
+            "native completion differs from original route")
+    route = pinned["route"]
+    fields = {"key", "team_id", "project_id", "clone_url", "base_branch", "root"}
+    require(type(route) is dict
+            and fields <= set(route) <= fields | {"existing_labels", "issue_ids"}
+            and type(route["key"]) is str and bool(route["key"])
+            and route["team_id"] == item.get("TeamID") == UIF_TEAM
+            and route["project_id"] == item.get("ProjectID") == UIF_PROJECT
+            and item.get("RouteIdentityKnown") is True
+            and route["clone_url"] == "https://github.com/maldous/uif.git"
+            and route["base_branch"] == "develop"
+            and route["root"] == str((svc / "home/.local/share/uif/local-inference/workspaces").resolve())
+            and route.get("existing_labels", []) == []
+            and route.get("issue_ids", []) in ([], [uid]),
+            "native route is not the enrolled UIF destination")
+    return pinned
+
+
 def automatic(selected=None, *, effect_receiver=None, observe_linear_original=None):
     runs = latest()
     for item in read(state/"tracker_store.json")["Issues"].values():
@@ -100,7 +169,11 @@ def automatic(selected=None, *, effect_receiver=None, observe_linear_original=No
         if (item["State"]!="In Review" or not run or run["Status"]!="succeeded"
                 or not re.fullmatch(r"UIF-[1-9][0-9]*",key) or pending(item)):
             continue
+        if item.get("ProjectSlug") != UIF_PROJECT_SLUG or item.get("TeamKey") != "UIF":
+            require(not selected, "wrong project")
+            continue
         try:
+            native_uif_binding(item, run)
             if selected:
                 options = {}
                 if effect_receiver is not None:
@@ -210,6 +283,7 @@ def recover_reserved_wakes(receiver, *, wake=wake_native_publisher):
         item, = [i for i in read(state/"tracker_store.json")["Issues"].values()
                  if i["Identifier"]==key]
         run=latest()[key]
+        native_uif_binding(item,run)
         require(not pending(item),"native tracker effects pending")
         branch=run["branchName"]
         require(re.fullmatch("feature/"+key.lower()+r"-[a-z0-9_-]+",branch),"unknown stage branch")
@@ -236,7 +310,7 @@ def reconcile(item, run, *, effect_receiver=None, observe_linear_original=None):
     key, branch = run["Identifier"], run["branchName"]
     require(re.fullmatch(r"UIF-[1-9][0-9]*",key) and
             re.fullmatch("feature/"+key.lower()+r"-[a-z0-9_-]+",branch),"unknown run")
-    require(item["ProjectSlug"]=="21558318e036" and item["TeamKey"]=="UIF","wrong project")
+    route = native_uif_binding(item,run)
     description = item["Description"]
     stage = svc/"home/.local/share/uif/local-inference/outgoing.git"
     def git(*args):
@@ -296,11 +370,14 @@ def finish(branch, base, head, path, digest, correction=None, *, event=None,
     require(original["Title"]==run["Title"] and (path is None or path in original["Description"]),"reconcile issue scope")
     if event:
         require(event==(key,run["runID"],original["ID"],original["Description"]),"event changed")
+    route = None
+    if "repositoryRoute" in run or (state / "repository-routes").exists() or (state / "repository-routes").is_symlink():
+        route = native_uif_binding(original,run)
     def current():
         data = linear("""query($id:String!){viewer{id} issue(id:$id){creator{id}
           history(first:50){nodes{updatedDescription actorId}pageInfo{hasNextPage}}
           id identifier title description branchName state{name}
-          team{key} project{slugId} archivedAt trashed assignee{id} delegate{id}
+          team{id key} project{id slugId} archivedAt trashed assignee{id} delegate{id}
           attachments(first:100){nodes{url}pageInfo{hasNextPage}}
           children(first:100){nodes{state{type}}pageInfo{hasNextPage}}
           inverseRelations(first:100){nodes{type issue{state{type}}}pageInfo{hasNextPage}}}}""",id=original["ID"])
@@ -320,6 +397,9 @@ def finish(branch, base, head, path, digest, correction=None, *, event=None,
                 and not issue["inverseRelations"]["pageInfo"]["hasNextPage"]
                 and all(r["type"]!="blocks" or r["issue"]["state"]["type"] in ("completed","canceled")
                         for r in issue["inverseRelations"]["nodes"]), "reconcile current ownership or scope")
+        if route is not None:
+            require(issue["team"].get("id") == UIF_TEAM and issue["project"].get("id") == UIF_PROJECT,
+                    "native tracker route changed")
         return issue["state"]["name"], {a["url"] for a in issue["attachments"]["nodes"]}
     def idle():
         live = operator("state")
@@ -328,6 +408,9 @@ def finish(branch, base, head, path, digest, correction=None, *, event=None,
                 not any(row["identifier"]==key for group in ("running","retrying")
                         for row in live[group]) and latest()[key]["runID"]==run["runID"],
                 "reconcile active work")
+        if route is not None:
+            fresh, = [i for i in read(state/"tracker_store.json")["Issues"].values() if i["Identifier"]==key]
+            require(native_uif_binding(fresh,latest()[key]) == route,"native original route changed")
     def operation(receipt, action, target):
         return ("linear-publication", original["ID"], run["runID"], branch,
                 stage_head, receipt["merge"], action, target)
