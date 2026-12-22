@@ -1,6 +1,6 @@
 #!/usr/bin/python3 -I
 """Publish a verified staged tree and reconcile the same native Linear issue."""
-import subprocess, hashlib, json, os, re, runpy, sys
+import subprocess, hashlib, json, os, re, runpy, sys, time
 from pathlib import Path
 from urllib.request import Request, build_opener, ProxyHandler, HTTPRedirectHandler
 
@@ -33,6 +33,136 @@ def operator(endpoint, **kw):
     url = (state/"dashboard_url").read_text().strip()
     require(re.fullmatch(r"http://127\.0\.0\.1:[0-9]+/",url),"unexpected dashboard")
     return call(url+"api/v1/"+endpoint,"Bearer "+(svc/"logs/api-token").read_text().strip(),**kw)
+
+
+
+# A trusted issue's explicit source scope is authority; model text and the
+# synthesized handoff are never evidence of implementation. Unclassified
+# legacy prose is not inferred to be either report-only or implementation.
+_SOURCE_PATH = r"(?:docs|src/uif|tests)/[A-Za-z0-9_./-]+\.[A-Za-z0-9_-]+"
+_PATH = re.compile(r"(?<![A-Za-z0-9_./-])(" + _SOURCE_PATH + r")(?![A-Za-z0-9_./-])")
+
+
+def source_paths(text):
+    allowed = runpy.run_path(str(here / "verify-test"))["allowed"]
+    return frozenset(p for p in _PATH.findall(text)
+                     if allowed(p) and all(part not in ("", ".", "..") for part in p.split("/")))
+
+
+def requested_source_paths(description):
+    """Return exact paths only for explicit implementation wording.
+
+    An optional owner-authored line pair is preferred for new issue bodies.
+    Legacy instructions with an exact path and explicit change directive
+    retain their meaning. No new issue label or admission requirement.
+    """
+    mode = re.findall(r"(?im)^Delivery mode: (implementation|report-only)\s*$", description)
+    if mode:
+        if len(mode) != 1 or mode[0].lower() == "report-only":
+            return None
+        scopes = re.findall(r"(?im)^Requested tracked files: ([^\r\n]+)$", description)
+        if len(scopes) == 1 and source_paths(scopes[0]):
+            return source_paths(scopes[0])
+        # An explicit implementation can still have the historic exact
+        # prose scope below; do not invent file identities.
+    else:
+        if re.search(r"(?im)^\s*(?:\*\s*)?Report-only\b", description):
+            return None
+
+    # Preserve the known owner-authored exact conventions: change only a
+    # named file, edit a named file only, or a reference to uniquely named
+    # source files (the UIF-1649 failure and UIF-1645 correction patterns).
+    exact = set()
+    for match in re.finditer(
+            r"(?im)(?:^|[.!?:]\s+)(?:[ \t]*[-*]\s+)?(?:change|edit|update|modify|implement|replace)\s+(?:only\s+)?"
+            r"`?(" + _SOURCE_PATH + r")`?\s*(?:only\b|(?=[.;,\r\n]|$))",
+            description):
+        exact.update(source_paths(match.group(1)))
+    # Explicit list after "only"; the count is verified, not guessed.
+    for match in re.finditer(r"(?im)\bimplement only these two paths\b", description):
+        paths = source_paths(description[:match.start()])
+        if len(paths) == 2:
+            exact.update(paths)
+    for match in re.finditer(r"(?im)\bupdate only the existing checklist in that file\b", description):
+        paths = source_paths(description[:match.start()])
+        if len(paths) == 1:
+            exact.update(paths)
+    return frozenset(exact) or None
+
+
+def require_source_delta(description, git):
+    """Check committed requested paths, not agent claims or untracked bytes."""
+    paths = requested_source_paths(description)
+    if paths is None:
+        return False
+    head = git("rev-parse", "--verify", "HEAD").decode("ascii").strip()
+    baseline = git("merge-base", head, "refs/remotes/origin/develop").decode("ascii").strip()
+    require(re.fullmatch(r"[a-f0-9]{40}", head) and
+            re.fullmatch(r"[a-f0-9]{40}", baseline), "implementation source base unavailable")
+    changed = {p.decode("utf-8") for p in
+               git("diff", "--no-renames", "--name-only", "-z", baseline, head).split(b"\0") if p}
+    require(bool(paths & changed), "implementation completed without requested tracked source change")
+    return True
+
+
+def implementation_feedback():
+    """Enforce only owner-defined source delta for the current native run.
+
+    The tracker cache and Git object database are daemon-owned. Read only;
+    no issue mutation, commit, staged branch, credential expansion, or replay.
+    Existing report work is intentionally not required to contain a patch.
+    """
+    work = Path.cwd()
+    expected = Path.home() / ".local/share/uif/local-inference/workspaces/worktrees"
+    if work.parent != expected or not re.fullmatch(r"UIF-[1-9][0-9]*", work.name):
+        return
+    try:
+        items = [i for i in read(state / "tracker_store.json")["Issues"].values()
+                 if i["Identifier"] == work.name]
+    except (OSError, ValueError, KeyError, TypeError):
+        return  # Do not extend the required result to unavailable scope.
+    if len(items) != 1:
+        return  # No inferred scope, existing publisher still verifies identity.
+    item = items[0]
+    if item["ProjectSlug"] != "21558318e036" or item["TeamKey"] != "UIF":
+        return
+    if requested_source_paths(item["Description"]) is None:
+        return  # Report-only and unclassified prose preserve old behavior.
+    try:
+        sessions = [s for s in operator("sessions", timeout=4)["sessions"]
+                    if s["identifier"] == work.name and s["owner"] == "itervox"
+                    and s["status"] == "running" and not s.get("kind")
+                    and not s.get("workerHost") and s["title"] == item["Title"]]
+    except (OSError, ValueError, KeyError, TypeError):
+        return  # Preserve existing protected reconciliation if scope is unproven.
+    if len(sessions) != 1 or not re.fullmatch(r"run-[a-f0-9]+", sessions[0].get("runId", "")):
+        return  # Never apply implementation criteria to a reviewer or automation.
+    def git(*args):
+        return subprocess.check_output(
+            ["/usr/bin/git", "--no-replace-objects", "-C", str(work), *args],
+            env={"PATH": "/usr/bin:/bin", "HOME": str(Path.home()), "LANG": "C.UTF-8"},
+            stderr=subprocess.DEVNULL, timeout=5)
+    require(git("rev-parse", "--show-toplevel").decode().strip() == str(work)
+            and git("branch", "--show-current").decode().strip() == item["BranchName"],
+            "implementation source scope changed")
+    require_source_delta(item["Description"], git)
+
+
+def required_feedback():
+    # The native required-hook result changes only for the approved check.
+    # Existing test feedback was best-effort; keep it so (including its own
+    # failures), with a child timeout below Itervox's existing 60s deadline.
+    start = time.monotonic()
+    implementation_feedback()
+    try:
+        remaining = max(0.1, 55 - (time.monotonic() - start))
+        result = subprocess.run(
+            [sys.executable, "-I", str(here / "finish-document"), "--feedback"],
+            timeout=remaining, check=False)
+        if result.returncode:
+            print("Existing best-effort feedback unsuccessful", file=sys.stderr)
+    except (Exception,SystemExit):
+        print("Existing best-effort feedback unavailable", file=sys.stderr)
 
 
 def feedback():
@@ -563,7 +693,9 @@ def recover_originals(receiver, *, observe_linear_original=None, observe_github_
 
 def cli(argv, *, enroll_issue=None, enroll_recovery=None, observe_linear_original=None,
         reenter_reserved=None):
-    if argv==["--feedback"]:
+    if argv==["--required-feedback"]:
+        required_feedback()
+    elif argv==["--feedback"]:
         feedback()
     elif argv==["--auto"]:
         automatic()
