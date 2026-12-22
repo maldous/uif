@@ -52,3 +52,55 @@ state with existing bindings. Do not restore old journals, replace receipts,
 recreate originals, rewind remote refs, replay mutations, or reset Itervox.
 If any original remains uncertain, keep the affected route held and report
 the exact unresolved effect to the existing owner.
+
+## Approved implementation-only completion check
+The native per-unit completion condition is: if an implementation task has
+an exact owner-authored requested source scope and its resulting committed
+tree contains none of those path changes relative to the native develop
+base, the run must fail before native In Review/publication. Handoff notes,
+untracked changes and model claims are not source edits. Explicit report-only
+work remains valid. An optional issue-body pair, **not** a new admission
+label or required field, identifies a precise scope for future issues:
+
+    Delivery mode: implementation
+    Requested tracked files: `src/uif/example.py`, `tests/delivery/test_example.py`
+
+The existing exact “change only”, named-file “edit ... only”, and explicit
+two-path implementation directives retain their meaning. An explicit
+`Delivery mode: report-only` is not subject to source-change enforcement.
+Unclassified legacy prose does not create source authority or a new gate;
+the original protected publisher still independently verifies exact scope.
+Reconcile any implementation work with ambiguous requested paths before
+releasing it, rather than silently inventing scope or assuming full coverage.
+The guard acts only on the matched current local native worker, not a
+reviewer, an automation, another project or a historical original.
+
+After the reviewed source is installed by the existing sole owner, confirm
+zero running, claiming or retrying work and exact publisher/outbox custody.
+In the existing effective project settings layer, update the one
+`hooks.after_run` command from its existing `--feedback` suffix to
+`--required-feedback`, preserving its original env, executable and path.
+Set `hooks.after_run_required` to true in that same settings-file revision.
+Maintain the existing 60000 ms hook timeout; the wrapper bounds the old
+best-effort feedback within that deadline and suppresses its failures as
+before. Do not otherwise change tracker states, retry limits, source paths,
+provider policy, credential bindings or publisher admission.
+
+Itervox 0.3.3 has native `after_run_required` (non-live setting). The
+stock watched settings reload validates and drains the old generation;
+make a single atomic external edit of both fields while idle and verify
+the native reload log and effective configuration before releasing a fresh
+issue. A Settings UI self-save alone can report restart-required without
+applying the runtime field; do not infer application from disk readback.
+Do not force a daemon restart, retry or replay an original. A no-change
+implementation hook fails before handoff synthesis/push/completion; the
+stock retry path retains the original workspace and finally enters the
+configured Blocked state when retry budget is exhausted. The existing
+protected publisher remains unchanged for successful source candidates.
+
+Rollback at the same idle, quiescent ownership boundary: first restore
+both exact prior hook settings in a single native watched settings edit
+and verify reload, then restore the prior reviewed executable bytes if
+necessary. Leave retained receipt journals, original branches/worktrees
+and tracker history intact. A retry, new branch or Done result is never
+an automatic consequence of the rollback.
