@@ -1,0 +1,160 @@
+#!/usr/bin/python3 -I
+"""Check a complete Git candidate without publisher credentials or network access."""
+import json
+from pathlib import Path
+import re
+import subprocess
+import tempfile
+
+
+def files(git, revision):
+    """Read object identities directly. Archive attributes must not alter checked bytes."""
+    result = {}
+    directories = set()
+    for entry in git("ls-tree", "-rtz", revision).split(b"\0"):
+        if not entry:
+            continue
+        header, raw = entry.split(b"\t", 1)
+        mode, kind, oid = header.decode("ascii").split()
+        name = raw.decode("utf-8")
+        if kind == "tree" and mode == "040000" and name not in directories:
+            directories.add(name)
+            continue
+        if (kind != "blob" or mode not in {"100644", "100755"} or name in result
+                or not re.fullmatch("[a-f0-9]{40}", oid)
+                or any(p.lower() in {"", ".", "..", ".git"} for p in name.split("/"))):
+            raise SystemExit("invalid candidate tree entry")
+        result[name] = (mode, oid)
+    if directories - {str(p) for n in result for p in Path(n).parents}:
+        raise SystemExit("unexpected empty directory")
+    return result
+
+
+def allowed(name):
+    excluded = {"agents.md", "claude.md", "gemini.md", "workflow.md", "opencode.json",
+                "opencode.jsonc", "credentials", "credentials.json", "id_rsa", "id_ed25519"}
+    return (name.startswith(("docs/", "src/uif/", "tests/")) and name.isprintable()
+            and all(not p.startswith(".") and p.lower() not in excluded
+                    and not p.lower().endswith((".pem", ".key", ".p12", ".pfx", ".env"))
+                    for p in name.split("/")))
+
+
+class TestFailure(SystemExit):
+    """Return only test identity, validated locations and a fixed error category."""
+
+
+def check(root, *command, baseline=None, tests=False, changed_python=(), statuses=(0,)):
+    isolated = ["/usr/bin/bwrap", "--unshare-all", "--die-with-parent", "--new-session",
+                "--ro-bind", "/usr", "/usr", "--symlink", "usr/bin", "/bin",
+                "--symlink", "usr/lib", "/lib", "--symlink", "usr/lib64", "/lib64",
+                "--dev", "/dev", "--proc", "/proc", "--tmpfs", "/tmp",
+                "--ro-bind", root, "/work", "--chdir", "/work"]
+    if baseline:
+        isolated.extend(["--ro-bind", baseline, "/baseline.json"])
+    env = {"PATH": "/usr/bin:/bin", "HOME": "/tmp", "LANG": "C.UTF-8"}
+    if tests:
+        env["PYTHONPATH"] = "/work/src"
+    run = subprocess.run([*isolated, *command], env=env, stdin=subprocess.DEVNULL,
+                         stdout=subprocess.PIPE, stderr=subprocess.PIPE if tests else subprocess.DEVNULL, timeout=60)
+    if tests and run.returncode == 1:
+        failure = re.search(rb"^(?:FAIL|ERROR): (test_\w+) \((\w+(?:\.\w+)*\.\1)\)(?: |$)", run.stderr, re.M)
+        if failure:
+            code = failure[2].decode("ascii")
+            trace = run.stderr[failure.end():].split(b"\n\n", 1)[0]
+            line = re.search(rb'^  File "/work/tests/[^"\n]+", line ([1-9][0-9]{0,6}), in '
+                             + re.escape(failure[1]) + rb'$', trace, re.M)
+            if line:
+                code += " line " + line[1].decode("ascii")
+                kind = re.search(rb"^(AssertionError|TypeError|ValueError|NameError|KeyError|AttributeError|SystemExit|CalledProcessError):", trace, re.M)
+                if kind:
+                    code += " " + kind[1].decode("ascii")
+                frames = re.findall(rb'^  File "/work/(src/uif/[\w/]+\.py)", line ([1-9][0-9]{0,6}), in ', trace, re.M)
+                for path, number in reversed(frames):
+                    if path.decode("ascii") in changed_python:
+                        code += f" at {path.decode('ascii')}:{number.decode('ascii')}"
+                        break
+            raise TestFailure(code)
+    if run.returncode not in statuses:
+        raise SystemExit(f"isolated {command[0]} failed ({run.returncode})")
+    return run.stdout
+
+
+def verify(git, base, head, path=None):
+    # A legacy path hint never narrows the verification scope.
+    if not all(re.fullmatch("[a-f0-9]{40}", rev) for rev in (base, head)):
+        raise SystemExit("expected immutable Git revisions")
+    tree = git("rev-parse", "--verify", head + "^{tree}").decode("ascii").strip()
+    if not re.fullmatch("[a-f0-9]{40}", tree):
+        raise SystemExit("invalid candidate tree")
+    old, new = files(git, base), files(git, tree)
+    changed = {n for n in old.keys() | new.keys() if old.get(n) != new.get(n)}
+    if not changed or any(not allowed(n) or
+                          (n in new and new[n][0] != old.get(n, ("100644",))[0])
+                          for n in changed):
+        raise SystemExit("unexpected patch scope or mode")
+    git("diff", "--check", base, head)
+    with tempfile.TemporaryDirectory() as tmp:
+        work, prior = Path(tmp) / "candidate", Path(tmp) / "prior"
+        work.mkdir()
+
+        def materialize(root, entries, names):
+            for name in names:
+                mode, oid = entries[name]
+                data = git("cat-file", "blob", oid)
+                if name in changed:
+                    data.decode("utf-8")
+                    if b"\0" in data:
+                        raise SystemExit("non-text change")
+                target = root / name
+                target.parent.mkdir(parents=True, exist_ok=True)
+                with target.open("xb") as out:
+                    out.write(data)
+                target.chmod(0o755 if mode == "100755" else 0o644)
+
+        # Scan exactly the new and modified blobs before adding untouched history.
+        written = changed & new.keys()
+        materialize(work, new, written)
+        if written:
+            check(work, "gitleaks", "detect", "--no-git", "--redact", "--source", ".")
+        materialize(work, new, new.keys() - changed)
+        python = sorted(n for n in written if n.endswith(".py"))
+        if python:
+            existing = [n for n in python if n in old]
+            baseline = None
+            options = []
+            if existing:
+                materialize(prior, old, existing)
+                raw = check(prior, "bandit", "-q", "-f", "json", *existing, statuses=(0, 1))
+                if json.loads(raw)["errors"]:
+                    raise SystemExit("incomplete Bandit baseline")
+                baseline = Path(tmp) / "baseline.json"
+                baseline.write_bytes(raw)
+                options = ["--baseline", "/baseline.json"]
+            result = check(work, "bandit", "-q", "-f", "json", *options, *python, baseline=baseline)
+            if json.loads(result)["errors"]:
+                raise SystemExit("incomplete Bandit scan")
+
+        if any(n.startswith("docs/agents/") for n in changed):
+            check(work, "python3", "-B", "tools/agents/check_policy.py", "--bundle", ".")
+        if any(n.startswith(("src/uif/", "tests/")) for n in changed):
+            suites = {p.parent for p in map(Path, new)
+                      if p.parts[0] == "tests" and p.match("test*.py")}
+            if not suites:
+                raise SystemExit("no applicable test suite")
+            check(work, "python3", "-X", "pycache_prefix=/tmp/cache", "-m", "compileall",
+                  "-q", *(p for p in ("src", "tests") if (work / p).is_dir()))
+            # Each stock suite has its own discovery root. Source edits and changes
+            # outside any remaining suite need coverage from all remaining suites.
+            affected = set()
+            for name in changed:
+                if name.startswith("docs/"):
+                    continue
+                parents = suites.intersection(Path(name).parents)
+                if not parents:
+                    affected = suites
+                    break
+                affected.update(parents)
+            for suite in sorted(affected):
+                check(work, "python3", "-B", "-m", "unittest", "discover",
+                      "-s", str(suite), "-v", tests=True, changed_python=python)
+    return tree

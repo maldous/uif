@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# Run only from this exact package directory after staging the reviewed source.
+set -euo pipefail
+export LC_ALL=C
+[[ "$(git rev-parse --show-prefix)" == tools/delivery/protected-publisher/ ]]
+mapfile -d '' -t files < <(git ls-files -z -- . | sort -z)
+(("${#files[@]}" > 0))
+count=0
+for f in "${files[@]}"; do
+  case "$f" in
+    SOURCE-SHA256SUMS) continue ;;
+    units/*.service|units/*.path|units/*.timer|*.md|*.py|finish-document|publish-document|verify-test|source-manifest|INSTALLED-SOURCE-SHA256SUMS) ;;
+    *) echo "Unexpected package file: $f" >&2; exit 1 ;;
+  esac
+  [[ -f "$f" && ! -L "$f" ]]
+  sha256sum -- "$f"
+  count=$((count+1))
+done
+((count >= 12))

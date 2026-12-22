@@ -1,0 +1,207 @@
+# UIF protected publication
+
+## Historical single-file receipt recovery
+
+Run once from trusted publisher custody, after confirming current Linear scope,
+public disclosure, authority, the original accepted commit and its exact bytes.
+The installed service supplies its private bare staging repository. The caller
+supplies the original branch, two full Git SHAs, a tracked Markdown path under docs/ and the
+lowercase SHA-256 of the accepted file. Pass original inputs through unchanged.
+
+```text
+finish-document BRANCH BASE HEAD docs/path.md SHA256
+```
+
+For a corrected candidate, append the absolute Git directory of the isolated
+operator checkout under publish-N. The original private stage stays intact and
+must still resolve to the same base. Record the correction as assistance.
+
+The local branch must still identify HEAD, a single unsigned child of BASE with
+message `UIF-N Update docs/path.md`. Match the exact path and uppercase key.
+Before use approve both the author and committer metadata as public. Git retains
+them to preserve the original SHA. The public branch uses only the issue key and
+the first twelve characters of HEAD. Neither private branch text nor tracker
+content is copied. The PR contains a non-closing issue reference. Confirm the
+effective Linear target rule and verify the association independently.
+
+Use the existing GitHub CLI identity with repository push and PR permissions.
+Install beside the protected destination/ reader and its GraphQL and jq files.
+Keep the publisher, reader and bare staging store outside candidate write access.
+The publisher uses a temporary bare repository with the staging objects, a fixed
+HTTPS GitHub destination and an empty Git ref lease that permits creation only.
+It never updates an existing remote branch. Keep one publisher installation
+and one writer. The local lock does not coordinate different hosts or copies.
+
+Use the existing LINEAR_UIF_KEY binding in the operator process. The publisher
+module has no standalone entry point. The command reads the native run, checks
+the original tracker issue and rechecks the current authorisation and idle
+slot before each remote mutation of the branch, PR and merge. It emits a JSON
+destination receipt before attempting native association and settlement.
+Retain stdout in private operation custody. A Done issue takes the read-only
+path and verifies the linked merge without attempting any mutation. No success is implied by an
+open PR, a private push or a missing response. A nonzero exit requires reconciliation. Check the original PR, check runs, stage, current scope and any
+pending effects before resuming. A nonzero result must never trigger an
+unconditional new publication. GitHub CLI watches registered checks until completion or first failure.
+The per-issue oneshot uses the native unlimited startup timeout. Other issues
+can proceed while checks run. Inspect GitHub for a stuck check. If a check
+has already failed and is later corrected on the same head, verify the original
+run and PR, then start the corresponding uif-publish@UIF-N.service to reconcile.
+A rerun alone does not wake the unit. No runner, head or merge is recreated
+to resolve a pending check. If the CLI explicitly reports no checks registered, only that read retries
+with bounded backoff. A failure or ambiguous response stops the operation. Failures, missing results and pending work require
+separate diagnosis. Explicit scope refusals also stop publication.
+
+Reconcile with the same inputs. The publisher reads all PR states for the
+deterministic public branch and refuses collisions or closed, unmerged PRs.
+An already merged PR proceeds directly to destination verification. If the
+stage has changed, recover the recorded PR using the existing destination
+reader with the original public branch, base, head, path and digest. If later
+edits changed the file, compare the original merge and successor separately.
+Do not republish the old candidate. A GitHub merge pins the head only. Strict
+branch rules, before and after reads and the recorded parents protect the base
+comparison. After destination verification, the command reconciles the native PR link,
+then requests Done through the authenticated product and verifies Linear.
+There is no direct dispatch, deployment or branch deletion. Other drafts remain private pending reconciliation.
+
+Offline checks use `python3 -B -m unittest -v test_publish` in this directory.
+These use disposable Git repositories and mocked GitHub and destination
+responses. They do not establish live permissions, tracker mapping, service
+integration or publication.
+
+
+## Native events on Foo
+
+The user manager watches the shared run history and outgoing tracker
+queue with uif-document.path. Its oneshot service calls finish-document --auto
+using the existing operator binding and GitHub CLI. No worker gets that identity.
+Itervox 0.3.3 runs after_run before terminal success and may invoke it on failure.
+GitHub auto-merge is disabled and cannot verify Linear ownership or the deployed
+destination. Neither is a substitute for reconciliation after tracker delivery.
+
+Each current issue uses uif-publish@UIF-N.service. The user manager coalesces concurrent starts for that same unit. Only that issue's pending tracker writes defer it. The unit verifies issuer, latest description editor, current issue and ownership, children, explicit dependencies, stage, author, source, and the exact Git tree. Changed text can span docs, tests and src/uif. There is no required replacement syntax. Whole-tree readback uses a dash for the path and the 40-character tree OID. Preserve older path and SHA-256 inputs solely for original receipts.
+
+CI waits run independently. The local lock covers final stage, permission, Linear and GitHub readback plus expected-head merge. When develop advances after automatic PR creation, only the publisher's own unchanged open PR can use GitHub REBASE with its expected old head. The original stage stays intact. Local writers share the final write lock. GitHub has no base lease for this operation. A changed parent, overlap, conflict, missing binding, ownership change or uncertain response requires reconciliation. Inspect pr-receipts/<number>.json, the original stage, Linear run and both remote refs before recovery. Preserve a pending intent and any observed result. Never resend an uncertain mutation. Revalidate exact file deltas, authorship, isolated checks, CI and destination against the refreshed head before settlement. If develop advances before the first push, only a bound whole-tree run with no public ref, proven ancestry and disjoint file changes may open a PR with the original head. Refresh remains confined to the owned open PR. No historical receipt migration. A clean handoff with no stage requires report review. Successful tests cannot establish semantic completeness of arbitrary work.
+
+Inspect service/logs/publication.log, the linked PR, destination and Linear
+before resuming a partial publication. To withdraw the event handler, use
+systemctl --user disable --now uif-document.path. Let any existing oneshot
+finish and account for its original effects. Keep the operator files, user
+unit links and all evidence. This leaves Itervox running and its native
+In Review hold intact.
+
+
+A refused or unconfirmed publication exits the selected issue unit with
+failure. Check its issue and run in publication.log, then inspect the
+original PR, destination and tracker before any recovery. This does not
+restart a write or stop independent units. A successful unit exit can
+also mean no matching work remained. Only destination and Linear receipts
+establish settlement.
+
+The path unit also watches the native pause snapshot. On Itervox 0.3.3
+the first event loop snapshot writes logs/paused.json after loading
+history even when no run or tracker write has changed. A pause or resume
+can produce the same event. It requests reconciliation only. It cannot
+establish tracker freshness, grant work, or prove a pending write completed.
+Retain the per-issue outbox, latest-run, live ownership and destination
+checks. Check this event again on a scheduler upgrade. Revert the extra
+PathChanged entry and reload the user manager to withdraw the startup wake.
+
+## Settled publication metadata
+
+Only after verified Linear settlement, the publisher adds the digest of its
+own original PR receipt to the existing private evidence index. The source
+revision is the verified destination commit. The provenance is the original
+run ID. The uif-publications scope starts with PR 395 and includes only this
+publisher's reconciled final receipts. A miss in this scope says nothing
+about other publishers, deployments or older work. A receipt is metadata
+and cannot authorize a write. Index errors are recorded separately after
+settlement. Do not repeat publication to recover a missing index entry.
+
+For recovery, verify the existing after-receipt against the exact commit
+and native issue, then use observe_publication on that receipt with its
+original issue identity and run. An exact match on PR key, digest, issue, UUID,
+revision and originating run returns the current snapshot. A changed receipt
+under an existing key leaves the original snapshot intact. Preserve holds or mismatches for
+reconciliation. Keep the operator configuration and index private. Use
+the installed evidence_lookup.py with Python isolated mode and exact
+selectors. It cannot read payloads, enumerate the filesystem or select a
+different database from command arguments.
+
+## Failed test feedback
+
+Itervox 0.3.3 invokes the private host command `finish-document --feedback`
+as an optional after_run hook. It checks Python changes in the original
+unpublished worktree using the same network-isolated verifier as publication.
+An identifiable failing unittest returns its qualified name, tree ID and, when matched, the test line number, fixed exception category and innermost changed Python
+source location under src/uif to
+that running OpenCode session through the Itervox sessions API. The message
+is automated. No assertion text, traceback, token or host command is sent.
+Itervox owns resume. An identical failure on an unchanged tree does not
+request another correction. The normal one-turn limit remains in place.
+
+The hook cannot settle, approve, push or open a PR through this path.
+Its success does not substitute for final verification. Missing context,
+other check failures and undelivered messages remain subject to existing
+publication checks. Check the session delivery status and original revision
+before any intervention. Remove hooks.after_run to disable feedback.
+
+Feedback is scoped to the current run and candidate tree. A successful
+session message POST only acknowledges submission. The hook reads back the
+exact message ID from that same run before returning. Queued means the
+message entered the inbox. Delivered can only follow after the hook exits.
+Read retries use the native hook timeout. Do not repeat an uncertain POST.
+
+## Lost merge response
+
+A failed merge command or unreadable JSON can follow a successful GitHub write.
+The publisher proceeds directly to its existing exact after-read. It sends no
+second merge in that operation. Only a verified merged PR with the expected
+parents, tree, checks, resolved threads and destination can proceed to settlement.
+If verification fails, preserve the original inputs and reconcile GitHub first.
+The response error alone proves neither success nor failure.
+
+## Build and security check identity
+
+For new settlements, the existing destination query returns the GitHub
+check node ID, app ID, name and conclusion for the verified security and
+applicable build checks. After Linear settlement, the publisher records
+these fields with the PR number, head and merge in pr-receipts/N.checks.json.
+The same evidence manifest indexes both digests. Select the original using
+--pr N and the checks using --receipt-key publish-next/pr-receipts/N.checks.json.
+Match their issue UUID, run, merge and snapshot. An issue or run can now
+return both keys. Never assume the first hit is the PR.
+
+Preserve both original files. If interrupted after the check receipt is
+written, reconcile the exact original destination receipt before repeating
+the index observation. A missing or changed check record for an indexed
+check is unresolved. Do not import a later rerun as original evidence.
+Older single-receipt publications stay unchanged. CI indicates neither an
+independent review nor a release. Indexing failures cannot replay delivery.
+
+## Recovery after an acknowledged rebase
+
+A pending intent without a durable GitHub acknowledgement remains held.
+A subsequent native reconciliation can continue the same open PR after
+acknowledgement when the issue binding, owner, expected event actor, old
+and new heads, base and any previously observed head match. The publisher
+checks the original file delta, authorship, tests and current scope again.
+It waits for checks on the refreshed head and verifies the destination.
+It never repeats the recorded branch update. A conflicting or missing
+event still requires original-operation reconciliation. The existing watch
+and startup signals trigger reconciliation. CI completion alone does not
+restart a failed publisher unit.
+
+## Recovering PR creation
+
+For full-tree publication the existing writer persists a private
+create-<original head>.json record in pr-receipts before sending the
+creation request. It binds the run and issue scope digest, branch, source
+commit, tree, base, repository, PR text and authenticated owner. Keep the
+intent with the original numbered receipt. Never upload it to GitHub.
+After a lost response the publisher reads the branch's complete PR state
+and resumes only a unique matching open PR. A later event can reconcile
+the same operation after an interruption. If the write remains uncertain
+or GitHub shows no match, preserve the intent and investigate the original
+operation. Do not delete the record or reissue the POST. A changed base
+still requires the existing disjoint-path, rebase and verification checks.
+Existing numbered receipts do not need retrospective creation records.

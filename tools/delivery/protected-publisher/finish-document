@@ -1,0 +1,592 @@
+#!/usr/bin/python3 -I
+"""Publish a verified staged tree and reconcile the same native Linear issue."""
+import subprocess, hashlib, json, os, re, runpy, sys
+from pathlib import Path
+from urllib.request import Request, build_opener, ProxyHandler, HTTPRedirectHandler
+
+here = Path(__file__).resolve().parent
+svc = here.parent / "service"
+state = svc / "state/.itervox"
+pub = runpy.run_path(str(here / "publish-document"))
+require = pub["require"]
+def read(p):
+    return json.loads(p.read_text())
+
+class NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, *args):
+        return None
+
+def call(url, auth, data=None, method=None, *, timeout=30):
+    req = Request(url, headers={"Content-Type":"application/json","Authorization":auth},
+                  data=None if data is None else json.dumps(data).encode(), method=method)
+    client = build_opener(ProxyHandler({}), NoRedirect())
+    with client.open(req, timeout=timeout) as response:
+        return json.load(response)
+
+def linear(query, _timeout=30, **variables):
+    result = call("https://api.linear.app/graphql", os.environ["LINEAR_UIF_KEY"],
+                  {"query":query, "variables":variables}, timeout=_timeout)
+    require(not result.get("errors"), "Linear operation unconfirmed")
+    return result["data"]
+
+def operator(endpoint, **kw):
+    url = (state/"dashboard_url").read_text().strip()
+    require(re.fullmatch(r"http://127\.0\.0\.1:[0-9]+/",url),"unexpected dashboard")
+    return call(url+"api/v1/"+endpoint,"Bearer "+(svc/"logs/api-token").read_text().strip(),**kw)
+
+
+def feedback():
+    """Return a failing test ID to this unpublished run via Itervox steering."""
+    work = Path.cwd()
+    launcher = runpy.run_path(str(index_source.parents[2] / "tools/delivery/local/opencode"))
+    if work.parent != launcher["ROOT"] / "workspaces/worktrees":
+        return
+    base, _, _, head = launcher["patch_scope"](work, resume=True)
+    git = launcher["git"]
+    if base == head or git("status", "--porcelain=v1", "-uall", "--ignored"):
+        return
+    if not any(p.endswith(".py") for p in git("diff", "--name-only", "-z", base, head).split("\0")):
+        return
+    def current():
+        session, = [s for s in operator("sessions")["sessions"] if s["identifier"] == work.name
+                    and s["owner"] == "itervox" and s["backend"] == "opencode"
+                    and s["status"] == "running" and s["steering"] == "resume"
+                    and not s.get("kind") and not s.get("workerHost")]
+        return session
+
+    run = current()["runId"]
+    require(re.fullmatch("run-[a-f0-9]+", run), "original run unavailable")
+    verifier = runpy.run_path(str(here / "verify-test"))
+    try:
+        verifier["verify"](launcher["git_bytes"], base, head)
+    except verifier["TestFailure"] as failure:
+        import time
+        message = f"Automated host check failed in {run} on tree {git('rev-parse', head+'^{tree}')}: {failure.code}"
+        # Itervox publishes session IDs and inbox updates asynchronously. The
+        # native hook timeout bounds these read retries. Never resend the POST.
+        original = message.split(" line ", 1)[0]
+        queued = None
+        while True:
+            session = current()
+            require(session["runId"] == run, "run changed")
+            for item in session.get("messages", []):
+                if item["id"] == queued or (queued is None and item["text"].split(" line ", 1)[0] == original):
+                    print("Host test feedback", run, item["id"], item["status"])
+                    return
+            if queued is None and session.get("id"):
+                require(re.fullmatch("ses_[A-Za-z0-9]+", session["id"]), "unrecognized session")
+                require(git("rev-parse", "HEAD") == head, "candidate changed")
+                result = operator(f"sessions/{run}/message", data={"message": message}, method="POST")
+                queued = result["message"]["id"]
+                require(queued, "unconfirmed feedback")
+            else:
+                time.sleep(0.1)
+
+
+def latest():
+    return {run["Identifier"]:run for run in read(svc/"logs/history.json") if not run["Kind"]}
+
+def pending(item):
+    return any(entry["issue_id"] == item["ID"] or entry.get("identifier")==item["Identifier"]
+               for entry in read(state/"outbox.json") or ())
+
+def automatic(selected=None, *, effect_receiver=None, observe_linear_original=None):
+    runs = latest()
+    for item in read(state/"tracker_store.json")["Issues"].values():
+        key = item["Identifier"]
+        if selected and selected != key:
+            continue
+        run = runs.get(key)
+        if (item["State"]!="In Review" or not run or run["Status"]!="succeeded"
+                or not re.fullmatch(r"UIF-[1-9][0-9]*",key) or pending(item)):
+            continue
+        try:
+            if selected:
+                options = {}
+                if effect_receiver is not None:
+                    options["effect_receiver"] = effect_receiver
+                if observe_linear_original is not None:
+                    options["observe_linear_original"] = observe_linear_original
+                print(json.dumps(reconcile(item,run,**options)),flush=True)
+            else:
+                subprocess.run(["systemctl","--user","start","--no-block",
+                                "uif-publish@"+key+".service"],check=True)
+        except (Exception,SystemExit) as error:
+            print(json.dumps({"issue":key,"run":run["runID"],"held":str(error) if isinstance(error,SystemExit)
+                              else type(error).__name__}),flush=True)
+            if selected:
+                raise SystemExit(1) from None
+
+index_source = here.parent / "candidate/source-2bd9911d6f29b4071c23d401a766fc79b6c8858d/src/uif/evidence_index.py"
+
+def observe_publication(receipt, issue, run_id, *, capture_checks=False):
+    """Index a verified original only after settlement. No publication or tracker rights."""
+    import datetime, fcntl
+    lib = runpy.run_path(str(index_source))
+    directory = here.parent / "gitflow/general-host/receipts/index-1362"
+    scope = lib["Scope"]("uif-publications", "maldous/uif", ("publish-next/pr-receipts",))
+    index = lib["EvidenceIndex"](directory, [scope])
+    path = pub["RECEIPTS"] / (str(int(receipt["pr"])) + ".json")
+    raw = path.read_bytes()
+    saved = json.loads(raw)
+    if (saved.get("pending") or receipt["issue"] != issue["Identifier"]
+            or any(saved[k] != receipt[k] for k in ("base", "head", "tree"))
+            or not saved["binding"][2].startswith("feature/"+receipt["issue"].lower()+"-")):
+        raise ValueError("unconfirmed publication metadata")
+    entry = lib["Entry"](str(path.relative_to(here.parent)), receipt["issue"], issue["ID"],
+                         hashlib.sha256(raw).hexdigest())
+    # Serialize only the derived index update, after all delivery effects.
+    with open(here / "finish-document", "rb") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        status, hits = index.lookup_with_status(scope.name, receipt_key=entry.path)
+        if status is None or status.state != "observed":
+            raise ValueError("publication index needs a verified baseline")
+        if not hits:
+            _, hits = index.lookup_with_status(scope.name, sha256=entry.sha256)
+        def same(hit, expected):
+            return (hit.path == expected.path and hit.sha256 == expected.sha256
+                    and hit.issue == expected.issue and hit.issue_uuid == expected.issue_uuid
+                    and hit.source_revision == receipt["merge"] and hit.provenance == run_id)
+
+        if hits and (len(hits) != 1 or not same(hits[0], entry)):
+            raise ValueError("receipt identity changed")
+        entries = [entry]
+        checks = path.with_suffix(".checks.json")
+        key = str(checks.relative_to(here.parent))
+        _, prior = index.lookup_with_status(scope.name, receipt_key=key)
+        if prior or checks.exists() or (capture_checks and not hits and receipt.get("checks")):
+            # Preserve the first verified check identities. Never backfill older
+            # publications from a later run of CI on the same commit.
+            proof = {k: receipt[k] for k in ("pr", "head", "merge", "checks")}
+            if checks.exists():
+                if read(checks) != proof:
+                    raise ValueError("check identity changed")
+            elif hits or prior:
+                raise ValueError("missing check receipt")
+            else:
+                pub["record"](checks, proof)
+            check = lib["Entry"](key, entry.issue, entry.issue_uuid, hashlib.sha256(checks.read_bytes()).hexdigest())
+            if bool(prior) != bool(hits) or (prior and not same(prior[0], check)):
+                raise ValueError("check identity changed")
+            entries.append(check)
+        if hits:
+            return status.snapshot
+        at = datetime.datetime.now(datetime.timezone.utc).isoformat().replace("+00:00", "Z")
+        return index.apply(lib["Manifest"](scope.name, receipt["merge"], at, run_id,
+                           base=status.snapshot, upserts=tuple(entries))).snapshot
+
+
+def index_settled(receipt, issue, run_id, *, capture_checks=False):
+    try:
+        result = observe_publication(receipt, issue, run_id, capture_checks=capture_checks)
+    except Exception as error:
+        result = {"unavailable": type(error).__name__}
+    print(json.dumps({"publication_index":result,"run":run_id}), flush=True)
+
+
+def original_reentry_module():
+    return runpy.run_path(str(here / "original_reentry.py"))
+
+
+def wake_native_publisher(key):
+    require(re.fullmatch(r"UIF-[1-9][0-9]*",key),"wrong original publication issue")
+    subprocess.run(["systemctl","--user","start","--no-block","uif-publish@"+key+".service"],
+                   check=True,timeout=4)
+
+
+def recover_reserved_wakes(receiver, *, wake=wake_native_publisher):
+    """Re-enter only an exact existing, provably-unsent native publisher effect."""
+    reentry = original_reentry_module()
+    receipts = pub["RECEIPTS"]
+    snapshot = reentry["reserved_snapshot"](receipts)
+    selected = receiver.next_recovery_batch(snapshot,lane="reserved-wakes",size=1)
+    if not selected:
+        return {"woken":0,"held":0,"deferred":0}
+    slot=selected[0]
+    try:
+        original = reentry["read_json"](receipts / slot)
+        key=original["issue"]
+        require(re.fullmatch(r"UIF-[1-9][0-9]*",key),"wrong original publication issue")
+        item, = [i for i in read(state/"tracker_store.json")["Issues"].values()
+                 if i["Identifier"]==key]
+        run=latest()[key]
+        require(not pending(item),"native tracker effects pending")
+        branch=run["branchName"]
+        require(re.fullmatch("feature/"+key.lower()+r"-[a-z0-9_-]+",branch),"unknown stage branch")
+        stage=svc/"home/.local/share/uif/local-inference/outgoing.git"
+        head=pub["run"]("git","--no-replace-objects","--git-dir="+str(stage),"rev-parse","--verify",
+                        "refs/heads/"+branch,timeout=4).decode().strip()
+        marker=reentry["resolve_reserved"](receipts,item,run,head,receiver.pending_originals_snapshot(),
+                                            original_name=slot)
+        pr=pub["api"]("repos/maldous/uif/pulls/"+marker["pr"],timeout=4)
+        viewer=pub["api"]("user",timeout=4)["id"]
+        reentry["verify_original_pr"](marker,pr,viewer)
+        with receiver.readback():
+            require(reentry["read_json"](receipts / slot)==original,"reserved original changed before wake")
+            reentry["record_wake"](receipts,marker,record=pub["record"])
+        # The marker precedes the wake. Nonblocking native start coalesces with
+        # an existing issue unit; a lost response may safely re-wake only this marker.
+        wake(marker["issue"])
+        return {"woken":1,"held":0,"deferred":len(snapshot)-1}
+    except (Exception,SystemExit):
+        return {"woken":0,"held":1,"deferred":len(snapshot)-1}
+
+
+def reconcile(item, run, *, effect_receiver=None, observe_linear_original=None):
+    key, branch = run["Identifier"], run["branchName"]
+    require(re.fullmatch(r"UIF-[1-9][0-9]*",key) and
+            re.fullmatch("feature/"+key.lower()+r"-[a-z0-9_-]+",branch),"unknown run")
+    require(item["ProjectSlug"]=="21558318e036" and item["TeamKey"]=="UIF","wrong project")
+    description = item["Description"]
+    stage = svc/"home/.local/share/uif/local-inference/outgoing.git"
+    def git(*args):
+        return pub["run"]("git","--no-replace-objects","--git-dir="+str(stage),*args)
+    head = git("rev-parse","--verify","refs/heads/"+branch).decode().strip()
+    base = git("rev-parse","--verify",head+"^").decode().strip()
+    reentry = original_reentry_module()
+    recorded_wake = reentry["read_wake"](pub["RECEIPTS"],key)
+    marker = recorded_wake["binding"] if recorded_wake else None
+    if marker is not None:
+        require(effect_receiver is not None,"original wake receiver not bound")
+        try:
+            current = reentry["resolve_reserved"](pub["RECEIPTS"],item,run,head,
+                            effect_receiver.pending_originals_snapshot(),
+                            original_name="merge-"+marker["pr"]+".json")
+            require(current==marker,"queued original wake changed")
+        except (reentry["ReentryError"],SystemExit):
+            # This invocation may have been caused by the old marker. Never
+            # proceed with a different current run under that wake.
+            with effect_receiver.egress():
+                reentry["retire_wake"](pub["RECEIPTS"],marker,record=pub["record"])
+            raise SystemExit("queued original no longer matches native stage") from None
+    identity = git("show","-s","--format=%an <%ae>%n%cn <%ce>",head)
+    require(hashlib.sha256(identity).hexdigest()=="f39dd8b3caa9c2f42b717d046c323e37ca928a78c1cd1ec5282272fb030924a9",
+            "unknown public identity")
+    tip = pub["api"]("repos/maldous/uif/git/ref/heads/develop")["object"]["sha"]
+    if tip != base:
+        comparison = pub["api"](f"repos/maldous/uif/compare/{base}...{tip}?per_page=1")
+        require(comparison["merge_base_commit"]["sha"]==base, "unknown parent")
+    digest = runpy.run_path(str(here/"verify-test"))["verify"](git,base,head)
+    result = finish(branch,base,head,None,digest,
+                    event=(key,run["runID"],item["ID"],description),
+                    effect_receiver=effect_receiver, observe_linear_original=observe_linear_original,
+                    wake_marker=marker)
+    if marker is not None:
+        with effect_receiver.egress():
+            reentry["retire_wake"](pub["RECEIPTS"],marker,record=pub["record"])
+    return result
+
+def finish(branch, base, head, path, digest, correction=None, *, event=None,
+           effect_receiver=None, observe_linear_original=None, wake_marker=None):
+    stage_head = head
+    stage = svc / "home/.local/share/uif/local-inference/outgoing.git"
+    run = latest()[event[0]] if event else read(svc / "logs/history.json")[-1]
+    if correction:
+        source = here.parent / ("publish-" + run["Identifier"].removeprefix("UIF-")) / ".git"
+        require(str(source.resolve()) == correction and source.is_dir(), "unexpected correction source")
+        original_head = pub["run"]("git","--git-dir="+str(stage),"rev-parse","refs/heads/"+branch).decode().strip()
+        require(pub["run"]("git","--git-dir="+str(stage),"rev-parse",original_head+"^").decode().strip()==base,
+                "original source differs")
+        stage = source
+    key = run["Identifier"]
+    require(run["Status"]=="succeeded" and not run["Kind"] and run["branchName"]==branch
+            and re.fullmatch("UIF-[1-9][0-9]*",key) and branch.lower().startswith("feature/"+key.lower()+"-"),
+            "run and candidate differ")
+    original, = [i for i in read(state/"tracker_store.json")["Issues"].values() if i["Identifier"]==key]
+    require(original["Title"]==run["Title"] and (path is None or path in original["Description"]),"reconcile issue scope")
+    if event:
+        require(event==(key,run["runID"],original["ID"],original["Description"]),"event changed")
+    def current():
+        data = linear("""query($id:String!){viewer{id} issue(id:$id){creator{id}
+          history(first:50){nodes{updatedDescription actorId}pageInfo{hasNextPage}}
+          id identifier title description branchName state{name}
+          team{key} project{slugId} archivedAt trashed assignee{id} delegate{id}
+          attachments(first:100){nodes{url}pageInfo{hasNextPage}}
+          children(first:100){nodes{state{type}}pageInfo{hasNextPage}}
+          inverseRelations(first:100){nodes{type issue{state{type}}}pageInfo{hasNextPage}}}}""",id=original["ID"])
+        issue = data["issue"]
+        if event:
+            history = issue["history"]
+            writer = next((x["actorId"] for x in history["nodes"] if x["updatedDescription"]),
+                          None if history["pageInfo"]["hasNextPage"] else issue["creator"]["id"])
+            require(writer==data["viewer"]["id"]==issue["creator"]["id"],"reconcile edit source")
+        require(issue["id"]==original["ID"] and issue["identifier"]==key and issue["team"]["key"]=="UIF"
+                and issue["project"]["slugId"]=="21558318e036" and not issue["archivedAt"] and not issue["trashed"]
+                and issue["title"]==run["Title"] and issue["description"]==original["Description"]
+                and issue["branchName"]==branch and not issue["assignee"] and not issue["delegate"]
+                and not issue["attachments"]["pageInfo"]["hasNextPage"]
+                and not issue["children"]["pageInfo"]["hasNextPage"]
+                and all(c["state"]["type"] in ("completed","canceled") for c in issue["children"]["nodes"])
+                and not issue["inverseRelations"]["pageInfo"]["hasNextPage"]
+                and all(r["type"]!="blocks" or r["issue"]["state"]["type"] in ("completed","canceled")
+                        for r in issue["inverseRelations"]["nodes"]), "reconcile current ownership or scope")
+        return issue["state"]["name"], {a["url"] for a in issue["attachments"]["nodes"]}
+    def idle():
+        live = operator("state")
+        require(not pending(original) and not live.get("dispatchPaused") and
+                key not in live["paused"] and
+                not any(row["identifier"]==key for group in ("running","retrying")
+                        for row in live[group]) and latest()[key]["runID"]==run["runID"],
+                "reconcile active work")
+    def operation(receipt, action, target):
+        return ("linear-publication", original["ID"], run["runID"], branch,
+                stage_head, receipt["merge"], action, target)
+
+    def observe_original(op):
+        # The caller can bind an enrolled attributable receipt reader, never a
+        # state-only reader. Exact operation comparison is mandatory here too.
+        if observe_linear_original is None:
+            return None
+        return op if observe_linear_original(op) == op else None
+
+    def reconcile_observed(op, observed):
+        # Scope and merge identity were independently read back by this caller.
+        # Exact destination presence can settle the unknown without attributing a setter.
+        if effect_receiver.inspect(op) is not None:
+            def verify(key):
+                if key != op:
+                    return None
+                return observe_original(op) or ((op, "observed") if observed() else None)
+            require(effect_receiver.reconcile(op, verify, authorize=current) == op,
+                    "original Linear effect needs exact readback")
+
+    def write(op, authorize, send, observed):
+        acknowledged = False
+        def submit():
+            nonlocal acknowledged
+            send()
+            acknowledged = True
+
+        def verify(candidate):
+            return op if candidate == op and acknowledged and observed() else observe_original(candidate)
+
+        require(effect_receiver.perform(op, submit, verify=verify, authorize=authorize) == op,
+                "original Linear effect unconfirmed")
+
+    # Bind any native PR refresh to this exact tracker operation and scope.
+    identity = hashlib.sha256(json.dumps([event,run["Title"]]).encode()).hexdigest() if event else None
+    require(effect_receiver is not None, "Linear effect receiver not bound")
+    with effect_receiver.egress():
+        status, links = current()
+    if status=="Done":
+        with effect_receiver.egress():
+            public = f"feature/{key.lower()}-{head[:12]}"
+            result, = pub["api"]("repos/maldous/uif/pulls","-X","GET","-f","state=closed","-f","head=maldous:"+public)
+            number = str(result["number"])
+            require(result["merged_at"] and "https://github.com/maldous/uif/pull/"+number in links,
+                    "missing verified destination link")
+            file = pub["RECEIPTS"] / (number+".json")
+            if identity:
+                require(file.is_file(),"reconcile missing publisher receipt")
+                saved = pub["prior_receipt"](file,[identity,head,branch],result)
+                base, head, digest = saved["base"], saved["head"], saved["tree"]
+            receipt = json.loads(pub["run"](pub["READER"],"after",number,public,base,head,path or "-",digest))
+            url = "https://github.com/maldous/uif/pull/" + number
+        exact_done = lambda: current() == ("Done", links) and url in links
+        reconcile_observed(operation(receipt, "attachment", url), exact_done)
+        reconcile_observed(operation(receipt, "state", "Done"), exact_done)
+        if identity:
+            index_settled(receipt, original, run["runID"])
+        return {"issue":key,"state":status,"action":"no replay","merge":receipt["merge"]}
+    require(status=="In Review","not in review")
+    def check_scope():
+        idle()
+        require(current()[0]=="In Review","reconcile issue before publication")
+    publish_options = {"effect_receiver":effect_receiver}
+    if wake_marker is not None:
+        publish_options["wake_marker"] = wake_marker
+    receipt = pub["publish"](stage,branch,base,head,path,digest,check_scope=check_scope,run_identity=identity,
+                             **publish_options)
+    print(json.dumps(receipt),flush=True)
+    url = "https://github.com/maldous/uif/pull/"+str(receipt["pr"])
+    status, links = current()
+    require(status=="In Review","reconcile post-merge state")
+    attach = operation(receipt, "attachment", url)
+    if url not in links:
+        def attach_pr():
+            result = linear("""mutation($id:String!,$url:String!){
+              attachmentLinkGitHubPR(issueId:$id,url:$url,linkKind:contributes,skipLinkback:true){success}}""",
+              id=original["ID"],url=url)
+            require(result["attachmentLinkGitHubPR"]["success"] is True, "Linear PR link unconfirmed")
+        write(attach, check_scope, attach_pr, lambda: current()==("In Review",links|{url}))
+    else:
+        reconcile_observed(attach, lambda: current() == ("In Review",links|{url}))
+    require(current()==("In Review",links|{url}),"verify native PR link")
+    def settle_scope():
+        check_scope()
+        require(current()==("In Review",links|{url}),"reconcile native PR link before settlement")
+    write(operation(receipt, "state", "Done"), settle_scope,
+          lambda: operator("issues/"+key+"/state",data={"state":"Done"},method="PATCH"),
+          lambda: current()==("Done",links|{url}))
+    require(current()==("Done",links|{url}),"verify settlement before retry")
+    if identity:
+        index_settled(receipt, original, run["runID"], capture_checks=True)
+    return {"issue":key,"state":"Done","run":run["runID"],"merge":receipt["merge"]}
+
+def recovery_route(original):
+    """Validate that a durable intent is an exact original this package knows."""
+    if not isinstance(original, tuple) or not all(type(x) is str for x in original):
+        return None
+    sha = lambda x: re.fullmatch("[a-f0-9]{40}", x) is not None
+    if len(original) == 8 and original[0] == "linear-publication":
+        _, uid, run_id, branch, head, merge, action, target = original
+        if (re.fullmatch(r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}",uid)
+                and re.fullmatch(r"run-[A-Za-z0-9_-]+",run_id)
+                and re.fullmatch(r"feature/uif-[1-9][0-9]*-[a-z0-9_-]+",branch)
+                and sha(head) and sha(merge) and
+                ((action == "state" and target == "Done") or
+                 (action == "attachment" and
+                  re.fullmatch(r"https://github[.]com/maldous/uif/pull/[1-9][0-9]*",target)))):
+            return "linear"
+    if len(original) == 8 and original[:2] == ("github","maldous/uif"):
+        _, _, run_identity, stage, branch, action, dest, head = original
+        match = re.fullmatch(r"feature/(uif-[1-9][0-9]*)-[a-z0-9_-]+",branch)
+        if (action == "create-ref" and match and sha(stage) and stage == head
+                and re.fullmatch("[a-f0-9]{64}",run_identity)
+                and dest == f"refs/heads/feature/{match[1]}-{stage[:12]}"):
+            return "github_ref"
+    return None
+
+
+def observe_original_ref(original):
+    # Fixed repository and validated deterministic ref: destination read only.
+    from urllib.parse import quote
+    if recovery_route(original) != "github_ref":
+        return None
+    ref, head = original[-2:]
+    result = pub["api"]("repos/maldous/uif/git/ref/" + quote(ref[5:],safe="/"), timeout=4)
+    if (result.get("ref") == ref and result.get("object",{}).get("type") == "commit"
+            and result["object"].get("sha") == head):
+        return original
+    return None
+
+
+def observe_original_linear(original):
+    """Read an exact original destination, never attribute its actor."""
+    if recovery_route(original) != "linear" or not os.environ.get("LINEAR_UIF_KEY"):
+        return None  # No genuine existing publisher binding supplied.
+    _, uid, run_id, branch, stage, merge, action, target = original
+    # The branch suffix can include dashes. Recover the canonical issue prefix.
+    matcher = re.match(r"feature/(uif-[1-9][0-9]*)-",branch)
+    key = matcher[1].upper()
+    data = linear("""query($id:String!){issue(id:$id){id identifier
+       title description branchName team{key} project{slugId}
+       archivedAt trashed state{name}
+       attachments(first:100){nodes{url}pageInfo{hasNextPage}}}}""",id=uid,_timeout=4)
+    issue = data["issue"]
+    if (not issue or issue["id"] != uid or issue["identifier"] != key
+            or issue["branchName"] != branch or issue["team"]["key"] != "UIF"
+            or issue["project"]["slugId"] != "21558318e036"
+            or issue["archivedAt"] or issue["trashed"]
+            or issue["attachments"]["pageInfo"]["hasNextPage"]):
+        return None
+    if (action=="state" and issue["state"]["name"]!="Done"
+            or action=="attachment" and issue["state"]["name"] not in ("In Review","Done")):
+        return None
+    urls = {link["url"] for link in issue["attachments"]["nodes"]
+            if re.fullmatch(r"https://github[.]com/maldous/uif/pull/[1-9][0-9]*",link["url"])}
+    if action=="attachment":
+        urls &= {target}
+    identity = hashlib.sha256(json.dumps(
+        [(key,run_id,uid,issue["description"]),issue["title"]]).encode()).hexdigest()
+    numbered = []
+    for url in urls:
+        number = url.rsplit("/",1)[1]
+        file = pub["RECEIPTS"] / (number+".json")
+        if not file.is_file() or file.is_symlink():
+            continue
+        saved = read(file)
+        if saved.get("binding") == [identity,stage,branch] and not saved.get("pending"):
+            numbered.append((number,saved))
+    if len(numbered) != 1:
+        return None
+    number,saved = numbered[0]
+    public = "feature/"+key.lower()+"-"+stage[:12]
+    rp = pub["api"]("repos/maldous/uif/pulls/"+number,timeout=4)
+    if (rp["node_id"] != saved["node"] or rp["user"]["id"] != saved["owner"]
+            or rp["head"]["sha"] != saved["head"] or rp["head"]["ref"] != public
+            or rp["head"]["repo"]["full_name"] != "maldous/uif"
+            or rp["base"]["ref"] != "develop" or rp["base"]["repo"]["full_name"] != "maldous/uif"
+            or rp["state"]!="closed" or not rp.get("merged_at") or rp["merge_commit_sha"] != merge):
+        return None
+    verified = json.loads(pub["run"](pub["READER"],"after",number,public,
+                             saved["base"],saved["head"],"-",saved["tree"],timeout=4))
+    if verified["merge"] == merge and verified["head"] == saved["head"] and verified["tree"] == saved["tree"]:
+        return original
+    return None
+
+
+def recover_originals(receiver, *, observe_linear_original=None, observe_github_ref=None,
+                      recover_merge_sidecars=None, snapshot_merge_sidecars=None):
+    """Reconcile only durable sending intents. No scheduler, publish or send."""
+    observers = {"linear": observe_linear_original or observe_original_linear,
+                 "github_ref": observe_github_ref or observe_original_ref}
+    reconciled = held = 0
+    snapshot = receiver.pending_originals_snapshot()
+    batch = receiver.next_recovery_batch(snapshot,lane="effects",size=2)
+    merge_snapshot = merge_batch = ()
+    if recover_merge_sidecars is not None:
+        require(snapshot_merge_sidecars is not None, "original merge snapshot unavailable")
+        merge_snapshot = snapshot_merge_sidecars()
+        merge_batch = receiver.next_recovery_batch(merge_snapshot,lane="merge-sidecars",size=2)
+    for original in batch:
+        route = recovery_route(original)
+        observer = observers.get(route)
+        if observer is None:
+            held += 1
+            continue
+        try:
+            # Observe remote state before taking the shared commit lock. Only
+            # local journal compare/settle is serialized with other publishers.
+            observed = observer(original)
+            if observed != original:
+                held += 1
+            else:
+                def verify(key):
+                    if key != observed:
+                        return None
+                    return (key, "observed")
+                if receiver.reconcile(original, verify) == original:
+                    reconciled += 1
+                else:
+                    held += 1
+        except (Exception,SystemExit):
+            # A read failure is not proof of absence; keep immutable custody.
+            held += 1
+    result = {"reconciled":reconciled,"held":held,"deferred":len(snapshot)-len(batch)}
+    if recover_merge_sidecars is not None:
+        result["merge_sidecars"] = recover_merge_sidecars(snapshot=merge_batch,limit=2,after=0,
+                                                  readback=receiver.readback,read_timeout=4)
+        result["merge_deferred"] = len(merge_snapshot)-len(merge_batch)
+    return result
+
+
+def cli(argv, *, enroll_issue=None, enroll_recovery=None, observe_linear_original=None,
+        reenter_reserved=None):
+    if argv==["--feedback"]:
+        feedback()
+    elif argv==["--auto"]:
+        automatic()
+    elif argv==["--recover-originals"]:
+        if enroll_recovery is None:
+            enrolled_recovery_receiver = runpy.run_path(str(here / "publisher_entry.py"))["enrolled_recovery_receiver"]
+            enroll_recovery = enrolled_recovery_receiver
+        receiver = enroll_recovery(here)
+        result = recover_originals(receiver, observe_linear_original=observe_linear_original,
+                                   recover_merge_sidecars=pub.get("recover_original_merges"),
+                                   snapshot_merge_sidecars=pub.get("pending_merge_snapshot"))
+        if reenter_reserved is not None:
+            result["reserved_wake"] = reenter_reserved(receiver)
+        print(json.dumps(result),flush=True)
+    elif len(argv)==2 and argv[0]=="--issue":
+        if enroll_issue is None:
+            enrolled_receiver = runpy.run_path(str(here / "publisher_entry.py"))["enrolled_receiver"]
+            enroll_issue = enrolled_receiver
+        automatic(argv[1],effect_receiver=enroll_issue(here,argv[1]),
+                  observe_linear_original=observe_linear_original)
+    else:
+        raise SystemExit("unbound publisher entrypoint")
+
+
+if __name__=="__main__":
+    cli(sys.argv[1:],reenter_reserved=recover_reserved_wakes)
