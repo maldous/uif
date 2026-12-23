@@ -46,3 +46,41 @@ reviewed OpenCode executable (SHA-256
 actual tool behavior: both out-of-scope edits were denied and both exact file
 edits succeeded against the synthetic server. It does not establish real
 production inference, project publisher authority or actual 64-slot throughput.
+
+## Owner-scoped ordinary routes (new immutable release only)
+
+The existing protected owner source reader can bind further ordinary issues
+without an issue-ID enrollment list. Use the new reviewed launcher and a
+separate immutable route manifest/trusted-input set; do not overwrite an
+existing retained original's launcher or manifest. Its native
+`source_owner_id`, `source_paths`, `source_roots` and, when a project has
+multiple repository identities, `source_explicit_repository` come from the
+existing approved public source owner contract. The native owner readback
+rejects ambiguous/mixed/private CIX. No new approval or accounting gate is
+introduced.
+
+For such a route only, keep `editable_roots: []` and `issue_scopes: {}`, and
+add four manifest fields:
+- `source_owner_id`: exact existing Linear source owner.
+- `source_paths`, `source_roots`: existing ordinary owner allowed paths and
+  directory bounds (not new task write permissions).
+- `source_registry_root`: canonical existing daemon-private native route
+  registry, outside all worker and staging trees; not an added worker mount.
+
+The native host supplies `ITERVOX_ROUTE_SOURCE_AUTHORITY` as the typed
+immutable original record (owner/issue/team/project/repository, true public
+and ordinary-source flags, exact current owner description SHA-256, sorted
+exact paths). The outer wrapper handles only the original native model action;
+the direct trusted host independently reads the exact owned, private
+`route-<sha256(issue UUID)>.json` and compares its original source authority,
+branch and route tuple before model I/O. Neither the worker model nor its
+child receives this metadata or private registry. Missing or stale original
+evidence is not an alternative route. Legacy static route manifests and
+originals do not acquire a source-owner grant.
+
+Only the exact existing files are writable, even when their owner-approved
+bounds permit many possible files. All other source remains read-only; the
+existing reviewer/read-only role keeps its prior restriction. The native
+owner publisher must consume the same original scope and incumbent
+repository-specific qualification; this launcher alone does not activate
+generic publication or any private/release/deployment work.

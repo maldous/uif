@@ -1,0 +1,258 @@
+"""Exact original dynamic public source host scope, only synthetic local effects."""
+import concurrent.futures
+import hashlib
+import http.server
+import json
+import os
+from pathlib import Path
+import shutil
+import socket
+import socketserver
+import subprocess
+import tempfile
+import threading
+import unittest
+
+SOURCE = Path(__file__).resolve().parents[2] / "tools/delivery/local"
+TEAM = "53f584e7-70a1-4b1e-b982-b815210e47d4"
+OWNER = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+PROJECT = "e780fce4-7412-4060-90bc-68b1fc000502"
+REPO = "https://github.com/maldous/anqr-v3.git"
+
+
+class DynamicNativeOwnerLauncher(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory(prefix="owner-launch-", dir="/tmp")))
+        self.launcher = self.root / "launcher"
+        shutil.copytree(SOURCE,self.launcher)
+        self.script = self.launcher / "opencode"
+        self.asset = self.root / "assets"
+        self.asset.mkdir()
+        self.registry = self.root / "private-registry"
+        self.registry.mkdir(mode=0o700)
+        self.workroot = self.root / "work"
+        self.workroot.mkdir()
+        self.stage = self.root / "stage.git"
+        self.route = dict(team=TEAM,project=PROJECT,repository=REPO,base="develop",
+                          root=str(self.workroot),staging=str(self.stage),
+                          editable_roots=[],issue_scopes={},source_owner_id=OWNER,
+                          source_paths=["README.md"],source_roots=["src", "tests"],
+                          source_registry_root=str(self.registry))
+        self.routes = {"ordinary":self.route}
+        self.policy = self.launcher / "native-launcher-routes.json"
+        self.write_policy()
+
+    def write_policy(self):
+        self.policy.write_text(json.dumps({"asset_root":str(self.asset),"routes":self.routes}))
+        self.policy.chmod(0o600)
+
+    def fixture(self,uid,identifier,files):
+        issue_root=self.workroot / "issues" / hashlib.sha256(uid.encode()).hexdigest()
+        work=issue_root / "worktrees" / identifier
+        work.mkdir(parents=True)
+        home=issue_root / "agent-state/home"
+        home.mkdir(parents=True)
+        branch="feature/"+identifier.lower()+"-delivery"
+        authority=dict(owner_id=OWNER,issue_id=uid,team_id=TEAM,project_id=PROJECT,
+                       repository=REPO,public=True,ordinary_source=True,
+                       description_sha256=hashlib.sha256(identifier.encode()).hexdigest(),
+                       paths=sorted(files))
+        binding=dict(key="ordinary",team_id=TEAM,project_id=PROJECT,clone_url=REPO,
+                     base_branch="develop",root=str(self.workroot),staging_url=str(self.stage),
+                     source_owner_id=OWNER,source_paths=self.route["source_paths"],source_roots=self.route["source_roots"])
+        record=dict(issue_id=uid,identifier=identifier,branch_name=branch,
+                    source_authority=authority,route=binding)
+        filename=self.registry / ("route-"+hashlib.sha256(uid.encode()).hexdigest()+".json")
+        filename.write_text(json.dumps(record))
+        filename.chmod(0o600)
+        env=dict(HOME=str(home),PATH="/usr/bin:/bin",ITERVOX_ROUTE_SOURCE_AUTHORITY=json.dumps(authority))
+        env.update({"ITERVOX_ROUTE_"+k:v for k,v in dict(KEY="ordinary",ISSUE_ID=uid,TEAM_ID=TEAM,
+                    PROJECT_ID=PROJECT,REPOSITORY=REPO,BASE="develop",ROOT=str(self.workroot),
+                    STAGING=str(self.stage),ISSUE_ROOT=str(issue_root),RUN_ID="run-abcd",BRANCH=branch).items()})
+        return env,work,home,record,filename
+
+    def read_scope(self, env, work, verify=False):
+        code = '''import json,runpy,sys
+m=runpy.run_path(sys.argv[1])
+if sys.argv[2]=="verify": m["verify_owner_original"](m["ROUTE"],m["ROUTE"]["source_authority"])
+print(json.dumps({"files":m["editable_files"](),"roots":m["editable_roots"]()}))'''
+        return subprocess.run(["/usr/bin/python3","-I","-c",code,str(self.script),
+                               "verify" if verify else "outer"],cwd=work,env=env,text=True,
+                              capture_output=True,timeout=10)
+
+    def test_exact_original_two_unlisted_issues_and_static_legacy(self):
+        a=self.fixture("bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb","UIF-2001",["src/a.ts"])
+        b=self.fixture("cccccccc-cccc-4ccc-8ccc-cccccccccccc","UIF-2002",["tests/b.test.ts"])
+        for job,files in ((a,["src/a.ts"]),(b,["tests/b.test.ts"])):
+            result=self.read_scope(job[0],job[1],verify=True)
+            self.assertEqual(result.returncode,0,result.stderr)
+            self.assertEqual(json.loads(result.stdout),{"files":files,"roots":[]})
+        static=dict(self.route)
+        for key in ("source_owner_id","source_paths","source_roots","source_registry_root"): static.pop(key)
+        static["issue_scopes"]={a[3]["issue_id"]:["src/a.ts"]}
+        self.routes={"ordinary":static};self.write_policy()
+        legacy=dict(a[0]);legacy.pop("ITERVOX_ROUTE_SOURCE_AUTHORITY")
+        result=self.read_scope(legacy,a[1])
+        self.assertEqual(result.returncode,0,result.stderr)
+        self.assertEqual(json.loads(result.stdout),{"files":["src/a.ts"],"roots":[]})
+        self.assertNotEqual(self.read_scope(a[0],a[1]).returncode,0,"old original accepts invented authority")
+
+    def test_wrong_missing_stale_ambiguous_and_unsafe_authority(self):
+        env,work,_,record,filename=self.fixture("bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb","UIF-2001",["src/a.ts"])
+        original=json.loads(env["ITERVOX_ROUTE_SOURCE_AUTHORITY"])
+        variants=(
+            {"owner_id":"other"},{"issue_id":"cccccccc-cccc-4ccc-8ccc-cccccccccccc"},
+            {"team_id":"wrong"},{"project_id":"wrong"},{"repository":"https://github.com/cix-project/cix-operations.git"},
+            {"ordinary_source":False},{"public":1},{"paths":["outside.txt"]},{"paths":["src/../outside.txt"]},
+            {"paths":["src/.hidden"]},{"paths":["src/credentials.json"]},{"roots":["src"]},
+            {"paths":["src/a.ts","src/a.ts"]},{"paths":[]},{"description_sha256":"invalid"},
+        )
+        no=dict(env);no.pop("ITERVOX_ROUTE_SOURCE_AUTHORITY")
+        self.assertNotEqual(self.read_scope(no,work).returncode,0)
+        for variant in variants:
+            with self.subTest(variant=variant):
+                bad=dict(env,ITERVOX_ROUTE_SOURCE_AUTHORITY=json.dumps(original|variant))
+                self.assertNotEqual(self.read_scope(bad,work).returncode,0)
+        stale=dict(env,ITERVOX_ROUTE_SOURCE_AUTHORITY=json.dumps(original|{"description_sha256":"0"*64}))
+        self.assertEqual(self.read_scope(stale,work).returncode,0,"outer parse isn't authority")
+        self.assertNotEqual(self.read_scope(stale,work,verify=True).returncode,0)
+        filename.chmod(0o644)
+        self.assertNotEqual(self.read_scope(env,work,verify=True).returncode,0)
+        filename.chmod(0o600)
+        record["branch_name"]="feature/old"
+        filename.write_text(json.dumps(record))
+        self.assertNotEqual(self.read_scope(env,work,verify=True).returncode,0)
+        # A matching private CIX tuple is still not a generic public grant.
+        self.route.update(project="9015ca89-b012-4b29-98f9-dbc17c9b8eb6",
+                          repository="https://github.com/cix-project/cix-operations.git")
+        self.write_policy()
+        env.update(ITERVOX_ROUTE_PROJECT_ID=self.route["project"],ITERVOX_ROUTE_REPOSITORY=self.route["repository"],
+                   ITERVOX_ROUTE_SOURCE_AUTHORITY=json.dumps(original|{"project_id":self.route["project"],"repository":self.route["repository"]}))
+        self.assertNotEqual(self.read_scope(env,work).returncode,0)
+        # CIX's shared project requires persisted explicit repository
+        # resolution from the native owner source adapter, not merely a
+        # matching public repository string in a caller envelope.
+        self.route["repository"]="https://github.com/cix-project/cix.git"
+        self.write_policy()
+        public=original|{"project_id":self.route["project"],"repository":self.route["repository"]}
+        env.update(ITERVOX_ROUTE_REPOSITORY=self.route["repository"],
+                   ITERVOX_ROUTE_SOURCE_AUTHORITY=json.dumps(public))
+        record["source_authority"]=public
+        record["branch_name"]=env["ITERVOX_ROUTE_BRANCH"]
+        record["route"].update(project_id=self.route["project"],clone_url=self.route["repository"])
+        filename.write_text(json.dumps(record))
+        self.assertNotEqual(self.read_scope(env,work,verify=True).returncode,0)
+        record["route"]["source_explicit_repository"]=True
+        filename.write_text(json.dumps(record))
+        verified=self.read_scope(env,work,verify=True)
+        self.assertEqual(verified.returncode,0,verified.stderr)
+
+    def git(self,cwd,*args,home=None):
+        return subprocess.check_output(["/usr/bin/git",*args],cwd=cwd,
+                 env={"PATH":"/usr/bin:/bin","HOME":str(home or self.root)},text=True).strip()
+
+    def make_native(self,job,allowed):
+        env,work,home,record,_=job
+        src=self.root / ("source-"+record["identifier"])
+        self.git(self.root,"init","-qb","develop",str(src))
+        for name in (allowed,"other.txt"):
+            path=src/name;path.parent.mkdir(parents=True,exist_ok=True);path.write_text("before\n")
+        self.git(src,"config","user.name","Fixture")
+        self.git(src,"config","user.email","fixture@example.invalid")
+        self.git(src,"add",".");self.git(src,"commit","-qm","owned synthetic source")
+        base=self.git(src,"rev-parse","HEAD")
+        bare=work.parent.parent/".bare"
+        self.git(self.root,"clone","-q","--bare",str(src),str(bare))
+        self.git(bare,"remote","set-url","origin",REPO)
+        self.git(bare,"update-ref","refs/remotes/origin/develop",base)
+        work.rmdir()
+        self.git(bare,"worktree","add","-qb",record["branch_name"],str(work),"develop")
+        return base
+
+    def test_actual_trusted_host_mounts_only_two_independent_originals(self):
+        if not shutil.which("bwrap") or not shutil.which("socat"): self.skipTest("requires local namespace tools")
+        probe=subprocess.run(["bwrap","--unshare-all","--ro-bind","/usr","/usr","--symlink","usr/bin","/bin",
+                              "--symlink","usr/lib","/lib","--symlink","usr/lib64","/lib64","/bin/true"],capture_output=True)
+        if probe.returncode: self.skipTest("executor lacks user namespace")
+        sock=self.asset/"shared/pool.sock";sock.parent.mkdir(mode=0o700)
+        (self.asset/"empty").mkdir()
+        try:
+            with socket.socket(socket.AF_UNIX) as test: test.bind(str(self.asset/"probe.sock"))
+        except PermissionError: self.skipTest("executor lacks synthetic Unix socket")
+        model=self.asset/"opencode"
+        model.write_text('''#!/bin/sh
+set -eu
+[ -z "${ITERVOX_ROUTE_SOURCE_AUTHORITY:-}" ]
+[ -z "${ITERVOX_ROUTE_KEY:-}" ]
+[ ! -e /work/.git ] || [ ! -s /work/.git ]
+[ ! -e /work/private-registry ]
+target=$(cat)
+if [ "$target" = "read-only" ] || [ "$target" = "review-only" ]; then
+    if (printf 'bad\\n' >/work/src/a.ts) 2>/dev/null; then exit 8; fi
+    if [ "$target" = "review-only" ]; then
+        printf '{"verdict":"approved"}\\n' > /work/.itervox/review/UIF-2001/fixture/verdict.json
+        if (printf 'bad\\n' >/work/.itervox/other) 2>/dev/null; then exit 10; fi
+    fi
+else
+    printf 'after\\n' > "/work/$target"
+fi
+if (printf 'bad\\n' >/work/other.txt) 2>/dev/null; then exit 9; fi
+/usr/bin/curl -fsS http://127.0.0.1:11434/health/liveliness >/dev/null
+printf '%s\\n' '{"type":"step_start","sessionID":"ses_fixture"}' '{"type":"step_finish","sessionID":"ses_fixture","part":{"reason":"stop"}}'
+''')
+        model.chmod(0o700)
+        (self.asset/"SHA256SUMS.opencode").write_text(hashlib.sha256(model.read_bytes()).hexdigest()+"  opencode\n")
+        jobs=[(self.fixture("bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb","UIF-2001",["src/a.ts"]),"src/a.ts"),
+              (self.fixture("cccccccc-cccc-4ccc-8ccc-cccccccccccc","UIF-2002",["tests/b.test.ts"]),"tests/b.test.ts")]
+        for job,allowed in jobs:
+            self.make_native(job,allowed)
+            inputs=[model,self.asset/"SHA256SUMS.opencode",self.asset/"shared",self.asset/"empty",
+                    self.launcher/"entry",self.launcher/"create-only",self.launcher/"local-provider.json",self.policy]
+            job[0].update(ITERVOX_NATIVE_MODEL_HOST="1",ITERVOX_NATIVE_TRUSTED_INPUTS=json.dumps([str(p) for p in inputs]))
+        seen=[]
+        class HTTP(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                seen.append(self.path);self.send_response(200);self.end_headers()
+            def log_message(self,*args):pass
+        class Server(socketserver.ThreadingMixIn,socketserver.UnixStreamServer):pass
+        with Server(str(sock),HTTP) as server:
+            worker=threading.Thread(target=server.serve_forever,daemon=True);worker.start()
+            try:
+                def run(item):
+                    job,allowed=item
+                    env,work,*_=job
+                    result=subprocess.run([str(self.script),"--daemon-model-turn","run","--format","json"],
+                                      cwd=work,env=env,input=allowed, text=True,capture_output=True,timeout=30)
+                    self.assertEqual(result.returncode,0,result.stderr+result.stdout)
+                    self.assertEqual((work/allowed).read_text(),"after\n")
+                    self.assertEqual((work/"other.txt").read_text(),"before\n")
+                    return result
+                with concurrent.futures.ThreadPoolExecutor(2) as pool: list(pool.map(run,jobs))
+                env,work,*_=jobs[0][0]
+                # The read role uses all read-only source mounts, including
+                # the exact owned file from the previous edit.
+                read=dict(env,ITERVOX_MODEL_ROLE="read",ITERVOX_MODEL_STAGE="read:fixture",
+                          ITERVOX_MODEL_ORIGINAL_RUN_ID="run-abcd")
+                result=subprocess.run([str(self.script),"--daemon-model-turn","run","--format","json"],
+                                     cwd=work,env=read,input="read-only",text=True,capture_output=True,timeout=30)
+                self.assertEqual(result.returncode,0,result.stderr+result.stdout)
+                self.assertEqual((work/"src/a.ts").read_text(),"after\n")
+                verdict=work/".itervox/review/UIF-2001/fixture/verdict.json"
+                verdict.parent.mkdir(parents=True);verdict.write_text("{}");verdict.chmod(0o600)
+                review=dict(env,ITERVOX_MODEL_ROLE="review",ITERVOX_MODEL_STAGE="review:fixture",
+                            ITERVOX_MODEL_ORIGINAL_RUN_ID="run-abcd",
+                            ITERVOX_NATIVE_REVIEW_VERDICT=".itervox/review/UIF-2001/fixture/verdict.json")
+                result=subprocess.run([str(self.script),"--daemon-model-turn","run","--format","json"],
+                                     cwd=work,env=review,input="review-only",text=True,capture_output=True,timeout=30)
+                self.assertEqual(result.returncode,0,result.stderr+result.stdout)
+                self.assertEqual(json.loads(verdict.read_text()),{"verdict":"approved"})
+                self.assertEqual((work/"src/a.ts").read_text(),"after\n")
+                before=len(seen)
+                stale=dict(env,ITERVOX_ROUTE_SOURCE_AUTHORITY=json.dumps(
+                           json.loads(env["ITERVOX_ROUTE_SOURCE_AUTHORITY"])|{"description_sha256":"0"*64}))
+                result=subprocess.run([str(self.script),"--daemon-model-turn","run","--format","json"],
+                                     cwd=work,env=stale,input="src/a.ts",text=True,capture_output=True,timeout=30)
+                self.assertNotEqual(result.returncode,0)
+                self.assertEqual(len(seen),before,"stale original reached model socket")
+            finally: server.shutdown()
+        self.assertGreaterEqual(len(seen),3)

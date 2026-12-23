@@ -41,6 +41,130 @@ def exact_path(value):
     return path
 
 
+SOURCE_PATH = r"[A-Za-z0-9_-]+(?:[.][A-Za-z0-9_-]+)*(?:/[A-Za-z0-9_-]+(?:[.][A-Za-z0-9_-]+)*)*"
+ROUTE_FIELDS = {"team", "project", "repository", "base", "root", "staging",
+                "editable_roots", "issue_scopes"}
+OWNER_FIELDS = {"source_owner_id", "source_paths", "source_roots", "source_registry_root"}
+AUTHORITY_FIELDS = {"owner_id", "issue_id", "team_id", "project_id", "repository", "public",
+                    "ordinary_source", "description_sha256", "paths"}
+
+
+def unique_json(raw):
+    def unique(pairs):
+        result = {}
+        for key, value in pairs:
+            if key in result:
+                raise ValueError("duplicate native source metadata")
+            result[key] = value
+        return result
+    return json.loads(raw, object_pairs_hook=unique)
+
+
+def source_paths(value):
+    return (isinstance(value, list) and
+            all(isinstance(p, str) and re.fullmatch(SOURCE_PATH, p) for p in value)
+            and len(value) == len(set(value)))
+
+
+def ordinary_source_path(name):
+    path = Path(name)
+    return (re.fullmatch(SOURCE_PATH, name) is not None
+            and path.name.lower() not in {"agents.md", "claude.md", "gemini.md", "workflow.md",
+                                          "opencode.json", "opencode.jsonc", "credentials",
+                                          "credentials.json", "id_rsa", "id_ed25519"}
+            and path.suffix.lower() not in {".pem", ".key", ".p12", ".pfx", ".env"})
+
+
+def owner_bound_paths(route, uid):
+    # Generic enrollment is a project-owned ordinary source bound, not a
+    # wildcard writable workspace. The native owner reader supplies exact
+    # tracked files for this issue; only those files can be mounted writable.
+    if (route["issue_scopes"] != {} or route["editable_roots"] != []
+            or not isinstance(route["source_owner_id"], str)
+            or not re.fullmatch(UUID, route["source_owner_id"])
+            or not source_paths(route["source_paths"]) or not source_paths(route["source_roots"])
+            or not (route["source_paths"] or route["source_roots"])
+            or route["repository"] == "https://github.com/cix-project/cix-operations.git"):
+        raise SystemExit("invalid ordinary public source owner enrollment")
+    raw = os.environ.get("ITERVOX_ROUTE_SOURCE_AUTHORITY", "")
+    if not raw or len(raw) > 65536:
+        raise SystemExit("original owner source authority unavailable")
+    authority = unique_json(raw)
+    if (not isinstance(authority, dict)
+            or set(authority) not in (AUTHORITY_FIELDS, AUTHORITY_FIELDS | {"roots"})
+            or authority.get("roots", []) != []
+            or authority["owner_id"] != route["source_owner_id"]
+            or authority["issue_id"] != uid
+            or not isinstance(uid, str) or not re.fullmatch(UUID, uid)
+            or authority["team_id"] != route["team"]
+            or authority["project_id"] != route["project"]
+            or authority["repository"] != route["repository"]
+            or authority["public"] is not True or authority["ordinary_source"] is not True
+            or not isinstance(authority["description_sha256"], str)
+            or not re.fullmatch(r"[a-f0-9]{64}", authority["description_sha256"])
+            or not source_paths(authority["paths"]) or not authority["paths"]
+            or sorted(authority["paths"]) != authority["paths"]):
+        raise SystemExit("original owner source authority differs")
+    for name in authority["paths"]:
+        if (not ordinary_source_path(name)
+                or not (name in route["source_paths"] or any(
+                    name.startswith(root + "/") for root in route["source_roots"]))):
+            raise SystemExit("ordinary source authority exceeds owner bound")
+    return authority
+
+
+def verify_owner_original(route, authority):
+    """Run only in the existing trusted host recipient, before model I/O.
+
+    The outer worker cannot read the daemon-private registry; the model sees
+    neither registry nor route environment. The direct host independently
+    matches the immutable original record, so a syntactically correct stale
+    or forged environment is never source authority.
+    """
+    root = exact_path(route["source_registry_root"])
+    # No follow, bounded private regular file, and independent directory
+    # identity. Open at the canonical daemon-private root, not at worktree
+    # content or caller-provided file paths.
+    with ExitStack() as files:
+        fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        files.callback(os.close, fd)
+        info = os.fstat(fd)
+        if info.st_uid != os.getuid() or stat.S_IMODE(info.st_mode) & 0o077:
+            raise SystemExit("original source registry not private")
+        name = "route-" + hashlib.sha256(authority["issue_id"].encode()).hexdigest() + ".json"
+        record_fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=fd)
+        with os.fdopen(record_fd,"rb") as record:
+            info = os.fstat(record.fileno())
+            if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid()
+                    or stat.S_IMODE(info.st_mode) & 0o077 or info.st_nlink != 1
+                    or not 0 < info.st_size <= 1048576):
+                raise SystemExit("original source record not private")
+            raw = record.read(1048577)
+            after = os.fstat(record.fileno())
+            if (len(raw) != info.st_size or after.st_size != info.st_size
+                    or after.st_mtime_ns != info.st_mtime_ns or after.st_ctime_ns != info.st_ctime_ns):
+                raise SystemExit("original source record changed")
+    original = unique_json(raw)
+    if not isinstance(original,dict) or not isinstance(original.get("route"),dict):
+        raise SystemExit("invalid original source record")
+    binding = original["route"]
+    expected = {"key":os.environ.get("ITERVOX_ROUTE_KEY"), "team_id":route["team"],
+                "project_id":route["project"], "clone_url":route["repository"],
+                "base_branch":route["base"], "root":route["root"], "staging_url":route["staging"],
+                "source_owner_id":route["source_owner_id"]}
+    if (original.get("issue_id") != authority["issue_id"]
+            or original.get("branch_name") != os.environ.get("ITERVOX_ROUTE_BRANCH")
+            or original.get("identifier") != Path.cwd().name
+            or original.get("source_authority") != authority
+            or any(binding.get(key) != value for key,value in expected.items())
+            or binding.get("issue_ids", []) != []
+            or (route["project"] == CIX_PROJECT and binding.get("source_explicit_repository") is not True)
+            or sorted(binding.get("source_paths", [])) != sorted(route["source_paths"])
+            or sorted(binding.get("source_roots", [])) != sorted(route["source_roots"])):
+        raise SystemExit("original source authority record differs")
+
+
+
 def enrolled_route():
     """Only the fixed trusted launcher's operator-installed route file can
     widen source paths. Never consume enrollment from a checkout or user prompt.
@@ -57,13 +181,12 @@ def enrolled_route():
             or stat.S_IMODE(info.st_mode) & 0o077 or info.st_nlink != 1
             or file.resolve() != file):
         raise SystemExit("trusted route enrollment file differs")
-    data = json.loads(file.read_bytes())
+    raw_manifest = file.read_bytes()
+    data = json.loads(raw_manifest)
     if set(data) != {"asset_root", "routes"} or not isinstance(data["routes"], dict):
         raise SystemExit("invalid route enrollment")
     route = data["routes"].get(key)
-    if not isinstance(route, dict) or set(route) != {
-            "team", "project", "repository", "base", "root", "staging",
-            "editable_roots", "issue_scopes"}:
+    if not isinstance(route, dict) or set(route) not in (ROUTE_FIELDS, ROUTE_FIELDS | OWNER_FIELDS):
         raise SystemExit("route not enrolled")
     if (route["team"] != TEAM_ID
             or route["repository"] not in PROJECT_REPOS.get(route["project"], set())
@@ -79,7 +202,10 @@ def enrolled_route():
     stage = exact_path(route["staging"])
     if root == asset or stage == asset or root == stage or root in stage.parents or stage in root.parents:
         raise SystemExit("route paths overlap")
-    if route["project"] == UIF_PROJECT and tuple(route["editable_roots"]) != EDIT_ROOTS:
+    dynamic = OWNER_FIELDS <= route.keys()
+    if dynamic:
+        unique_json(raw_manifest)  # malformed/duplicate generic authority remains ambiguous
+    if route["project"] == UIF_PROJECT and not dynamic and tuple(route["editable_roots"]) != EDIT_ROOTS:
         raise SystemExit("UIF scope differs")
     scopes = route["issue_scopes"]
     if (not isinstance(scopes, dict) or any(not re.fullmatch(UUID, i) for i in scopes)):
@@ -87,8 +213,18 @@ def enrolled_route():
     uid = os.environ.get("ITERVOX_ROUTE_ISSUE_ID")
     # Preserve UIF's existing ordinary edit scope, but never infer a sibling
     # project's scope from its repository layout or its AGENTS.md.
-    if route["project"] != UIF_PROJECT and (route["editable_roots"] or uid not in scopes):
+    if not dynamic and route["project"] != UIF_PROJECT and (route["editable_roots"] or uid not in scopes):
         raise SystemExit("sibling requires exact issue UUID and file scope")
+    if dynamic:
+        authority = owner_bound_paths(route, uid)
+        registry = exact_path(route["source_registry_root"])
+        if any(a == registry or a in registry.parents or registry in a.parents for a in (root, stage, asset)):
+            raise SystemExit("original source registry overlaps worker state")
+        if route["project"] == UIF_PROJECT and any(
+                not any(name.startswith(base + "/") for base in EDIT_ROOTS) for name in authority["paths"]):
+            raise SystemExit("UIF issue file scope exceeds existing edit roots")
+    elif os.environ.get("ITERVOX_ROUTE_SOURCE_AUTHORITY"):
+        raise SystemExit("legacy original cannot take a new source authority")
     if scopes and uid not in scopes:
         raise SystemExit("issue UUID not enrolled for route")
     for other_key, other in data["routes"].items():
@@ -106,7 +242,7 @@ def enrolled_route():
                    for v in roots)
             or any(a != b and a.startswith(b+"/") for a in roots for b in roots)):
         raise SystemExit("invalid enrolled source roots")
-    files = scopes.get(uid, [])
+    files = authority["paths"] if dynamic else scopes.get(uid, [])
     if (not isinstance(files, list) or len(files) != len(set(files))
             or (route["project"] != UIF_PROJECT and not files)
             or any(not isinstance(v,str) or not re.fullmatch(r"[A-Za-z0-9_-]+(?:[.][A-Za-z0-9_-]+)*(?:/[A-Za-z0-9_-]+(?:[.][A-Za-z0-9_-]+)*)*",v)
@@ -115,7 +251,8 @@ def enrolled_route():
     if route["project"] == UIF_PROJECT and any(
             not any(name.startswith(root+"/") for root in EDIT_ROOTS) for name in files):
         raise SystemExit("UIF issue file scope exceeds existing edit roots")
-    return {**route, "asset_root": asset, "editable_files": tuple(files)}
+    return {**route, "asset_root": asset, "editable_files": tuple(files),
+            **({"source_authority":authority} if dynamic else {})}
 
 
 ROUTE = enrolled_route()
@@ -580,6 +717,11 @@ def main():
     if host_model and (os.environ.get("ITERVOX_NATIVE_MODEL_HOST") != "1"
                        or not os.environ.get("ITERVOX_ROUTE_KEY")):
         raise SystemExit("native model recipient unavailable")
+    if ROUTE and ROUTE.get("source_authority"):
+        if host_model:
+            verify_owner_original(ROUTE, ROUTE["source_authority"])
+        elif not os.environ.get("ITERVOX_MODEL_TURN_TOKEN"):
+            raise SystemExit("native original source model action unavailable")
     if host_model:
         inputs = json.loads(os.environ.get("ITERVOX_NATIVE_TRUSTED_INPUTS", "[]"))
         if not isinstance(inputs, list) or any(not isinstance(p, str) for p in inputs):
@@ -621,6 +763,14 @@ def main():
             if options.get("headers") not in (None, {}):
                 raise SystemExit("unexpected original provider headers")
             options["headers"] = {"X-UIF-Run-Id": run_id, "X-UIF-Issue-Id": uid}
+            if role == "edit" and ROUTE and ROUTE.get("source_authority"):
+                # The exact permitted paths are task context; never disclose
+                # owner identity, registry, receipt digest or authority token.
+                files = ", ".join(ROUTE["editable_files"])
+                config["agents"]["build"]["system"] += (
+                    " The native owner scoped this ordinary task to the following existing files: "
+                    + files + ". Those are the only writable source files; all other files are read-only. "
+                    "Do not create, delete, rename or edit any other path, regardless of generic workflow examples.")
             if role == "read":
                 config["permission"] = {"*":"deny", "read":"allow"}
                 config["agents"]["build"]["system"] = "Read the assigned source and return the requested report as final text. Do not write files, run commands or move the issue."
