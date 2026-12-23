@@ -65,11 +65,19 @@ Profiles and branches: `docs/agents/environment-profiles.json`, `docs/project-in
 
 ## Scope of the result
 
-The 16 November 2026 catalog listed `check`, `test`, `compile`, `build` and
-`environment`. It listed no lint or publication target. Verify the current
-catalog before relying on any of these operations. Use only declared setup
-and existing access. Test output remains in its original private custody.
+The 16 November 2026 UIF catalog listed `check`, `test`, `compile`, `build`
+and `environment` and no lint or publication target. The current deployed
+helper still exposes a UIF catalog on `develop` with
+`check`/`test`/`compile`/`build`/`environment` as the only supported targets;
+lint and publication remain unsupported. For the other projects listed in the
+profile table, the helper now returns a deployed-source catalog but no
+validated targets in this checkout. Treat OffMenu, ANQR, CircularQuay, CIX and
+Cloud helper targets as unqualified until a future run validates their
+catalogs against the documented source branches and custody boundaries.
 
-A passing result covers the exact target, commit and tree examined. Preserve
+For the current UIF helper, use only declared setup and the caller's existing
+access. Test output remains in its original private custody. A passing
+result covers only the exact target, commit and tree examined. Preserve
 applicable review and publication requirements. A check cannot release an
-issue, change its owner or establish live installation.
+issue, change its owner or establish live installation, enable a new target
+or change a default deployment route.
