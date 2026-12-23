@@ -11,6 +11,7 @@ from offmenu_validation import (request_for, require, WRAPPER, SCRIPT, INNER, uu
     _record,_retained,terminal_readback_scoped,validation_receipt,local_source_readback,
     fingerprint,sha,wrapper_args,retained_request)
 from offmenu_review_receipt import review_input,review_receipt
+from offmenu_toolchain_continuation import prior_toolchain_refusal,make_toolchain_successor,successor_status_id
 from offmenu_owner import original_observation,run_owner,prepare_original_pr
 from offmenu_source_authority import project_original, REPO as OFFMENU_REPO, URL as OFFMENU_URL, ISSUE, hexsha
 
@@ -54,8 +55,80 @@ def _observe_child(transport,parent,request,action):
     return child
 
 
+def _toolchain_successor(stage,root,transport,request,generation):
+    """Reconcile old RUN/STATUS0 only. The known-refusal successor reservation
+    is append-only; losing its submission acknowledgement can never rerun it."""
+    key=request["operation_key"]
+    original_path=root/f"offmenu-validation-{key}.json"
+    old_status=_status_path(root,key,0)
+    require(_retained(original_path)==request and old_status.exists(),
+            "prior validation status not definitely retained")
+    record=_retained(old_status)
+    require(record==dict(operation_key=key,sequence=0,job_id=_status_id(key,0)),
+            "prior validator status reservation differs")
+    refusal_path=root/f"offmenu-validation-{key}.toolchain-refusal.json"
+    if refusal_path.exists() or refusal_path.is_symlink():
+        proof=_retained(refusal_path)
+        require(proof["request"]==request and proof["status_record"]==record,
+                "retained prior toolchain refusal reservation differs")
+        # make_toolchain_successor independently revalidates the full typed
+        # old authenticated observation. No repeated external observations.
+    else:
+        def observe(job_id,action):
+            outer=transport.get_prior_toolchain_job(job_id,path=WRAPPER)
+            if outer["status"]=="pending":return None
+            child=_submitted(outer,request,action)
+            middle=transport.get_prior_toolchain_job(child,path=SCRIPT,parent=outer["job_id"])
+            if middle["status"]=="pending":return None
+            return outer,middle
+        old=observe(request["wrapper_job_id"],"run")
+        checked=observe(record["job_id"],"status")
+        if old is None or checked is None:return None
+        inner_id=checked[1]["result"].get("windmill_job_id")
+        require(uuid(inner_id),"prior toolchain refusal host observation identity")
+        inner=transport.get_prior_toolchain_job(inner_id,path=INNER,parent=checked[1]["job_id"])
+        if inner["status"]=="pending":return None
+        proof=prior_toolchain_refusal(stage,request,record,*old,*checked,inner)
+        _reserve(refusal_path,proof)
+    successor=make_toolchain_successor(stage,proof,generation)
+    attempt_path=root/f"offmenu-validation-{key}.toolchain-successor.json"
+    return successor,attempt_path,dict(request=successor,refusal_sha256=fingerprint(proof),generation=generation)
+
+
+def verify_toolchain_successor_receipt(stage,root,receipt,*,policy_sha256,capacity_policy_sha256,implementation_actors):
+    """Bind a positive successor receipt to its exact old no-test refusal
+    and distinct successful terminal. Ordinary originals keep their wire."""
+    key=request_for(stage)["operation_key"]
+    attempt_path=root/f"offmenu-validation-{key}.toolchain-successor.json"
+    terminal_path=root/f"offmenu-validation-{key}.toolchain-terminal.json"
+    if not (attempt_path.exists() or attempt_path.is_symlink()):
+        require(not terminal_path.exists() and not terminal_path.is_symlink(),"successor terminal without original reservation")
+        return
+    attempt=_retained(attempt_path);old=_retained(root/f"offmenu-validation-{key}.toolchain-refusal.json")
+    request=make_toolchain_successor(stage,old,attempt["generation"])
+    require(attempt==dict(request=request,refusal_sha256=fingerprint(old),generation=attempt["generation"])
+            and _retained(root/f"offmenu-validation-{key}.json")==old["request"]
+            and _retained(_status_path(root,key,0))==old["status_record"],"retained successor lineage differs")
+    terminal=_retained(terminal_path)
+    require(set(terminal)=={"request","status","middle","inner","readback","sequence","receipt_sha256"} and terminal["request"]==request
+            and type(terminal["sequence"]) is int and terminal["sequence"]>=0
+            and terminal["status"]["job_id"]==successor_status_id(request,terminal["sequence"])
+            and _retained(_status_path(root,request["continuation"]["attempt_key"],terminal["sequence"]))==
+                dict(operation_key=key,sequence=terminal["sequence"],job_id=terminal["status"]["job_id"]),
+            "exact successor terminal status reservation differs")
+    for sequence in range(terminal["sequence"]):
+        path=_status_path(root,request["continuation"]["attempt_key"],sequence)
+        prior=dict(operation_key=key,sequence=sequence,job_id=successor_status_id(request,sequence))
+        require(_retained(path)==prior and _retained(Path(str(path)+".observed"))==dict(prior,host_status="running"),
+                "exact predecessor successor status observation differs")
+    observed=terminal_readback_scoped(request,terminal["status"],terminal["middle"],terminal["inner"])
+    expected=validation_receipt(request,observed,terminal["readback"],policy_sha256=policy_sha256,
+        capacity_policy_sha256=capacity_policy_sha256,implementation_actors=implementation_actors)
+    require(receipt==expected and terminal["receipt_sha256"]==fingerprint(receipt),"positive successor receipt differs")
+
+
 def validation_step(stage,root,transport,*,policy_sha256,capacity_policy_sha256,
-                    implementation_actors,unit_identity,source_readback=local_source_readback):
+                    implementation_actors,unit_identity,source_readback=local_source_readback,toolchain_generation=None):
     """One bounded continuation; original RUN and each STATUS have durable IDs.
 
     Return pending on known in-flight job; an unreadable original remains
@@ -72,8 +145,27 @@ def validation_step(stage,root,transport,*,policy_sha256,capacity_policy_sha256,
         require(receipt["policy_sha256"]==policy_sha256
                 and receipt["capacity_policy_sha256"]==capacity_policy_sha256,
                 "retained original policy differs")
+        verify_toolchain_successor_receipt(stage,root,receipt,policy_sha256=policy_sha256,
+                capacity_policy_sha256=capacity_policy_sha256,implementation_actors=implementation_actors)
         return receipt
-    if _reserve(original_path,request):
+    original_exists=original_path.exists() or original_path.is_symlink()
+    if toolchain_generation is not None:
+        gen_path=root/f"offmenu-validation-{key}-generation.json"
+        # Only newly reserved ordinary originals use the repaired generation
+        # without a historical refusal. Existing pre-upgrade originals lack
+        # this marker and must independently prove their exact old status0.
+        if not original_exists:
+            _reserve(gen_path,toolchain_generation)
+        if gen_path.exists() or gen_path.is_symlink():
+            require(_retained(gen_path)==toolchain_generation,"ordinary validator generation differs")
+        else:
+            successor=_toolchain_successor(stage,root,transport,request,toolchain_generation)
+            if successor is None:return None
+            request,attempt_path,reservation=successor
+            if _reserve(attempt_path,reservation):
+                transport.run_script(WRAPPER,wrapper_args(request,"run"),job_id=request["wrapper_job_id"])
+                return None
+    if "continuation" not in request and _reserve(original_path,request):
         transport.run_script(WRAPPER,wrapper_args(request,"run"),
                              job_id=request["wrapper_job_id"])
         return None
@@ -87,9 +179,10 @@ def validation_step(stage,root,transport,*,policy_sha256,capacity_policy_sha256,
     # Retained status receipts carry exact parent UUID and known host state.
     # Replay no status submission after a lost acknowledgement.
     while True:
-        status_id=_status_id(key,sequence)
+        attempt_key=request.get("continuation",{}).get("attempt_key")
+        status_id=successor_status_id(request,sequence) if attempt_key else _status_id(key,sequence)
         record=dict(operation_key=key,sequence=sequence,job_id=status_id)
-        path=_status_path(root,key,sequence)
+        path=_status_path(root,attempt_key or key,sequence)
         completed=Path(str(path)+".observed")
         if completed.exists():
             previous=_retained(completed)
@@ -129,11 +222,15 @@ def validation_step(stage,root,transport,*,policy_sha256,capacity_policy_sha256,
     v=validation_receipt(request,terminal,readback,policy_sha256=policy_sha256,
                          capacity_policy_sha256=capacity_policy_sha256,
                          implementation_actors=implementation_actors)
+    if "continuation" in request:
+        _reserve(root/f"offmenu-validation-{key}.toolchain-terminal.json",
+                 dict(request=request,status=status,middle=middle,inner=inner,readback=readback,
+                      sequence=sequence,receipt_sha256=fingerprint(v)))
     _reserve(terminal_path,v)
     return v
 
 
-def project_ordinary_stage(stage,original,fresh):
+def project_ordinary_stage(stage,original,fresh,*,continuation_run_id=None):
     """Existing protected owner only: never trust a worker-authored projection."""
     require("owner_source_projection" not in stage,"original source stage already carries authority")
     require(stage.get("repository") in (OFFMENU_REPO,OFFMENU_URL)
@@ -142,12 +239,12 @@ def project_ordinary_stage(stage,original,fresh):
     public="feature/"+stage["identifier"].lower()+"-"+stage["head"][:12]
     require(stage.get("public_branch",public)==public,"original public PR branch differs")
     stage=dict(stage,repository=OFFMENU_REPO,public_branch=public)
-    return dict(stage,owner_source_projection=project_original(stage,original,fresh))
+    return dict(stage,owner_source_projection=project_original(stage,original,fresh,continuation_run_id=continuation_run_id))
 
 
 def begin_ordinary_validation(stage,original,fresh,root,validator,publisher,*,check_scope,linear_read,receiver,
                               policy_sha256,capacity_policy_sha256,implementation_actors,unit_identity,
-                              source_readback=local_source_readback):
+                              source_readback=local_source_readback,continuation_run_id=None,toolchain_generation=None):
     """One existing publisher-owned pre-review continuation; no new scheduler.
 
     The caller has independently observed the original native stage and fresh
@@ -155,7 +252,7 @@ def begin_ordinary_validation(stage,original,fresh,root,validator,publisher,*,ch
     reservation and fixed scoped validator. Existing Controller settlement is
     separate after native independent review. No merge, Done or fake review.
     """
-    authorized=project_ordinary_stage(stage,original,fresh)
+    authorized=project_ordinary_stage(stage,original,fresh,continuation_run_id=continuation_run_id)
     root=Path(root)
     require(str(root)==original["route"]["owner_validation_root"],"existing owner validation namespace")
     # Existing protected publisher custody and exact canonical open PR readback
@@ -168,7 +265,7 @@ def begin_ordinary_validation(stage,original,fresh,root,validator,publisher,*,ch
                            authority=request["authority"],pr=pr))
     receipt=validation_step(authorized,root,validator,policy_sha256=policy_sha256,
         capacity_policy_sha256=capacity_policy_sha256,implementation_actors=implementation_actors,
-        unit_identity=unit_identity,source_readback=source_readback)
+        unit_identity=unit_identity,source_readback=source_readback,toolchain_generation=toolchain_generation)
     return dict(status="awaiting-independent-review" if receipt is not None else "validation-pending",
                 pr=pr,stage=authorized,validation=receipt)
 
@@ -181,7 +278,7 @@ def review_stage_input(stage,validation):
 
 
 def settle_reviewed_original(runtime,stage,owner_material,validation,history,pinned,verdict_raw,
-                            *,api,linear_read,complete_issue,receiver,complete_issue_owns_custody=False):
+                            *,api,linear_read,complete_issue,receiver,complete_issue_owns_custody=False,continuation_run_id=None):
     """Compose actual incumbent v4 owner qualification and existing Controller.
 
     owner_material is independently observed accepted policy/adoption and
@@ -191,7 +288,7 @@ def settle_reviewed_original(runtime,stage,owner_material,validation,history,pin
     require("validation" not in owner_material and "review" not in owner_material,
             "do not overwrite prior owner material")
     review=review_receipt(stage,validation,history,pinned,verdict_raw,
-                          implementation_actors=owner_material["implementation_actors"])
+                          implementation_actors=owner_material["implementation_actors"],continuation_run_id=continuation_run_id)
     material=dict(owner_material,validation=validation,review=review)
     obs=original_observation(stage,material,api,linear_read)
     require(obs["github"]["head"]==stage["head"] and obs["github"]["base"]==stage["base"],

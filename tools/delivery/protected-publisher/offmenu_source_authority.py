@@ -64,7 +64,7 @@ def authority_shape(value, uid):
             and paths(value["paths"]))
 
 
-def project_original(stage, original, fresh):
+def project_original(stage, original, fresh, *, continuation_run_id=None):
     """Project existing native owner authority without admitting an issue.
 
     As in native currentOwnerCoversOriginal, a fresh owner observation may
@@ -102,7 +102,8 @@ def project_original(stage, original, fresh):
             and all(isinstance(x,str) for x in bounds + roots)
             and all(p in bounds or any(p.startswith(r+"/") for r in roots) for p in retained["paths"]))
     launch = original.get("native_launch")
-    require(type(launch) is dict and launch.get("run_id") == stage.get("run_id")
+    require(type(launch) is dict and (launch.get("run_id") == stage.get("run_id") if continuation_run_id is None
+            else continuation_run_id==stage.get("run_id") and continuation_run_id!=launch.get("run_id"))
             and stage.get("stage") == route["staging_url"]
             and stage.get("identifier") == identifier and stage.get("issue_id") == uid
             and stage.get("route_key") == "offmenu" and stage.get("repository") == REPO

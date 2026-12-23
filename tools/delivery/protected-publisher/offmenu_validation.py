@@ -91,6 +91,7 @@ def wrapper_args(request,action):
     if "authority" in request:
         verify_projection(request["identity"],request["authority"])
         args["authority"]=request["authority"]
+    if "continuation" in request:args["continuation"]=request["continuation"]
     return args
 
 

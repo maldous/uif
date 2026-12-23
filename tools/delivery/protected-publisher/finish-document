@@ -393,6 +393,10 @@ def native_launch_shape(value, stage=None):
         require(value.get("role_profile")=="offmenu-reviewer"
                 and all(re.fullmatch(r"[a-f0-9]{64}",value.get(k,"")) for k in ("reviewed_validation_sha","reviewed_validation_input_sha"))
                 and bool(value.get("requested_model")),"invalid OffMenu post-validation reviewer original")
+        if "reviewed_validation_source_run_id" in value:
+            required|={"reviewed_validation_source_run_id"}
+            require(re.fullmatch(r"run-[a-f0-9]+",value.get("reviewed_validation_source_run_id",""))
+                    and value["reviewed_validation_source_run_id"]!=value.get("run_id"),"invalid OffMenu continuation reviewer source")
     if stage and (re.fullmatch(r"source-(?:prepared-)?rebase:run-[a-f0-9]+",stage) or re.fullmatch(r"source-prepared-rebase:run-[a-f0-9]+:retry:run-[a-f0-9]+",stage)):
         required |= correction | {"correction_head","correction_failure_sha256"}
         if ":retry:" in stage:
@@ -477,6 +481,86 @@ def private_unsent_evidence(path, limit=65536):
     return data
 
 
+_PREHOST_UNSENT_REASONS={"daemon-prehost-workspace-setup-refused","daemon-prehost-prompt-file-refused"}
+
+def native_prehost_diagnostic(line,pinned,original):
+    import datetime
+    prefix,sep,rest=line.partition(' level=WARN msg=') if type(line) is str else ("","","")
+    require(sep and prefix.startswith("time="),"native prehost exact owner diagnostic differs")
+    def stamp(text):
+        m=re.fullmatch(r'(.{19})(?:[.]([0-9]{1,9}))?(Z|[+-][0-9]{2}:[0-9]{2})',text or "")
+        require(m is not None,"native prehost diagnostic timestamp differs")
+        return datetime.datetime.fromisoformat(m[1]+m[3].replace("Z","+00:00")),int((m[2] or "").ljust(9,"0"))
+    t=stamp(prefix[5:]);start=stamp(original.get("StartedAt"));end=stamp(original.get("FinishedAt"))
+    require(start<=t<=(end[0]+datetime.timedelta(seconds=1),end[1]),"native prehost diagnostic outside original run")
+    key=' issue_id='+pinned["issue_id"]+' issue_identifier='+pinned["identifier"]
+    prompt='"worker: turn failed"'+key+' turn=1 error='
+    workspace='"worker: workspace setup failed"'+key+' error='
+    if rest.startswith(prompt):
+        message=json.loads(rest[len(prompt):])
+        require(type(message) is str and re.fullmatch(r"turn 1: agent: prompt file: write: write /tmp/itervox-prompt-[0-9]+: no space left on device",message),"native prehost prompt refusal differs")
+        return "daemon-prehost-prompt-file-refused"
+    require(rest.startswith(workspace),"native prehost workspace diagnostic differs")
+    message=json.loads(rest[len(workspace):]);before="worktree: add: exit status 128: Preparing worktree (new branch '"+pinned["branch_name"]+"')\n"
+    require(type(message) is str and message.startswith(before),"native prehost exact workspace refusal differs")
+    lines=message[len(before):].split("\n");last=lines[-1]
+    require((last=="fatal: Could not reset index file to revision 'HEAD'." and len(lines)>1
+             or last=="fatal: could not create leading directories of 'worktrees/"+pinned["identifier"]+"': No space left on device"
+             or last.startswith("fatal: cannot create directory at '") and last.endswith("': No space left on device"))
+            and all(x.startswith(("error: unable to write file ","error: unable to create file ")) for x in lines[:-1]),
+            "native prehost workspace failure is not exact disk refusal")
+    return "daemon-prehost-workspace-setup-refused"
+
+
+def verify_native_prehost_unsent(pinned,run,launch,receipt,evidence,original,history,directory):
+    proof=json.loads(evidence);authority=pinned.get("source_authority",{})
+    require(type(proof) is dict and set(proof)=={"native_authority","receipt","history","diagnostic"}
+            and proof["native_authority"]=="existing-daemon-prehost-failure"
+            and proof["receipt"]==dict(receipt,evidence_sha256="") and proof["history"]==original
+            and original.get("repositoryRoute",{}).get("source_authority")==authority
+            and authority.get("ordinary_source") is True and not authority.get("evidence_only")
+            and not any(original.get(k) for k in ("Kind","nativeClaimStage","evidencePending","CommentCount"))
+            and original.get("SessionID")==original.get("runID")==launch["run_id"]
+            and original.get("nativeProviderProfile")==launch["profile"] and original.get("Backend")==launch["backend"]
+            and original.get("WorkerHost","")==launch.get("host","")
+            and original.get("branchName")==pinned["branch_name"]
+            and native_prehost_diagnostic(proof["diagnostic"],pinned,original)==receipt["reason"],
+            "native prehost exact retained owner failure differs")
+    rows=[x for x in history if x.get("Identifier")==pinned["identifier"]]
+    require(len(rows)>=2 and rows[:2]==[original,run] and len({x.get("runID") for x in rows})==len(rows)
+            and not any(not x.get("Kind") for x in rows[2:]),"native prehost continuation not one distinct original")
+    old_handoff=directory/("handoff-"+hashlib.sha256((pinned["issue_id"]+"\0"+receipt["run_id"]).encode()).hexdigest()+".json")
+    require(not old_handoff.exists() and not old_handoff.is_symlink(),"native prehost failed original has handoff effect")
+    turns=[]
+    for path in directory.glob("model-turn-"+hashlib.sha256(pinned["issue_id"].encode()).hexdigest()+"-*.json"):
+        journal=json.loads(private_unsent_evidence(path))
+        require(journal.get("issue_id")==pinned["issue_id"] and journal.get("run_id")!=receipt["run_id"],
+                "native prehost failed original has model reservation")
+        if journal.get("run_id")==run["runID"]:
+            require(journal.get("role_original_run")==run["runID"] and journal.get("role")=="edit"
+                    and journal.get("stage")=="" and journal.get("role_profile")== (launch.get("role_profile") or launch["profile"]) and journal.get("phase")=="finished" and type(journal.get("exit")) is int and journal["exit"]==0
+                    and journal.get("launcher_sha256")==receipt["launcher_sha256"] and journal.get("config_sha256")==receipt["model_config_sha256"]
+                    and re.fullmatch(r"[a-f0-9]{64}",journal.get("stream_sha256",""))
+                    and type(journal.get("turn")) is int
+                    and journal.get("session")==("" if journal["turn"]==1 else run.get("agentSessionID")),
+                    "native prehost fresh continuation model proof differs")
+            turns.append(journal["turn"])
+        else:
+            require(journal.get("role")=="review" and any(x.get("runID")==journal.get("run_id") and x.get("Kind")=="reviewer" for x in rows[2:]),
+                    "native prehost continuation has unexpected source model reservation")
+    require(type(run.get("TurnCount")) is int and run["TurnCount"]>0
+            and sorted(turns)==list(range(1,run["TurnCount"]+1)),"native prehost exact continuation model turns missing")
+    stage=run.get("publicationPending")
+    if stage is not None:
+        require(type(stage) is dict and stage.get("run_id")==run["runID"] and stage.get("issue_id")==pinned["issue_id"]
+                and stage.get("branch")==pinned["branch_name"] and stage.get("stage")==pinned["route"]["staging_url"]
+                and re.fullmatch(r"[a-f0-9]{40}",receipt["head"]) and re.fullmatch(r"[a-f0-9]{40}",stage.get("base","")),
+                "native prehost fresh stage original base differs")
+        pub["run"]("git","--no-replace-objects","--git-dir="+stage["stage"],"merge-base","--is-ancestor",receipt["head"],stage["base"],
+                   env={"PATH":"/usr/bin:/bin","GIT_CONFIG_NOSYSTEM":"1","GIT_CONFIG_GLOBAL":"/dev/null","GIT_ALLOW_PROTOCOL":"file"},timeout=4)
+
+
+
 def native_unsent_continuation(pinned, run, launch, *, post_model_failure=False):
     # A claimed continuation is distinct from a same-session resume. The
     # original owner's durable O_EXCL continuation record, source evidence,
@@ -503,7 +587,7 @@ def native_unsent_continuation(pinned, run, launch, *, post_model_failure=False)
             receipt["issue_id"]==pinned["issue_id"] and receipt["run_id"]==launch["run_id"] and
             receipt["command_sha256"]==launch["command_sha256"] and
             consumed["continuation_run_id"]==run["runID"] and
-            receipt["reason"]=="trusted-launcher-pre-model-asset-check-refused" and
+            receipt["reason"] in {"trusted-launcher-pre-model-asset-check-refused"}|_PREHOST_UNSENT_REASONS and
             all(type(receipt[k]) is str and re.fullmatch(r"[a-f0-9]{64}",receipt[k])
                 for k in ("launcher_sha256","model_config_sha256","evidence_sha256")) and
             type(receipt["head"]) is str and re.fullmatch(r"[a-f0-9]{40}|[a-f0-9]{64}",receipt["head"]),
@@ -529,6 +613,8 @@ def native_unsent_continuation(pinned, run, launch, *, post_model_failure=False)
                 ("issue_id","identifier","branch_name","route")) and
             old_route.get("native_launch")==old_launch and not old_route.get("native_stages"),
             "native verified-unsent historical original differs")
+    if receipt["reason"] in _PREHOST_UNSENT_REASONS:
+        verify_native_prehost_unsent(pinned,run,launch,receipt,evidence,original,history,directory)
     return True
 
 
@@ -1389,6 +1475,7 @@ def verify_retained_projection_comments(pinned,source,question,observations,proo
 # self-referential hardcoded hash of this verifier. Old generations retain
 # only these exact immutable hook/script pairs.
 _RETAINED_HOOK_PAIRS={
+ ('e6e944ddfe8bd4b3b5f440239d69019a54a433a741ed30847fdfb65b64821839','47a06f13d290a9f8c4353aa308b7b10eb7c17bb97e7a2d67a178742b0fa8eb08'),
  ('9824aca199c7156d384c065b028ada01421b0d5b5dcf43ef83866ce2577df718','755925ce08ba89f45525f07e57a63e890ab4ab78940aa7878d3d3126242be730'),
  ('081960ed9be8f506f82269891b8abde0a6e2661d4e31cedeb8798b02aaca3195','df1ea518c2b53b1fc755ddbcc16618dd4a7f9f6e866064c5cc25c737b355f9aa'),
  ('a04c9c598dce31bb3990157368b5595be82c685bf03ea1d95e467b207a4a0a45','86eb06efd3acbd9cf3a1412644eec21e4d96a030f1745e7762609eb1c47c6411'),
@@ -2134,6 +2221,15 @@ def native_route_history(pinned, candidate, run, *, active_feedback=False):
                 "invalid native provider stage originals")
         for key,value in stages.items():
             native_launch_shape(value,key)
+            if "reviewed_validation_source_run_id" in value:
+                uid=pinned["issue_id"];launch=pinned.get("native_launch",{})
+                require(key=="review:offmenu-reviewer" and pinned.get("route",{}).get("key")=="offmenu"
+                        and value["reviewed_validation_source_run_id"]!=launch.get("run_id"),
+                        "OffMenu continuation reviewer outside original source")
+                consumed=private_original(state/"repository-routes"/("pre-model-unsent-consumed-"+hashlib.sha256(uid.encode()).hexdigest()+".json"))
+                require(consumed.get("issue_id")==uid and consumed.get("run_id")==launch.get("run_id")
+                        and consumed.get("continuation_run_id")==value["reviewed_validation_source_run_id"]
+                        and consumed.get("reason") in _PREHOST_UNSENT_REASONS,"OffMenu continuation reviewer source receipt differs")
             if key.startswith("source-review-unqualified:") or key.startswith("review:cix-reviewer:source-unqualified:"):
                 require(pinned.get("route",{}).get("key") in ("cix-public","cix-public-general")
                         and pinned.get("route",{}).get("clone_url")=="https://github.com/cix-project/cix.git"
@@ -3583,6 +3679,18 @@ def publication_scope(original,run,branch,key,selected,*,event,route=None):
                 "native tracker route changed")
     return issue["state"]["name"], {a["url"] for a in issue["attachments"]["nodes"]}
 
+def offmenu_prehost_continuation(pinned,run):
+    """Only an independently verified native prehost receipt permits the
+    actual distinct continuation to own its existing stage and actor."""
+    if not run.get("nativeVerifiedUnsent"):
+        return None
+    require(pinned.get("route",{}).get("key")=="offmenu","OffMenu continuation route differs")
+    launch=pinned["native_launch"];key=hashlib.sha256(pinned["issue_id"].encode()).hexdigest()
+    receipt=private_original(state/"repository-routes"/("pre-model-unsent-"+key+".json"))
+    require(receipt.get("reason") in _PREHOST_UNSENT_REASONS and native_unsent_continuation(pinned,run,launch),
+            "OffMenu distinct original continuation proof unavailable")
+    return run["runID"]
+
 def offmenu_owner_stage(item,run,*,settlement=False):
     """Read the original OffMenu stage from the existing protected custody.
 
@@ -3686,7 +3794,7 @@ def begin_offmenu_original(item,run,*,receiver,enrollment):
         from offmenu_source_authority import project_original
     finally:
         sys.path.pop(0)
-    require(type(enrollment) is dict and set(enrollment)=={"validation_root","script_hashes","policy_sha256",
+    require(type(enrollment) is dict and set(enrollment)-{"toolchain_generation"}=={"validation_root","script_hashes","policy_sha256",
             "capacity_policy_sha256","implementation_actors","unit_identity"}
             and all(re.fullmatch(r"[a-f0-9]{64}",enrollment[k]) for k in ("policy_sha256","capacity_policy_sha256"))
             and type(enrollment["implementation_actors"]) is list and bool(enrollment["implementation_actors"]),
@@ -3694,7 +3802,8 @@ def begin_offmenu_original(item,run,*,receiver,enrollment):
     staged,original=offmenu_owner_stage(item,run)
     fresh,_=offmenu_fresh_authority(item,run,original)
     authorized=dict(staged,repository="maldous/offmenu",public_branch="feature/"+item["Identifier"].lower()+"-"+staged["head"][:12])
-    project_original(authorized,original,fresh)
+    continuation=offmenu_prehost_continuation(original,run)
+    project_original(authorized,original,fresh,continuation_run_id=continuation)
     root=Path(original["route"]["owner_validation_root"])
     info=root.lstat()
     require(root==Path(enrollment["validation_root"]) and root.resolve()==root and stat.S_ISDIR(info.st_mode)
@@ -3738,10 +3847,14 @@ def begin_offmenu_original(item,run,*,receiver,enrollment):
         def get_job(self,job_id,*,path,parent=None):
             with receiver.egress(authorize=check_scope):
                 return validator.get_job(job_id,path=path,parent=parent)
+        def get_prior_toolchain_job(self,job_id,*,path,parent=None):
+            with receiver.egress(authorize=check_scope):
+                return validator.get_prior_toolchain_job(job_id,path=path,parent=parent)
     return begin_ordinary_validation(staged,original,fresh,root,ProtectedValidator(),scoped,
           check_scope=check_scope,linear_read=linear_read,receiver=receiver,
           policy_sha256=enrollment["policy_sha256"],capacity_policy_sha256=enrollment["capacity_policy_sha256"],
-          implementation_actors=enrollment["implementation_actors"],unit_identity=enrollment["unit_identity"])
+          implementation_actors=enrollment["implementation_actors"],unit_identity=enrollment["unit_identity"],continuation_run_id=continuation,
+          **({"toolchain_generation":enrollment["toolchain_generation"]} if "toolchain_generation" in enrollment else {}))
 
 
 def offmenu_ordinary_selected(item,run):
@@ -3763,7 +3876,7 @@ def offmenu_unsettled(item,run):
             from offmenu_owner_flow import project_ordinary_stage
             from offmenu_validation import request_for
         finally:sys.path.pop(0)
-        stage=project_ordinary_stage(staged,pinned,pinned["source_authority"])
+        stage=project_ordinary_stage(staged,pinned,pinned["source_authority"],continuation_run_id=offmenu_prehost_continuation(pinned,run))
         root=Path(pinned["route"]["owner_validation_root"])
         key=request_for(stage)["operation_key"]
         return (root/("offmenu-prepared-"+key+".json")).is_file() and not (root/("offmenu-settled-"+key+".json")).is_file()
@@ -3775,8 +3888,8 @@ def continue_offmenu_original(item,run,*,receiver):
     require(receiver is not None,"OffMenu enrolled owner receiver unavailable")
     sys.path.insert(0,str(here))
     try:
-        from offmenu_enrollment import load_enrollment,actor_for,unit_proof,static_owner_material,read_private
-        from offmenu_owner_flow import project_ordinary_stage,settle_reviewed_original,_reserve
+        from offmenu_enrollment import load_enrollment,actor_for,unit_proof,static_owner_material,read_private,toolchain_generation
+        from offmenu_owner_flow import project_ordinary_stage,settle_reviewed_original,_reserve,verify_toolchain_successor_receipt
         from offmenu_validation import request_for,_retained,fingerprint,retained_request
         from offmenu_review_receipt import review_input,review_receipt
         from offmenu_owner import original_observation
@@ -3784,21 +3897,26 @@ def continue_offmenu_original(item,run,*,receiver):
     settlement=item["State"]=="Done"
     staged,pinned=offmenu_owner_stage(item,run,settlement=settlement)
     fresh,_=offmenu_fresh_authority(item,run,pinned,settlement=settlement)
-    stage=project_ordinary_stage(staged,pinned,fresh);request=request_for(stage);key=request["operation_key"]
+    continuation=offmenu_prehost_continuation(pinned,run)
+    stage=project_ordinary_stage(staged,pinned,fresh,continuation_run_id=continuation);request=request_for(stage);key=request["operation_key"]
     root=Path(pinned["route"]["owner_validation_root"]);d=load_enrollment(state)
     require(root==Path(d["validation_root"]),"OffMenu owner installed namespace differs")
-    actors=actor_for(stage,pinned,run)
+    actors=actor_for(stage,pinned,run,continuation_run_id=continuation)
     path=root/("offmenu-validation-"+key+".receipt.json")
     prepared_path=root/("offmenu-prepared-"+key+".json")
     if not path.exists() and not path.is_symlink():
         require(not settlement,"OffMenu Done without verified validation")
+        generation=toolchain_generation(d)
         return begin_offmenu_original(item,run,receiver=receiver,enrollment=dict(
             validation_root=d["validation_root"],script_hashes=d["script_hashes"],
             policy_sha256=d["policy_sha256"],capacity_policy_sha256=d["capacity_policy_sha256"],
-            implementation_actors=actors,unit_identity=lambda request,terminal:unit_proof(d,request,terminal)))
+            implementation_actors=actors,unit_identity=lambda request,terminal:unit_proof(d,request,terminal),
+            **({"toolchain_generation":generation} if generation is not None else {})))
     # Do not call prepare/validator again once terminal receipt exists. A
     # previous controller merge may already have closed the canonical PR.
     validation=_retained(path);prepared=_retained(prepared_path)
+    verify_toolchain_successor_receipt(stage,root,validation,policy_sha256=d["policy_sha256"],
+            capacity_policy_sha256=d["capacity_policy_sha256"],implementation_actors=actors)
     request=retained_request(stage,root/("offmenu-validation-"+key+".json"))
     require(_retained(root/("offmenu-validation-"+key+".json"))==request
             and prepared["operation_key"]==key and prepared["original"]==request["identity"]
@@ -3819,7 +3937,7 @@ def continue_offmenu_original(item,run,*,receiver):
     verdict_path=Path(pinned["route"]["root"])/"issues"/hashlib.sha256(item["ID"].encode()).hexdigest()/"worktrees"/item["Identifier"]/".itervox/review"/item["Identifier"]/"offmenu-reviewer/verdict.json"
     require(verdict_path.resolve()==verdict_path,"OffMenu canonical reviewer verdict path")
     verdict=read_private(verdict_path)
-    review_receipt(stage,validation,history,pinned,verdict,implementation_actors=actors)
+    review_receipt(stage,validation,history,pinned,verdict,implementation_actors=actors,continuation_run_id=continuation)
     def git(*args):
         return pub["run"]("git","--no-replace-objects","--git-dir="+staged["stage"],*args,
                           env={"PATH":"/usr/bin:/bin","GIT_CONFIG_NOSYSTEM":"1","GIT_CONFIG_GLOBAL":"/dev/null","GIT_ALLOW_PROTOCOL":"file"},timeout=4)
@@ -3883,7 +4001,7 @@ def continue_offmenu_original(item,run,*,receiver):
         effect("state","Done",mark,lambda:current()["state"]=="Done" and url in current()["links"])
         return {"success":True}
     result=settle_reviewed_original(runtime,stage,material,validation,history,pinned,verdict,api=pub["api"],
-        linear_read=linear_read,complete_issue=complete_issue,receiver=receiver,complete_issue_owns_custody=True)
+        linear_read=linear_read,complete_issue=complete_issue,receiver=receiver,complete_issue_owns_custody=True,continuation_run_id=continuation)
     if result.get("status")=="accepted":
         require(current()["state"]=="Done","OffMenu accepted state not observed")
         # The Controller may have observed Done after a lost state response

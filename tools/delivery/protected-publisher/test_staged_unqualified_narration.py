@@ -21,6 +21,7 @@ class StagedNarration(unittest.TestCase):
         m['verify_retained_hook_generation'](plan)
         m['verify_retained_hook_generation'](dict(plan,runtime_manifest_sha256='081960ed9be8f506f82269891b8abde0a6e2661d4e31cedeb8798b02aaca3195'))
         m['verify_retained_hook_generation'](dict(plan,runtime_manifest_sha256='9824aca199c7156d384c065b028ada01421b0d5b5dcf43ef83866ce2577df718',script_sha256='755925ce08ba89f45525f07e57a63e890ab4ab78940aa7878d3d3126242be730'))
+        m['verify_retained_hook_generation'](dict(plan,runtime_manifest_sha256='e6e944ddfe8bd4b3b5f440239d69019a54a433a741ed30847fdfb65b64821839',script_sha256='47a06f13d290a9f8c4353aa308b7b10eb7c17bb97e7a2d67a178742b0fa8eb08'))
         for edited in (dict(script_sha256='0'*64),dict(runtime_manifest_sha256='0'*64),dict(historical_launcher_sha256='0'*64)):
             with self.assertRaises(SystemExit):m['verify_retained_hook_generation'](dict(plan,**edited))
     def test_archived_qualified_review_verdict_uses_exact_receipt_not_current_scratch(self):

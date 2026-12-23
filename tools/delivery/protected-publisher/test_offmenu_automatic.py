@@ -38,10 +38,27 @@ class AutomaticTest(BindingTest):
         run=dict(self.run,repositoryRoute=author,nativeProviderProfile="fixture-author",agentSessionID="ses_author")
         self.assertEqual(actor_for(self.stage,author,run),["native:"+self.run["runID"]+":ses_author"])
         with self.assertRaises(ValueError):actor_for(self.stage,author,dict(run,agentSessionID="forged"))
+    def test_distinct_prehost_continuation_uses_actual_actor_and_unchanged_projection(self):
+        from offmenu_owner_flow import project_ordinary_stage
+        original=copy.deepcopy(self.original);old=original["native_launch"]["run_id"];new="run-"+"d"*16
+        original["native_launch"].update(profile="fixture-author",session="ses_fresh")
+        stage=dict(self.stage,run_id=new)
+        author=dict(self.run,runID=new,repositoryRoute=original,nativeProviderProfile="fixture-author",
+                    agentSessionID="ses_fresh",nativeVerifiedUnsent=True,nativeOriginalRunID=old)
+        with self.assertRaises(ValueError):project_ordinary_stage(stage,original,self.auth)
+        projected=project_ordinary_stage(stage,original,self.auth,continuation_run_id=new)
+        self.assertEqual(projected["owner_source_projection"]["run_id"],new)
+        self.assertNotIn("continuation_run_id",projected["owner_source_projection"])
+        self.assertEqual(actor_for(stage,original,author,continuation_run_id=new),["native:"+new+":ses_fresh"])
+        for changed in (dict(nativeVerifiedUnsent=False),dict(nativeOriginalRunID=new),dict(nativeResumed=True),dict(agentSessionID="forged")):
+            with self.assertRaises(ValueError):actor_for(stage,original,dict(author,**changed),continuation_run_id=new)
+        with self.assertRaises(ValueError):project_ordinary_stage(stage,original,self.auth,continuation_run_id=old)
     def test_dormant_original_continuation_uses_owner_bound_actor_only(self):
         original=copy.deepcopy(self.original);original["native_launch"].update(profile="fixture-author",session="ses_author")
         run=dict(self.run,repositoryRoute=original,nativeProviderProfile="fixture-author",agentSessionID="ses_author")
         enrolled=dict(self.enrollment);enrolled.pop("implementation_actors");enrolled.pop("unit_identity")
+        from offmenu_toolchain_continuation import OLD_HASHES
+        enrolled["script_hashes"]=dict(OLD_HASHES)
         calls=[]
         def begin(i,r,*,receiver,enrollment):
             self.assertEqual(enrollment["implementation_actors"],["native:"+self.run["runID"]+":ses_author"])
@@ -89,7 +106,7 @@ class AutomaticTest(BindingTest):
         save(self.validation/("offmenu-validation-"+key+".json"),request)
         save(self.validation/("offmenu-validation-"+key+".receipt.json"),v)
         save(self.validation/("offmenu-prepared-"+key+".json"),dict(operation_key=key,original=request["identity"],authority=request["authority"],pr={"pr":17}))
-        enrolled=dict(validation_root=str(self.validation),runtime={"claimRoot":str(self.root)})
+        enrolled=dict(validation_root=str(self.validation),runtime={"claimRoot":str(self.root)},policy_sha256=v["policy_sha256"],capacity_policy_sha256=v["capacity_policy_sha256"])
         history=[author];calls=[]
         def settle(runtime,s,material,validation,h,p,raw,**kwargs):
             self.assertEqual(s,stage);self.assertEqual(validation,v)

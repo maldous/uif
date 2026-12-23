@@ -10,6 +10,7 @@ from pathlib import Path
 from urllib.request import Request, build_opener, ProxyHandler, HTTPRedirectHandler
 from offmenu_validation import WRAPPER, SCRIPT, INNER, MAX, require, uuid
 from offmenu_source_authority import verify_projection
+from offmenu_toolchain_continuation import OLD_HASHES
 
 ORIGIN = "https://windmill.aldous.info/api/w/foo"
 # Identify this machine client truthfully, per Cloudflare's Browser Integrity
@@ -88,7 +89,7 @@ class Transport:
 
     def run_script(self,path,args,*,job_id=None):
         require(path==WRAPPER and isinstance(args,dict)
-                and set(args) in ({"action","original","operation_id"},{"action","original","operation_id","authority"})
+                and set(args) in ({"action","original","operation_id"},{"action","original","operation_id","authority"},{"action","original","operation_id","authority","continuation"})
                 and args["action"] in ("run","status"),"fixed wrapper submission")
         if "authority" in args:verify_projection(args["original"],args["authority"])
         require((args["action"]=="run" and uuid(job_id)) or
@@ -99,9 +100,10 @@ class Transport:
         require(uuid(result) and (job_id is None or result==job_id),"Windmill original job UUID changed")
         return result
 
-    def _qualify(self,body,job_id,path,parent):
+    def _qualify(self,body,job_id,path,parent,*,hashes=None):
+        hashes=self._hashes if hashes is None else hashes
         require(isinstance(body,dict) and body["id"]==job_id and body["script_path"]==path
-                and body.get("script_hash")==self._hashes[path]
+                and body.get("script_hash")==hashes[path]
                 and body["job_kind"]=="script" and body.get("parent_job")==parent
                 and body.get("workspace_id","foo")=="foo"
                 and body["permissioned_as"]=="u/admin","original owner child identity")
@@ -115,36 +117,44 @@ class Transport:
         return dict(job_id=job_id,path=path,status="success",args=body["args"],result=body["result"])
 
     def get_job(self,job_id,*,path,parent=None):
+        return self._get_job(job_id,path=path,parent=parent,hashes=self._hashes,observed=self._observed)
+
+    def get_prior_toolchain_job(self,job_id,*,path,parent=None):
+        """Exact existing old-generation observations; never a submission."""
+        if not hasattr(self,"_prior_observed"):self._prior_observed={}
+        return self._get_job(job_id,path=path,parent=parent,hashes=OLD_HASHES,observed=self._prior_observed)
+
+    def _get_job(self,job_id,*,path,parent,hashes,observed):
         require(uuid(job_id) and path in (WRAPPER,SCRIPT,INNER) and
                 (parent is None or uuid(parent)),"exact original readback identity")
         if path!=WRAPPER:
             # No external read beyond the dedicated token's exact scope.
             # Only bounded observations returned by the verified wrapper
             # parent in this continuation are available.
-            require((job_id,path,parent) in self._observed,"owner-internal child observation absent")
-            return self._observed[(job_id,path,parent)]
+            require((job_id,path,parent) in observed,"owner-internal child observation absent")
+            return observed[(job_id,path,parent)]
         require(parent is None,"unexpected wrapper parent")
         raw=self._request("GET","/jobs_u/get/"+job_id+"?no_logs=true&no_code=true")
         body=json.loads(raw)
-        outer=self._qualify(body,job_id,path,parent)
+        outer=self._qualify(body,job_id,path,parent,hashes=hashes)
         if outer["status"]=="pending":return outer
         result=dict(outer["result"])
-        observed=result.pop("observed",None)
+        children=result.pop("observed",None)
         action=result.get("action")
-        require(action in ("run","status") and type(observed) is list and len(observed)==(1 if action=="run" else 2),
+        require(action in ("run","status") and type(children) is list and len(children)==(1 if action=="run" else 2),
                 "fixed owner-internal child observation missing")
         middle_id=result.get("project_checks_job_id")
         require(uuid(middle_id),"owner-internal child identity")
-        middle=self._qualify(observed[0],middle_id,SCRIPT,job_id)
+        middle=self._qualify(children[0],middle_id,SCRIPT,job_id,hashes=hashes)
         require(middle["status"]=="success","owner internal pending child cannot certify completion")
         additions={(middle_id,SCRIPT,job_id):middle}
         if action=="status":
             inner_id=middle["result"].get("windmill_job_id")
             require(uuid(inner_id),"owner-internal root child identity")
-            inner=self._qualify(observed[1],inner_id,INNER,middle_id)
+            inner=self._qualify(children[1],inner_id,INNER,middle_id,hashes=hashes)
             require(inner["status"]=="success","owner internal root child pending")
             additions[(inner_id,INNER,middle_id)]=inner
         for key,value in additions.items():
-            require(key not in self._observed or self._observed[key]==value,"owner-internal child observation changed")
-        self._observed.update(additions)
+            require(key not in observed or observed[key]==value,"owner-internal child observation changed")
+        observed.update(additions)
         return dict(outer,result=result)

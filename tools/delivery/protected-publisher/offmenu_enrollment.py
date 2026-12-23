@@ -51,15 +51,41 @@ def load_enrollment(state):
             ("policy_sha256","capacity_policy_sha256")),"owner enrollment schema")
     return d
 
-def actor_for(stage,pinned,author):
+def actor_for(stage,pinned,author,*,continuation_run_id=None):
     launch=pinned["native_launch"]
-    require(launch["run_id"]==stage["run_id"]==author["runID"] and
+    require(stage["run_id"]==author["runID"] and (launch["run_id"]==author["runID"] if continuation_run_id is None
+            else continuation_run_id==author["runID"]!=launch["run_id"] and author.get("nativeVerifiedUnsent") is True
+            and author.get("nativeOriginalRunID")==launch["run_id"] and not author.get("nativeResumed")) and
             author.get("Status")=="succeeded" and not author.get("Kind")
             and author["repositoryRoute"]["native_launch"]==launch
             and launch.get("session") and launch["session"]==author.get("agentSessionID")
             and launch["profile"]==author.get("nativeProviderProfile"),
             "actual native implementation actor")
-    return ["native:"+launch["run_id"]+":"+launch["session"]]
+    return ["native:"+author["runID"]+":"+launch["session"]]
+
+def toolchain_generation(d):
+    """Only current reviewed actual helper material enables the exact retry.
+    An unchanged or different reviewed helper leaves original behavior intact."""
+    from offmenu_toolchain_continuation import HELPER_SHA,OLD_HASHES,REPAIRED_PROJECT_CHECKS_HASH,REPAIRED_WRAPPER_HASH
+    from offmenu_validation import SCRIPT,WRAPPER,INNER
+    if d["script_hashes"]==OLD_HASHES:return None
+    root=Path(d["validation_root"]);_,raw=referenced(root,d["unit_source_review"])
+    review=json.loads(raw)
+    if review.get("helper_sha256")!=HELPER_SHA:return None
+    require(set(review)=={"version","source","script_hashes","helper_source","helper_sha256","review_evidence_id","child_unit_rule","required_commands"}
+            and review["version"]==1 and review["source"]=="current-deployed-source-review"
+            and review["script_hashes"]==d["script_hashes"] and set(d["script_hashes"])==set(OLD_HASHES)
+            and d["script_hashes"][SCRIPT]==REPAIRED_PROJECT_CHECKS_HASH
+            and d["script_hashes"][WRAPPER]==REPAIRED_WRAPPER_HASH and d["script_hashes"][INNER]==OLD_HASHES[INNER]
+            and review["child_unit_rule"]=="morgan-check-sha256-offmenu-operation-index-24"
+            and review["required_commands"]==COMMANDS and bool(review["review_evidence_id"]),
+            "actual repaired owner helper generation review")
+    hp=Path(review["helper_source"])
+    require(hp.is_relative_to(root) and sha(read_private(hp))==HELPER_SHA,
+            "actual repaired helper source bytes")
+    return dict(helper_sha256=HELPER_SHA,script_hashes=d["script_hashes"],
+                unit_source_review_sha256=d["unit_source_review"]["sha256"])
+
 
 def unit_proof(d,request,terminal):
     """Bind exact actual terminal, reviewed deployed helper and original unit names.
