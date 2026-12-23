@@ -161,3 +161,54 @@ cooldown remains independent, without suppressing healthy sibling models
 or treating an unknown original as unsent. Existing provider route
 behavior and shared pool selection are unchanged. Tests use synthetic
 transport only and cannot establish real owner account entitlement.
+
+### BazaarLink dormant named-free provider; Septor remains discovery-only
+
+BazaarLink source uses the standard inference key, exact owner-file
+`bazaarlink-delivery`, and the existing service environment binding
+`UIF_BAZAARLINK_KEY_FILE` only after the owner verifies the actual personal
+free-only account (no payment/auto-top-up, no BYOK, paid fallback OFF),
+authorized public-source use, and current upstream terms. Do not register
+an account or create a key until the one-time owner key/claim value can
+enter the existing secure custody directly. No management key.
+
+The documented [key info](https://bazaarlink.ai/en/docs/api/reference/keys/get-current-api-key)
+and [credit balance](https://bazaarlink.ai/en/docs/api/reference/account/get-credits)
+are read via the ordinary key: explicit free tier, non-management and
+non-provisioning key, key usage scope, no per-key invoice/credit exposure
+and zero available balance required. Unknown/malformed evidence excludes
+only the account. The [live named catalogue](https://bazaarlink.ai/en/docs/api/reference/models/list-available-models)
+must list an exact :free text variant and zero prompt/completion prices.
+No auto:free, paid alias, model fallback chain, remote tools or add-ons.
+
+The provider documents [X-Free-Fallback: false](https://bazaarlink.ai/en/docs)
+returning 429 instead of paid fallback. Keep it in the stock deployment
+binding and replace any conflicting case-insensitive header before a
+selected request. Qualifying two linked streamed local tools must retain
+the exact named model (or its same canonical base) and match the original
+provider response ID with the [generation usage readback](https://bazaarlink.ai/en/docs/api/reference/account/get-a-generation):
+successful status, actual known host, exact model, explicit zero billed
+customer cost. Retrying delayed readback never re-sends the model request.
+An unknown or paid receipt is not an admission or an unsent original.
+Provider host-specific 429 does not establish shared account exhaustion;
+only independently scoped rate metadata holds all of this account's
+routes. No extra runner-wide hold or altered existing receipt semantics.
+
+BazaarLink's [terms](https://bazaarlink.ai/en/terms) and [acceptable use](https://bazaarlink.ai/en/aup)
+require authorized own use, no credential sharing/resale or quota evasion,
+and upstream model-specific data terms. General free tier documentation
+describes development/testing; no production SLA or blanket scope is
+claimed. Actual owner public-source use and data terms remain prerequisite
+to selection. This is source-only synthetic wire evidence, not live
+entitlement, registration, real cost or deployed capacity.
+
+Septor [pricing](https://septorlabs.com/docs/pricing) documents recurring
+50 free-model requests and 250K tokens/day, distinct from the $1 expiring
+signup grant, and optional auto-top-up. Its [authenticated model list](https://septorlabs.com/docs/models)
+does not promise zero-price availability or remaining free allowance,
+and the strict per-request budget examples use a positive amount. Do not
+assume that an exact zero budget is accepted, enforced, or that quota
+exhaustion cannot consume credits. Septor remains report-only discovery
+until an authoritative native hard zero-cost cutoff and actual no-pay
+owner account can be established. No synthetic test implies such an
+undocumented provider guarantee.

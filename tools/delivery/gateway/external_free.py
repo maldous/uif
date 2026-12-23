@@ -11,7 +11,8 @@ from urllib3.exceptions import InvalidHeader
 BASES = {'xkiro': 'https://api.xkiro.com/v1/',
          'requesty': 'https://router.requesty.ai/v1/',
          'groq': 'https://api.groq.com/openai/v1/',
-         'zai': 'https://api.z.ai/api/paas/v4/'}
+         'zai': 'https://api.z.ai/api/paas/v4/',
+         'bazaarlink': 'https://api.bazaarlink.ai/v1/'}
 NATIVE_PREFIX = {'groq': 'groq/', 'zai': 'zai/'}
 # These are exact current official capability/price boundaries, not rankings.
 # Groq's production table intersected with its Free Plan rate table:
@@ -61,6 +62,9 @@ def load_key(provider, root=ROOT):
 def known_model(provider, name):
     if provider in DOCUMENTED:
         return name in DOCUMENTED[provider]
+    if provider == 'bazaarlink':
+        return bool(MODEL.fullmatch(name) and name.endswith(':free')
+                    and not name.startswith(('auto/', 'policy/')))
     return provider in BASES and bool(MODEL.fullmatch(name))
 
 
@@ -114,6 +118,36 @@ def xkiro_entitlement(data):
     return remaining > 0 if remaining else None
 
 
+def bazaarlink_entitlement(key, credits):
+    # Standard inference key only. Actual no-payment/no-BYOK, key-side
+    # fallback OFF and owner scope are separately verified before binding.
+    # Key info & credit balance are documented read-only current endpoints.
+    k = key['data']
+    if (k['usage_scope'] != 'key' or k['is_free_tier'] is not True
+            or k['is_management_key'] is not False or k['is_provisioning_key'] is not False
+            or k['limit'] is not None or not zero(k['limit_remaining'])
+            or not zero(credits['data']['total_credits'])):
+        return False
+    expires = k['expires_at']
+    if expires is not None:
+        expiry = datetime.fromisoformat(expires)
+        if expiry.tzinfo is None or expiry <= datetime.now(timezone.utc):
+            return False
+    return True
+
+
+def bazaarlink_receipt(model, response_id, receipt):
+    # Exact vendor-issued response ID and billed usage readback, not a
+    # stock model-cost estimate. :free can resolve to its same base model.
+    data = receipt['data']
+    return (data['id'] == response_id and
+            data['model'] in (model, model.removesuffix(':free')) and
+            type(data['status']) is int and data['status'] == 200 and
+            isinstance(data['provider'], str) and bool(data['provider'])
+            and data['provider'].lower() != 'bazaarlink'
+            and zero(data['usage']['cost']))
+
+
 def catalog_routes(provider, catalog):
     routes = {}
     for row in catalog['data']:
@@ -124,6 +158,16 @@ def catalog_routes(provider, catalog):
             eligible = (row.get('modality') == 'chat' and row.get('access_tier') == 'free'
                         and row.get('capabilities', {}).get('tools') is True
                         and zero(row['pricing']['input']) and zero(row['pricing']['output']))
+            window = row.get('context_length')
+        elif provider == 'bazaarlink':
+            # Live free variant and zero customer price; named exact model
+            # tool support is established by the existing linked tool test.
+            architecture = row['architecture']
+            eligible = (architecture['output_modalities'] == ['text']
+                        and isinstance(architecture['input_modalities'], list)
+                        and 'text' in architecture['input_modalities']
+                        and zero(row['pricing']['prompt'])
+                        and zero(row['pricing']['completion']))
             window = row.get('context_length')
         elif provider in DOCUMENTED:
             # Authenticated current model catalogue is availability, not
@@ -168,7 +212,14 @@ def cooldown_seconds(provider, error):
     # Groq publishes per-model rate tables; Z.ai's 429 alone does not
     # establish a shared account hold. Keep the native deployment cooldown,
     # never exclude healthy sibling models on a message or guess.
-    if provider != 'requesty':
+    if provider == 'bazaarlink':
+        # Documented user-wide rate headers + numeric limiter code; generic
+        # 429 (including host_busy) does not prove shared account exhaustion.
+        headers = getattr(getattr(error, 'response', None), 'headers', {}) or {}
+        if not (isinstance(detail, dict) and type(detail.get('code')) is int
+                and detail['code'] == 429 and headers.get('x-ratelimit-remaining') == '0'):
+            return None
+    elif provider != 'requesty':
         return None
     # Requesty's documented free RPM/RPD limit is shared across the account;
     # use server Retry-After or the incumbent conservative router interval.
@@ -177,6 +228,25 @@ def cooldown_seconds(provider, error):
         return max(1, Retry().parse_retry_after(headers['retry-after']))
     except (KeyError, InvalidHeader, TypeError):
         return 60
+
+
+def bazaarlink_request(kwargs):
+    if not local_function_request(kwargs):
+        return False
+    # Forbid provider routing chains, alternative model arrays, online/web
+    # plugins and BYOK overrides; exact :free model plus header is the scope.
+    prohibited = {'models', 'provider', 'plugins', 'route', 'preset', 'transforms',
+                  'byok', 'web_search', 'web_search_options', 'mcp'}
+    if any(kwargs.get(key) is not None for key in prohibited):
+        return False
+    extra = kwargs.get('extra_body') or {}
+    return isinstance(extra, dict) and not any(k in extra for k in prohibited | {'model'})
+
+
+def bazaarlink_headers(headers):
+    # Case-insensitive replacement prevents a caller-supplied true variant.
+    return {**{k: v for k,v in (headers or {}).items() if k.lower() != 'x-free-fallback'},
+            'X-Free-Fallback': 'false'}
 
 
 def local_function_request(kwargs):

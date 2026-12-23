@@ -24,7 +24,7 @@ MCowBQYDK2VwAyEAq9yv4+3EeyMHKsfVYBhkcz1lYgIXSUeHNnN6tNgYX3k=
 # have no matching platform in this snapshot.
 EXISTING_CATALOGUE_MECHANISMS = frozenset({"openrouter", "cloudflare"})
 # Optional source adapters exist, but are deliberately not account bindings.
-DORMANT_CATALOGUE_MECHANISMS = frozenset({"xkiro", "requesty", "groq", "zhipu"})
+DORMANT_CATALOGUE_MECHANISMS = frozenset({"xkiro", "requesty", "groq", "zhipu", "bazaarlink"})
 MAX_BYTES = 4 * 1024 * 1024
 LIMIT_FIELDS = ("rpm", "rpd", "tpm", "tpd")
 SPECIALIST_ARRAYS = {

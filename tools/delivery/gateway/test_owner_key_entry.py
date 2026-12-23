@@ -41,7 +41,7 @@ class OwnerEntryFixture(unittest.TestCase):
         self.assertEqual(target.read_text(),"sentinel")
 
     def test_exact_new_direct_owner_scope(self):
-        for provider in ("groq", "zai"):
+        for provider in ("groq", "zai", "bazaarlink"):
             file = entry.write_new(self.root, provider, "synthetic-new-provider-not-real")
             self.assertEqual(stat.S_IMODE(file.stat().st_mode),0o400)
             self.assertEqual(file.stat().st_nlink,1)

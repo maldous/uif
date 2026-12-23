@@ -9,7 +9,7 @@ import warnings
 
 # Only the exact separate free-account candidates reviewed in this lane.
 # Add another provider only under the existing explicit owner scope.
-PROVIDERS = frozenset({"xkiro", "requesty", "groq", "zai"})
+PROVIDERS = frozenset({"xkiro", "requesty", "groq", "zai", "bazaarlink"})
 ROOT = Path("/home/user/.config/uif")
 
 
@@ -54,7 +54,7 @@ def write_new(root, provider, key):
 
 def main():
     if len(sys.argv) != 2 or sys.argv[1] not in PROVIDERS:
-        raise SystemExit("Specify one reviewed provider: groq, requesty, xkiro or zai. Never pass a key as an argument.")
+        raise SystemExit("Specify one reviewed provider: bazaarlink, groq, requesty, xkiro or zai. Never pass a key as an argument.")
     provider = sys.argv[1]
     if os.geteuid() != 1000 or Path.home() != Path("/home/user"):
         raise SystemExit("Run directly in the existing Foo owner account, not root or a remote job.")
