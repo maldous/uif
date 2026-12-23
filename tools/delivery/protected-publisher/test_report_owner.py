@@ -97,6 +97,31 @@ class ReportOwner(unittest.TestCase):
         old_model.unlink()
         original=archive.read_bytes();archive.write_bytes(original+b" ")
         with self.assertRaises(SystemExit):self.m["verify_report_original"](self.item,self.run)
+        archive.write_bytes(original)
+        # A second confirmed pre-effect failure must retain the first alias
+        # and prove each failed row/no-model reservation independently.
+        claim.pop("session")
+        failed2=dict(failed,repositoryRoute=json.loads(json.dumps(pinned)),runID=rid,nativeOriginalRunID=rid,
+                     nativeClaimStage=stage,StartedAt="2026-12-23T01:00:03Z",FinishedAt="2026-12-23T01:00:04Z")
+        archive2=self.reg/("evidence-nonstart-"+sha((UID+"\0"+rid).encode())+".json")
+        self.write(archive2,failed2)
+        last="run-d4";last_stage=stage+":nonstart:"+rid
+        final=dict(claim,stage=last_stage,run_id=last,session="fresh-independent2",evidence_nonstart_run_id=rid,
+                   evidence_nonstart_history_sha256=sha(archive2.read_bytes()))
+        pinned["native_stages"][last_stage]=final;self.write(self.routepath,pinned)
+        reviewer2=dict(reviewer,repositoryRoute=pinned,runID=last,nativeOriginalRunID=last,nativeClaimStage=last_stage,
+                       agentSessionID=final["session"],StartedAt="2026-12-23T01:00:05Z")
+        self.write(self.history,[self.run,failed,failed2,reviewer2])
+        model2=json.loads(new_model.read_bytes());new_model.unlink()
+        final_model=self.reg/("model-turn-"+sha(UID.encode())+"-"+sha(last.encode())+".json")
+        self.write(final_model,dict(model2,run_id=last,role_original_run=last,stage=last_stage))
+        self.assertEqual(self.m["verify_report_original"](self.item,self.run)["review_run"],last)
+        for file in (archive,archive2):
+            original2=file.read_bytes();file.write_bytes(original2+b" ")
+            with self.assertRaises(SystemExit):self.m["verify_report_original"](self.item,self.run)
+            file.write_bytes(original2)
+        self.write(new_model,model2)
+        with self.assertRaises(SystemExit):self.m["verify_report_original"](self.item,self.run)
     def test_pinned_report_source_snapshot_after_develop_advance(self):
         self.git("switch","develop")
         (self.work/"unrelated.md").write_text("unrelated newer develop\n")
@@ -120,7 +145,7 @@ class ReportOwner(unittest.TestCase):
         pinned=json.loads(self.routepath.read_text());route=pinned["route"]
         rootdir=Path(self.temp.name);old=rootdir/"old";new=rootdir/"new"
         wrapper=(H.parent/"local/opencode").read_bytes()
-        self.assertEqual(sha(wrapper),"eb11c35581330106d055e47f642f19bc4907c7ec93e9add35bf432bffdb2b93f")
+        self.assertEqual(sha(wrapper),"d0b02bf941184066d5fb16982ced4e1e7beee99a1888810e51df2a0b1c8fcd35")
         policy={"asset_root":str(rootdir),"routes":{route["key"]:dict(team=route["team_id"],project=route["project_id"],repository=route["clone_url"],
                 base=route["base_branch"],root=route["root"],staging=route["staging_url"],source_owner_id=route["source_owner_id"],
                 source_registry_root=str(self.reg),source_paths=[],source_roots=[],editable_roots=[],issue_scopes={})}}

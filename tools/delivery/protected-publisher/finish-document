@@ -228,6 +228,7 @@ TRUSTED_LAUNCHER_SHA256 = frozenset((
     "e46d2a485c20e851825810cd62ce833d5d6dbbe73835f2d482c20db5bdcb48f5",
     "a56dee811e373fecf833968a026ae6b8b0a37354f283a2462003dea100351366",
     "eb11c35581330106d055e47f642f19bc4907c7ec93e9add35bf432bffdb2b93f",
+    "d0b02bf941184066d5fb16982ced4e1e7beee99a1888810e51df2a0b1c8fcd35",
 ))
 
 
@@ -341,8 +342,12 @@ def private_original(path, *, missing=False, limit=16384):
 
 def evidence_semantic_stage(stage):
     if not stage:return stage,None
-    alias=re.fullmatch(r"((?:evidence-correction:run-[a-f0-9]+|review:(?:cix|anqr)-reviewer(?::(?:evidence|evidence-requal):run-[a-f0-9]+)?)):nonstart:(run-[a-f0-9]+)",stage)
-    return (alias[1],alias[2]) if alias else (stage,None)
+    parts=stage.split(":nonstart:")
+    if len(parts)==1:return stage,None
+    if (not re.fullmatch(r"(?:evidence-correction:run-[a-f0-9]+|review:(?:cix|anqr)-reviewer(?::(?:evidence|evidence-requal):run-[a-f0-9]+)?)",parts[0])
+            or any(not re.fullmatch(r"run-[a-f0-9]+",r) for r in parts[1:]) or len(set(parts[1:]))!=len(parts)-1):
+        return stage,None
+    return parts[0],parts[-1]
 
 
 def native_launch_shape(value, stage=None):
@@ -1963,7 +1968,7 @@ def source_creation_scope(selected, run=None):
     return auth.get("ordinary_source") is True and (generation in (
            "68906d34474432bdb30e7cacfe04b69d46792a1035499088c0b9b1b5373ed479",
            "e46d2a485c20e851825810cd62ce833d5d6dbbe73835f2d482c20db5bdcb48f5",
-           "a56dee811e373fecf833968a026ae6b8b0a37354f283a2462003dea100351366","eb11c35581330106d055e47f642f19bc4907c7ec93e9add35bf432bffdb2b93f") or (
+           "a56dee811e373fecf833968a026ae6b8b0a37354f283a2462003dea100351366","eb11c35581330106d055e47f642f19bc4907c7ec93e9add35bf432bffdb2b93f","d0b02bf941184066d5fb16982ced4e1e7beee99a1888810e51df2a0b1c8fcd35") or (
            generation=="fbc38366b87dc86f42ae111b586c9748c1d04dc51afe4371f6b3ee354892ea87" and bool(auth.get("roots"))))
 
 def exact_original_scope(selected):
@@ -2144,7 +2149,7 @@ def verify_report_transport(pinned,model):
     require(new.name==old.name and new.parent!=old.parent and new.parent not in old.parent.parents and old.parent not in new.parent.parents,
             "report stage successor companion layout differs")
     new_digest=sha(evidence_transport_file(new));new_config,new_policy=evidence_transport_config(new)
-    require(new_digest in ("a56dee811e373fecf833968a026ae6b8b0a37354f283a2462003dea100351366","eb11c35581330106d055e47f642f19bc4907c7ec93e9add35bf432bffdb2b93f")
+    require(new_digest in ("a56dee811e373fecf833968a026ae6b8b0a37354f283a2462003dea100351366","eb11c35581330106d055e47f642f19bc4907c7ec93e9add35bf432bffdb2b93f","d0b02bf941184066d5fb16982ced4e1e7beee99a1888810e51df2a0b1c8fcd35")
             and new_digest==claim["transport_launcher_sha256"]==model.get("launcher_sha256")
             and new_config==claim["transport_config_sha256"]==model.get("config_sha256")
             and new_policy["asset_root"]==old_policy["asset_root"] and new_policy["routes"].get(key)==entry,
@@ -2177,27 +2182,30 @@ def report_review_chain(pinned,history,run,reg,uid_hash):
         sessions.add(row["agentSessionID"])
         native_route_history(pinned,row["repositoryRoute"],row,active_feedback=True)
     def consume_nonstart(i,semantic,kind):
-        if history[i].get("Status")!="failed":return i,semantic
-        old=history[i];failed=old.get("runID","");prior=stages.get(semantic,{})
-        require(i+1<len(history) and re.fullmatch(r"run-[a-f0-9]+",failed),"incomplete report nonstart history")
-        alias=semantic+":nonstart:"+failed;claim=stages.get(alias,{})
-        key=sha((pinned["issue_id"]+"\0"+failed).encode())
-        raw=private_unsent_evidence(reg/("evidence-nonstart-"+key+".json"),limit=1024*1024)
-        require(json.loads(raw)==old and claim.get("evidence_nonstart_history_sha256")==sha(raw)
-                and claim.get("evidence_nonstart_run_id")==failed and claim.get("run_id")!=failed
-                and old.get("Identifier")==pinned["identifier"] and old.get("Title")==run["Title"] and old.get("branchName")==pinned["branch_name"]
-                and old.get("nativeOriginalRunID")==failed and old.get("nativeClaimStage")==semantic and old.get("Kind","")==kind
-                and prior.get("run_id")==failed and prior.get("stage")==semantic and not prior.get("session")
-                and old.get("repositoryRoute",{}).get("native_stages",{}).get(semantic)==prior
-                and all(type(old.get(k)) is int and old[k]==0 for k in ("TurnCount","TotalTokens","InputTokens","OutputTokens"))
-                and not any(old.get(k) for k in ("agentSessionID","nativeExitSessionID","PRURL","publicationPending","evidencePending","nativeResumed","nativeVerifiedUnsent","nativeSessionMismatch"))
-                and all(claim.get(k)==prior.get(k) for k in ("reviewed_evidence_sha","reviewed_evidence_input_sha","correction_author_run_id",
-                    "correction_base","correction_tree","correction_failure_sha256","correction_archive_ref"))
-                and semantic not in used and old.get("FinishedAt","")<=history[i+1].get("StartedAt",""),
-                "report evidence nonstart history or obligations differ")
-        native_route_history(pinned,old["repositoryRoute"],old,active_feedback=True)
-        used.add(semantic)
-        return i+1,alias
+        # Every reserved nonstart remains an original. A second pre-effect
+        # failure appends a distinct role, not a replacement or replay.
+        while history[i].get("Status")=="failed":
+            old=history[i];failed=old.get("runID","");prior=stages.get(semantic,{})
+            require(i+1<len(history) and re.fullmatch(r"run-[a-f0-9]+",failed),"incomplete report nonstart history")
+            alias=semantic+":nonstart:"+failed;claim=stages.get(alias,{})
+            key=sha((pinned["issue_id"]+"\0"+failed).encode())
+            raw=private_unsent_evidence(reg/("evidence-nonstart-"+key+".json"),limit=1024*1024)
+            require(json.loads(raw)==old and claim.get("evidence_nonstart_history_sha256")==sha(raw)
+                    and claim.get("evidence_nonstart_run_id")==failed and claim.get("run_id")!=failed
+                    and old.get("Identifier")==pinned["identifier"] and old.get("Title")==run["Title"] and old.get("branchName")==pinned["branch_name"]
+                    and old.get("nativeOriginalRunID")==failed and old.get("nativeClaimStage")==semantic and old.get("Kind","")==kind
+                    and prior.get("run_id")==failed and prior.get("stage")==semantic and not prior.get("session")
+                    and old.get("repositoryRoute",{}).get("native_stages",{}).get(semantic)==prior
+                    and all(type(old.get(k)) is int and old[k]==0 for k in ("TurnCount","TotalTokens","InputTokens","OutputTokens"))
+                    and not any(old.get(k) for k in ("agentSessionID","nativeExitSessionID","PRURL","publicationPending","evidencePending","nativeResumed","nativeVerifiedUnsent","nativeSessionMismatch"))
+                    and all(claim.get(k)==prior.get(k) for k in ("reviewed_evidence_sha","reviewed_evidence_input_sha","correction_author_run_id",
+                        "correction_base","correction_tree","correction_failure_sha256","correction_archive_ref"))
+                    and semantic not in used and old.get("FinishedAt","")<=history[i+1].get("StartedAt",""),
+                    "report evidence nonstart history or obligations differ")
+            native_route_history(pinned,old["repositoryRoute"],old,active_feedback=True)
+            used.add(semantic)
+            i,semantic=i+1,alias
+        return i,semantic
     author=history[0];common(author,None)
     require(not author.get("nativeClaimStage"),"report chain missing initial author")
     native_route_history(pinned,author["repositoryRoute"],author)
