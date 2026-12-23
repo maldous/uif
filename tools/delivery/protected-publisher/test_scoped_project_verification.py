@@ -163,6 +163,15 @@ class ScopedProjectVerification(unittest.TestCase):
                 return sha(data)
             with patch.dict(verify.__globals__, svc=svc, state=state), patch.object(hashlib, "sha256", signer_aware):
                 self.assertEqual(verify(selected,item,run)["paths"], [path])
+                # Real transition cache omitted the UUID but retained ANQR's
+                # exact slug. The original private receipt still binds UUID.
+                cached=dict(item,ProjectID="",ProjectSlug="d89f5658aa84")
+                self.assertEqual(verify(selected,cached,run)["paths"],[path])
+                self.assertTrue(self.module["anqr_selected"](cached))
+                for changed in (dict(cached,ProjectID="wrong"),dict(cached,ProjectSlug="wrong")):
+                    self.assertFalse(self.module["anqr_selected"](changed))
+                    with self.assertRaisesRegex(SystemExit,"pilot identity"):
+                        verify(selected,changed,run)
                 with self.assertRaisesRegex(SystemExit, "pilot identity"):
                     verify(selected, dict(item, ProjectID="wrong"), run)
                 with patch.dict(self.module["_PUBLIC_SOURCE_PATHS"], {selected:frozenset(("wrong",))}):

@@ -528,9 +528,20 @@ def anqr_transport(*, create_receipts=False):
     return globals_
 
 
+def cached_public_project(selected,item,project):
+    # The native state-transition cache may retain the exact project slug but
+    # omit its UUID. It is not authority for publication: the immutable native
+    # route and live Linear project UUID are still checked before any effect.
+    # Never substitute for a different nonempty project UUID.
+    return (item.get("ProjectID")==project or
+            (selected=="anqr" and item.get("ProjectID")=="" and
+             item.get("ProjectSlug")=="d89f5658aa84"))
+
+
 def anqr_selected(item):
     key,uid,project,_,_=_SCOPED_PILOTS["anqr"]
-    return item.get("ID")==uid and item.get("Identifier")==key and item.get("ProjectID")==project
+    return (item.get("ID")==uid and item.get("Identifier")==key
+            and cached_public_project("anqr",item,project))
 
 
 def automatic(selected=None, *, effect_receiver=None, observe_linear_original=None):
@@ -761,7 +772,7 @@ def reconcile_anqr(item, run, *, effect_receiver=None, observe_linear_original=N
             merged=original.get("phase")=="verified"
             current=reentry["resolve_reserved"](scoped["RECEIPTS"],item,run,staged["head"],
                         effect_receiver.pending_originals_snapshot(),original_name="merge-"+marker["pr"]+".json",
-                        repository="maldous/anqr-v3",project_id=_SCOPED_PILOTS["anqr"][2],
+                        repository="maldous/anqr-v3",project_id=_SCOPED_PILOTS["anqr"][2],project_slug="d89f5658aa84",
                         phase="verified" if merged else "reserved")
             require(current==marker,"ANQR queued original wake changed")
             if merged:
@@ -1252,7 +1263,7 @@ def verify_public_stage(selected, item, run):
     key, uid, project, repository, _ = _SCOPED_PILOTS[selected]
     require(item.get("ID") == uid and item.get("Identifier") == key == run.get("Identifier")
             and item.get("TeamID") == UIF_TEAM and item.get("TeamKey") == "UIF"
-            and item.get("ProjectID") == project and item.get("RouteIdentityKnown") is True
+            and cached_public_project(selected,item,project) and item.get("RouteIdentityKnown") is True
             and run.get("Status") == "succeeded" and not run.get("Kind"),
             "public source pilot identity mismatch")
     registry = state / "repository-routes"
@@ -1328,7 +1339,7 @@ def recover_anqr_sidecars(receiver, *, wake=wake_native_publisher):
             staged=verify_public_stage("anqr",item,run)
             require(not pending(item),"ANQR native tracker effects pending")
             marker=reentry["resolve_reserved"](receipts,item,run,staged["head"],receiver.pending_originals_snapshot(),
-                                     original_name=selected[0],repository="maldous/anqr-v3",project_id=project,
+                                     original_name=selected[0],repository="maldous/anqr-v3",project_id=project,project_slug="d89f5658aa84",
                                      phase=original["phase"])
             pr=scoped["api"]("repos/maldous/anqr-v3/pulls/"+marker["pr"],timeout=4)
             viewer=scoped["api"]("user",timeout=4)["id"]
