@@ -262,6 +262,14 @@ class ExactSourcePlaceholderRefused(UnsafeRootNewSourceForge):
     creation_generation="68906d34474432bdb30e7cacfe04b69d46792a1035499088c0b9b1b5373ed479"
     expected_error="unreplaced exact source placeholder"
 
+class EvidenceLauncherExactNewSourceForge(ExactNewSourceForge):
+    issue,uid="UIF-1993","00000000-0000-4000-8000-000000001993"
+    creation_generation="e46d2a485c20e851825810cd62ce833d5d6dbbe73835f2d482c20db5bdcb48f5"
+
+class EvidenceLauncherPlaceholderRefused(ExactSourcePlaceholderRefused):
+    issue,uid="UIF-1994","00000000-0000-4000-8000-000000001994"
+    creation_generation="e46d2a485c20e851825810cd62ce833d5d6dbbe73835f2d482c20db5bdcb48f5"
+
 class RootAuthorityRefill(AuthorityRefill):
     test_refill_two_unlisted_authorities_same_owner_namespace=None
     test_other_approved_public_owners_retain_incumbent_transport=None

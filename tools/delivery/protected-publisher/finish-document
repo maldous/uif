@@ -225,6 +225,7 @@ TRUSTED_LAUNCHER_SHA256 = frozenset((
     "fab60a7b149076447b316890ba39ee133a2e48ba46f5d0f85b0f4a051288e225",
     "fbc38366b87dc86f42ae111b586c9748c1d04dc51afe4371f6b3ee354892ea87",
     "68906d34474432bdb30e7cacfe04b69d46792a1035499088c0b9b1b5373ed479",
+    "e46d2a485c20e851825810cd62ce833d5d6dbbe73835f2d482c20db5bdcb48f5",
 ))
 
 
@@ -1742,8 +1743,13 @@ def source_creation_scope(selected, run=None):
     # accept a mixed older/newer generation.
     if len(set(matches))!=1:return False
     generation=matches[0];auth=pinned["source_authority"]
-    return generation=="68906d34474432bdb30e7cacfe04b69d46792a1035499088c0b9b1b5373ed479" or (
-           generation=="fbc38366b87dc86f42ae111b586c9748c1d04dc51afe4371f6b3ee354892ea87" and bool(auth.get("roots")))
+    # The evidence-capable successor retains the previously reviewed ordinary
+    # source editor/creation policy. A read/review journal never passes above;
+    # this capability also remains confined to ordinary owner authority.
+    return auth.get("ordinary_source") is True and (generation in (
+           "68906d34474432bdb30e7cacfe04b69d46792a1035499088c0b9b1b5373ed479",
+           "e46d2a485c20e851825810cd62ce833d5d6dbbe73835f2d482c20db5bdcb48f5") or (
+           generation=="fbc38366b87dc86f42ae111b586c9748c1d04dc51afe4371f6b3ee354892ea87" and bool(auth.get("roots"))))
 
 def exact_original_scope(selected):
     """Only exact native private staged tracked files enter owner qualification.
