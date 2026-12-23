@@ -1,5 +1,6 @@
 """Exact completed old staged-review log: requalify, never infer approval."""
-import runpy,unittest
+import runpy,unittest,hashlib
+from unittest.mock import patch
 from pathlib import Path
 H=Path(__file__).parent
 class StagedNarration(unittest.TestCase):
@@ -19,6 +20,23 @@ class StagedNarration(unittest.TestCase):
         plan=dict(runtime_manifest_sha256='b146f2d53bdd9b3ebccdb236a5b575433df2831cde96317d434192e8dee1f777',script_sha256='df1ea518c2b53b1fc755ddbcc16618dd4a7f9f6e866064c5cc25c737b355f9aa',**m['_RETAINED_HOOK_DEPENDENCIES'])
         m['verify_retained_hook_generation'](plan)
         m['verify_retained_hook_generation'](dict(plan,runtime_manifest_sha256='081960ed9be8f506f82269891b8abde0a6e2661d4e31cedeb8798b02aaca3195'))
+        m['verify_retained_hook_generation'](dict(plan,runtime_manifest_sha256='9824aca199c7156d384c065b028ada01421b0d5b5dcf43ef83866ce2577df718',script_sha256='755925ce08ba89f45525f07e57a63e890ab4ab78940aa7878d3d3126242be730'))
         for edited in (dict(script_sha256='0'*64),dict(runtime_manifest_sha256='0'*64),dict(historical_launcher_sha256='0'*64)):
             with self.assertRaises(SystemExit):m['verify_retained_hook_generation'](dict(plan,**edited))
+    def test_archived_qualified_review_verdict_uses_exact_receipt_not_current_scratch(self):
+        m=runpy.run_path(str(H/'finish-document')); fn=m['validate_cix_reviewer'];g=fn.__globals__
+        role='review:cix-reviewer:source-unqualified:run-abc';raw=b'{"verdict":"approve","reasons":["exact independent review"],"comments":[]}'
+        claim=dict(role_profile='cix-reviewer',run_id='run-def',profile='reviewer',session='review-session')
+        pinned=dict(route=dict(reviewer_profile='cix-reviewer',root='/synthetic'),issue_id='fixture-uid',identifier='UIF-100',native_stages={role:claim})
+        source=dict(runID='run-aaa',agentSessionID='author-session')
+        stage=dict(head='a'*40,tree='b'*40,branch='fixture-branch',paths=['rust/cix-native/example.go'])
+        reviewer=dict(runID='run-def',nativeClaimStage=role,Status='succeeded',reviewVerdict='approve',reviewedHead=stage['head'],reviewedTree=stage['tree'],reviewedVerdictSHA=hashlib.sha256(raw).hexdigest(),nativeOriginalRunID='run-def',nativeProviderProfile='reviewer',profileName='cix-reviewer',agentSessionID='review-session',branchName=stage['branch'])
+        def scratch(*args,**kwargs):raise AssertionError('historical reviewer must not consult mutable scratch')
+        with patch.dict(g,native_route_history=lambda *a,**k:None,verify_unqualified_staged_reviewer=lambda *a,**k:role,match_native_role=lambda *a,**k:True,private_unsent_evidence=scratch):
+            self.assertEqual(fn(pinned,source,reviewer,stage,verdict='approve',archived_verdict=raw),reviewer)
+            for changed in (raw+b' ',b'{}',b'{"verdict":"approve","reasons":[]}',b''):
+                with self.assertRaises(SystemExit):fn(pinned,source,reviewer,stage,verdict='approve',archived_verdict=changed)
+            empty=b'{"verdict":"approve","reasons":[]}'
+            with self.assertRaises(SystemExit):fn(pinned,source,dict(reviewer,reviewedVerdictSHA=hashlib.sha256(empty).hexdigest()),stage,verdict='approve',archived_verdict=empty)
+            with self.assertRaises(AssertionError):fn(pinned,source,reviewer,stage,verdict='approve')
 if __name__=='__main__':unittest.main()
