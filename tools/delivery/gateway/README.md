@@ -341,3 +341,11 @@ Groq refusal, reserved alternate account and observed stock deployment
 outcome, plus client final status/completion. Reservation or absent/ambiguous
 callback is never a successful provider receipt. No raw error, request,
 response, credential, new sidecar or response mutation is involved.
+
+Stock LiteLLM sanitizes the mapped exception request URL, and the terminal
+wrapper can be a distinct exception instance. The exact authenticated
+refusal therefore requires the original unmodified httpx HTTPStatusError
+from its bounded unique exception chain, with the same original object at
+deployment and terminal hooks, exact HTTPS Groq path/status/body type/code,
+and stock Groq vendor-rate-limit category. No guessed or synthesized URL
+qualifies.

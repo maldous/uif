@@ -120,7 +120,8 @@ class ExactRefusal(unittest.TestCase):
         import sys,copy
         from groq_overflow_retry import exact_overflow
         class RateLimitError(Exception):pass
-        modules={"litellm":NS(RateLimitError=RateLimitError),
+        class HTTPStatusError(Exception):pass
+        modules={"httpx":NS(HTTPStatusError=HTTPStatusError),"litellm":NS(RateLimitError=RateLimitError),
                  "litellm.litellm_core_utils.exception_mapping_utils":NS(provider_origin_status=lambda e:e.origin)}
         class Response:
             status_code=429
@@ -130,7 +131,7 @@ class ExactRefusal(unittest.TestCase):
                 self.payload={"error":{"type":"tokens","code":"rate_limit_exceeded","message":"Request too large for model `openai/gpt-oss-20b` in organization `synthetic` on tokens per minute (TPM): Limit 8000, Requested 8564, reduce message."}}
             def json(self):return self.payload
         def error():
-            e=RateLimitError();e.status_code=429;e.origin=429;e.response=Response();return e
+            e=RateLimitError();e.status_code=429;e.origin=429;e.llm_provider="groq";e.category="vendor_rate_limit";e.response=Response();original=HTTPStatusError();original.response=e.response;e.__cause__=original;return e
         route="external:groq/openai/gpt-oss-20b"
         with patch.dict(sys.modules,modules):
             self.assertTrue(exact_overflow(error(),route))
@@ -138,7 +139,7 @@ class ExactRefusal(unittest.TestCase):
             from owner_quota_receipt import Original
             original=Original("11111111-1111-4111-8111-111111111111","run-0123456789abcdef","ses_fixture","22222222-2222-4222-8222-222222222222","a"*64)
             data={"litellm_call_id":original.call_id,"proxy_server_request":{"headers":{"x-litellm-call-id":original.call_id,"x-uif-run-id":original.run_id,"x-opencode-session-id":original.native_session_id,"x-uif-issue-id":original.issue_id}}}
-            for mode in ("exact","unknown","prior","changed","different_error"):
+            for mode in ("exact","remapped","unknown","prior","changed","different_error","different_original"):
                 state=Request();token=CURRENT.set(state)
                 try:
                     previous=NS(original=Original("33333333-3333-4333-8333-333333333333",original.run_id,original.native_session_id,original.issue_id,original.request_sha256)) if mode=="prior" else None
@@ -147,13 +148,18 @@ class ExactRefusal(unittest.TestCase):
                     if mode=="unknown": failure(original,data,Exception("unknown"),"openrouter","unknown")
                     if mode=="different_error": failure(original,data,error(),"groq",route)
                     failure(original,data,final,"groq",route)
-                    finish(original,{} if mode=="changed" else data,final)
-                    self.assertEqual(state.armed,mode=="exact")
+                    terminal=error() if mode in ("remapped","different_original") else final
+                    if mode=="remapped":terminal.__cause__=final.__cause__
+                    finish(original,{} if mode=="changed" else data,terminal)
+                    self.assertEqual(state.armed,mode in ("exact","remapped"))
                 finally: CURRENT.reset(token)
 
             self.assertFalse(exact_overflow(error(),"external:groq/openai/gpt-oss-120b"))
             for change in (
                 lambda e:setattr(e,"origin",400),
+                lambda e:setattr(e,"__cause__",None),
+                lambda e:setattr(e,"llm_provider","openai"),
+                lambda e:setattr(e,"category","litellm_rate_limit"),
                 lambda e:setattr(e.response.request.url,"host","example.invalid"),
                 lambda e:setattr(e.response,"status_code",400),
                 lambda e:e.response.payload["error"].update(code="insufficient_quota"),

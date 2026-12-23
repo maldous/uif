@@ -23,6 +23,28 @@ OVERFLOW = re.compile(
     r"[^\r\n]*?on tokens per minute \(TPM\): Limit (?P<limit>[0-9]+), Requested (?P<requested>[0-9]+)(?:[., ]|$)"
 )
 
+def original_http_error(error):
+    # Stock sanitizes the mapped exception URL to api.openai.com/v1.
+    # Use only the exact original httpx HTTPStatusError retained in its
+    # bounded exception chain, never a synthesized or redacted wrapper.
+    import httpx
+    pending = [error]
+    seen = set()
+    originals = []
+    while pending:
+        item = pending.pop()
+        if id(item) in seen:
+            continue
+        if len(seen) >= 8:
+            return None
+        seen.add(id(item))
+        if type(item) is httpx.HTTPStatusError:
+            originals.append(item)
+        pending.extend(x for x in (item.__cause__,item.__context__) if x is not None)
+    if len(originals) != 1:
+        return None
+    return originals[0]
+
 def exact_overflow(error, deployment):
     """Authenticated original Groq wire refusal, never a caller error string."""
     if deployment not in MODELS:
@@ -30,9 +52,13 @@ def exact_overflow(error, deployment):
     from litellm import RateLimitError
     from litellm.litellm_core_utils.exception_mapping_utils import provider_origin_status
     if not (isinstance(error, RateLimitError) and error.status_code == 429
+            and error.llm_provider == "groq" and error.category == "vendor_rate_limit"
             and provider_origin_status(error) == 429):
         return False
-    response = getattr(error, "response", None)
+    original = original_http_error(error)
+    if original is None:
+        return False
+    response = original.response
     try:
         url = response.request.url
         if (response.status_code != 429 or url.scheme != "https"
@@ -196,7 +222,8 @@ def finish(original,data,error):
     if s is None or s.second:
         return
     s.armed = bool(not s.ambiguous and not s.prior_retry and s.last and s.original == original and exact_binding(original,data)
-        and s.last[0] is error and exact_overflow(error,s.last[1]))
+        and original_http_error(s.last[0]) is original_http_error(error)
+        and exact_overflow(error,s.last[1]))
 
 def select_alternative(rows, account_for, route_for, stock_fit):
     """Only the same stock current healthy+eligible fit set can qualify."""
