@@ -490,7 +490,7 @@ class SharedAllowance(CustomLogger):
             except (KeyError, TypeError, ValueError):
                 route = None
             if (route not in self.ready_routes() or self.external_held(route)
-                    or (is_cloudflare(route) and workers_held()) or not overflow.reserve_invocation(route)):
+                    or (is_cloudflare(route) and workers_held()) or not overflow.reserve_invocation(route,self.route_account(route))):
                 raise HTTPException(429, "Exact approved Groq alternative unavailable.")
         # Workers AI chat requires string content, even for assistant tool calls.
         # Native Responses enters this hook before LiteLLM translates it.
@@ -685,12 +685,14 @@ class SharedAllowance(CustomLogger):
         exact_subscription = False
         account = None
         deployment = None
+        admitted_route = None
         if llm_router is not None and isinstance(info.get('id'), str):
             for row in llm_router.registry().deployments('uif-tools', source='named') or ():
                 params = row['litellm_params']
                 key = row['model_info']['id']
                 if key == info['id']:
-                    account = self.route_account(identity(params))
+                    admitted_route = identity(params)
+                    account = self.route_account(admitted_route)
                     deployment = key
                 if key == info['id'] and key == identity(params) and external.split(key):
                     self.external_quota(key, exception)
@@ -700,8 +702,25 @@ class SharedAllowance(CustomLogger):
                     break
         state = self.owner_quota_receipt.state.get()
         self.retry_diversity.deployment(state.original if state else None, request_data, exception, account, deployment)
-        overflow.failure(state.original if state else None,request_data,exception,account,deployment)
+        overflow.failure(state.original if state else None,request_data,exception,account,deployment,admitted_route)
         self.owner_quota_receipt.deployment(request_data, exception, exact_subscription=exact_subscription)
+
+    async def async_post_call_success_deployment_hook(self, request_data, response, call_type):
+        # Observation only: no response mutation or content inspection.
+        retry = overflow.CURRENT.get()
+        if retry is None or not retry.second:
+            return
+        from litellm.proxy.proxy_server import llm_router
+        info = request_data.get('model_info') or {}
+        state = self.owner_quota_receipt.state.get()
+        if llm_router is None or not isinstance(info.get('id'),str):
+            return
+        for row in llm_router.registry().deployments('uif-tools',source='named') or ():
+            if row['model_info']['id'] == info['id']:
+                route = identity(row['litellm_params'])
+                overflow.observe_alternate(state.original if state else None,request_data,
+                    self.route_account(route),info['id'],route)
+                return
 
     async def async_post_call_failure_hook(self, request_data, original_exception, **kwargs):
         error = original_exception

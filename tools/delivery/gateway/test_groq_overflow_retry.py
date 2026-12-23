@@ -78,6 +78,34 @@ class OverflowASGI(unittest.IsolatedAsyncioTestCase):
         (a,_),(b,_)=await asyncio.gather(self.scenario(),self.scenario(armed=False))
         self.assertEqual(a,["first","filter","other"])
         self.assertEqual(b,["first"])
+    def test_only_exact_attribution_no_reservation_success(self):
+        from groq_overflow_retry import audit_receipt,observe_alternate
+        from owner_quota_receipt import Original
+        orig=Original("11111111-1111-4111-8111-111111111111","run-0123456789abcdef","ses_fixture","22222222-2222-4222-8222-222222222222","a"*64)
+        route=("openrouter/synthetic/model:free","Provider")
+        s=Request(original=orig,armed=True,second=True,retry_bound=True,alternate_selected=True,
+                  selected_routes={route},free_proofs={route:None},
+                  last=(Exception("private synthetic failure message"),"external:groq/openai/gpt-oss-20b"))
+        token=CURRENT.set(s)
+        try:
+            self.assertTrue(reserve_invocation(route,"openrouter"))
+            self.assertEqual(audit_receipt(s)["alternate_outcome"],"unknown")
+            self.assertIsNone(audit_receipt(s)["alternate_deployment"])
+            data={"litellm_call_id":orig.call_id,"proxy_server_request":{"headers":{"x-litellm-call-id":orig.call_id,"x-uif-run-id":orig.run_id,"x-opencode-session-id":orig.native_session_id,"x-uif-issue-id":orig.issue_id},"body":{"messages":["private synthetic content"]}}}
+            observe_alternate(orig,data,"workers","other",route)
+            self.assertEqual(audit_receipt(s)["alternate_outcome"],"unknown")
+            observe_alternate(orig,data,"openrouter","model@provider",route)
+            s.client_status=200;s.client_complete=True
+            receipt=audit_receipt(s)
+            self.assertEqual(receipt["first_vendor_status"],429)
+            self.assertEqual(receipt["alternate_outcome"],"stock_deployment_success")
+            self.assertEqual(receipt["alternate_deployment"],"model@provider")
+            self.assertIsNone(receipt["alternate_vendor_status"])
+            self.assertNotIn("private synthetic",str(receipt))
+            observe_alternate(orig,data,"openrouter","wrong@provider",route)
+            self.assertEqual(audit_receipt(s)["alternate_outcome"],"ambiguous")
+        finally:CURRENT.reset(token)
+
     def test_no_alternative_account_already_attempted(self):
         s=Request(second=True,retry_bound=True,attempted={"groq","openrouter"})
         tok=CURRENT.set(s)

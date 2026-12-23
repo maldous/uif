@@ -333,3 +333,11 @@ the extra attempt. No new provider metadata call is made. Caddy observes
 one final HTTP exchange; it cannot separately attribute an internal first
 refusal and alternate. Stock synthetic transport qualification must verify
 both physical outcomes before release.
+
+When the optional physical alternate is reserved, one metadata-only
+uvicorn event correlates both deployment observations by the existing exact
+call/run/session/issue binding and transport SHA. It records the first typed
+Groq refusal, reserved alternate account and observed stock deployment
+outcome, plus client final status/completion. Reservation or absent/ambiguous
+callback is never a successful provider receipt. No raw error, request,
+response, credential, new sidecar or response mutation is involved.

@@ -7,6 +7,8 @@ attempts, authentication, access, health and deployment selection.
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 import re
+import json
+import logging
 from datetime import datetime, timezone
 from owner_quota_receipt import binding
 
@@ -66,6 +68,13 @@ class Request:
     free_proofs: dict = field(default_factory=dict)
     prior_retry: bool = False
     disconnect_observer: object = None
+    alternate_route: object = None
+    alternate_account: str | None = None
+    alternate_deployment: str | None = None
+    alternate_outcome: str = "unknown"
+    alternate_vendor_status: int | None = None
+    client_status: int | None = None
+    client_complete: bool = False
 
 def exact_binding(original, data):
     return original is not None and binding(data) == (original.call_id, original.run_id,
@@ -104,7 +113,7 @@ def currently_free(s, route):
     return expiry is None or (isinstance(expiry, datetime) and
                               expiry > datetime.now(timezone.utc))
 
-def reserve_invocation(route):
+def reserve_invocation(route, account=None):
     s = CURRENT.get()
     if s is None or not s.second:
         return True
@@ -115,6 +124,8 @@ def reserve_invocation(route):
     # Reserve before the first possible physical provider call. A stock hook
     # re-entry, including a bridge, must not authorize a second invocation.
     s.second_provider_started = True
+    s.alternate_route = route
+    s.alternate_account = account
     return True
 
 def available(eligible,account_for):
@@ -123,14 +134,56 @@ def available(eligible,account_for):
         s.eligible = frozenset(eligible)
         s.eligible_accounts = frozenset(account for route in eligible if currently_free(s,route) and (account:=account_for(route)) not in (None,"groq","direct-openai","subscription"))
 
-def failure(original,data,error,account,deployment):
+def observe_alternate(original,data,account,deployment,route,*,error=None):
+    s = CURRENT.get()
+    if (s is None or not s.second or not s.second_provider_started
+            or s.original != original or not exact_binding(original,data)
+            or account != s.alternate_account or route != s.alternate_route
+            or not isinstance(deployment,str)
+            or not re.fullmatch(r"[A-Za-z0-9_.:/@-]{1,256}",deployment)):
+        return
+    outcome = "stock_deployment_success" if error is None else "stock_deployment_failure"
+    status = None
+    if error is not None:
+        from litellm.litellm_core_utils.exception_mapping_utils import provider_origin_status
+        origin = provider_origin_status(error)
+        if type(origin) is int and 400 <= origin < 600 and getattr(getattr(error,"response",None),"status_code",None)==origin:
+            status = origin
+    if (s.alternate_outcome not in ("unknown",outcome) or
+            (s.alternate_deployment is not None and (s.alternate_deployment != deployment or
+             s.alternate_vendor_status != status))):
+        s.alternate_outcome = "ambiguous"
+        s.alternate_vendor_status = None
+        return
+    s.alternate_deployment = deployment
+    s.alternate_outcome = outcome
+    s.alternate_vendor_status = status
+
+def audit_receipt(s):
+    if (not s.second_provider_started or not s.armed or s.original is None
+            or not s.last or s.last[1] not in MODELS
+            or s.alternate_account not in ("openrouter","workers")):
+        return None
+    # No caller strings beyond existing canonical native/call identity and
+    # the exact original transport digest. No prompt, output, key, error body.
+    return {"event":"uif_groq_overflow_alternate","version":1,
+            "call_id":s.original.call_id,"run_id":s.original.run_id,
+            "session_id":s.original.native_session_id,"issue_id":s.original.issue_id,
+            "request_sha256":s.original.request_sha256,
+            "first_account":"groq","first_deployment":s.last[1],"first_vendor_status":429,
+            "alternate_account":s.alternate_account,"alternate_deployment":s.alternate_deployment,
+            "alternate_invocation_reserved":True,"alternate_outcome":s.alternate_outcome,
+            "alternate_vendor_status":s.alternate_vendor_status,
+            "client_status":s.client_status,"client_complete":s.client_complete}
+
+def failure(original,data,error,account,deployment,route=None):
     s = CURRENT.get()
     if s is None:
         return
     if account:
         s.attempted.add(account)
     if s.second:
-        s.second_provider_started = True
+        observe_alternate(original,data,account,deployment,route,error=error)
         return
     exact = (exact_binding(original,data) and s.original == original
              and account == "groq" and exact_overflow(error,deployment))
@@ -263,7 +316,12 @@ class OneGroqOversizeFallback:
                 nonlocal passed
                 if msg["type"]=="http.response.start":
                     passed=200<=msg.get("status",0)<300 and state.alternate_selected and state.second_provider_started
-                if passed: await send(msg)
+                if passed:
+                    await send(msg)
+                    if msg["type"]=="http.response.start":
+                        state.client_status=msg.get("status")
+                    elif msg["type"]=="http.response.body" and not msg.get("more_body",False):
+                        state.client_complete=True
             try:
                 await self.app(original_scope,replay_receive,second_send)
             except Exception:
@@ -276,9 +334,21 @@ class OneGroqOversizeFallback:
                 except (asyncio.CancelledError,Exception):
                     pass
             if not passed:
-                for event in deferred: await send(event)
+                for event in deferred:
+                    await send(event)
+                    if event["type"]=="http.response.start":
+                        state.client_status=event.get("status")
+                    elif event["type"]=="http.response.body" and not event.get("more_body",False):
+                        state.client_complete=True
         finally:
             if state.disconnect_observer is not None and not state.disconnect_observer.done():
                 state.disconnect_observer.cancel()
             captured.clear()
-            CURRENT.reset(token)
+            try:
+                record=audit_receipt(state)
+                if record is not None:
+                    logging.getLogger("uvicorn.error").info("%s",json.dumps(record,sort_keys=True,separators=(",",":")))
+            except Exception:
+                pass  # Observation must never change stock transport semantics.
+            finally:
+                CURRENT.reset(token)
