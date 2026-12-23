@@ -336,6 +336,76 @@ def native_launch_shape(value, stage=None):
     return value
 
 
+def private_unsent_evidence(path, limit=65536):
+    try:
+        fd=os.open(path,os.O_RDONLY|os.O_NOFOLLOW|os.O_CLOEXEC)
+    except OSError:
+        raise SystemExit("native pre-model source evidence unavailable") from None
+    with os.fdopen(fd,"rb") as source:
+        info=os.fstat(source.fileno())
+        require(stat.S_ISREG(info.st_mode) and info.st_uid==os.geteuid() and
+                stat.S_IMODE(info.st_mode)==0o600 and info.st_nlink==1,
+                "native pre-model source evidence not private")
+        data=source.read(limit+1)
+    require(len(data)<=limit,"native pre-model source evidence too large")
+    return data
+
+
+def native_unsent_continuation(pinned, run, launch):
+    # A claimed continuation is distinct from a same-session resume. The
+    # original owner's durable O_EXCL continuation record, source evidence,
+    # and failed historical original are all independently checked.
+    key=hashlib.sha256(pinned["issue_id"].encode()).hexdigest()
+    directory=state/"repository-routes"
+    consumed_path=directory/("pre-model-unsent-consumed-"+key+".json")
+    verified=run.get("nativeVerifiedUnsent",False)
+    require(type(verified) is bool,"invalid native verified-unsent attribution")
+    if not verified:
+        require(not consumed_path.exists() and not consumed_path.is_symlink(),
+                "native original verified-unsent continuation attribution missing")
+        return False
+    require(not run.get("nativeResumed") and run.get("Status")=="succeeded" and
+            run.get("runID")!=launch["run_id"] and
+            re.fullmatch(r"run-[a-f0-9]+",run.get("runID","")),
+            "native verified-unsent continuation identity differs")
+    receipt=private_original(directory/("pre-model-unsent-"+key+".json"))
+    consumed=private_original(consumed_path)
+    fields={"issue_id","run_id","command_sha256","launcher_sha256","model_config_sha256",
+            "head","reason","evidence_sha256"}
+    require(set(receipt)==fields and set(consumed)==fields|{"continuation_run_id"} and
+            all(consumed[k]==receipt[k] for k in fields) and
+            receipt["issue_id"]==pinned["issue_id"] and receipt["run_id"]==launch["run_id"] and
+            receipt["command_sha256"]==launch["command_sha256"] and
+            consumed["continuation_run_id"]==run["runID"] and
+            receipt["reason"]=="trusted-launcher-pre-model-asset-check-refused" and
+            all(type(receipt[k]) is str and re.fullmatch(r"[a-f0-9]{64}",receipt[k])
+                for k in ("launcher_sha256","model_config_sha256","evidence_sha256")) and
+            type(receipt["head"]) is str and re.fullmatch(r"[a-f0-9]{40}|[a-f0-9]{64}",receipt["head"]),
+            "native verified-unsent receipt differs from original")
+    evidence=private_unsent_evidence(directory/("pre-model-unsent-evidence-"+key+".txt"))
+    require(hashlib.sha256(evidence).hexdigest()==receipt["evidence_sha256"],
+            "native verified-unsent source evidence differs")
+    history=read(svc/"logs/history.json")
+    originals=[h for h in history if h.get("Identifier")==pinned["identifier"] and
+              h.get("runID")==launch["run_id"]]
+    require(len(originals)==1,"native verified-unsent historical original missing or ambiguous")
+    original=originals[0]
+    old_route=original.get("repositoryRoute",{})
+    old_launch={k:v for k,v in launch.items() if k!="session"}
+    require(original.get("Status")=="failed" and original.get("nativeOriginalRunID")==launch["run_id"] and
+            not original.get("agentSessionID") and not original.get("nativeExitSessionID") and
+            not original.get("nativeSessionMismatch") and not original.get("nativeResumed") and
+            not original.get("nativeVerifiedUnsent") and not original.get("publicationPending") and
+            not original.get("prURL") and not original.get("PRURL") and
+            all(type(original.get(k)) is int and original[k]==0 for k in
+                ("TurnCount","TotalTokens","InputTokens","OutputTokens")) and
+            type(old_route) is dict and all(old_route.get(k)==pinned[k] for k in
+                ("issue_id","identifier","branch_name","route")) and
+            old_route.get("native_launch")==old_launch and not old_route.get("native_stages"),
+            "native verified-unsent historical original differs")
+    return True
+
+
 def native_route_history(pinned, candidate, run, *, active_feedback=False):
     core={"issue_id","identifier","branch_name","route"}
     optional={"native_launch","native_stages"}
@@ -377,9 +447,10 @@ def native_route_history(pinned, candidate, run, *, active_feedback=False):
             "native publication is not original implementation/session")
     launch=pinned.get("native_launch")
     if launch is None:
-        require(not any(run.get(k) for k in ("nativeProviderProfile","nativeOriginalRunID","nativeResumed")),
+        require(not any(run.get(k) for k in ("nativeProviderProfile","nativeOriginalRunID","nativeResumed","nativeVerifiedUnsent")),
                 "native provider original unavailable")
         return
+    verified_unsent=native_unsent_continuation(pinned,run,launch)
     effective_role=launch.get("role_profile") or launch["profile"]
     require(launch["run_id"]==run.get("nativeOriginalRunID") and
             launch["profile"]==run.get("nativeProviderProfile") and
@@ -387,7 +458,7 @@ def native_route_history(pinned, candidate, run, *, active_feedback=False):
             launch["pool"]==run.get("pool","") and launch["host"]==run.get("WorkerHost","") and
             bool(launch.get("session")) and launch["session"]==run.get("agentSessionID") and
             run.get("nativeExitSessionID",launch["session"])==launch["session"] and
-            (run.get("nativeResumed") is True or launch["run_id"]==run.get("runID")) and
+            (verified_unsent or run.get("nativeResumed") is True or launch["run_id"]==run.get("runID")) and
             (not run.get("nativeResumed") or launch["run_id"]!=run.get("runID")),
             "native completed provider/session differs from original")
 
