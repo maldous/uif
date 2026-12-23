@@ -61,13 +61,16 @@ def reserved_snapshot(receipt_dir):
     return tuple(matches)
 
 
-def resolve_reserved(receipt_dir, item, run, stage_head, pending_keys, *, original_name):
+def resolve_reserved(receipt_dir, item, run, stage_head, pending_keys, *, original_name,
+                     repository=REPO, project_id=None, phase="reserved"):
     """Derive wake binding from exact staged bytes and the passing native run."""
     root = Path(receipt_dir)
+    require(phase in ("reserved","verified"),"invalid original recovery phase")
     try:
         key = item["Identifier"]
         require(KEY.fullmatch(key) and item["State"] == "In Review"
-                and item["ProjectSlug"] == PROJECT and item["TeamKey"] == "UIF"
+                and (item["ProjectSlug"] == PROJECT if project_id is None else item["ProjectID"]==project_id)
+                and item["TeamKey"] == "UIF"
                 and item["Title"] == run["Title"] and run["Identifier"] == key
                 and run["Status"] == "succeeded" and not run["Kind"] and SHA.fullmatch(stage_head),
                 "native issue is not the same verified staged candidate")
@@ -79,14 +82,14 @@ def resolve_reserved(receipt_dir, item, run, stage_head, pending_keys, *, origin
         original=read_json(root/original_name)
         number=original["pr"]
         require(PR.fullmatch(number) and original_name=="merge-"+number+".json"
-                and original["phase"]=="reserved" and original["issue"]==key and original["repo"]==REPO
+                and original["phase"]==phase and original["issue"]==key and original["repo"]==repository
                 and original["binding"]==[identity,stage_head,branch],
                 "original is not a demonstrably unsent merge")
         saved=read_json(root/(number+".json"))
         require(not saved.get("pending") and all(saved[name]==original[name]
                 for name in ("binding","node","owner","base","head","tree")), "original numbered receipt changed")
         for pending in pending_keys:
-            require(not (len(pending)>3 and pending[:3]==("github",REPO,identity))
+            require(not (len(pending)>3 and pending[:3]==("github",repository,identity))
                     and not (len(pending)>2 and pending[:3]==("linear-publication",item["ID"],run["runID"])),
                     "an original effect remains uncertain")
         # Other sidecars for the same native binding may not conflict.
@@ -104,15 +107,16 @@ def resolve_reserved(receipt_dir, item, run, stage_head, pending_keys, *, origin
         raise ReentryError("incomplete exact original receipt or native identity") from exc
 
 
-def verify_original_pr(marker, pr, viewer):
+def verify_original_pr(marker, pr, viewer, *, repository=REPO, merged=False):
     validate_marker(marker)
     try:
         require(pr["node_id"]==marker["node"] and int(pr["number"])==int(marker["pr"])
-                and pr["user"]["id"]==marker["owner"]==viewer and pr["state"]=="open"
-                and pr["draft"] is False and not pr.get("merged_at")
-                and pr["head"]["repo"]["full_name"]==REPO and pr["head"]["ref"]==marker["public_branch"]
+                and pr["user"]["id"]==marker["owner"]==viewer
+                and pr["state"]==("closed" if merged else "open")
+                and pr["draft"] is False and bool(pr.get("merged_at")) is merged
+                and pr["head"]["repo"]["full_name"]==repository and pr["head"]["ref"]==marker["public_branch"]
                 and pr["head"]["sha"]==marker["remote_head"]
-                and pr["base"]["repo"]["full_name"]==REPO and pr["base"]["ref"]=="develop"
+                and pr["base"]["repo"]["full_name"]==repository and pr["base"]["ref"]=="develop"
                 and pr["base"]["sha"]==marker["remote_base"],
                 "remote is not the exact open original")
     except (KeyError, ValueError, TypeError) as exc:

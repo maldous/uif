@@ -1,5 +1,9 @@
 import contextlib
 import io
+import hashlib
+import base64
+import subprocess
+import tempfile
 import json
 from pathlib import Path
 import runpy
@@ -32,7 +36,7 @@ class ScopedProjectVerification(unittest.TestCase):
             if endpoint == 'user':
                 return {'login': 'maldous', 'private': 'NOT OUTPUT'}
             if endpoint == f'repos/{repository}':
-                return {'full_name': repository, 'id': repo_id, 'owner': {'login':'maldous'},
+                return {'full_name': repository, 'id': repo_id, 'owner': {'login':repository.split('/')[0]}, 'private':False,
                         'permissions': {'push': True}, 'delete_branch_on_merge': False,
                         'allow_merge_commit': True, 'description': 'NOT OUTPUT'}
             if endpoint == f'repos/{repository}/branches/develop':
@@ -95,6 +99,79 @@ class ScopedProjectVerification(unittest.TestCase):
         linear.side_effect = OSError('SECRET')
         with self.assertRaisesRegex(SystemExit, '^scoped metadata verification failed$'):
             self.verify('anqr', linear_reader=linear, github_reader=api)
+
+    def test_public_original_disposable_stage(self):
+        selected = "anqr"
+        key, uid, project, repository, _ = self.scope[selected]
+        verify = self.module["verify_public_stage"]
+        with tempfile.TemporaryDirectory() as temp:
+            svc = Path(temp) / "service"
+            state = svc / "state"
+            registry = state / "repository-routes"
+            registry.mkdir(parents=True, mode=0o700)
+            route_root = svc / "home/.local/share/uif/local-inference/project-routes" / selected
+            stage = route_root / "outgoing.git"
+            stage.mkdir(parents=True, mode=0o700)
+            work = Path(temp) / "work"
+            def git(*args):
+                return subprocess.check_output(("git", "-c", "user.name=Test", "-c",
+                    "user.email=test@example.invalid", *args), stderr=subprocess.DEVNULL).decode().strip()
+            git("init", "--bare", str(stage))
+            git("init", "-b", "develop", str(work))
+            path = sorted(self.module["_PUBLIC_SOURCE_PATHS"][selected])[0]
+            (work / path).parent.mkdir(parents=True)
+            (work / path).write_text("prior\n")
+            git("-C", str(work), "add", ".")
+            git("-C", str(work), "commit", "-m", "base")
+            base = git("-C", str(work), "rev-parse", "HEAD")
+            branch = "feature/" + key.lower() + "-test"
+            git("-C", str(work), "switch", "-c", branch)
+            (work / path).write_text("candidate\n")
+            git("-C", str(work), "commit", "-am", "candidate")
+            head = git("-C", str(work), "rev-parse", "HEAD")
+            tree = git("-C", str(work), "rev-parse", "HEAD^{tree}")
+            git("-C", str(work), "push", str(stage), branch)
+            item = dict(ID=uid, Identifier=key, TeamID=self.module["_SCOPE_TEAM"], TeamKey="UIF",
+                        ProjectID=project, RouteIdentityKnown=True)
+            original = dict(issue_id=uid, identifier=key, branch_name=branch,
+                            route=dict(key=selected, team_id=item["TeamID"], project_id=project,
+                                       clone_url="https://github.com/" + repository + ".git",
+                                       base_branch="develop", root=str(route_root/"workspaces"),
+                                       staging_url=str(stage), issue_ids=[uid]))
+            digest = hashlib.sha256(b"synthetic handoff").hexdigest()
+            intent = dict(issue_id=uid, identifier=key, route_key=selected, repository=original["route"]["clone_url"],
+                          stage=str(stage), branch=branch, run_id="run-abc", head=head, base=base,
+                          tree=tree, handoff_sha256=digest)
+            run = dict(Identifier=key, runID="run-abc", Status="succeeded", Kind="", branchName=branch,
+                       repositoryRoute=original, publicationPending=intent)
+            def write(name, binding):
+                f = registry/name
+                f.write_text(json.dumps(binding))
+                f.chmod(0o600)
+            uid_hash = hashlib.sha256(uid.encode()).hexdigest()
+            write("route-"+uid_hash+".json", original)
+            write("stage-"+uid_hash+".json", intent)
+            write("handoff-"+hashlib.sha256((uid+"\0run-abc").encode()).hexdigest()+".json",
+                  dict(issue_id=uid, run_id="run-abc", sha256=digest,
+                       contents=base64.b64encode(b"synthetic handoff").decode()))
+            # Only the installed signer fingerprint is substituted: Git,
+            # private originals, branch, tree and handoff readback are real.
+            sha = hashlib.sha256
+            def signer_aware(data=b""):
+                if data == b"Test <test@example.invalid>\nTest <test@example.invalid>\n":
+                    return Mock(hexdigest=lambda: "f39dd8b3caa9c2f42b717d046c323e37ca928a78c1cd1ec5282272fb030924a9")
+                return sha(data)
+            with patch.dict(verify.__globals__, svc=svc, state=state), patch.object(hashlib, "sha256", signer_aware):
+                self.assertEqual(verify(selected,item,run)["paths"], [path])
+                with self.assertRaisesRegex(SystemExit, "pilot identity"):
+                    verify(selected, dict(item, ProjectID="wrong"), run)
+                with patch.dict(self.module["_PUBLIC_SOURCE_PATHS"], {selected:frozenset(("wrong",))}):
+                    with self.assertRaisesRegex(SystemExit, "file scope"):
+                        verify(selected,item,run)
+                original["route"]["clone_url"] = "https://github.com/cix-project/cix-operations.git"
+                write("route-"+uid_hash+".json",original)
+                with self.assertRaisesRegex(SystemExit, "route mismatch"):
+                    verify(selected,item,run)
 
     def test_cli_does_not_enroll_or_run(self):
         linear, api = self.clients('cloud')

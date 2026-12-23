@@ -163,6 +163,10 @@ def wait_checks(number):
             time.sleep(2 ** retry)
 
 
+def destination_readback(phase, number, public, base, head, path, digest, **timeout):
+    return json.loads(run(READER, phase, number, public, base, head, path or "-", digest, **timeout))
+
+
 def publish(stage, branch, base, head, path, digest, *, check_scope, run_identity=None,
             effect_receiver=None, wake_marker=None):
     # The native finish-document entry requires the enrolled receiver. Direct
@@ -231,7 +235,7 @@ def publish(stage, branch, base, head, path, digest, *, check_scope, run_identit
             require(binding == [wake_marker["run_identity"],wake_marker["staged_head"],wake_marker["branch"]]
                     and issue==wake_marker["issue"], "queued original stage changed")
             stable = runpy.run_path(str(HERE / "original_reentry.py"))
-            stable["verify_original_pr"](wake_marker,prs[0],api("user")["id"])
+            stable["verify_original_pr"](wake_marker,prs[0],api("user")["id"],repository=REPO)
         intent = RECEIPTS / ("create-" + stage_head + ".json")
 
         def creation():
@@ -354,7 +358,7 @@ def publish(stage, branch, base, head, path, digest, *, check_scope, run_identit
 
         def readback(phase):
             try:
-                receipt = json.loads(run(READER, phase, number, public, base, head, path or "-", digest))
+                receipt = destination_readback(phase, number, public, base, head, path, digest)
             except subprocess.CalledProcessError as error:
                 print("Destination verification failed", phase, "PR", number, "exit", error.returncode, flush=True)
                 raise
@@ -426,7 +430,7 @@ def publish(stage, branch, base, head, path, digest, *, check_scope, run_identit
                                                 == wake_marker["remote_base"],
                                             "queued merge original no longer current")
                                     stable["verify_original_pr"](wake_marker,api(f"{target}/{number}"),
-                                                                 api("user")["id"])
+                                                                 api("user")["id"],repository=REPO)
                                 if can_refresh:
                                     # An open PR cannot prove the absence of an
                                     # ambiguous original merge.
@@ -574,5 +578,5 @@ def recover_original_merges(*, readback, snapshot=None, limit=64, after=0, read_
 
 
 def run_tool_readback(original, **timeout):
-    return run(READER, "after", original["pr"], original["branch"],
-               original["base"], original["head"], "-", original["tree"], **timeout)
+    return json.dumps(destination_readback("after", original["pr"], original["branch"],
+               original["base"], original["head"], "-", original["tree"], **timeout)).encode()

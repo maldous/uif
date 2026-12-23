@@ -495,6 +495,44 @@ def native_uif_stage(item, run, binding):
     return expected
 
 
+
+def anqr_transport(*, create_receipts=False):
+    """Bind a fresh instance of the existing publisher to one fixed public owner."""
+    owner = runpy.run_path(str(here/"anqr_owner.py"))
+    scoped = runpy.run_path(str(here/"publish-document"))
+    globals_ = scoped["publish"].__globals__
+    receipts = pub["RECEIPTS"] / "public/anqr"
+    if create_receipts:
+        # The caller owns the existing enrolled effect lock.
+        for directory in (receipts.parent,receipts):
+            directory.mkdir(mode=0o700,exist_ok=True)
+            info=directory.lstat()
+            require(stat.S_ISDIR(info.st_mode) and info.st_uid==os.geteuid()
+                    and not (info.st_mode & 0o077),"ANQR receipt namespace not private")
+    else:
+        for directory in (receipts.parent,receipts):
+            if directory.exists() or directory.is_symlink():
+                info=directory.lstat()
+                require(stat.S_ISDIR(info.st_mode) and info.st_uid==os.geteuid()
+                        and not (info.st_mode & 0o077),"ANQR receipt namespace not private")
+    def readback(phase,number,public,base,head,path,digest,**kw):
+        return owner["destination"](globals_["api"],phase,number,public,base,head,path or "-",digest,**kw)
+    # ANQR has no configured GitHub status checks. Its project-pinned checks
+    # run on the original candidate and every validated rebase via verify_tree.
+    # The normal merge API still enforces GitHub's exact effective policy.
+    globals_.update(REPO=owner["REPO"],URL="https://github.com/"+owner["REPO"]+".git",
+                    RECEIPTS=receipts,verify_tree=owner["qualification"],
+                    check_publisher=lambda:owner["check_scope"](globals_["api"]),
+                    wait_checks=lambda number:owner["check_scope"](globals_["api"]),
+                    destination_readback=readback)
+    return globals_
+
+
+def anqr_selected(item):
+    key,uid,project,_,_=_SCOPED_PILOTS["anqr"]
+    return item.get("ID")==uid and item.get("Identifier")==key and item.get("ProjectID")==project
+
+
 def automatic(selected=None, *, effect_receiver=None, observe_linear_original=None):
     runs = latest()
     for item in read(state/"tracker_store.json")["Issues"].values():
@@ -505,18 +543,26 @@ def automatic(selected=None, *, effect_receiver=None, observe_linear_original=No
         if (item["State"]!="In Review" or not run or run["Status"]!="succeeded"
                 or not re.fullmatch(r"UIF-[1-9][0-9]*",key) or pending(item)):
             continue
-        if item.get("ProjectSlug") != UIF_PROJECT_SLUG or item.get("TeamKey") != "UIF":
+        sibling=anqr_selected(item)
+        if not sibling and (item.get("ProjectSlug") != UIF_PROJECT_SLUG or item.get("TeamKey") != "UIF"):
             require(not selected, "wrong project")
             continue
         try:
-            native_uif_stage(item, run, native_uif_binding(item, run))
+            if sibling:
+                verify_public_stage("anqr",item,run)
+            else:
+                native_uif_stage(item, run, native_uif_binding(item, run))
             if selected:
                 options = {}
                 if effect_receiver is not None:
                     options["effect_receiver"] = effect_receiver
                 if observe_linear_original is not None:
                     options["observe_linear_original"] = observe_linear_original
-                print(json.dumps(reconcile(item,run,**options)),flush=True)
+                if sibling:
+                    require(effect_receiver is not None,"ANQR enrolled publisher unavailable")
+                    print(json.dumps(reconcile_anqr(item,run,**options)),flush=True)
+                else:
+                    print(json.dumps(reconcile(item,run,**options)),flush=True)
             else:
                 subprocess.run(["systemctl","--user","start","--no-block",
                                 "uif-publish@"+key+".service"],check=True)
@@ -689,11 +735,64 @@ def reconcile(item, run, *, effect_receiver=None, observe_linear_original=None):
             reentry["retire_wake"](pub["RECEIPTS"],marker,record=pub["record"])
     return result
 
+
+def reconcile_anqr(item, run, *, effect_receiver=None, observe_linear_original=None):
+    require(effect_receiver is not None and anqr_selected(item),"ANQR enrolled original required")
+    staged=verify_public_stage("anqr",item,run)
+    with effect_receiver.egress():
+        scoped=anqr_transport(create_receipts=True)
+    stage=staged["stage"]
+    def git(*args):
+        return scoped["run"]("git","--no-replace-objects","--git-dir="+stage,*args)
+    scoped["check_publisher"]()
+    tip=scoped["api"]("repos/maldous/anqr-v3/git/ref/heads/develop")["object"]["sha"]
+    if tip!=staged["base"]:
+        comparison=scoped["api"]("repos/maldous/anqr-v3/compare/"+staged["base"]+"..."+tip+"?per_page=1")
+        require(comparison["merge_base_commit"]["sha"]==staged["base"],"unknown ANQR parent")
+    require(scoped["verify_tree"](git,staged["base"],staged["head"])==staged["tree"],
+            "ANQR checked tree differs")
+    reentry=original_reentry_module()
+    queued=reentry["read_wake"](scoped["RECEIPTS"],item["Identifier"])
+    marker=queued["binding"] if queued else None
+    merged=False
+    if marker is not None:
+        try:
+            original=reentry["read_json"](scoped["RECEIPTS"]/("merge-"+marker["pr"]+".json"))
+            merged=original.get("phase")=="verified"
+            current=reentry["resolve_reserved"](scoped["RECEIPTS"],item,run,staged["head"],
+                        effect_receiver.pending_originals_snapshot(),original_name="merge-"+marker["pr"]+".json",
+                        repository="maldous/anqr-v3",project_id=_SCOPED_PILOTS["anqr"][2],
+                        phase="verified" if merged else "reserved")
+            require(current==marker,"ANQR queued original wake changed")
+            if merged:
+                scoped["destination_readback"]("after",marker["pr"],marker["public_branch"],
+                              marker["remote_base"],marker["remote_head"],"-",marker["tree"])
+        except (reentry["ReentryError"],SystemExit):
+            with effect_receiver.egress():
+                reentry["retire_wake"](scoped["RECEIPTS"],marker,record=scoped["record"])
+            raise SystemExit("ANQR queued original no longer matches native stage") from None
+    result=finish(staged["branch"],staged["base"],staged["head"],None,staged["tree"],
+                  event=(item["Identifier"],run["runID"],item["ID"],item["Description"]),
+                  effect_receiver=effect_receiver,observe_linear_original=observe_linear_original,
+                  scoped_owner=scoped,scoped_stage=staged,wake_marker=None if merged else marker)
+    if marker is not None:
+        with effect_receiver.egress():
+            reentry["retire_wake"](scoped["RECEIPTS"],marker,record=scoped["record"])
+    return result
+
+
 def finish(branch, base, head, path, digest, correction=None, *, event=None,
-           effect_receiver=None, observe_linear_original=None, wake_marker=None):
+           effect_receiver=None, observe_linear_original=None, wake_marker=None,
+           scoped_owner=None, scoped_stage=None):
     stage_head = head
+    transport = scoped_owner or pub
+    repository = "maldous/anqr-v3" if scoped_owner is not None else "maldous/uif"
     stage = svc / "home/.local/share/uif/local-inference/outgoing.git"
     run = latest()[event[0]] if event else read(svc / "logs/history.json")[-1]
+    if scoped_owner is not None:
+        require(not correction and scoped_stage is not None and effect_receiver is not None,
+                "ANQR original scope unavailable")
+        stage=Path(scoped_stage["stage"])
     if correction:
         source = here.parent / ("publish-" + run["Identifier"].removeprefix("UIF-")) / ".git"
         require(str(source.resolve()) == correction and source.is_dir(), "unexpected correction source")
@@ -710,9 +809,14 @@ def finish(branch, base, head, path, digest, correction=None, *, event=None,
     if event:
         require(event==(key,run["runID"],original["ID"],original["Description"]),"event changed")
     route = None
-    if "repositoryRoute" in run or (state / "repository-routes").exists() or (state / "repository-routes").is_symlink():
-        route = native_uif_binding(original,run)
-    original_stage = native_uif_stage(original,run,route)
+    if scoped_owner is not None:
+        require(anqr_selected(original) and scoped_stage==verify_public_stage("anqr",original,run),
+                "ANQR original stage changed")
+        original_stage=scoped_stage
+    else:
+        if "repositoryRoute" in run or (state / "repository-routes").exists() or (state / "repository-routes").is_symlink():
+            route = native_uif_binding(original,run)
+        original_stage = native_uif_stage(original,run,route)
     if original_stage is not None:
         require(not correction and (branch,base,head,digest)==tuple(original_stage[k] for k in ("branch","base","head","tree")), "native publication candidate changed")
     def current():
@@ -730,7 +834,9 @@ def finish(branch, base, head, path, digest, correction=None, *, event=None,
                           None if history["pageInfo"]["hasNextPage"] else issue["creator"]["id"])
             require(writer==data["viewer"]["id"]==issue["creator"]["id"],"reconcile edit source")
         require(issue["id"]==original["ID"] and issue["identifier"]==key and issue["team"]["key"]=="UIF"
-                and issue["project"]["slugId"]=="21558318e036" and not issue["archivedAt"] and not issue["trashed"]
+                and ((issue["project"]["slugId"]=="21558318e036") if scoped_owner is None else
+                     (issue["project"]["id"]==_SCOPED_PILOTS["anqr"][2] and issue["team"]["id"]==UIF_TEAM))
+                and not issue["archivedAt"] and not issue["trashed"]
                 and issue["title"]==run["Title"] and issue["description"]==original["Description"]
                 and issue["branchName"]==branch and not issue["assignee"] and not issue["delegate"]
                 and not issue["attachments"]["pageInfo"]["hasNextPage"]
@@ -750,6 +856,9 @@ def finish(branch, base, head, path, digest, correction=None, *, event=None,
                 not any(row["identifier"]==key for group in ("running","retrying")
                         for row in live[group]) and latest()[key]["runID"]==run["runID"],
                 "reconcile active work")
+        if scoped_owner is not None:
+            fresh, = [i for i in read(state/"tracker_store.json")["Issues"].values() if i["Identifier"]==key]
+            require(verify_public_stage("anqr",fresh,latest()[key])==scoped_stage,"ANQR stage changed")
         if route is not None:
             fresh, = [i for i in read(state/"tracker_store.json")["Issues"].values() if i["Identifier"]==key]
             require(native_uif_binding(fresh,latest()[key]) == route,"native original route changed")
@@ -797,21 +906,21 @@ def finish(branch, base, head, path, digest, correction=None, *, event=None,
     if status=="Done":
         with effect_receiver.egress():
             public = f"feature/{key.lower()}-{head[:12]}"
-            result, = pub["api"]("repos/maldous/uif/pulls","-X","GET","-f","state=closed","-f","head=maldous:"+public)
+            result, = transport["api"]("repos/"+repository+"/pulls","-X","GET","-f","state=closed","-f","head=maldous:"+public)
             number = str(result["number"])
-            require(result["merged_at"] and "https://github.com/maldous/uif/pull/"+number in links,
+            require(result["merged_at"] and "https://github.com/"+repository+"/pull/"+number in links,
                     "missing verified destination link")
-            file = pub["RECEIPTS"] / (number+".json")
+            file = transport["RECEIPTS"] / (number+".json")
             if identity:
                 require(file.is_file(),"reconcile missing publisher receipt")
-                saved = pub["prior_receipt"](file,[identity,head,branch],result)
+                saved = transport["prior_receipt"](file,[identity,head,branch],result)
                 base, head, digest = saved["base"], saved["head"], saved["tree"]
-            receipt = json.loads(pub["run"](pub["READER"],"after",number,public,base,head,path or "-",digest))
-            url = "https://github.com/maldous/uif/pull/" + number
+            receipt = (transport["destination_readback"]("after",number,public,base,head,path,digest) if scoped_owner is not None else json.loads(pub["run"](pub["READER"],"after",number,public,base,head,path or "-",digest)))
+            url = "https://github.com/"+repository+"/pull/" + number
         exact_done = lambda: current() == ("Done", links) and url in links
         reconcile_observed(operation(receipt, "attachment", url), exact_done)
         reconcile_observed(operation(receipt, "state", "Done"), exact_done)
-        if identity:
+        if identity and scoped_owner is None:
             index_settled(receipt, original, run["runID"])
         return {"issue":key,"state":status,"action":"no replay","merge":receipt["merge"]}
     require(status=="In Review","not in review")
@@ -821,10 +930,10 @@ def finish(branch, base, head, path, digest, correction=None, *, event=None,
     publish_options = {"effect_receiver":effect_receiver}
     if wake_marker is not None:
         publish_options["wake_marker"] = wake_marker
-    receipt = pub["publish"](stage,branch,base,head,path,digest,check_scope=check_scope,run_identity=identity,
+    receipt = transport["publish"](stage,branch,base,head,path,digest,check_scope=check_scope,run_identity=identity,
                              **publish_options)
     print(json.dumps(receipt),flush=True)
-    url = "https://github.com/maldous/uif/pull/"+str(receipt["pr"])
+    url = "https://github.com/"+repository+"/pull/"+str(receipt["pr"])
     status, links = current()
     require(status=="In Review","reconcile post-merge state")
     attach = operation(receipt, "attachment", url)
@@ -845,7 +954,7 @@ def finish(branch, base, head, path, digest, correction=None, *, event=None,
           lambda: operator("issues/"+key+"/state",data={"state":"Done"},method="PATCH"),
           lambda: current()==("Done",links|{url}))
     require(current()==("Done",links|{url}),"verify settlement before retry")
-    if identity:
+    if identity and scoped_owner is None:
         index_settled(receipt, original, run["runID"], capture_checks=True)
     return {"issue":key,"state":"Done","run":run["runID"],"merge":receipt["merge"]}
 
@@ -862,14 +971,20 @@ def recovery_route(original):
                 and sha(head) and sha(merge) and
                 ((action == "state" and target == "Done") or
                  (action == "attachment" and
-                  re.fullmatch(r"https://github[.]com/maldous/uif/pull/[1-9][0-9]*",target)))):
+                  re.fullmatch(r"https://github[.]com/" +
+                               ("maldous/anqr-v3" if uid==_SCOPED_PILOTS["anqr"][1] else "maldous/uif") +
+                               r"/pull/[1-9][0-9]*",target)))):
+            if uid==_SCOPED_PILOTS["anqr"][1]:
+                return "anqr_linear" if branch.startswith("feature/uif-1646-") else None
             return "linear"
-    if len(original) == 8 and original[:2] == ("github","maldous/uif"):
+    if len(original) == 8 and original[0] == "github" and original[1] in ("maldous/uif","maldous/anqr-v3"):
         _, _, run_identity, stage, branch, action, dest, head = original
         match = re.fullmatch(r"feature/(uif-[1-9][0-9]*)-[a-z0-9_-]+",branch)
         if (action == "create-ref" and match and sha(stage) and stage == head
                 and re.fullmatch("[a-f0-9]{64}",run_identity)
                 and dest == f"refs/heads/feature/{match[1]}-{stage[:12]}"):
+            if original[1]=="maldous/anqr-v3":
+                return "anqr_ref" if match[1]=="uif-1646" else None
             return "github_ref"
     return None
 
@@ -877,10 +992,15 @@ def recovery_route(original):
 def observe_original_ref(original):
     # Fixed repository and validated deterministic ref: destination read only.
     from urllib.parse import quote
-    if recovery_route(original) != "github_ref":
+    route=recovery_route(original)
+    if route not in ("github_ref","anqr_ref"):
         return None
     ref, head = original[-2:]
-    result = pub["api"]("repos/maldous/uif/git/ref/" + quote(ref[5:],safe="/"), timeout=4)
+    if route=="anqr_ref":
+        scoped=anqr_transport()
+        result=scoped["api"]("repos/maldous/anqr-v3/git/ref/"+quote(ref[5:],safe="/"),timeout=4)
+    else:
+        result = pub["api"]("repos/maldous/uif/git/ref/" + quote(ref[5:],safe="/"), timeout=4)
     if (result.get("ref") == ref and result.get("object",{}).get("type") == "commit"
             and result["object"].get("sha") == head):
         return original
@@ -889,20 +1009,24 @@ def observe_original_ref(original):
 
 def observe_original_linear(original):
     """Read an exact original destination, never attribute its actor."""
-    if recovery_route(original) != "linear" or not os.environ.get("LINEAR_UIF_KEY"):
+    route=recovery_route(original)
+    if route not in ("linear","anqr_linear") or not os.environ.get("LINEAR_UIF_KEY"):
         return None  # No genuine existing publisher binding supplied.
+    scoped=anqr_transport() if route=="anqr_linear" else pub
+    repo="maldous/anqr-v3" if route=="anqr_linear" else "maldous/uif"
     _, uid, run_id, branch, stage, merge, action, target = original
     # The branch suffix can include dashes. Recover the canonical issue prefix.
     matcher = re.match(r"feature/(uif-[1-9][0-9]*)-",branch)
     key = matcher[1].upper()
     data = linear("""query($id:String!){issue(id:$id){id identifier
-       title description branchName team{key} project{slugId}
+       title description branchName team{id key} project{id slugId}
        archivedAt trashed state{name}
        attachments(first:100){nodes{url}pageInfo{hasNextPage}}}}""",id=uid,_timeout=4)
     issue = data["issue"]
     if (not issue or issue["id"] != uid or issue["identifier"] != key
             or issue["branchName"] != branch or issue["team"]["key"] != "UIF"
-            or issue["project"]["slugId"] != "21558318e036"
+            or ((issue["project"]["id"]!=_SCOPED_PILOTS["anqr"][2] or issue["team"]["id"]!=UIF_TEAM)
+                if route=="anqr_linear" else issue["project"]["slugId"] != "21558318e036")
             or issue["archivedAt"] or issue["trashed"]
             or issue["attachments"]["pageInfo"]["hasNextPage"]):
         return None
@@ -910,7 +1034,7 @@ def observe_original_linear(original):
             or action=="attachment" and issue["state"]["name"] not in ("In Review","Done")):
         return None
     urls = {link["url"] for link in issue["attachments"]["nodes"]
-            if re.fullmatch(r"https://github[.]com/maldous/uif/pull/[1-9][0-9]*",link["url"])}
+            if re.fullmatch(r"https://github[.]com/"+re.escape(repo)+r"/pull/[1-9][0-9]*",link["url"])}
     if action=="attachment":
         urls &= {target}
     identity = hashlib.sha256(json.dumps(
@@ -918,7 +1042,7 @@ def observe_original_linear(original):
     numbered = []
     for url in urls:
         number = url.rsplit("/",1)[1]
-        file = pub["RECEIPTS"] / (number+".json")
+        file = scoped["RECEIPTS"] / (number+".json")
         if not file.is_file() or file.is_symlink():
             continue
         saved = read(file)
@@ -928,15 +1052,15 @@ def observe_original_linear(original):
         return None
     number,saved = numbered[0]
     public = "feature/"+key.lower()+"-"+stage[:12]
-    rp = pub["api"]("repos/maldous/uif/pulls/"+number,timeout=4)
+    rp = scoped["api"]("repos/"+repo+"/pulls/"+number,timeout=4)
     if (rp["node_id"] != saved["node"] or rp["user"]["id"] != saved["owner"]
             or rp["head"]["sha"] != saved["head"] or rp["head"]["ref"] != public
-            or rp["head"]["repo"]["full_name"] != "maldous/uif"
-            or rp["base"]["ref"] != "develop" or rp["base"]["repo"]["full_name"] != "maldous/uif"
+            or rp["head"]["repo"]["full_name"] != repo
+            or rp["base"]["ref"] != "develop" or rp["base"]["repo"]["full_name"] != repo
             or rp["state"]!="closed" or not rp.get("merged_at") or rp["merge_commit_sha"] != merge):
         return None
-    verified = json.loads(pub["run"](pub["READER"],"after",number,public,
-                             saved["base"],saved["head"],"-",saved["tree"],timeout=4))
+    verified = (scoped["destination_readback"]("after",number,public,saved["base"],saved["head"],"-",saved["tree"],timeout=4) if route=="anqr_linear" else json.loads(pub["run"](pub["READER"],"after",number,public,
+                             saved["base"],saved["head"],"-",saved["tree"],timeout=4)))
     if verified["merge"] == merge and verified["head"] == saved["head"] and verified["tree"] == saved["tree"]:
         return original
     return None
@@ -946,7 +1070,8 @@ def recover_originals(receiver, *, observe_linear_original=None, observe_github_
                       recover_merge_sidecars=None, snapshot_merge_sidecars=None):
     """Reconcile only durable sending intents. No scheduler, publish or send."""
     observers = {"linear": observe_linear_original or observe_original_linear,
-                 "github_ref": observe_github_ref or observe_original_ref}
+                 "github_ref": observe_github_ref or observe_original_ref,
+                 "anqr_linear": observe_original_linear, "anqr_ref": observe_original_ref}
     reconciled = held = 0
     snapshot = receiver.pending_originals_snapshot()
     batch = receiver.next_recovery_batch(snapshot,lane="effects",size=2)
@@ -994,6 +1119,8 @@ _SCOPE_TEAM = "53f584e7-70a1-4b1e-b982-b815210e47d4"
 _SCOPED_PILOTS = {
     "uif": ("UIF-1648", "01ad5e63-66a2-4ccb-a884-ea210fd38faa",
             "ffb6c7d9-4eff-46eb-a805-99f0cc2edfa0", "maldous/uif", 1447590493),
+    "cix-public": ("UIF-1647", "0e5dd4f5-5779-402e-a5e3-f93adb963cd7",
+                   "9015ca89-b012-4b29-98f9-dbc17c9b8eb6", "cix-project/cix", 1404986815),
     "anqr": ("UIF-1646", "5f8ec101-755a-41ae-b9ec-162d1a099c19",
              "e780fce4-7412-4060-90bc-68b1fc000502", "maldous/anqr-v3", 1355302295),
     "cloud": ("UIF-1562", "4300b780-561f-4916-925a-0b34f74f9e7e",
@@ -1011,7 +1138,7 @@ _SCOPE_RULE_TYPES = frozenset(("deletion", "non_fast_forward", "pull_request",
                                "required_status_checks", "code_scanning"))
 _SCOPE_CHECKS = frozenset(("GitGuardian Security Checks", "Source assurance gate",
                            "Linux synthetic tests", "Windows synthetic tests",
-                           "macOS synthetic tests", "Go security toolchain",
+                           "macOS synthetic tests", "Go security toolchain", "Repository checks", "Gitflow policy", "Dependency review",
                            "CodeQL Go security and quality", "Hosted ephemeral SonarQube gate",
                            "SDK qualification"))
 
@@ -1054,7 +1181,8 @@ def verify_scoped_project(selected, *, linear_reader=None, github_reader=None):
         endpoint = f"repos/{repository}"
         repo = github_reader(endpoint, "-X", "GET", timeout=4)
         require(repo["full_name"] == repository and repo["id"] == repository_id
-                and repo["owner"]["login"] == login,
+                and repo["owner"]["login"] == repository.split("/")[0]
+                and (selected == "uif" or repo.get("private") is False),
                 "verification GitHub repository mismatch")
         branch = github_reader(endpoint + "/branches/develop", "-X", "GET", timeout=4)
         head = branch["commit"]["sha"]
@@ -1095,10 +1223,144 @@ def verify_scoped_project(selected, *, linear_reader=None, github_reader=None):
     return result
 
 
+
+# Explicit source owner pilot scopes. No authorization is inferred from a
+# work description, generic repo permission, or a different pilot receipt.
+_PUBLIC_SOURCE_PATHS = {
+    "cix-public": frozenset(("rust/cix-native/Makefile",)),
+    "anqr": frozenset(("src/capabilities/distribution/mcpdelivery.ts",
+                       "tests/conformance/distribution/mcpdelivery.conformance.test.ts")),
+    "offmenu": frozenset(("scripts/mobile-preflight.mjs", "tests/web/mobile-preflight.test.mjs")),
+}
+_PUBLIC_OWNER_ROUTES = {
+    "cix-public": "CIX independent source review and protected checks",
+    "anqr": "ANQR pinned source qualification and existing source owner",
+    "offmenu": "OffMenu incumbent authenticated connector owner/Controller",
+    "cloud": "Cloud source owner; separate scoped issue",
+    "cq": "CircularQuay existing protected bootstrap only",
+}
+
+
+def verify_public_stage(selected, item, run):
+    """Validate the original scoped candidate, never acquire publication custody.
+
+    Incumbent project source qualification and effect receivers must consume
+    this original, not a recomputed or substituted patch. Cloud and CQ cannot
+    enter the ordinary implementation route from their metadata-only pilots.
+    """
+    require(selected in _PUBLIC_SOURCE_PATHS, "not an ordinary public source pilot")
+    key, uid, project, repository, _ = _SCOPED_PILOTS[selected]
+    require(item.get("ID") == uid and item.get("Identifier") == key == run.get("Identifier")
+            and item.get("TeamID") == UIF_TEAM and item.get("TeamKey") == "UIF"
+            and item.get("ProjectID") == project and item.get("RouteIdentityKnown") is True
+            and run.get("Status") == "succeeded" and not run.get("Kind"),
+            "public source pilot identity mismatch")
+    registry = state / "repository-routes"
+    info = registry.lstat()
+    require(stat.S_ISDIR(info.st_mode) and info.st_uid == os.geteuid()
+            and not (info.st_mode & 0o077), "native route registry not private")
+    original = private_original(registry / ("route-" + hashlib.sha256(uid.encode()).hexdigest() + ".json"))
+    native_route_history(original, run.get("repositoryRoute"), run)
+    route = original["route"]
+    root = svc / "home/.local/share/uif/local-inference/project-routes" / selected
+    require(original["issue_id"] == uid and original["identifier"] == key
+            and original["branch_name"] == run.get("branchName")
+            and re.fullmatch("feature/" + key.lower() + r"-[a-z0-9_-]+", original["branch_name"])
+            and route["key"] == selected and route["team_id"] == UIF_TEAM
+            and route["project_id"] == project and route["clone_url"] == "https://github.com/" + repository + ".git"
+            and route["base_branch"] == "develop"
+            and route["root"] == str(root / "workspaces")
+            and route["staging_url"] == str(root / "outgoing.git")
+            and uid in route.get("issue_ids", []) and route.get("existing_labels", []) == [],
+            "public source route mismatch")
+    staged = native_uif_stage(item, run, original)
+    def git(*args):
+        return pub["run"]("git", "--no-replace-objects", "--git-dir=" + staged["stage"], *args,
+                          env={"PATH":"/usr/bin:/bin", "GIT_CONFIG_NOSYSTEM":"1",
+                               "GIT_CONFIG_GLOBAL":"/dev/null", "GIT_ALLOW_PROTOCOL":"file"}, timeout=4)
+    identity = git("show", "-s", "--format=%an <%ae>%n%cn <%ce>", staged["head"])
+    require(hashlib.sha256(identity).hexdigest() == "f39dd8b3caa9c2f42b717d046c323e37ca928a78c1cd1ec5282272fb030924a9",
+            "unknown public identity")
+    changes = git("diff-tree", "-r", "-z", "--no-renames", "--name-only", staged["base"], staged["head"])
+    paths = frozenset(p.decode("utf-8") for p in changes.split(b"\0") if p)
+    require(bool(paths) and paths <= _PUBLIC_SOURCE_PATHS[selected], "public source file scope mismatch")
+    for path in paths:
+        require(all(git("ls-tree", ref, "--", path).startswith(b"100644 blob ")
+                    for ref in (staged["base"], staged["head"])), "unexpected public source file mode")
+        candidate = git("cat-file", "blob", staged["head"] + ":" + path)
+        require(b"\0" not in candidate, "non-text public source candidate")
+        candidate.decode("utf-8")
+    git("diff", "--check", staged["base"], staged["head"])
+    return dict(staged, paths=sorted(paths), incumbent_owner=_PUBLIC_OWNER_ROUTES[selected])
+
+
+
+def recover_anqr_sidecars(receiver, *, wake=wake_native_publisher):
+    scoped=anqr_transport()
+    receipts=scoped["RECEIPTS"]
+    snapshot=scoped["pending_merge_snapshot"]()
+    batch=receiver.next_recovery_batch(snapshot,lane="anqr-merge-sidecars",size=1)
+    result={"merge_sidecars":scoped["recover_original_merges"](snapshot=batch,limit=1,after=0,
+                                      readback=receiver.readback,read_timeout=4),
+            "merge_deferred":len(snapshot)-len(batch)}
+    reentry=original_reentry_module()
+    reserved=list(reentry["reserved_snapshot"](receipts))
+    key,uid,project,_,_=_SCOPED_PILOTS["anqr"]
+    items=[i for i in read(state/"tracker_store.json")["Issues"].values() if i["ID"]==uid]
+    if len(items)==1 and items[0]["State"]=="In Review":
+        for file in sorted(receipts.glob("merge-*.json")):
+            if not re.fullmatch(r"merge-[1-9][0-9]*[.]json",file.name):
+                continue
+            try:
+                record=reentry["read_json"](file)
+                if record.get("phase")=="verified" and record.get("issue")==key:
+                    reserved.append(file.name)
+            except (OSError,ValueError,RuntimeError):
+                continue
+    selected=receiver.next_recovery_batch(reserved,lane="anqr-reserved-wakes",size=1)
+    result["reserved_wake"]={"woken":0,"held":0,"deferred":len(reserved)-len(selected)}
+    if selected:
+        try:
+            original=reentry["read_json"](receipts/selected[0])
+            key,uid,project,_,_=_SCOPED_PILOTS["anqr"]
+            item,=[i for i in read(state/"tracker_store.json")["Issues"].values() if i["ID"]==uid]
+            run=latest()[key]
+            staged=verify_public_stage("anqr",item,run)
+            require(not pending(item),"ANQR native tracker effects pending")
+            marker=reentry["resolve_reserved"](receipts,item,run,staged["head"],receiver.pending_originals_snapshot(),
+                                     original_name=selected[0],repository="maldous/anqr-v3",project_id=project,
+                                     phase=original["phase"])
+            pr=scoped["api"]("repos/maldous/anqr-v3/pulls/"+marker["pr"],timeout=4)
+            viewer=scoped["api"]("user",timeout=4)["id"]
+            reentry["verify_original_pr"](marker,pr,viewer,repository="maldous/anqr-v3",merged=original["phase"]=="verified")
+            if original["phase"]=="verified":
+                scoped["destination_readback"]("after",marker["pr"],marker["public_branch"],
+                                      marker["remote_base"],marker["remote_head"],"-",marker["tree"],timeout=4)
+            with receiver.readback():
+                require(reentry["read_json"](receipts/selected[0])==original,"ANQR reserved original changed")
+                reentry["record_wake"](receipts,marker,record=scoped["record"])
+            wake(key)
+            result["reserved_wake"]["woken"]=1
+        except (Exception,SystemExit):
+            result["reserved_wake"]["held"]=1
+    return result
+
+
 def cli(argv, *, enroll_issue=None, enroll_recovery=None, observe_linear_original=None,
         reenter_reserved=None):
     if len(argv)==2 and argv[0]=="--verify-scoped-project":
         print(json.dumps(verify_scoped_project(argv[1])),flush=True)
+    elif len(argv)==2 and argv[0]=="--verify-public-stage":
+        selector = argv[1]
+        require(selector in _PUBLIC_SOURCE_PATHS, "not an ordinary public source pilot")
+        key, uid, _, _, _ = _SCOPED_PILOTS[selector]
+        item, = [i for i in read(state/"tracker_store.json")["Issues"].values() if i["ID"] == uid]
+        result = verify_public_stage(selector, item, latest()[key])
+        # Verify the same exact live project and repository metadata; no effect.
+        metadata = verify_scoped_project(selector)
+        require(metadata["linear_status"] == "In Review" and metadata["github_push_advertised"],
+                "public source original not eligible for owner review")
+        print(json.dumps(dict(result, readback_only=True, registration_verified=False)),flush=True)
     elif argv==["--required-feedback"]:
         required_feedback()
     elif argv==["--feedback"]:
@@ -1115,6 +1377,9 @@ def cli(argv, *, enroll_issue=None, enroll_recovery=None, observe_linear_origina
                                    snapshot_merge_sidecars=pub.get("pending_merge_snapshot"))
         if reenter_reserved is not None:
             result["reserved_wake"] = reenter_reserved(receiver)
+            receipts=pub["RECEIPTS"]/"public/anqr"
+            if receipts.exists() or receipts.is_symlink():
+                result["anqr"]=recover_anqr_sidecars(receiver)
         print(json.dumps(result),flush=True)
     elif len(argv)==2 and argv[0]=="--issue":
         if enroll_issue is None:
