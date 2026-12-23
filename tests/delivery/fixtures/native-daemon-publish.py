@@ -13,7 +13,7 @@ if (not R.is_absolute() or R.resolve()!=R or not R.is_relative_to(pathlib.Path('
         or (R/'.uif-synthetic-fixture').read_text()!='offline native integration fixture\n'):
     raise SystemExit('disposable fixture root required')
 svc=R/'service';assets=svc/'home/.local/share/uif/local-inference';reg=svc/'state/.itervox/repository-routes';src=R/'uif-remote';stage=assets/'outgoing.git'
-history=json.loads((R/'history.json').read_text());run=next(r for r in history if r['Identifier']=='UIF-101');intent=run['publicationPending'];route=run['repositoryRoute']['route']
+history=json.loads((R/'history.json').read_text());run=next(r for r in history if r['Identifier']=='UIF-101' and r['Status']=='succeeded');intent=run['publicationPending'];route=run['repositoryRoute']['route']
 uid=intent['issue_id'];identifier=run['Identifier'];branch=run['branchName'];runid=run['runID'];repo=route['clone_url'];team=route['team_id'];project=route['project_id'];base=intent['base'];head=intent['head']
 assert uid=='00000000-0000-0000-0000-000000000001' and route['staging_url']==str(stage) and identifier=='UIF-101' and repo=='https://github.com/maldous/uif.git'
 git_env={'HOME':str(R/'home'),'PATH':'/usr/bin:/bin','GIT_CONFIG_NOSYSTEM':'1','GIT_CONFIG_GLOBAL':'/dev/null','GIT_ALLOW_PROTOCOL':'file'}
@@ -72,7 +72,7 @@ def forge_api(endpoint,*args,**kw):
 pglobals.update(run=forge_run,api=forge_api,RECEIPTS=receipts)
 pub.update(run=forge_run,api=forge_api,RECEIPTS=receipts)
 (R/'custody').mkdir(mode=0o700);a=Authority(R/'custody',clock=lambda:1,boot_id='test');rx=Receiver(a,a.acquire('fixture',eligible=True,ttl_seconds=10))
-with patch.dict(globals_,svc=svc,state=reg.parent,pub=pub,latest=lambda:{identifier:run},read=lambda _:{'Issues':{uid:item}},pending=lambda _:False,operator=operator,linear=linear,index_settled=lambda *a,**k:None):
+with patch.dict(globals_,svc=svc,state=reg.parent,pub=pub,latest=lambda:{identifier:run},read=lambda path:history if path==svc/'logs/history.json' else {'Issues':{uid:item}},pending=lambda _:False,operator=operator,linear=linear,index_settled=lambda *a,**k:None):
     binding=m['native_uif_binding'](item,run);assert m['native_uif_stage'](item,run,binding)==intent
     result=finish(branch,base,head,None,intent['tree'],event=(identifier,runid,uid,item['Description']),effect_receiver=rx)
 assert state=='Done' and affected==['push','create','merge','attach','done'];print('COMPOSITION PASS',result,affected,R)

@@ -473,6 +473,68 @@ class NativeProjectRoute(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit,"provider/session"):
             self.binding(self.uif,dict(resumed,agentSessionID="ses_wrong"))
 
+    def verified_unsent_fixture(self):
+        launch=self.native_completed_launch()
+        old=self.copy(self.uif_run)
+        old["repositoryRoute"]["native_launch"].pop("session")
+        for k in ("agentSessionID","nativeExitSessionID","publicationPending"):
+            old.pop(k,None)
+        old.update(Status="failed",TurnCount=0,TotalTokens=0,InputTokens=0,OutputTokens=0)
+        self.uif_run.update(runID="run-def",nativeVerifiedUnsent=True)
+        key=hashlib.sha256(self.uif["ID"].encode()).hexdigest()
+        proof=self.registry/("pre-model-unsent-evidence-"+key+".txt")
+        receipt=self.registry/("pre-model-unsent-"+key+".json")
+        consumed=self.registry/("pre-model-unsent-consumed-"+key+".json")
+        data=b"exact original trusted native pre-model evidence"
+        record=dict(issue_id=self.uif["ID"],run_id=launch["run_id"],command_sha256=launch["command_sha256"],
+                    launcher_sha256="b"*64,model_config_sha256="c"*64,head="d"*40,
+                    reason="trusted-launcher-pre-model-asset-check-refused",
+                    evidence_sha256=hashlib.sha256(data).hexdigest())
+        history=self.svc/"logs/history.json"
+        history.parent.mkdir()
+        def write(path,value):
+            path.write_text(json.dumps(value))
+            path.chmod(0o600)
+        proof.write_bytes(data);proof.chmod(0o600)
+        write(receipt,record)
+        write(consumed,dict(record,continuation_run_id=self.uif_run["runID"]))
+        write(history,[old,self.uif_run])
+        return old,record,proof,receipt,consumed,history,write
+
+    def test_native_verified_unsent_matches_exact_original_and_one_continuation(self):
+        self.verified_unsent_fixture()
+        self.assertEqual(self.binding(self.uif,self.uif_run),self.uif_run["repositoryRoute"])
+
+    def test_native_verified_unsent_refuses_wrong_lineage_or_spoofed_resume(self):
+        old,record,proof,receipt,consumed,history,write=self.verified_unsent_fixture()
+        for changes in (dict(nativeVerifiedUnsent=False),dict(nativeVerifiedUnsent="true"),
+                        dict(nativeResumed=True),dict(runID="run-bad"),
+                        dict(nativeOriginalRunID="run-other"),dict(agentSessionID="ses_wrong")):
+            with self.subTest(changes=changes),self.assertRaisesRegex(SystemExit,"native"):
+                self.binding(self.uif,dict(self.uif_run,**changes))
+        for changes in (dict(TurnCount=1),dict(Status="succeeded"),dict(agentSessionID="ses_old"),
+                        dict(publicationPending={"head":"unknown"}),dict(NativeExitSessionID="ses_bad")):
+            # nativeExitSessionID is the retained JSON field name.
+            if "NativeExitSessionID" in changes:
+                changes={"nativeExitSessionID":changes["NativeExitSessionID"]}
+            write(history,[dict(old,**changes),self.uif_run])
+            with self.subTest(changes=changes),self.assertRaisesRegex(SystemExit,"native"):
+                self.binding(self.uif,self.uif_run)
+        write(history,[old,old,self.uif_run])
+        with self.assertRaisesRegex(SystemExit,"historical original"):
+            self.binding(self.uif,self.uif_run)
+        write(history,[old,self.uif_run])
+        write(consumed,dict(record,continuation_run_id="run-abc"))
+        with self.assertRaisesRegex(SystemExit,"receipt"):
+            self.binding(self.uif,self.uif_run)
+        write(consumed,dict(record,continuation_run_id=self.uif_run["runID"]))
+        proof.write_bytes(b"changed")
+        with self.assertRaisesRegex(SystemExit,"source evidence"):
+            self.binding(self.uif,self.uif_run)
+        consumed.unlink()
+        with self.assertRaisesRegex(SystemExit,"record unavailable"):
+            self.binding(self.uif,self.uif_run)
+
     def test_native_handoff_bytes_and_history_must_match(self):
         binding=self.binding(self.uif,self.uif_run)
         for change in (dict(contents=base64.b64encode(b"changed").decode()),dict(run_id="run-bad"),dict(sha256="f"*64)):

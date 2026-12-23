@@ -1,0 +1,90 @@
+{
+  "product": "Itervox",
+  "status": "immutable-combined-source-and-offline-composition-qualified-not-installed",
+  "upstream_tag": "v0.3.3",
+  "upstream_commit": "507e19a30a17fbc6c0ec0dd24918bae424cda6ac",
+  "upstream_tree": "8f67ffe1817111e78bdfc6d99b03719653db0251",
+  "prior_native_commit": "d4426f68e1e3c28de15d856389becb8b7242526b",
+  "native_commit": "86f7b1f5eb0ac774b92aa99f6b85e22decc4859e",
+  "native_tree": "87a6ca83885c9c1befd2316a72ecbbf1d87c4350",
+  "uif_develop_base": "df8af1cc15d2f44a8050009bfb4b527b241f2407",
+  "global_issue_capacity": 64,
+  "native_build": {
+    "go": "1.26.11",
+    "binary_filename": "itervox-linux-amd64",
+    "binary_sha256": "188f6a06f8bdaf468ce615526e1daa49351034240a84afda061e08302603a41b",
+    "build_vcs_modified": false,
+    "frontend": "unchanged reviewed predecessor web dist",
+    "qualification": "combined actual verified-unsent native+protected publication and real synthetic-provider independent reviewer"
+  },
+  "native_cumulative_patch": {
+    "file": "itervox-v0.3.3-native-combined-cix-unsent.patch",
+    "sha256": "1da7b24b656e5efb521805b5616eb9e3a1fe45df734a4cf47f563948e29e12d5"
+  },
+  "native_predecessor_delta": {
+    "file": "itervox-native-provider-combined-cix-unsent.delta.patch",
+    "sha256": "374085ad370cea3ceaf0d70162fb9d53dffc3c562fa273d8a83760068020187b"
+  },
+  "launcher": {
+    "source": "tools/delivery/local/opencode",
+    "sha256": "6d801d1d23d7b92f77f3050379114ed7a13e573c4d7ed92d15153bece4692fb7",
+    "future_launches_only": true,
+    "retained_predecessor_sha256": "f27034af87e332834b4fbd24c1031c2642cec10b894180f3b114d375cd4e02b8",
+    "source_test_sha256": "4e22ca81775d0439961c947d780c77c24a3ed8256eb4eba5503869f3be406d06"
+  },
+  "protected_publisher_manifest_sha256": "65a6eb5508a90de3cf2b138f93df3787b5170aac2175ad4ef6e0862ab6154b59",
+  "unchanged_gateway_manifest_sha256": "64a50ac54379fe8c1be129921445eecb4d1cda153fead165f3da2a4f28cb234e",
+  "fixture_source_sha256": "fd9f10cadf6860c39e61c873ea8757b6c1e55d1d63973aba5bd4b5e477df04aa",
+  "synthetic_end_to_end": {
+    "original_run": "run-41bf2d0e41abd678",
+    "continuation_run": "run-3a2895d3798c45b0",
+    "original_status": "failed",
+    "continuation_status": "succeeded",
+    "original_model_effects": 0,
+    "nativeVerifiedUnsent": true,
+    "nativeResumed": false,
+    "staged_tree": "5c5b9b817756e9458b667ae0720986f62b75f2fd",
+    "publisher_effects": [
+      "push",
+      "create",
+      "merge",
+      "attach",
+      "done"
+    ],
+    "receipt": "Done",
+    "restart_duplicate": "refused",
+    "fixture_log_sha256": "3de548ba0ce551670988579101fb5f36e3ea0301fba4714cd62790385767e3e2",
+    "publisher_log_sha256": "4cb6eacc22dd28ecdfa82a09f4109e280613fe1f5f51d97d4d7d245641158ca8"
+  },
+  "limitations": [
+    "No production rollout or real tracker/forge effects.",
+    "Existing original launcher and configured command must remain immutable; future wrapper version staged separately.",
+    "Restarts after consumed continuation retain custody; unknown outcome is never replayed.",
+    "Two unrelated broad native tests reproduce on exact predecessor baseline."
+  ],
+  "reviewed_native_components": {
+    "verified_unsent": "91ea4ed6846eee00c5a1261d7f93ba971b614fcd",
+    "reviewer": "6b07f17fe14064c70442c202eb8f23dd934d1dce"
+  },
+  "synthetic_reviewer": {
+    "run_id": "run-5d022fe7b65e3b7b",
+    "reviewed_head": "89dc89adb1b4b02b5b3017fb557bf191c2bdd1dd",
+    "reviewed_tree": "5c5b9b817756e9458b667ae0720986f62b75f2fd",
+    "verdict": "approve",
+    "fixture_log_sha256": "af773516f388161ca2f44a6108fab26eac582f6bda21346f64813205691fa5b8",
+    "role_history_sha256": "738024a7e337f6e8b5994ca6cd99317e573845c4e57573a843c7b0771bd80598"
+  },
+  "synthetic_route_only_auto_review": {
+    "global_auto_review": false,
+    "global_reviewer_profile": "",
+    "route": "anqr fixture representing scoped reviewer route",
+    "manual_dispatch": false,
+    "reviewer_run": "run-f1b1619cc2294a0b",
+    "reviewed_head": "dfdd0fa7c594a8cb2e4dd3703140b050a2e079e5",
+    "reviewed_tree": "5cea25825cbf568eaad060c3dc453873e15265e8",
+    "verdict": "approve",
+    "fixture_variant_diff_sha256": "53ee171dace9f1757ed7d81d91fffd0f64fc10381a75ad492cc31f338eec9976",
+    "fixture_log_sha256": "7b6bf9f0fd3d6483a68db80e2793e4567e74f277adf782a665063d8e8261a9c4",
+    "role_history_sha256": "0bf45747e2b5123e23d51684793170afbe917ab8535df5c038abd484891b116c"
+  }
+}

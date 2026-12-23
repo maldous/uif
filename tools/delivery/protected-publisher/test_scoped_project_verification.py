@@ -101,7 +101,12 @@ class ScopedProjectVerification(unittest.TestCase):
             self.verify('anqr', linear_reader=linear, github_reader=api)
 
     def test_public_original_disposable_stage(self):
-        selected = "anqr"
+        self._public_original_disposable_stage("anqr")
+
+    def test_cix_public_original_disposable_stage(self):
+        self._public_original_disposable_stage("cix-public")
+
+    def _public_original_disposable_stage(self,selected):
         key, uid, project, repository, _ = self.scope[selected]
         verify = self.module["verify_public_stage"]
         with tempfile.TemporaryDirectory() as temp:
@@ -138,6 +143,8 @@ class ScopedProjectVerification(unittest.TestCase):
                                        clone_url="https://github.com/" + repository + ".git",
                                        base_branch="develop", root=str(route_root/"workspaces"),
                                        staging_url=str(stage), issue_ids=[uid]))
+            if selected=="cix-public":
+                original["route"]["reviewer_profile"]="cix-reviewer"
             digest = hashlib.sha256(b"synthetic handoff").hexdigest()
             intent = dict(issue_id=uid, identifier=key, route_key=selected, repository=original["route"]["clone_url"],
                           stage=str(stage), branch=branch, run_id="run-abc", head=head, base=base,
@@ -165,11 +172,13 @@ class ScopedProjectVerification(unittest.TestCase):
                 self.assertEqual(verify(selected,item,run)["paths"], [path])
                 # Real transition cache omitted the UUID but retained ANQR's
                 # exact slug. The original private receipt still binds UUID.
-                cached=dict(item,ProjectID="",ProjectSlug="d89f5658aa84")
+                exact_slug={"anqr":"d89f5658aa84","cix-public":"36ab0f59f007"}[selected]
+                selector=self.module["anqr_selected" if selected=="anqr" else "cix_selected"]
+                cached=dict(item,ProjectID="",ProjectSlug=exact_slug)
                 self.assertEqual(verify(selected,cached,run)["paths"],[path])
-                self.assertTrue(self.module["anqr_selected"](cached))
+                self.assertTrue(selector(cached))
                 for changed in (dict(cached,ProjectID="wrong"),dict(cached,ProjectSlug="wrong")):
-                    self.assertFalse(self.module["anqr_selected"](changed))
+                    self.assertFalse(selector(changed))
                     with self.assertRaisesRegex(SystemExit,"pilot identity"):
                         verify(selected,changed,run)
                 with self.assertRaisesRegex(SystemExit, "pilot identity"):
@@ -177,6 +186,13 @@ class ScopedProjectVerification(unittest.TestCase):
                 with patch.dict(self.module["_PUBLIC_SOURCE_PATHS"], {selected:frozenset(("wrong",))}):
                     with self.assertRaisesRegex(SystemExit, "file scope"):
                         verify(selected,item,run)
+                if selected=="cix-public":
+                    original["route"]["reviewer_profile"]="wrong"
+                    write("route-"+uid_hash+".json",original)
+                    with self.assertRaisesRegex(SystemExit,"route mismatch"):
+                        verify(selected,item,run)
+                    original["route"]["reviewer_profile"]="cix-reviewer"
+                    write("route-"+uid_hash+".json",original)
                 original["route"]["clone_url"] = "https://github.com/cix-project/cix-operations.git"
                 write("route-"+uid_hash+".json",original)
                 with self.assertRaisesRegex(SystemExit, "route mismatch"):

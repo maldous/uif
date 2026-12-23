@@ -15,6 +15,7 @@ import time
 HERE = Path(__file__).resolve().parent
 READER = HERE.parent / "destination/read-document"
 REPO = "maldous/uif"
+ALLOW_REBASE = True
 URL = "https://github.com/maldous/uif.git"
 ENV = {k: os.environ[k] for k in ("HOME", "GH_CONFIG_DIR", "GH_TOKEN", "GITHUB_TOKEN") if k in os.environ}
 ENV.update(PATH="/usr/bin:/bin", GH_HOST="github.com", GH_PROMPT_DISABLED="1",
@@ -222,7 +223,7 @@ def publish(stage, branch, base, head, path, digest, *, check_scope, run_identit
                     "document scope or digest mismatch")
         git("diff", "--check", base, head)
         def find_pr():
-            found = api(target, "-X", "GET", "-f", "state=all", "-f", f"head=maldous:{public}", "-F", "per_page=2")
+            found = api(target, "-X", "GET", "-f", "state=all", "-f", "head="+REPO.split("/")[0]+":"+public, "-F", "per_page=2")
             require(isinstance(found, list) and len(found) <= 1, "ambiguous pull request history")
             return found
 
@@ -243,6 +244,7 @@ def publish(stage, branch, base, head, path, digest, *, check_scope, run_identit
                         repository=REPO, title=title, body=body)
 
         def check_advance(tip):
+            require(ALLOW_REBASE,"independently reviewed source base advanced")
             git("fetch", "--no-tags", URL, "refs/heads/develop")
             require(git("rev-parse", "FETCH_HEAD").strip().decode() == tip, "moving develop")
             git("merge-base", "--is-ancestor", base, tip)

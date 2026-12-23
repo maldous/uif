@@ -1,0 +1,65 @@
+{
+  "product": "Itervox",
+  "status": "immutable-source-and-offline-composition-qualified-not-installed",
+  "upstream_tag": "v0.3.3",
+  "upstream_commit": "507e19a30a17fbc6c0ec0dd24918bae424cda6ac",
+  "upstream_tree": "8f67ffe1817111e78bdfc6d99b03719653db0251",
+  "prior_native_commit": "d4426f68e1e3c28de15d856389becb8b7242526b",
+  "native_commit": "91ea4ed6846eee00c5a1261d7f93ba971b614fcd",
+  "native_tree": "b7ef58c1a87a327c68febd4549cbc97397fb3b3f",
+  "uif_develop_base": "96b95d8f898142abf1d297b8821bd287e1c1fb62",
+  "global_issue_capacity": 64,
+  "native_build": {
+    "go": "1.26.11",
+    "binary_filename": "itervox-linux-amd64",
+    "binary_sha256": "ff310614909762fa9744161f561ce301f1c137a81c6a498b48831a2dc5669359",
+    "build_vcs_modified": false,
+    "frontend": "unchanged reviewed predecessor web dist",
+    "qualification": "native actual first-turn refusal and exact continuation, protected local publisher"
+  },
+  "native_cumulative_patch": {
+    "file": "itervox-v0.3.3-native-verified-unsent.patch",
+    "sha256": "919283e852b15df09d0b583fd9c876d6a423f278cf569d1e3033ea5cc183471c"
+  },
+  "native_predecessor_delta": {
+    "file": "itervox-native-provider-verified-unsent.delta.patch",
+    "sha256": "be4b2d2b7e5645e674b69a4963ef70bd197b6396857c9723460490c8e75fe609"
+  },
+  "launcher": {
+    "source": "tools/delivery/local/opencode",
+    "sha256": "6d801d1d23d7b92f77f3050379114ed7a13e573c4d7ed92d15153bece4692fb7",
+    "future_launches_only": true,
+    "retained_predecessor_sha256": "f27034af87e332834b4fbd24c1031c2642cec10b894180f3b114d375cd4e02b8",
+    "source_test_sha256": "4e22ca81775d0439961c947d780c77c24a3ed8256eb4eba5503869f3be406d06"
+  },
+  "protected_publisher_manifest_sha256": "2449511d128a4a019266ede3a7e28868db0308aeb0fc8ca76d33813ec618713e",
+  "unchanged_gateway_manifest_sha256": "64a50ac54379fe8c1be129921445eecb4d1cda153fead165f3da2a4f28cb234e",
+  "fixture_source_sha256": "fd9f10cadf6860c39e61c873ea8757b6c1e55d1d63973aba5bd4b5e477df04aa",
+  "synthetic_end_to_end": {
+    "original_run": "run-f9d3d5441454fe5c",
+    "continuation_run": "run-782c2e17c47a6359",
+    "original_status": "failed",
+    "continuation_status": "succeeded",
+    "original_model_effects": 0,
+    "nativeVerifiedUnsent": true,
+    "nativeResumed": false,
+    "staged_tree": "5c5b9b817756e9458b667ae0720986f62b75f2fd",
+    "publisher_effects": [
+      "push",
+      "create",
+      "merge",
+      "attach",
+      "done"
+    ],
+    "receipt": "Done",
+    "restart_duplicate": "refused",
+    "fixture_log_sha256": "2163e52e9bcabd162985cb4ffd504b66523e10de597c7ce487ca389106f78c66",
+    "publisher_log_sha256": "0585b64863e601810cdaf7aa3a065c1b324cb48b80ee7a0e955eb86e3e3d399a"
+  },
+  "limitations": [
+    "No production rollout or real tracker/forge effects.",
+    "Existing original launcher and configured command must remain immutable; future wrapper version staged separately.",
+    "Restarts after consumed continuation retain custody; unknown outcome is never replayed.",
+    "Two unrelated broad native tests reproduce on exact predecessor baseline."
+  ]
+}

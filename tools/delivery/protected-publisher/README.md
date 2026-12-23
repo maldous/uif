@@ -269,3 +269,21 @@ and can wake an exact reserved merge or verified merge awaiting Linear
 settlement. It cannot replace an unknown send or re-run source implementation.
 The ordinary CIX and OffMenu source-stage readbacks remain diagnostic; their
 incumbent review and integration paths are not silently replaced.
+
+### Public CIX existing owner route
+
+UIF-1647 uses only the exact public `cix-project/cix` repository and its
+already-accepted owner record (protected PR #42, merge cb462626). The current
+activation record and existing true workflow variable are read-only inputs;
+the publisher may not alter them. Existing strict current-base Repository
+checks, Gitflow policy and Dependency review must pass for the exact head
+from GitHub Actions, and protected conversations must be resolved. The
+incumbent independent exact-source review is separately required: its
+daemon-owned reviewed head/tree, native review stage/session and successful
+verdict must bind the original staged candidate. The native scheduler must
+provide that evidence using its existing read-only reviewer before this route
+can be enabled; do not infer review from a verdict alone or require a new
+formal GitHub approval. Independently reviewed CIX source is not automatically
+rebased. Its exact Makefile pilot uses a networkless fake build and temporary
+staging prefixes to reproduce parallel ordering and standalone prebuilt
+install-only without any real build, installation or release.

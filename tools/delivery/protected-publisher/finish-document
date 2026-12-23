@@ -217,7 +217,12 @@ def required_feedback():
 
 # Reviewed launcher byte identity is pinned below. Routed feedback reads the
 # native original route binding before executing that trusted local source.
-TRUSTED_LAUNCHER_SHA256 = "f27034af87e332834b4fbd24c1031c2642cec10b894180f3b114d375cd4e02b8"
+# Two exact reviewed versions can coexist: retained originals continue to
+# use their registered predecessor; fresh future routes use the successor.
+TRUSTED_LAUNCHER_SHA256 = frozenset((
+    "f27034af87e332834b4fbd24c1031c2642cec10b894180f3b114d375cd4e02b8",
+    "6d801d1d23d7b92f77f3050379114ed7a13e573c4d7ed92d15153bece4692fb7",
+))
 
 
 def feedback_launcher(work):
@@ -236,7 +241,7 @@ def feedback_launcher(work):
                               branchName=os.environ.get("ITERVOX_ROUTE_BRANCH")),active_feedback=True)
     path=Path(route["route"].get("trusted_launcher",""))
     require(path.is_absolute() and path.resolve()==path and path.is_file() and
-            hashlib.sha256(path.read_bytes()).hexdigest()==TRUSTED_LAUNCHER_SHA256,
+            hashlib.sha256(path.read_bytes()).hexdigest() in TRUSTED_LAUNCHER_SHA256,
             "native feedback launcher is not reviewed source")
     return runpy.run_path(str(path))
 
@@ -336,6 +341,76 @@ def native_launch_shape(value, stage=None):
     return value
 
 
+def private_unsent_evidence(path, limit=65536):
+    try:
+        fd=os.open(path,os.O_RDONLY|os.O_NOFOLLOW|os.O_CLOEXEC)
+    except OSError:
+        raise SystemExit("native pre-model source evidence unavailable") from None
+    with os.fdopen(fd,"rb") as source:
+        info=os.fstat(source.fileno())
+        require(stat.S_ISREG(info.st_mode) and info.st_uid==os.geteuid() and
+                stat.S_IMODE(info.st_mode)==0o600 and info.st_nlink==1,
+                "native pre-model source evidence not private")
+        data=source.read(limit+1)
+    require(len(data)<=limit,"native pre-model source evidence too large")
+    return data
+
+
+def native_unsent_continuation(pinned, run, launch):
+    # A claimed continuation is distinct from a same-session resume. The
+    # original owner's durable O_EXCL continuation record, source evidence,
+    # and failed historical original are all independently checked.
+    key=hashlib.sha256(pinned["issue_id"].encode()).hexdigest()
+    directory=state/"repository-routes"
+    consumed_path=directory/("pre-model-unsent-consumed-"+key+".json")
+    verified=run.get("nativeVerifiedUnsent",False)
+    require(type(verified) is bool,"invalid native verified-unsent attribution")
+    if not verified:
+        require(not consumed_path.exists() and not consumed_path.is_symlink(),
+                "native original verified-unsent continuation attribution missing")
+        return False
+    require(not run.get("nativeResumed") and run.get("Status")=="succeeded" and
+            run.get("runID")!=launch["run_id"] and
+            re.fullmatch(r"run-[a-f0-9]+",run.get("runID","")),
+            "native verified-unsent continuation identity differs")
+    receipt=private_original(directory/("pre-model-unsent-"+key+".json"))
+    consumed=private_original(consumed_path)
+    fields={"issue_id","run_id","command_sha256","launcher_sha256","model_config_sha256",
+            "head","reason","evidence_sha256"}
+    require(set(receipt)==fields and set(consumed)==fields|{"continuation_run_id"} and
+            all(consumed[k]==receipt[k] for k in fields) and
+            receipt["issue_id"]==pinned["issue_id"] and receipt["run_id"]==launch["run_id"] and
+            receipt["command_sha256"]==launch["command_sha256"] and
+            consumed["continuation_run_id"]==run["runID"] and
+            receipt["reason"]=="trusted-launcher-pre-model-asset-check-refused" and
+            all(type(receipt[k]) is str and re.fullmatch(r"[a-f0-9]{64}",receipt[k])
+                for k in ("launcher_sha256","model_config_sha256","evidence_sha256")) and
+            type(receipt["head"]) is str and re.fullmatch(r"[a-f0-9]{40}|[a-f0-9]{64}",receipt["head"]),
+            "native verified-unsent receipt differs from original")
+    evidence=private_unsent_evidence(directory/("pre-model-unsent-evidence-"+key+".txt"))
+    require(hashlib.sha256(evidence).hexdigest()==receipt["evidence_sha256"],
+            "native verified-unsent source evidence differs")
+    history=read(svc/"logs/history.json")
+    originals=[h for h in history if h.get("Identifier")==pinned["identifier"] and
+              h.get("runID")==launch["run_id"]]
+    require(len(originals)==1,"native verified-unsent historical original missing or ambiguous")
+    original=originals[0]
+    old_route=original.get("repositoryRoute",{})
+    old_launch={k:v for k,v in launch.items() if k!="session"}
+    require(original.get("Status")=="failed" and original.get("nativeOriginalRunID")==launch["run_id"] and
+            not original.get("agentSessionID") and not original.get("nativeExitSessionID") and
+            not original.get("nativeSessionMismatch") and not original.get("nativeResumed") and
+            not original.get("nativeVerifiedUnsent") and not original.get("publicationPending") and
+            not original.get("prURL") and not original.get("PRURL") and
+            all(type(original.get(k)) is int and original[k]==0 for k in
+                ("TurnCount","TotalTokens","InputTokens","OutputTokens")) and
+            type(old_route) is dict and all(old_route.get(k)==pinned[k] for k in
+                ("issue_id","identifier","branch_name","route")) and
+            old_route.get("native_launch")==old_launch and not old_route.get("native_stages"),
+            "native verified-unsent historical original differs")
+    return True
+
+
 def native_route_history(pinned, candidate, run, *, active_feedback=False):
     core={"issue_id","identifier","branch_name","route"}
     optional={"native_launch","native_stages"}
@@ -377,9 +452,10 @@ def native_route_history(pinned, candidate, run, *, active_feedback=False):
             "native publication is not original implementation/session")
     launch=pinned.get("native_launch")
     if launch is None:
-        require(not any(run.get(k) for k in ("nativeProviderProfile","nativeOriginalRunID","nativeResumed")),
+        require(not any(run.get(k) for k in ("nativeProviderProfile","nativeOriginalRunID","nativeResumed","nativeVerifiedUnsent")),
                 "native provider original unavailable")
         return
+    verified_unsent=native_unsent_continuation(pinned,run,launch)
     effective_role=launch.get("role_profile") or launch["profile"]
     require(launch["run_id"]==run.get("nativeOriginalRunID") and
             launch["profile"]==run.get("nativeProviderProfile") and
@@ -387,7 +463,7 @@ def native_route_history(pinned, candidate, run, *, active_feedback=False):
             launch["pool"]==run.get("pool","") and launch["host"]==run.get("WorkerHost","") and
             bool(launch.get("session")) and launch["session"]==run.get("agentSessionID") and
             run.get("nativeExitSessionID",launch["session"])==launch["session"] and
-            (run.get("nativeResumed") is True or launch["run_id"]==run.get("runID")) and
+            (verified_unsent or run.get("nativeResumed") is True or launch["run_id"]==run.get("runID")) and
             (not run.get("nativeResumed") or launch["run_id"]!=run.get("runID")),
             "native completed provider/session differs from original")
 
@@ -496,53 +572,72 @@ def native_uif_stage(item, run, binding):
 
 
 
-def anqr_transport(*, create_receipts=False):
+def public_transport(selected, *, create_receipts=False):
     """Bind a fresh instance of the existing publisher to one fixed public owner."""
-    owner = runpy.run_path(str(here/"anqr_owner.py"))
+    require(selected in ("anqr","cix-public"),"unapproved public publisher route")
+    owner = runpy.run_path(str(here/("anqr_owner.py" if selected=="anqr" else "cix_owner.py")))
     scoped = runpy.run_path(str(here/"publish-document"))
     globals_ = scoped["publish"].__globals__
-    receipts = pub["RECEIPTS"] / "public/anqr"
+    receipts = pub["RECEIPTS"] / "public" / selected
     if create_receipts:
         # The caller owns the existing enrolled effect lock.
         for directory in (receipts.parent,receipts):
             directory.mkdir(mode=0o700,exist_ok=True)
             info=directory.lstat()
             require(stat.S_ISDIR(info.st_mode) and info.st_uid==os.geteuid()
-                    and not (info.st_mode & 0o077),"ANQR receipt namespace not private")
+                    and not (info.st_mode & 0o077),"public receipt namespace not private")
     else:
         for directory in (receipts.parent,receipts):
             if directory.exists() or directory.is_symlink():
                 info=directory.lstat()
                 require(stat.S_ISDIR(info.st_mode) and info.st_uid==os.geteuid()
-                        and not (info.st_mode & 0o077),"ANQR receipt namespace not private")
+                        and not (info.st_mode & 0o077),"public receipt namespace not private")
     def readback(phase,number,public,base,head,path,digest,**kw):
         return owner["destination"](globals_["api"],phase,number,public,base,head,path or "-",digest,**kw)
     # ANQR has no configured GitHub status checks. Its project-pinned checks
     # run on the original candidate and every validated rebase via verify_tree.
     # The normal merge API still enforces GitHub's exact effective policy.
-    globals_.update(REPO=owner["REPO"],URL="https://github.com/"+owner["REPO"]+".git",
+    globals_.update(REPO=owner["REPO"],PUBLIC_SELECTOR=selected,URL="https://github.com/"+owner["REPO"]+".git",
                     RECEIPTS=receipts,verify_tree=owner["qualification"],
                     check_publisher=lambda:owner["check_scope"](globals_["api"]),
-                    wait_checks=lambda number:owner["check_scope"](globals_["api"]),
                     destination_readback=readback)
+    if selected=="anqr":
+        globals_["wait_checks"]=lambda number:owner["check_scope"](globals_["api"])
+    else:
+        globals_["ALLOW_REBASE"]=False
     return globals_
 
 
+def anqr_transport(*,create_receipts=False):
+    return public_transport("anqr",create_receipts=create_receipts)
+
+
+# The cache may omit a UUID after the native transition. Only exact known
+# slugs for these two enrolled public pilots can stand in for a blank cache
+# field. Immutable original route and live full Linear UUID still bind every
+# publication effect. Unknown, missing or mismatched nonempty UUIDs refuse.
+_CACHED_PUBLIC_PROJECT_SLUGS={"anqr":"d89f5658aa84","cix-public":"36ab0f59f007"}
+
+
 def cached_public_project(selected,item,project):
-    # The native state-transition cache may retain the exact project slug but
-    # omit its UUID. It is not authority for publication: the immutable native
-    # route and live Linear project UUID are still checked before any effect.
-    # Never substitute for a different nonempty project UUID.
+    slug=_CACHED_PUBLIC_PROJECT_SLUGS.get(selected)
     return (item.get("ProjectID")==project or
-            (selected=="anqr" and item.get("ProjectID")=="" and
-             item.get("ProjectSlug")=="d89f5658aa84"))
+            (slug is not None and item.get("ProjectID")=="" and item.get("ProjectSlug")==slug))
+
+
+def public_selected(selected,item):
+    key,uid,project,_,_=_SCOPED_PILOTS[selected]
+    return (item.get("ID")==uid and item.get("Identifier")==key
+            and cached_public_project(selected,item,project))
+
+
 
 
 def anqr_selected(item):
-    key,uid,project,_,_=_SCOPED_PILOTS["anqr"]
-    return (item.get("ID")==uid and item.get("Identifier")==key
-            and cached_public_project("anqr",item,project))
+    return public_selected("anqr",item)
 
+def cix_selected(item):
+    return public_selected("cix-public",item)
 
 def automatic(selected=None, *, effect_receiver=None, observe_linear_original=None):
     runs = latest()
@@ -554,13 +649,14 @@ def automatic(selected=None, *, effect_receiver=None, observe_linear_original=No
         if (item["State"]!="In Review" or not run or run["Status"]!="succeeded"
                 or not re.fullmatch(r"UIF-[1-9][0-9]*",key) or pending(item)):
             continue
-        sibling=anqr_selected(item)
+        sibling="anqr" if anqr_selected(item) else "cix-public" if cix_selected(item) else None
         if not sibling and (item.get("ProjectSlug") != UIF_PROJECT_SLUG or item.get("TeamKey") != "UIF"):
             require(not selected, "wrong project")
             continue
         try:
             if sibling:
-                verify_public_stage("anqr",item,run)
+                verify_public_stage(sibling,item,run)
+                if sibling=="cix-public": verify_cix_review(item,run)
             else:
                 native_uif_stage(item, run, native_uif_binding(item, run))
             if selected:
@@ -571,7 +667,7 @@ def automatic(selected=None, *, effect_receiver=None, observe_linear_original=No
                     options["observe_linear_original"] = observe_linear_original
                 if sibling:
                     require(effect_receiver is not None,"ANQR enrolled publisher unavailable")
-                    print(json.dumps(reconcile_anqr(item,run,**options)),flush=True)
+                    print(json.dumps(reconcile_public(sibling,item,run,**options)),flush=True)
                 else:
                     print(json.dumps(reconcile(item,run,**options)),flush=True)
             else:
@@ -747,21 +843,23 @@ def reconcile(item, run, *, effect_receiver=None, observe_linear_original=None):
     return result
 
 
-def reconcile_anqr(item, run, *, effect_receiver=None, observe_linear_original=None):
-    require(effect_receiver is not None and anqr_selected(item),"ANQR enrolled original required")
-    staged=verify_public_stage("anqr",item,run)
+def reconcile_public(selected,item, run, *, effect_receiver=None, observe_linear_original=None):
+    require(effect_receiver is not None and public_selected(selected,item),"public enrolled original required")
+    staged=verify_public_stage(selected,item,run)
     with effect_receiver.egress():
-        scoped=anqr_transport(create_receipts=True)
+        scoped=public_transport(selected,create_receipts=True)
+    if selected=="cix-public": verify_cix_review(item,run)
     stage=staged["stage"]
+    repository=_SCOPED_PILOTS[selected][3]
     def git(*args):
         return scoped["run"]("git","--no-replace-objects","--git-dir="+stage,*args)
     scoped["check_publisher"]()
-    tip=scoped["api"]("repos/maldous/anqr-v3/git/ref/heads/develop")["object"]["sha"]
+    tip=scoped["api"]("repos/"+repository+"/git/ref/heads/develop")["object"]["sha"]
     if tip!=staged["base"]:
-        comparison=scoped["api"]("repos/maldous/anqr-v3/compare/"+staged["base"]+"..."+tip+"?per_page=1")
-        require(comparison["merge_base_commit"]["sha"]==staged["base"],"unknown ANQR parent")
+        comparison=scoped["api"]("repos/"+repository+"/compare/"+staged["base"]+"..."+tip+"?per_page=1")
+        require(comparison["merge_base_commit"]["sha"]==staged["base"],"unknown public parent")
     require(scoped["verify_tree"](git,staged["base"],staged["head"])==staged["tree"],
-            "ANQR checked tree differs")
+            "public checked tree differs")
     reentry=original_reentry_module()
     queued=reentry["read_wake"](scoped["RECEIPTS"],item["Identifier"])
     marker=queued["binding"] if queued else None
@@ -772,16 +870,16 @@ def reconcile_anqr(item, run, *, effect_receiver=None, observe_linear_original=N
             merged=original.get("phase")=="verified"
             current=reentry["resolve_reserved"](scoped["RECEIPTS"],item,run,staged["head"],
                         effect_receiver.pending_originals_snapshot(),original_name="merge-"+marker["pr"]+".json",
-                        repository="maldous/anqr-v3",project_id=_SCOPED_PILOTS["anqr"][2],project_slug="d89f5658aa84",
+                        repository=repository,project_id=_SCOPED_PILOTS[selected][2],project_slug=_CACHED_PUBLIC_PROJECT_SLUGS.get(selected),
                         phase="verified" if merged else "reserved")
-            require(current==marker,"ANQR queued original wake changed")
+            require(current==marker,"public queued original wake changed")
             if merged:
                 scoped["destination_readback"]("after",marker["pr"],marker["public_branch"],
                               marker["remote_base"],marker["remote_head"],"-",marker["tree"])
         except (reentry["ReentryError"],SystemExit):
             with effect_receiver.egress():
                 reentry["retire_wake"](scoped["RECEIPTS"],marker,record=scoped["record"])
-            raise SystemExit("ANQR queued original no longer matches native stage") from None
+            raise SystemExit("public queued original no longer matches native stage") from None
     result=finish(staged["branch"],staged["base"],staged["head"],None,staged["tree"],
                   event=(item["Identifier"],run["runID"],item["ID"],item["Description"]),
                   effect_receiver=effect_receiver,observe_linear_original=observe_linear_original,
@@ -792,12 +890,17 @@ def reconcile_anqr(item, run, *, effect_receiver=None, observe_linear_original=N
     return result
 
 
+
+def reconcile_anqr(item,run,**kw):
+    return reconcile_public("anqr",item,run,**kw)
+
 def finish(branch, base, head, path, digest, correction=None, *, event=None,
            effect_receiver=None, observe_linear_original=None, wake_marker=None,
            scoped_owner=None, scoped_stage=None):
     stage_head = head
     transport = scoped_owner or pub
-    repository = "maldous/anqr-v3" if scoped_owner is not None else "maldous/uif"
+    selected = scoped_owner.get("PUBLIC_SELECTOR","anqr") if scoped_owner is not None else None
+    repository = _SCOPED_PILOTS[selected][3] if selected is not None else "maldous/uif"
     stage = svc / "home/.local/share/uif/local-inference/outgoing.git"
     run = latest()[event[0]] if event else read(svc / "logs/history.json")[-1]
     if scoped_owner is not None:
@@ -821,7 +924,7 @@ def finish(branch, base, head, path, digest, correction=None, *, event=None,
         require(event==(key,run["runID"],original["ID"],original["Description"]),"event changed")
     route = None
     if scoped_owner is not None:
-        require(anqr_selected(original) and scoped_stage==verify_public_stage("anqr",original,run),
+        require(public_selected(selected,original) and scoped_stage==verify_public_stage(selected,original,run),
                 "ANQR original stage changed")
         original_stage=scoped_stage
     else:
@@ -846,7 +949,7 @@ def finish(branch, base, head, path, digest, correction=None, *, event=None,
             require(writer==data["viewer"]["id"]==issue["creator"]["id"],"reconcile edit source")
         require(issue["id"]==original["ID"] and issue["identifier"]==key and issue["team"]["key"]=="UIF"
                 and ((issue["project"]["slugId"]=="21558318e036") if scoped_owner is None else
-                     (issue["project"]["id"]==_SCOPED_PILOTS["anqr"][2] and issue["team"]["id"]==UIF_TEAM))
+                     (issue["project"]["id"]==_SCOPED_PILOTS[selected][2] and issue["team"]["id"]==UIF_TEAM))
                 and not issue["archivedAt"] and not issue["trashed"]
                 and issue["title"]==run["Title"] and issue["description"]==original["Description"]
                 and issue["branchName"]==branch and not issue["assignee"] and not issue["delegate"]
@@ -869,7 +972,8 @@ def finish(branch, base, head, path, digest, correction=None, *, event=None,
                 "reconcile active work")
         if scoped_owner is not None:
             fresh, = [i for i in read(state/"tracker_store.json")["Issues"].values() if i["Identifier"]==key]
-            require(verify_public_stage("anqr",fresh,latest()[key])==scoped_stage,"ANQR stage changed")
+            require(verify_public_stage(selected,fresh,latest()[key])==scoped_stage,"public stage changed")
+            if selected=="cix-public": verify_cix_review(fresh,latest()[key])
         if route is not None:
             fresh, = [i for i in read(state/"tracker_store.json")["Issues"].values() if i["Identifier"]==key]
             require(native_uif_binding(fresh,latest()[key]) == route,"native original route changed")
@@ -917,7 +1021,7 @@ def finish(branch, base, head, path, digest, correction=None, *, event=None,
     if status=="Done":
         with effect_receiver.egress():
             public = f"feature/{key.lower()}-{head[:12]}"
-            result, = transport["api"]("repos/"+repository+"/pulls","-X","GET","-f","state=closed","-f","head=maldous:"+public)
+            result, = transport["api"]("repos/"+repository+"/pulls","-X","GET","-f","state=closed","-f","head="+repository.split("/")[0]+":"+public)
             number = str(result["number"])
             require(result["merged_at"] and "https://github.com/"+repository+"/pull/"+number in links,
                     "missing verified destination link")
@@ -976,6 +1080,8 @@ def recovery_route(original):
     sha = lambda x: re.fullmatch("[a-f0-9]{40}", x) is not None
     if len(original) == 8 and original[0] == "linear-publication":
         _, uid, run_id, branch, head, merge, action, target = original
+        selected=next((k for k in ("anqr","cix-public") if uid==_SCOPED_PILOTS[k][1]),None)
+        repo=_SCOPED_PILOTS[selected][3] if selected else "maldous/uif"
         if (re.fullmatch(r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}",uid)
                 and re.fullmatch(r"run-[A-Za-z0-9_-]+",run_id)
                 and re.fullmatch(r"feature/uif-[1-9][0-9]*-[a-z0-9_-]+",branch)
@@ -983,19 +1089,20 @@ def recovery_route(original):
                 ((action == "state" and target == "Done") or
                  (action == "attachment" and
                   re.fullmatch(r"https://github[.]com/" +
-                               ("maldous/anqr-v3" if uid==_SCOPED_PILOTS["anqr"][1] else "maldous/uif") +
+                               re.escape(repo) +
                                r"/pull/[1-9][0-9]*",target)))):
-            if uid==_SCOPED_PILOTS["anqr"][1]:
-                return "anqr_linear" if branch.startswith("feature/uif-1646-") else None
+            if selected:
+                return selected+"_linear" if branch.startswith("feature/"+_SCOPED_PILOTS[selected][0].lower()+"-") else None
             return "linear"
-    if len(original) == 8 and original[0] == "github" and original[1] in ("maldous/uif","maldous/anqr-v3"):
+    if len(original) == 8 and original[0] == "github" and original[1] in ("maldous/uif","maldous/anqr-v3","cix-project/cix"):
         _, _, run_identity, stage, branch, action, dest, head = original
         match = re.fullmatch(r"feature/(uif-[1-9][0-9]*)-[a-z0-9_-]+",branch)
         if (action == "create-ref" and match and sha(stage) and stage == head
                 and re.fullmatch("[a-f0-9]{64}",run_identity)
                 and dest == f"refs/heads/feature/{match[1]}-{stage[:12]}"):
-            if original[1]=="maldous/anqr-v3":
-                return "anqr_ref" if match[1]=="uif-1646" else None
+            selected=next((k for k in ("anqr","cix-public") if original[1]==_SCOPED_PILOTS[k][3]),None)
+            if selected:
+                return selected+"_ref" if match[1]==_SCOPED_PILOTS[selected][0].lower() else None
             return "github_ref"
     return None
 
@@ -1004,12 +1111,13 @@ def observe_original_ref(original):
     # Fixed repository and validated deterministic ref: destination read only.
     from urllib.parse import quote
     route=recovery_route(original)
-    if route not in ("github_ref","anqr_ref"):
+    if route not in ("github_ref","anqr_ref","cix-public_ref"):
         return None
     ref, head = original[-2:]
-    if route=="anqr_ref":
-        scoped=anqr_transport()
-        result=scoped["api"]("repos/maldous/anqr-v3/git/ref/"+quote(ref[5:],safe="/"),timeout=4)
+    if route!="github_ref":
+        selected=route.removesuffix("_ref")
+        scoped=public_transport(selected)
+        result=scoped["api"]("repos/"+_SCOPED_PILOTS[selected][3]+"/git/ref/"+quote(ref[5:],safe="/"),timeout=4)
     else:
         result = pub["api"]("repos/maldous/uif/git/ref/" + quote(ref[5:],safe="/"), timeout=4)
     if (result.get("ref") == ref and result.get("object",{}).get("type") == "commit"
@@ -1021,10 +1129,11 @@ def observe_original_ref(original):
 def observe_original_linear(original):
     """Read an exact original destination, never attribute its actor."""
     route=recovery_route(original)
-    if route not in ("linear","anqr_linear") or not os.environ.get("LINEAR_UIF_KEY"):
+    if route not in ("linear","anqr_linear","cix-public_linear") or not os.environ.get("LINEAR_UIF_KEY"):
         return None  # No genuine existing publisher binding supplied.
-    scoped=anqr_transport() if route=="anqr_linear" else pub
-    repo="maldous/anqr-v3" if route=="anqr_linear" else "maldous/uif"
+    selected=route.removesuffix("_linear") if route!="linear" else None
+    scoped=public_transport(selected) if selected else pub
+    repo=_SCOPED_PILOTS[selected][3] if selected else "maldous/uif"
     _, uid, run_id, branch, stage, merge, action, target = original
     # The branch suffix can include dashes. Recover the canonical issue prefix.
     matcher = re.match(r"feature/(uif-[1-9][0-9]*)-",branch)
@@ -1036,8 +1145,8 @@ def observe_original_linear(original):
     issue = data["issue"]
     if (not issue or issue["id"] != uid or issue["identifier"] != key
             or issue["branchName"] != branch or issue["team"]["key"] != "UIF"
-            or ((issue["project"]["id"]!=_SCOPED_PILOTS["anqr"][2] or issue["team"]["id"]!=UIF_TEAM)
-                if route=="anqr_linear" else issue["project"]["slugId"] != "21558318e036")
+            or ((issue["project"]["id"]!=_SCOPED_PILOTS[selected][2] or issue["team"]["id"]!=UIF_TEAM)
+                if selected else issue["project"]["slugId"] != "21558318e036")
             or issue["archivedAt"] or issue["trashed"]
             or issue["attachments"]["pageInfo"]["hasNextPage"]):
         return None
@@ -1070,7 +1179,7 @@ def observe_original_linear(original):
             or rp["base"]["ref"] != "develop" or rp["base"]["repo"]["full_name"] != repo
             or rp["state"]!="closed" or not rp.get("merged_at") or rp["merge_commit_sha"] != merge):
         return None
-    verified = (scoped["destination_readback"]("after",number,public,saved["base"],saved["head"],"-",saved["tree"],timeout=4) if route=="anqr_linear" else json.loads(pub["run"](pub["READER"],"after",number,public,
+    verified = (scoped["destination_readback"]("after",number,public,saved["base"],saved["head"],"-",saved["tree"],timeout=4) if selected else json.loads(pub["run"](pub["READER"],"after",number,public,
                              saved["base"],saved["head"],"-",saved["tree"],timeout=4)))
     if verified["merge"] == merge and verified["head"] == saved["head"] and verified["tree"] == saved["tree"]:
         return original
@@ -1082,7 +1191,8 @@ def recover_originals(receiver, *, observe_linear_original=None, observe_github_
     """Reconcile only durable sending intents. No scheduler, publish or send."""
     observers = {"linear": observe_linear_original or observe_original_linear,
                  "github_ref": observe_github_ref or observe_original_ref,
-                 "anqr_linear": observe_original_linear, "anqr_ref": observe_original_ref}
+                 "anqr_linear": observe_original_linear, "anqr_ref": observe_original_ref,
+                 "cix-public_linear":observe_original_linear,"cix-public_ref":observe_original_ref}
     reconciled = held = 0
     snapshot = receiver.pending_originals_snapshot()
     batch = receiver.next_recovery_batch(snapshot,lane="effects",size=2)
@@ -1282,7 +1392,8 @@ def verify_public_stage(selected, item, run):
             and route["base_branch"] == "develop"
             and route["root"] == str(root / "workspaces")
             and route["staging_url"] == str(root / "outgoing.git")
-            and uid in route.get("issue_ids", []) and route.get("existing_labels", []) == [],
+            and uid in route.get("issue_ids", []) and route.get("existing_labels", []) == []
+            and (selected!="cix-public" or route.get("reviewer_profile")=="cix-reviewer"),
             "public source route mismatch")
     staged = native_uif_stage(item, run, original)
     def git(*args):
@@ -1306,17 +1417,18 @@ def verify_public_stage(selected, item, run):
 
 
 
-def recover_anqr_sidecars(receiver, *, wake=wake_native_publisher):
-    scoped=anqr_transport()
+def recover_public_sidecars(selector,receiver, *, wake=wake_native_publisher):
+    scoped=anqr_transport() if selector=="anqr" else public_transport(selector)
+    repository=_SCOPED_PILOTS[selector][3]
     receipts=scoped["RECEIPTS"]
     snapshot=scoped["pending_merge_snapshot"]()
-    batch=receiver.next_recovery_batch(snapshot,lane="anqr-merge-sidecars",size=1)
+    batch=receiver.next_recovery_batch(snapshot,lane=selector+"-merge-sidecars",size=1)
     result={"merge_sidecars":scoped["recover_original_merges"](snapshot=batch,limit=1,after=0,
                                       readback=receiver.readback,read_timeout=4),
             "merge_deferred":len(snapshot)-len(batch)}
     reentry=original_reentry_module()
     reserved=list(reentry["reserved_snapshot"](receipts))
-    key,uid,project,_,_=_SCOPED_PILOTS["anqr"]
+    key,uid,project,_,_=_SCOPED_PILOTS[selector]
     items=[i for i in read(state/"tracker_store.json")["Issues"].values() if i["ID"]==uid]
     if len(items)==1 and items[0]["State"]=="In Review":
         for file in sorted(receipts.glob("merge-*.json")):
@@ -1328,27 +1440,28 @@ def recover_anqr_sidecars(receiver, *, wake=wake_native_publisher):
                     reserved.append(file.name)
             except (OSError,ValueError,RuntimeError):
                 continue
-    selected=receiver.next_recovery_batch(reserved,lane="anqr-reserved-wakes",size=1)
+    selected=receiver.next_recovery_batch(reserved,lane=selector+"-reserved-wakes",size=1)
     result["reserved_wake"]={"woken":0,"held":0,"deferred":len(reserved)-len(selected)}
     if selected:
         try:
             original=reentry["read_json"](receipts/selected[0])
-            key,uid,project,_,_=_SCOPED_PILOTS["anqr"]
+            key,uid,project,_,_=_SCOPED_PILOTS[selector]
             item,=[i for i in read(state/"tracker_store.json")["Issues"].values() if i["ID"]==uid]
             run=latest()[key]
-            staged=verify_public_stage("anqr",item,run)
-            require(not pending(item),"ANQR native tracker effects pending")
+            staged=verify_public_stage(selector,item,run)
+            if selector=="cix-public": verify_cix_review(item,run)
+            require(not pending(item),"public native tracker effects pending")
             marker=reentry["resolve_reserved"](receipts,item,run,staged["head"],receiver.pending_originals_snapshot(),
-                                     original_name=selected[0],repository="maldous/anqr-v3",project_id=project,project_slug="d89f5658aa84",
+                                     original_name=selected[0],repository=repository,project_id=project,project_slug=_CACHED_PUBLIC_PROJECT_SLUGS.get(selector),
                                      phase=original["phase"])
-            pr=scoped["api"]("repos/maldous/anqr-v3/pulls/"+marker["pr"],timeout=4)
+            pr=scoped["api"]("repos/"+repository+"/pulls/"+marker["pr"],timeout=4)
             viewer=scoped["api"]("user",timeout=4)["id"]
-            reentry["verify_original_pr"](marker,pr,viewer,repository="maldous/anqr-v3",merged=original["phase"]=="verified")
+            reentry["verify_original_pr"](marker,pr,viewer,repository=repository,merged=original["phase"]=="verified")
             if original["phase"]=="verified":
                 scoped["destination_readback"]("after",marker["pr"],marker["public_branch"],
                                       marker["remote_base"],marker["remote_head"],"-",marker["tree"],timeout=4)
             with receiver.readback():
-                require(reentry["read_json"](receipts/selected[0])==original,"ANQR reserved original changed")
+                require(reentry["read_json"](receipts/selected[0])==original,"public reserved original changed")
                 reentry["record_wake"](receipts,marker,record=scoped["record"])
             wake(key)
             result["reserved_wake"]["woken"]=1
@@ -1356,6 +1469,43 @@ def recover_anqr_sidecars(receiver, *, wake=wake_native_publisher):
             result["reserved_wake"]["held"]=1
     return result
 
+
+
+def verify_cix_review(item,run):
+    """Consume the incumbent independent-review verdict with exact guarded head."""
+    staged=verify_public_stage("cix-public",item,run)
+    history=read(svc/"logs/history.json")
+    originals=[i for i,r in enumerate(history) if r.get("Identifier")==item["Identifier"]
+               and r.get("runID")==run.get("runID") and not r.get("Kind") and r.get("Status")=="succeeded"]
+    require(len(originals)==1,"CIX original implementation history unavailable")
+    reviews=[r for r in history[originals[0]+1:] if r.get("Identifier")==item["Identifier"]
+             and r.get("Kind")=="reviewer"]
+    require(bool(reviews),"CIX independent exact-source review not recorded")
+    reviewer=reviews[-1]
+    uid=item["ID"]
+    pinned=private_original(state/"repository-routes"/("route-"+hashlib.sha256(uid.encode()).hexdigest()+".json"))
+    native_route_history(pinned,reviewer.get("repositoryRoute"),reviewer,active_feedback=True)
+    stage=reviewer.get("nativeClaimStage","")
+    claim=pinned.get("native_stages",{}).get(stage,{})
+    require(pinned.get("route",{}).get("reviewer_profile")=="cix-reviewer"
+            and stage=="review:cix-reviewer" and claim.get("role_profile")=="cix-reviewer"
+            and reviewer.get("Status")=="succeeded"
+            and reviewer.get("reviewVerdict")=="approve" and not reviewer.get("nativeSessionMismatch")
+            and reviewer.get("reviewedHead")==staged["head"] and reviewer.get("reviewedTree")==staged["tree"]
+            and reviewer.get("nativeOriginalRunID")==claim.get("run_id")
+            and reviewer.get("nativeProviderProfile")==claim.get("profile")
+            and reviewer.get("profileName")==claim.get("role_profile")
+            and bool(claim.get("session")) and reviewer.get("agentSessionID")==claim["session"]
+            and reviewer.get("agentSessionID")!=run.get("agentSessionID")
+            and reviewer.get("branchName")==staged["branch"]
+            and reviewer.get("runID")!=run.get("runID"),
+            "CIX independent review is not bound to exact original source")
+    return reviewer["runID"]
+
+
+
+def recover_anqr_sidecars(receiver,*,wake=wake_native_publisher):
+    return recover_public_sidecars("anqr",receiver,wake=wake)
 
 def cli(argv, *, enroll_issue=None, enroll_recovery=None, observe_linear_original=None,
         reenter_reserved=None):
@@ -1388,9 +1538,10 @@ def cli(argv, *, enroll_issue=None, enroll_recovery=None, observe_linear_origina
                                    snapshot_merge_sidecars=pub.get("pending_merge_snapshot"))
         if reenter_reserved is not None:
             result["reserved_wake"] = reenter_reserved(receiver)
-            receipts=pub["RECEIPTS"]/"public/anqr"
-            if receipts.exists() or receipts.is_symlink():
-                result["anqr"]=recover_anqr_sidecars(receiver)
+            for selector in ("anqr","cix-public"):
+                receipts=pub["RECEIPTS"]/"public"/selector
+                if receipts.exists() or receipts.is_symlink():
+                    result[selector]=recover_public_sidecars(selector,receiver)
         print(json.dumps(result),flush=True)
     elif len(argv)==2 and argv[0]=="--issue":
         if enroll_issue is None:

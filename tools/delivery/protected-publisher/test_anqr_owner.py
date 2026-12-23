@@ -29,7 +29,7 @@ class ScopedForge(unittest.TestCase):
         pub=self.module["anqr_transport"]
         self.enterContext(patch.dict(pub.__globals__,pub={"RECEIPTS":self.temp/"receipts"}))
         (self.temp/"receipts").mkdir(mode=0o700)
-        self.transport=pub(create_receipts=True)
+        self.transport=self.make_transport(pub)
         self.real_run=self.transport["run"]
         self.env={"PATH":"/usr/bin:/bin","HOME":str(self.temp),"GIT_CONFIG_NOSYSTEM":"1",
                   "GIT_CONFIG_GLOBAL":"/dev/null","GIT_ALLOW_PROTOCOL":"file"}
@@ -47,11 +47,14 @@ class ScopedForge(unittest.TestCase):
         self.head=self.work("rev-parse","HEAD")
         self.tree=self.work("rev-parse","HEAD^{tree}")
         self.git("clone","--bare",str(self.repo),str(self.stage))
-        self.public="feature/uif-1646-"+self.head[:12]
+        self.public="feature/"+ISSUE.lower()+"-"+self.head[:12]
         self.pr=None;self.effects=[];self.fault=None;self.rules=[];self.now=0
         self.authority=Authority(self.temp/"receipts",clock=lambda:self.now,boot_id="test")
         self.receiver=Receiver(self.authority,self.authority.acquire("publisher-A",eligible=True,ttl_seconds=1))
         self.enterContext(patch.dict(self.transport,api=self.api,run=self.run_fake,verify_tree=self.check_tree))
+
+    def make_transport(self,pub):
+        return pub(create_receipts=True)
 
     def git(self,*args):
         return self.real_run("git","-c","user.name=Test","-c","user.email=test@example.invalid",*args,env=self.env).decode().strip()
@@ -146,10 +149,10 @@ class ScopedForge(unittest.TestCase):
             self.dispatch()
         self.assertEqual(self.effects,["push","create"])
 
-    def finish(self, *, wrong_project=False, lost_attachment=False, cache_missing=False):
+    def finish(self, *, wrong_project=False, lost_attachment=False, cache_missing=False, project_slug="d89f5658aa84"):
         stage=dict(stage=str(self.stage),base=self.base,head=self.head,tree=self.tree,branch=BRANCH)
         item=dict(ID=UID,Identifier=ISSUE,ProjectID="" if cache_missing else PROJECT,
-                  ProjectSlug="d89f5658aa84",TeamKey="UIF",Title="Scoped source",Description="exact source")
+                  ProjectSlug=project_slug,TeamKey="UIF",Title="Scoped source",Description="exact source")
         run=dict(Identifier=ISSUE,runID="run-anqr",Status="succeeded",Kind="",branchName=BRANCH,Title=item["Title"])
         if not hasattr(self,"linear_state"):
             self.linear_state="In Review";self.links=set();self.linear_effects=[]
@@ -178,7 +181,7 @@ class ScopedForge(unittest.TestCase):
         event=(ISSUE,run["runID"],UID,item["Description"])
         finish=self.module["finish"]
         with patch.dict(finish.__globals__,latest=lambda:{ISSUE:run},read=lambda _ :{"Issues":{UID:item}},
-                    verify_public_stage=lambda *_:stage,pending=lambda _:False,linear=linear,operator=operator),redirect_stdout(io.StringIO()):
+                    verify_public_stage=lambda *_:stage,verify_cix_review=lambda *_:"run-review",pending=lambda _:False,linear=linear,operator=operator),redirect_stdout(io.StringIO()):
             return finish(BRANCH,self.base,self.head,None,self.tree,event=event,effect_receiver=self.receiver,
                           scoped_owner=self.transport,scoped_stage=stage)
 
