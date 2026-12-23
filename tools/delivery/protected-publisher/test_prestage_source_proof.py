@@ -40,4 +40,29 @@ class PreStageProof(unittest.TestCase):
             history.insert(1,dict(runID="unexpected",Identifier="UIF-9"))
             with self.assertRaises(SystemExit):verify(pinned,pinned,new)
 
+    def test_terminal_clean_phase_is_distinct_from_git_diff_check_failure(self):
+        import json,hashlib
+        m=runpy.run_path(str(HERE/"finish-document"));verify=m["verify_prestage_failure_archive"]
+        uid="72727272-7272-4727-8727-727272727272";item=dict(ID=uid,Identifier="UIF-9")
+        failed=dict(runID="run-abcd");run=dict(nativeClaimStage="pre-stage-correction:run-abcd",repositoryRoute={})
+        pinned=dict(native_stages={run["nativeClaimStage"]:{}})
+        receipt=dict(version=1,phase="trusted-model-terminal-failed-clean-source")
+        raw=json.dumps(receipt).encode()
+        expected=hashlib.sha256((uid+"\0"+failed["runID"]).encode()).hexdigest()
+        reads=[]
+        def read(path,*a,**kw):
+            reads.append(path.name)
+            self.assertEqual(path.name,"pre-stage-failure-"+expected+".json")
+            return raw
+        with patch.dict(verify.__globals__,verify_native_prestage_correction=lambda *_:failed,
+                        private_unsent_evidence=read,verify_terminal_clean_failure_archive=lambda *args:args[-1]==raw):
+            self.assertTrue(verify("cix-public",item,run,pinned,None))
+            self.assertEqual(len(reads),1)
+        # The dedicated verifier cannot be bypassed for a terminal receipt.
+        def reject(*_):raise SystemExit("terminal original not qualified")
+        with patch.dict(verify.__globals__,verify_native_prestage_correction=lambda *_:failed,
+                        private_unsent_evidence=read,verify_terminal_clean_failure_archive=reject):
+            with self.assertRaisesRegex(SystemExit,"terminal original not qualified"):
+                verify("cix-public",item,run,pinned,None)
+
 if __name__=="__main__":unittest.main()

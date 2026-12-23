@@ -815,13 +815,120 @@ def verify_native_prestage_correction(pinned,candidate,run):
     return failed
 
 
+def verify_terminal_clean_failure_archive(selected,item,run,pinned,failed,path,raw):
+    """Authenticate the previous terminal provider failure without relabeling its journal."""
+    uid=item["ID"];key=item["Identifier"];prior=failed["runID"];reg=state/"repository-routes"
+    claim=pinned["native_stages"][run["nativeClaimStage"]]
+    sha=lambda b:hashlib.sha256(b).hexdigest()
+    receipt=json.loads(raw);proof=receipt.get("candidate",{})
+    route_raw=private_unsent_evidence(path.with_suffix(".route"),limit=1024*1024)
+    model_raw=private_unsent_evidence(path.with_suffix(".model"),limit=1024*1024)
+    terminal_raw=private_unsent_evidence(path.with_suffix(".terminal"),limit=1024*1024)
+    history_raw=private_unsent_evidence(path.with_suffix(".history"),limit=1024*1024)
+    scope_raw=private_unsent_evidence(path.with_suffix(".scope"),limit=1024*1024)
+    old,model,terminal,archived,scope=map(json.loads,(route_raw,model_raw,terminal_raw,history_raw,scope_raw))
+    require(sha(raw)==claim["correction_failure_sha256"]
+            and set(receipt)=={"version","phase","issue_id","identifier","failed_run_id","failed_stage","failed_session","route_sha256","model_sha256","candidate","terminal_sha256","failed_history_sha256","scope_sha256"}
+            and receipt["version"]==1 and receipt["phase"]=="trusted-model-terminal-failed-clean-source"
+            and receipt["issue_id"]==uid and receipt["identifier"]==key and receipt["failed_run_id"]==prior
+            and receipt["failed_stage"]==failed.get("nativeClaimStage","")=="" and failed.get("nativeOriginalRunID")==prior
+            and receipt["failed_session"]==failed.get("agentSessionID")==failed.get("nativeExitSessionID")==pinned["native_launch"].get("session")
+            and re.fullmatch(r"ses_[A-Za-z0-9]+",receipt["failed_session"])
+            and receipt["failed_session"]!=run.get("agentSessionID")
+            and old==failed.get("repositoryRoute") and old.get("native_launch")==pinned.get("native_launch")
+            and old["native_launch"]["run_id"]==prior and not old.get("native_stages")
+            and archived==failed and sha(route_raw)==receipt["route_sha256"] and sha(model_raw)==receipt["model_sha256"]
+            and sha(terminal_raw)==receipt["terminal_sha256"] and sha(history_raw)==receipt["failed_history_sha256"]
+            and sha(scope_raw)==receipt["scope_sha256"]
+            and proof==dict(base=claim["correction_base"],tree=claim["correction_tree"],patch_sha256=sha(b""),check="provider-invalid-request",
+                           exit=1,diagnostics_sha256=sha(terminal_raw),paths=None)
+            and proof["base"]==claim["correction_head"]
+            and claim["correction_archive_ref"]=="refs/itervox/prestage-failed/"+prior,
+            "terminal clean owner archive differs")
+    history=[r for r in read(svc/"logs/history.json") if r.get("Identifier")==key]
+    require(history[:2]==[failed,run] and not any(failed.get(k) for k in ("nativeResumed","nativeVerifiedUnsent","nativeSessionMismatch","publicationPending","PRURL","evidencePending"))
+            and failed.get("SessionID")==prior and not failed.get("CommentCount"),
+            "terminal clean original history differs")
+    auth=old.get("source_authority")
+    legacy=auth is None
+    expected_paths=sorted(_PUBLIC_SOURCE_PATHS[selected]) if legacy else sorted(auth.get("paths",[]))
+    expected_roots=[] if legacy else sorted(auth.get("roots",[]))
+    policy=scope.get("Scope",{})
+    require(set(scope)=={"Issue","Identifier","Branch","TitleSHA256","DescriptionSHA256","Route","Scope","Authority"}
+            and scope["Issue"]==uid and scope["Identifier"]==key and scope["Branch"]==old["branch_name"]
+            and scope["TitleSHA256"]==sha(item["Title"].encode()) and scope["DescriptionSHA256"]==sha(item["Description"].encode())
+            and scope["Route"]==old["route"] and scope["Authority"]==auth
+            and set(policy)=={"OwnerID","TeamID","ProjectID","Repository","ExplicitRepository","EvidenceOnly","ReviewerProfile","Paths","Roots"}
+            and all(policy[k]=="" for k in ("OwnerID","TeamID","ProjectID","Repository","ReviewerProfile"))
+            and policy["ExplicitRepository"] is False and policy["EvidenceOnly"] is False
+            and sorted(policy["Paths"] or [])==expected_paths and sorted(policy["Roots"] or [])==expected_roots
+            and bool(expected_paths or expected_roots)
+            and (legacy or auth.get("public") is True and auth.get("ordinary_source") is True and not auth.get("evidence_only")),
+            "terminal clean original source scope differs")
+    require(set(model)=={"config_sha256","initial_source_base","initial_source_scope_sha256","initial_source_tree","issue_id","launcher_sha256","phase","prompt_sha256","role","role_original_run","role_profile","run_id","session","stage","turn"}
+            and model["issue_id"]==uid and model["run_id"]==model["role_original_run"]==prior
+            and model["phase"]=="reserved" and model["role"]=="edit" and model["role_profile"]==failed.get("profileName")
+            and model["session"]==model["stage"]=="" and model["turn"]==1
+            and model["initial_source_base"]==proof["base"] and model["initial_source_tree"]==proof["tree"]
+            and model["initial_source_scope_sha256"]==receipt["scope_sha256"]
+            and model["launcher_sha256"] in TRUSTED_LAUNCHER_SHA256
+            and all(re.fullmatch(r"[a-f0-9]{64}",model[k]) for k in ("config_sha256","prompt_sha256")),
+            "terminal clean reserved original model differs")
+    launcher=Path(old["route"]["trusted_launcher"])
+    config,_=evidence_transport_config(launcher)
+    require(sha(evidence_transport_file(launcher))==model["launcher_sha256"]
+            and config==model["config_sha256"],"terminal clean original transport changed")
+    require(terminal==dict(version=1,phase="host-terminal-provider-invalid-request",issue_id=uid,run_id=prior,turn=1,
+                           original_sha256=sha(model_raw),stream_sha256=terminal.get("stream_sha256"),
+                           observed_session=receipt["failed_session"],exit=1,error_type="provider.invalid-request",http_status=400)
+            and re.fullmatch(r"[a-f0-9]{64}",terminal["stream_sha256"]),"terminal clean authenticated provider error differs")
+    originals=[]
+    uid_hash=sha(uid.encode())
+    for f in sorted(reg.glob("model-turn-"+uid_hash+"-*.json")):
+        b=private_unsent_evidence(f);d=json.loads(b)
+        require(d.get("issue_id")==uid and d.get("run_id") in {r.get("runID") for r in history},
+                "terminal clean unexpected model journal")
+        if d.get("run_id")==prior:
+            require(b==model_raw,"terminal clean reserved model was rewritten")
+            originals.append(f)
+    require(len(originals)==1,"terminal clean original model journal missing or duplicated")
+    origin=originals[0]
+    side=reg/origin.name.replace("model-turn-","model-terminal-",1)
+    require(private_unsent_evidence(side)==terminal_raw and len(list(reg.glob("model-terminal-"+uid_hash+"-*.json")))==1,
+            "terminal clean original provider sidecar differs")
+    require(not os.path.lexists(reg/("handoff-"+sha((uid+"\0"+prior).encode())+".json"))
+            and not os.path.lexists(reg/("evidence-"+uid_hash+".json"))
+            and not os.path.lexists(path.with_suffix(".patch")) and not os.path.lexists(path.with_suffix(".diagnostics")),
+            "terminal clean historical effects or fabricated diagnostics")
+    bare=Path(old["route"]["root"])/"issues"/uid_hash/".bare"
+    info=bare.lstat();private_ancestor=False
+    for directory in (bare,*bare.parents):
+        entry=directory.lstat()
+        if entry.st_uid!=os.geteuid() or not stat.S_ISDIR(entry.st_mode):break
+        if not entry.st_mode&0o077:private_ancestor=True;break
+    require(bare.resolve()==bare and stat.S_ISDIR(info.st_mode) and info.st_uid==os.geteuid() and private_ancestor,
+            "terminal clean original archive store differs")
+    def git(*args):
+        return pub["run"]("git","--no-replace-objects","--git-dir="+str(bare),*args,
+             env={"PATH":"/usr/bin:/bin","GIT_CONFIG_NOSYSTEM":"1","GIT_CONFIG_GLOBAL":"/dev/null","GIT_ALLOW_PROTOCOL":"file"},timeout=4)
+    require(git("rev-parse","--verify",claim["correction_archive_ref"]).decode().strip()==proof["tree"]
+            and git("rev-parse",proof["base"]+"^{tree}").decode().strip()==proof["tree"]
+            and git("cat-file","-t",proof["tree"]).strip()==b"tree"
+            and not git("diff","--binary","--no-ext-diff","--no-textconv",proof["base"],proof["tree"]),
+            "terminal clean archived Git base/tree differs")
+    return True
+
+
 def verify_prestage_failure_archive(selected,item,run,pinned,stage_git):
     failed=verify_native_prestage_correction(pinned,run["repositoryRoute"],run)
     uid=item["ID"];key=item["Identifier"];prior=failed["runID"];reg=state/"repository-routes"
     claim=pinned["native_stages"][run["nativeClaimStage"]]
     suffix=hashlib.sha256((uid+"\0"+prior).encode()).hexdigest()
     path=reg/("pre-stage-failure-"+suffix)
-    raw=private_unsent_evidence(path.with_suffix(".json"));patch=private_unsent_evidence(path.with_suffix(".patch"),limit=1024*1024)
+    raw=private_unsent_evidence(path.with_suffix(".json"))
+    if json.loads(raw).get("phase")=="trusted-model-terminal-failed-clean-source":
+        return verify_terminal_clean_failure_archive(selected,item,run,pinned,failed,path,raw)
+    patch=private_unsent_evidence(path.with_suffix(".patch"),limit=1024*1024)
     diagnostic=private_unsent_evidence(path.with_suffix(".diagnostics"),limit=65536);route_raw=private_unsent_evidence(path.with_suffix(".route"),limit=1024*1024)
     receipt=json.loads(raw);proof=receipt.get("candidate",{})
     require(hashlib.sha256(raw).hexdigest()==claim["correction_failure_sha256"]
