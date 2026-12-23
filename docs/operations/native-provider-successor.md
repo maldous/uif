@@ -86,8 +86,11 @@ terminal quota, a held account, and a successful fresh independent account
 turn in the same gateway. A fresh worker is not replay of the held original.
 The daemon optional operator environment `ITERVOX_GATEWAY_OWNER_RECEIPTS`
 is a same-UID private absolute directory validated without following
-symlinks; absent or invalid preserves unresolved hold. No such live binding
-is established here.
+symlinks; absent or invalid preserves unresolved hold. The daemon captures
+this operator setting and unsets it before dotenv loading, excludes the
+owner receipt directory from routed model isolation, and restores unresolved
+custody before destructive terminal cleanup. Malformed retained state cannot
+authorize workspace removal. No such live binding is established here.
 
 The provider admission/source diagnostic tests are distinct from live provider
 recovery, account renewal, protected publication and actual throughput.
@@ -136,8 +139,15 @@ synthetic gateway fixture exercises this path with
 `V6_REAL_OPENCODE` (a reviewed executable copy). The integrated test checks
 actual provider session custody, negative original action cases, exact
 repository edit and native commit-refresh/stage followed by synthetic protected
-UIF publication. Review/automation-specific permissions and effect custody
-remain separate from source-edit acceptance.
+UIF publication. The readonly reviewer uses the same native pool and
+separate original stage/run/session; its only writable artifact is the exact
+existing review verdict and it cannot alter source HEAD. Actual integrated
+qualification proves that reviewer stage and verdict after the three edits.
+Report-only automation separately retains its original stage/session and
+private handoff output without changing the staged author branch. Set
+`V6_ROLE_PARITY=1 V6_REPORT_ONLY=1` for the combined actual fixture.
+Actionful automation and native Codex role dispatch are separate acceptance
+work, not implicitly admitted by this ordinary source candidate.
 
 Provider source tests and offline actual composition are not permission to
 activate a multi-project or provider-native production route. The existing

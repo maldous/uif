@@ -1,0 +1,46 @@
+{
+  "product": "Itervox",
+  "status": "reviewed-source-and-offline-qualified-ordinary-candidate-not-installed",
+  "upstream_tag": "v0.3.3",
+  "upstream_commit": "507e19a30a17fbc6c0ec0dd24918bae424cda6ac",
+  "upstream_tree": "8f67ffe1817111e78bdfc6d99b03719653db0251",
+  "prior_native_v6_commit": "6ec8d35e0478d2bfac532d9cdaea0cbb8b69b39b",
+  "prior_native_v6_patch_sha256": "c402e031210929e478cd7a42ccf4ff1d602438b94c948066811889106ac8dde7",
+  "native_commit": "d4426f68e1e3c28de15d856389becb8b7242526b",
+  "native_tree": "cd072cb4ab9b2d9352fbaf9e274158b24d1a619d",
+  "global_issue_capacity": 64,
+  "native_build": {
+    "version": "0.3.3-uif-native-provider-successor",
+    "go": "1.26.11",
+    "node": "24.24.0",
+    "pnpm": "10.9.0",
+    "build_date": "2026-12-23T12:04:42+11:00",
+    "binary_filename": "itervox-linux-amd64",
+    "binary_sha256": "60e29c44ec7c1f3303f731bc5948a1e12e3e231ba1a39113ac0ec5a9b5f5569d"
+  },
+  "native_cumulative_patch": {
+    "file": "itervox-v0.3.3-native-provider-successor.patch",
+    "sha256": "a4bbdd3c7597544a60a100ab5ef2fdb042625b3b24792fbac61c9ea7c0e3fed7"
+  },
+  "native_v6_delta": {
+    "file": "itervox-native-v6-provider-successor.patch",
+    "sha256": "042ee5988506c372005383681a623a8f7b0890b0b3e4dddc3c6f9ddf27eda5f7"
+  },
+  "reviewed_input_identity": {
+    "native_codex_flags": "586067fcfba089948bcd23aeef14115fc1f6f116",
+    "native_selector_scope": "4c6a5948f94349df8b97f4c38b17a34d3d23f175",
+    "native_typed_model": "e384634b1c58138e2f1dcd363c67285092dac07a",
+    "native_cross_process": "a01edbe61bd020b5819396cd8a09574f29e3b848",
+    "native_role": "b42198ee305e7a0b8497ee46721408d88d950865",
+    "native_report_only": "04647d957b1a9e03efa1e883dcdb6fc362071b7a",
+    "native_owner_assurance": "1c31ea15e265552365e9f1dfe15ec68d546d452d",
+    "gateway_owner_receipt": "a50ad27e4526c995d56fa308d6eb8a79e205de0f",
+    "uif_role_launcher": "069f106b45c45d855800a9e5dce37a67b03c4e13"
+  },
+  "uif_launcher_source": "tools/delivery/local/opencode",
+  "uif_launcher_sha256": "f27034af87e332834b4fbd24c1031c2642cec10b894180f3b114d375cd4e02b8",
+  "uif_publisher_manifest_sha256": "bf2cab71c767ad130cf4187ac10329ca2254abacdb703b80c459786932ad0836",
+  "uif_gateway_manifest_sha256": "64a50ac54379fe8c1be129921445eecb4d1cda153fead165f3da2a4f28cb234e",
+  "scope_fixture_sha256": "e7357cf4f7ba1da9afb1c94ac5b070e21d4d062a270bfa81c71f0d461df938aa",
+  "status_note": "Offline ordinary source-editing, read-only reviewer, report-only automation, original protected UIF settlement, native OpenCode synthetic quota hold/fresh and Codex Responses transport qualification. This is neither live provider enrollment nor protected sibling publication authority. Actionful automation and native Codex role dispatch excluded. Private CIX excluded. Two unrelated broad native baseline failures retained explicitly."
+}
