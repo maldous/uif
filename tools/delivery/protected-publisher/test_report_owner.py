@@ -73,13 +73,54 @@ class ReportOwner(unittest.TestCase):
         if self.fail=="state":self.fail=None;raise TimeoutError("lost response")
         return dict(success=True)
     def settle(self):return self.m["settle_report"](self.item,self.run,effect_receiver=self.receiver)
+    def test_exact_report_reviewer_nonstart_is_not_model_replay(self):
+        pinned=json.loads(self.routepath.read_text())
+        semantic="review:cix-reviewer";old=pinned["native_stages"][semantic]
+        old.pop("session")
+        failed=dict(self.reviewer,repositoryRoute=json.loads(json.dumps(pinned)),Status="failed",TurnCount=0,TotalTokens=0,InputTokens=0,OutputTokens=0,FinishedAt="2026-12-23T01:00:02Z")
+        for k in ("agentSessionID","reviewVerdict","reviewedHead","reviewedTree","reviewedEvidenceSHA","reviewedEvidenceInputSHA","reviewedVerdictSHA","reviewNoSourceStage"):
+            failed.pop(k,None)
+        digest=sha((UID+"\0"+failed["runID"]).encode());archive=self.reg/("evidence-nonstart-"+digest+".json");self.write(archive,failed)
+        stage=semantic+":nonstart:"+failed["runID"];rid="run-c3"
+        claim=dict(old,stage=stage,run_id=rid,session="fresh-independent",evidence_nonstart_run_id=failed["runID"],evidence_nonstart_history_sha256=sha(archive.read_bytes()))
+        pinned["native_stages"][stage]=claim;self.write(self.routepath,pinned)
+        reviewer=dict(self.reviewer,repositoryRoute=pinned,runID=rid,nativeOriginalRunID=rid,nativeClaimStage=stage,agentSessionID=claim["session"],StartedAt="2026-12-23T01:00:03Z")
+        self.write(self.history,[self.run,failed,reviewer])
+        old_model=self.reg/("model-turn-"+sha(UID.encode())+"-"+sha(failed["runID"].encode())+".json")
+        model=json.loads(old_model.read_bytes());old_model.unlink()
+        new_model=self.reg/("model-turn-"+sha(UID.encode())+"-"+sha(rid.encode())+".json")
+        self.write(new_model,dict(model,run_id=rid,role_original_run=rid,stage=stage))
+        proof=self.m["verify_report_original"](self.item,self.run)
+        self.assertEqual(proof["review_run"],rid)
+        self.write(old_model,model)
+        with self.assertRaises(SystemExit):self.m["verify_report_original"](self.item,self.run)
+        old_model.unlink()
+        original=archive.read_bytes();archive.write_bytes(original+b" ")
+        with self.assertRaises(SystemExit):self.m["verify_report_original"](self.item,self.run)
+    def test_pinned_report_source_snapshot_after_develop_advance(self):
+        self.git("switch","develop")
+        (self.work/"unrelated.md").write_text("unrelated newer develop\n")
+        self.git("add","unrelated.md");self.git("commit","-m","advance develop")
+        latest=self.git("rev-parse","HEAD")
+        self.git("update-ref","refs/remotes/origin/develop",latest)
+        self.git("switch",BRANCH)
+        proof=self.m["verify_report_original"](self.item,self.run)
+        self.assertEqual(proof["base"],self.record["base"])
+        self.assertEqual(proof["tree"],self.record["tree"])
+        self.git("switch","--orphan","divergent")
+        (self.work/"different.md").write_text("divergent base\n")
+        self.git("add","different.md");self.git("commit","-m","divergent base")
+        self.git("update-ref","refs/remotes/origin/develop",self.git("rev-parse","HEAD"))
+        self.git("switch",BRANCH)
+        with self.assertRaises((SystemExit,subprocess.CalledProcessError)):
+            self.m["verify_report_original"](self.item,self.run)
     def test_stage_only_transport_exact_companion_config_and_journal(self):
         # Use exact reviewed successor bytes in two synthetic generations.
         # Actual mixed old e46/new a56 journals are separately native-qualified.
         pinned=json.loads(self.routepath.read_text());route=pinned["route"]
         rootdir=Path(self.temp.name);old=rootdir/"old";new=rootdir/"new"
         wrapper=(H.parent/"local/opencode").read_bytes()
-        self.assertEqual(sha(wrapper),"a56dee811e373fecf833968a026ae6b8b0a37354f283a2462003dea100351366")
+        self.assertEqual(sha(wrapper),"eb11c35581330106d055e47f642f19bc4907c7ec93e9add35bf432bffdb2b93f")
         policy={"asset_root":str(rootdir),"routes":{route["key"]:dict(team=route["team_id"],project=route["project_id"],repository=route["clone_url"],
                 base=route["base_branch"],root=route["root"],staging=route["staging_url"],source_owner_id=route["source_owner_id"],
                 source_registry_root=str(self.reg),source_paths=[],source_roots=[],editable_roots=[],issue_scopes={})}}
