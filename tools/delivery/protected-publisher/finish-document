@@ -371,7 +371,7 @@ def native_launch_shape(value, stage=None):
                 and re.fullmatch(r"[a-f0-9]{64}",value.get("evidence_malformed_archive_sha256","")),
                 "invalid malformed report review marker")
     if type(value) is dict and transport & set(value):
-        require(semantic and re.fullmatch(r"(?:evidence-correction:run-[a-f0-9]+|review:(?:cix|anqr|cloud)-reviewer(?::(?:evidence|evidence-requal|evidence-malformed):run-[a-f0-9]+)?)",semantic)
+        require(semantic and re.fullmatch(r"(?:evidence-(?:correction|author-terminal):run-[a-f0-9]+|review:(?:cix|anqr|cloud)-reviewer(?::(?:evidence|evidence-requal|evidence-malformed):run-[a-f0-9]+)?)",semantic)
                 and transport<=set(value) and type(value["transport_launcher"]) is str and Path(value["transport_launcher"]).is_absolute()
                 and str(Path(value["transport_launcher"]))==value["transport_launcher"]
                 and all(re.fullmatch(r"[a-f0-9]{64}",value.get(k,"")) for k in transport-{"transport_launcher"}),
@@ -388,6 +388,13 @@ def native_launch_shape(value, stage=None):
                 and all(re.fullmatch(r"[a-f0-9]{40}",value.get(k,"")) for k in ("correction_base","correction_tree"))
                 and all(re.fullmatch(r"[a-f0-9]{64}",value.get(k,"")) for k in evidence|{"correction_failure_sha256","correction_archive_ref"}),
                 "invalid report correction stage")
+    if stage and re.fullmatch(r"evidence-author-terminal:run-[a-f0-9]+",stage):
+        required |= correction | {"correction_failure_sha256","correction_archive_ref"}
+        require(value.get("correction_author_run_id")==stage.split(":",1)[1]
+                and value.get("run_id")!=value.get("correction_author_run_id") and bool(value.get("role_profile"))
+                and all(re.fullmatch(r"[a-f0-9]{40}",value.get(k,"")) for k in ("correction_base","correction_tree"))
+                and all(re.fullmatch(r"[a-f0-9]{64}",value.get(k,"")) for k in ("correction_failure_sha256","correction_archive_ref")),
+                "invalid distinct report terminal author stage")
     if stage=="review:offmenu-reviewer" or (stage and re.fullmatch(r"review:offmenu-reviewer:terminal:run-[a-f0-9]+",stage)):
         required|={"reviewed_validation_sha","reviewed_validation_input_sha","requested_model"}
         require(value.get("role_profile")=="offmenu-reviewer"
@@ -2386,6 +2393,11 @@ def native_route_history(pinned, candidate, run, *, active_feedback=False):
                         and pinned.get("source_authority",{}).get("ordinary_source") is False
                         and value.get("role_profile")==pinned["route"].get("reviewer_profile"),
                         "structured review host custody outside enrolled report")
+            if key.startswith("evidence-author-terminal:"):
+                require(pinned.get("source_authority",{}).get("evidence_only") is True and pinned.get("source_authority",{}).get("ordinary_source") is False
+                        and pinned["route"].get("key") in ("cix-public-general","anqr-report","cloud-report")
+                        and value.get("correction_author_run_id")==pinned.get("native_launch",{}).get("run_id"),
+                        "report terminal author outside original source-free route")
             if value.get("transport_launcher") or value.get("evidence_nonstart_run_id") or value.get("evidence_malformed_run_id"):
                 semantic,_=evidence_semantic_stage(key)
                 role=pinned.get("route",{}).get("reviewer_profile","")
@@ -2395,7 +2407,7 @@ def native_route_history(pinned, candidate, run, *, active_feedback=False):
                         and role in ("cix-reviewer","anqr-reviewer","cloud-reviewer")
                         and (role!="cloud-reviewer" or pinned["route"].get("key")=="cloud-report")
                         and (semantic==prefix or re.fullmatch(re.escape(prefix)+r":(?:evidence|evidence-requal|evidence-malformed):run-[a-f0-9]+",semantic)
-                             or re.fullmatch(r"evidence-correction:run-[a-f0-9]+",semantic)),
+                             or re.fullmatch(r"evidence-(?:correction|author-terminal):run-[a-f0-9]+",semantic)),
                         "stage-only evidence transport outside enrolled report")
         if "native_launch" in snapshot:
             native_launch_shape(snapshot["native_launch"])
@@ -3041,7 +3053,8 @@ def verify_report_transport(pinned,model):
             "report transport cannot authorize ordinary source")
     old=Path(route.get("trusted_launcher",""));sha=lambda b:hashlib.sha256(b).hexdigest()
     old_digest=sha(evidence_transport_file(old));old_config,old_policy=evidence_transport_config(old)
-    require(old_digest in TRUSTED_LAUNCHER_SHA256,"original report launcher is not reviewed source")
+    require(old_digest in TRUSTED_LAUNCHER_SHA256 or old_digest=="fb0a4fe815aa1b57ab9991a6e87184bd411c906eeb29c3abfd834ed4f6aa9d53",
+            "original report launcher is not reviewed source")
     key=route["key"];entry=old_policy["routes"].get(key,{})
     expected=dict(team=route["team_id"],project=route["project_id"],repository=route["clone_url"],base=route["base_branch"],
                   root=route["root"],staging=route["staging_url"],source_owner_id=route["source_owner_id"],source_registry_root=str(state/"repository-routes"),
@@ -3059,7 +3072,7 @@ def verify_report_transport(pinned,model):
     require(new.name==old.name and new.parent!=old.parent and new.parent not in old.parent.parents and old.parent not in new.parent.parents,
             "report stage successor companion layout differs")
     new_digest=sha(evidence_transport_file(new));new_config,new_policy=evidence_transport_config(new)
-    require(new_digest in ("a56dee811e373fecf833968a026ae6b8b0a37354f283a2462003dea100351366","eb11c35581330106d055e47f642f19bc4907c7ec93e9add35bf432bffdb2b93f","d0b02bf941184066d5fb16982ced4e1e7beee99a1888810e51df2a0b1c8fcd35","59c7e0e8fe551827ec9cb626cc3976eb1bcf8232b4514bff6daa842bf25b5bf5","f6ab68079869fbc748ae3d0cf0a3b7ca2518620828c893107a656796e0b8c79d","f09fa8db9f35255b6be315311eb2245ba1122aebd66dee83bc313a096d67a6a8")
+    require(new_digest in ("a56dee811e373fecf833968a026ae6b8b0a37354f283a2462003dea100351366","eb11c35581330106d055e47f642f19bc4907c7ec93e9add35bf432bffdb2b93f","d0b02bf941184066d5fb16982ced4e1e7beee99a1888810e51df2a0b1c8fcd35","59c7e0e8fe551827ec9cb626cc3976eb1bcf8232b4514bff6daa842bf25b5bf5","f6ab68079869fbc748ae3d0cf0a3b7ca2518620828c893107a656796e0b8c79d","f09fa8db9f35255b6be315311eb2245ba1122aebd66dee83bc313a096d67a6a8","fb0a4fe815aa1b57ab9991a6e87184bd411c906eeb29c3abfd834ed4f6aa9d53")
             and new_digest==claim["transport_launcher_sha256"]==model.get("launcher_sha256")
             and new_config==claim["transport_config_sha256"]==model.get("config_sha256")
             and new_policy["asset_root"]==old_policy["asset_root"] and new_policy["routes"].get(key)==entry,
@@ -3234,13 +3247,39 @@ def report_review_chain(pinned,history,run,reg,uid_hash):
             used.add(semantic)
             i,semantic=i+1,alias
         return i,semantic
-    author=history[0];common(author,None)
-    require(not author.get("nativeClaimStage"),"report chain missing initial author")
-    native_route_history(pinned,author["repositoryRoute"],author)
-    record,raw=report_record(pinned,author,reg,uid_hash,first=True)
-    model_runs[author["runID"]]=("read","evidence",author["profileName"])
-    expected=base_stage
-    i=1
+    author=history[0]
+    if author.get("Status")=="failed" and "evidence-author-terminal:"+author.get("runID","") in stages:
+        import sys
+        sys.path.insert(0,str(here))
+        try:from report_author_terminal import archive_name,terminal_archive_proof,terminal_successor_claim
+        finally:sys.path.pop(0)
+        old=author;common(old,None,"failed")
+        require(len(history)>=3 and not os.path.lexists(reg/("evidence-"+uid_hash+".json"))
+                and not os.path.lexists(reg/("evidence-revision-"+uid_hash+"-"+old["runID"]+".json")),
+                "report terminal prior author must have no original report")
+        archive_raw=private_unsent_evidence(reg/archive_name(pinned["issue_id"],old["runID"]),limit=1024*1024)
+        journal_raw=private_unsent_evidence(reg/("model-turn-"+uid_hash+"-"+sha((old["runID"]+"\0"+"1").encode())+".json"))
+        receipt,marker,packet,old_model=terminal_archive_proof(pinned,old,archive_raw,journal_raw)
+        # Original failed reservation remains unqualified, exact immutable
+        # reviewer/reader transport and old authority still pinned.
+        launcher=Path(pinned["route"]["trusted_launcher"]);config,_=evidence_transport_config(launcher)
+        require(sha(evidence_transport_file(launcher))==old_model["launcher_sha256"]
+                and (old_model["launcher_sha256"] in TRUSTED_LAUNCHER_SHA256 or old_model["launcher_sha256"]=="fb0a4fe815aa1b57ab9991a6e87184bd411c906eeb29c3abfd834ed4f6aa9d53")
+                and config==old_model["config_sha256"],"report terminal original transport changed")
+        author=history[1];common(author,None);stage,claim=terminal_successor_claim(pinned,marker,author)
+        require(author.get("nativeClaimStage")==stage and match_native_role(claim,author,role=author["profileName"])
+                and old.get("FinishedAt","")<=author.get("StartedAt",""),"report terminal distinct author history differs")
+        record,raw=report_record(pinned,author,reg,uid_hash,first=False)
+        require(record["base"]==receipt["base"] and record["tree"]==receipt["tree"],"first terminal successor report changed source")
+        used.add(stage);model_runs[author["runID"]]=("read",stage,author["profileName"])
+        expected=base_stage+":evidence:"+author["runID"];i=2
+    else:
+        common(author,None)
+        require(not author.get("nativeClaimStage"),"report chain missing initial author")
+        native_route_history(pinned,author["repositoryRoute"],author)
+        record,raw=report_record(pinned,author,reg,uid_hash,first=True)
+        model_runs[author["runID"]]=("read","evidence",author["profileName"])
+        expected=base_stage;i=1
     while i<len(history):
         i,expected=consume_nonstart(i,expected,"reviewer")
         reviewer=history[i]
@@ -3373,10 +3412,23 @@ def verify_report_original(item,run,*,retained=None):
                 "retained report history changed")
         history=archive
     record,raw,reviewer,model_runs=report_review_chain(pinned,history,run,reg,uid_hash)
-    seen=set()
+    seen=set();terminal_predecessor=history[0] if history[0].get("Status")=="failed" and "evidence-author-terminal:"+history[0].get("runID","") in pinned.get("native_stages",{}) else None
+    old_terminal_seen=False
     for f in reg.glob("model-turn-"+uid_hash+"-*.json"):
-        model=json.loads(private_unsent_evidence(f))
+        model_raw=private_unsent_evidence(f);model=json.loads(model_raw)
         mid=model.get("run_id")
+        if terminal_predecessor is not None and mid==terminal_predecessor["runID"]:
+            import sys
+            sys.path.insert(0,str(here))
+            try:from report_author_terminal import archive_name,terminal_archive_proof
+            finally:sys.path.pop(0)
+            old_turn_key=hashlib.sha256((mid+"\0"+"1").encode()).hexdigest()
+            require(not old_terminal_seen and f==reg/("model-turn-"+uid_hash+"-"+old_turn_key+".json")
+                    and not os.path.lexists(reg/("model-terminal-"+uid_hash+"-"+old_turn_key+".json")),
+                    "duplicate or contradictory failed report original model reservation")
+            archive=private_unsent_evidence(reg/archive_name(uid,mid),limit=1024*1024)
+            terminal_archive_proof(pinned,terminal_predecessor,archive,model_raw)
+            old_terminal_seen=True;continue  # Never count old failed reservation as successful.
         require(mid in model_runs and mid not in seen and model.get("issue_id")==uid and model.get("role_original_run")==mid
                 and (model.get("role"),model.get("stage"),model.get("role_profile"))==model_runs[mid]
                 and model.get("phase")=="finished" and type(model.get("exit")) is int and model["exit"]==0
@@ -3384,7 +3436,7 @@ def verify_report_original(item,run,*,retained=None):
                 and re.fullmatch(r"[a-f0-9]{64}",model.get("stream_sha256","")),"report trusted model turn differs")
         verify_report_transport(pinned,model)
         seen.add(mid)
-    require(seen==set(model_runs),"report original trusted model receipts missing")
+    require(seen==set(model_runs) and old_terminal_seen==(terminal_predecessor is not None),"report original trusted model receipts missing")
     work=Path(route["root"])/"issues"/uid_hash/"worktrees"/key
     if retained is not None and not os.path.lexists(work):
         verdict=base64.b64decode(retained["verdict"],validate=True)

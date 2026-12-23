@@ -941,9 +941,10 @@ def evidence_malformed_author(route, original, semantic, selected, role_profile)
     author=launch
     name="evidence-"+key+".json"
     if a["author_run"]!=launch.get("run_id"):
-        candidates=[c for k,c in stages.items() if k.startswith("evidence-correction:") and c.get("run_id")==a["author_run"]]
+        candidates=[c for k,c in stages.items() if k.startswith(("evidence-correction:","evidence-author-terminal:")) and c.get("run_id")==a["author_run"]]
         if len(candidates)!=1:raise SystemExit("original malformed evidence author differs")
         author=candidates[0];name="evidence-revision-"+key+"-"+a["author_run"]+".json"
+        if author.get("stage","").startswith("evidence-author-terminal:"):evidence_terminal_author(route,original,author["stage"],author)
     report_raw=evidence_private_bytes(root,name);report=unique_json(report_raw)
     if (not author.get("session") or author["session"]==a["review_session"]
             or report.get("run_id")!=a["author_run"] or report.get("issue_id")!=uid
@@ -952,6 +953,75 @@ def evidence_malformed_author(route, original, semantic, selected, role_profile)
             or sha(report.get("contents","").encode())!=a["report_sha256"]):
         raise SystemExit("original malformed report identity differs")
     return author
+
+
+def evidence_terminal_author(route,original,stage,selected):
+    """Distinct source-free reader after exact owner archived terminal failure.
+
+    This host-only guard cannot make the old reader successful or grant source
+    edits. The native owner alone verifies fresh authority and elects the new
+    stage; retain the exact original reserved model journal, never rewrite it.
+    """
+    sha=lambda b:hashlib.sha256(b).hexdigest()
+    root=exact_path(route["source_registry_root"]);uid=original["issue_id"]
+    launch=original.get("native_launch") or {};old=launch.get("run_id","")
+    if (stage!="evidence-author-terminal:"+old or not re.fullmatch(r"run-[a-f0-9]+",old)
+            or selected.get("stage")!=stage or selected.get("run_id")==old
+            or not selected.get("role_profile") or selected.get("correction_author_run_id")!=old
+            or any(selected.get(k) for k in ("reviewed_evidence_sha","reviewed_evidence_input_sha"))):
+        raise SystemExit("original terminal report successor differs")
+    key=sha((uid+"\0"+old).encode());raw=evidence_private_bytes(root,"report-author-terminal-"+key+".json");archive=unique_json(raw)
+    if set(archive)!={"receipt","history","journal","packet"}:raise SystemExit("original terminal report archive differs")
+    history_raw,journal_raw,packet_raw=(base64.b64decode(archive[k],validate=True) for k in ("history","journal","packet"))
+    if any(base64.b64encode(v).decode()!=archive[k] for k,v in zip(("history","journal","packet"),(history_raw,journal_raw,packet_raw))):
+        raise SystemExit("original terminal report archive encoding differs")
+    history=unique_json(history_raw);journal=unique_json(journal_raw);packet=unique_json(packet_raw);receipt=archive["receipt"]
+    fields=("version","phase","issue_id","identifier","original_run_id","base","tree","history_sha256","journal_sha256","packet_sha256")
+    phase="report-author-provider-terminal-no-delivery"
+    expected=dict(version=1,phase=phase,issue_id=uid,identifier=original["identifier"],original_run_id=old,
+                  base=selected.get("correction_base"),tree=selected.get("correction_tree"),history_sha256=sha(history_raw),journal_sha256=sha(journal_raw),packet_sha256=sha(packet_raw))
+    wire=json.dumps({k:expected[k] for k in fields},ensure_ascii=True,separators=(",",":")).encode()
+    if (receipt!=expected or sha(raw)!=selected.get("correction_archive_ref") or sha(wire)!=selected.get("correction_failure_sha256")
+            or any(not re.fullmatch(r"[a-f0-9]{40}",expected[k] or "") for k in ("base","tree"))
+            or original.get("route",{}).get("key") not in ("cix-public-general","anqr-report","cloud-report")
+            or history.get("Identifier")!=original["identifier"] or history.get("runID")!=old or history.get("nativeOriginalRunID")!=old
+            or history.get("Kind") or history.get("Status")!="failed" or history.get("nativeClaimStage")
+            or history.get("agentSessionID")!=launch.get("session") or history.get("nativeExitSessionID")!=launch.get("session") or not launch.get("session")
+            or history.get("TurnCount")!=1 or history.get("branchName")!=original["branch_name"]
+            or any(history.get(k) for k in ("evidencePending","publicationPending","PRURL","nativeResumed","nativeVerifiedUnsent","nativeSessionMismatch"))
+            or history.get("repositoryRoute",{}).get("native_stages")
+            or any(history.get("repositoryRoute",{}).get(k)!=original.get(k) for k in ("route","native_launch","source_authority","issue_id","identifier","branch_name"))):
+        raise SystemExit("original terminal report history/receipt differs")
+    journal_name="model-turn-"+sha(uid.encode())+"-"+sha((old+"\0"+"1").encode())+".json"
+    if (journal_raw!=evidence_private_bytes(root,journal_name) or journal.get("issue_id")!=uid or journal.get("run_id")!=old
+            or journal.get("role_original_run")!=old or journal.get("phase")!="reserved" or journal.get("role")!="read"
+            or journal.get("stage")!="evidence" or journal.get("role_profile")!=launch.get("profile") or journal.get("turn")!=1
+            or journal.get("session") or journal.get("stream_sha256") or journal.get("exit") is not None):
+        raise SystemExit("original terminal report reserved journal differs")
+    if (packet.get("version")!=1 or packet.get("phase")!=phase or packet.get("issue_id")!=uid or packet.get("identifier")!=original["identifier"]
+            or packet.get("route_key")!=original["route"]["key"] or packet.get("repository")!=original["route"]["clone_url"]
+            or packet.get("branch")!=original["branch_name"] or packet.get("original_run_id")!=old
+            or packet.get("description_sha256")!=original["source_authority"]["description_sha256"]
+            or any(packet.get(k)!=expected[k] for k in ("base","tree","journal_sha256"))
+            or any(packet.get(k)!=journal.get(k) for k in ("launcher_sha256","config_sha256"))
+            or packet.get("session_sha256")!=sha(launch["session"].encode()) or packet.get("idle_outcome")!="failed"
+            or packet.get("error_type")!="provider.rate-limit" or packet.get("http_status")!=429
+            or not re.fullmatch(r"[a-f0-9]{64}",packet.get("assistant_error_sha256",""))
+            or packet.get("assistant_error_sha256")!=packet.get("idle_error_sha256")
+            or packet.get("user_message_count")!=1 or packet.get("idle_message_count")!=1 or packet.get("assistant_message_count",0)<1
+            or any(packet.get(k)!=0 for k in ("session_part_count","job_count","receiver_intent_count"))
+            or any(packet.get(k) is not True for k in ("clean_source","report_absent","source_stage_absent","local_staged_ref_absent","protected_report_acceptance_absent"))
+            or os.path.lexists(root/("evidence-"+sha(uid.encode())+".json"))
+            or os.path.lexists(root/("evidence-revision-"+sha(uid.encode())+"-"+old+".json"))):
+        raise SystemExit("original terminal report no-delivery packet differs")
+    tools=packet.get("tools");seen=set()
+    if type(tools) is not list or bool(tools)!=(packet["assistant_message_count"]>1):raise SystemExit("original terminal tool inventory differs")
+    for t in tools:
+        if (type(t) is not dict or set(t)!={"name","status","count"} or t["name"] not in ("read","glob","grep")
+                or t["status"] not in ("completed","error") or type(t["count"]) is not int or t["count"]<=0 or (t["name"],t["status"]) in seen):
+            raise SystemExit("original terminal tool effect differs")
+        seen.add((t["name"],t["status"]))
+    return selected
 
 
 def verify_model_role(route, role, stage, original_role_run, owner_original=None):
@@ -967,8 +1037,9 @@ def verify_model_role(route, role, stage, original_role_run, owner_original=None
             raise SystemExit("original evidence nonstart stage differs")
         correction = role == "read" and re.fullmatch(r"evidence-correction:run-[a-f0-9]+", semantic)
         author = role == "read" and stage == "evidence"
+        terminal_author = role == "read" and re.fullmatch(r"evidence-author-terminal:run-[a-f0-9]+",stage)
         reviewer = role == "review" and re.fullmatch(r"review:[A-Za-z0-9][A-Za-z0-9._-]*(?::evidence(?:-requal|-malformed)?:run-[a-f0-9]+)?", semantic)
-        if (not (author or correction or reviewer) or route.get("editable_files") or route.get("editable_roots")
+        if (not (author or terminal_author or correction or reviewer) or route.get("editable_files") or route.get("editable_roots")
                 or original_role_run != os.environ.get("ITERVOX_ROUTE_RUN_ID")):
             raise SystemExit("original evidence authority is read-only")
         if owner_original is not None:
@@ -977,6 +1048,9 @@ def verify_model_role(route, role, stage, original_role_run, owner_original=None
             if author and launch.get("run_id") != original_role_run:
                 raise SystemExit("original evidence author run differs")
             selected = stages.get(stage) or {}
+            if terminal_author:
+                if selected.get("run_id")!=original_role_run:raise SystemExit("original terminal author role run differs")
+                evidence_terminal_author(route,owner_original,stage,selected)
             predecessor=semantic
             for failed in aliases:
                 successor=predecessor+":nonstart:"+failed
@@ -993,9 +1067,10 @@ def verify_model_role(route, role, stage, original_role_run, owner_original=None
                 role_profile = semantic.split(":")[1]
                 author_claim = launch
                 if ":evidence:" in semantic:
-                    candidates=[v for k,v in stages.items() if k.startswith("evidence-correction:") and v.get("run_id")==semantic.split(":")[-1]]
+                    candidates=[v for k,v in stages.items() if k.startswith(("evidence-correction:","evidence-author-terminal:")) and v.get("run_id")==semantic.split(":")[-1]]
                     if len(candidates)!=1:raise SystemExit("original evidence revision author differs")
                     author_claim=candidates[0]
+                    if author_claim.get("stage","").startswith("evidence-author-terminal:"):evidence_terminal_author(route,owner_original,author_claim["stage"],author_claim)
                 if ":evidence-requal:" in semantic:
                     prior=stages.get("review:"+role_profile) or {}
                     if prior.get("run_id")!=semantic.split(":")[-1] or not prior.get("session"):
@@ -1009,7 +1084,7 @@ def verify_model_role(route, role, stage, original_role_run, owner_original=None
                         or not re.fullmatch(r"[a-f0-9]{64}", selected.get("reviewed_evidence_sha", ""))
                         or not re.fullmatch(r"[a-f0-9]{64}", selected.get("reviewed_evidence_input_sha", ""))):
                     raise SystemExit("original independent evidence reviewer differs")
-    elif stage == "evidence" or stage.startswith("evidence-correction:") or ":evidence:" in stage or ":evidence-requal:" in stage or ":evidence-malformed:" in stage or ":nonstart:" in stage:
+    elif stage == "evidence" or stage.startswith(("evidence-correction:","evidence-author-terminal:")) or ":evidence:" in stage or ":evidence-requal:" in stage or ":evidence-malformed:" in stage or ":nonstart:" in stage:
         raise SystemExit("original evidence authority unavailable")
 
 
@@ -1075,7 +1150,7 @@ def main():
             if role == "read":
                 config["permission"] = {"*":"deny", "read":"allow"}
                 config["agents"]["build"]["system"] = "Read the assigned source and return the requested report as final text. Do not write files, run commands or move the issue."
-                if stage == "evidence" or stage.startswith("evidence-correction:"):
+                if stage == "evidence" or stage.startswith(("evidence-correction:","evidence-author-terminal:")):
                     config["permission"].update(glob="allow", grep="allow")
                     config["agents"]["build"]["system"] = "Read the assigned public source and return the requested report as final text with exact source references, and explicitly identify missing or unresolved evidence. Do not write files, run commands, access private source or move the issue."
             elif role == "review":

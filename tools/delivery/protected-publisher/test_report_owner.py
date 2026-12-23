@@ -206,7 +206,7 @@ class ReportOwner(unittest.TestCase):
         pinned=json.loads(self.routepath.read_text());route=pinned["route"]
         rootdir=Path(self.temp.name);old=rootdir/"old";new=rootdir/"new"
         wrapper=(H.parent/"local/opencode").read_bytes()
-        self.assertEqual(sha(wrapper),"f09fa8db9f35255b6be315311eb2245ba1122aebd66dee83bc313a096d67a6a8")
+        self.assertEqual(sha(wrapper),"fb0a4fe815aa1b57ab9991a6e87184bd411c906eeb29c3abfd834ed4f6aa9d53")
         policy={"asset_root":str(rootdir),"routes":{route["key"]:dict(team=route["team_id"],project=route["project_id"],repository=route["clone_url"],
                 base=route["base_branch"],root=route["root"],staging=route["staging_url"],source_owner_id=route["source_owner_id"],
                 source_registry_root=str(self.reg),source_paths=[],source_roots=[],editable_roots=[],issue_scopes={})}}
