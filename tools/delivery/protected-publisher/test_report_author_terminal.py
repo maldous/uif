@@ -55,6 +55,16 @@ class TerminalReport(unittest.TestCase):
             path.write_bytes(raw)
         original=x.reg/('evidence-'+sha(UID.encode())+'.json');original.write_bytes(b'{}');original.chmod(0o600)
         with self.assertRaises((ValueError,SystemExit)):x.m['verify_report_original'](x.item,x.run)
+    def test_old_contradictory_terminal_receipt_refused_only(self):
+        x=self.x
+        old=self.journal_path.with_name(self.journal_path.name.replace('model-turn-','model-terminal-',1))
+        old.write_bytes(b'{}');old.chmod(0o600)
+        with self.assertRaises((ValueError,SystemExit)):x.m['verify_report_original'](x.item,x.run)
+        old.unlink()
+        new=x.reg/('model-terminal-'+sha(UID.encode())+'-'+sha((self.successor['runID']+'\0'+'1').encode())+'.json')
+        new.write_bytes(b'{}');new.chmod(0o600)
+        self.assertEqual(x.m['verify_report_original'](x.item,x.run)['run_id'],self.successor['runID'])
+
     def test_wrapper_exact_readonly_distinct_author_and_new_review(self):
         wrapper=runpy.run_path(str(Path(__file__).parent.parent/'local/opencode'));verify=wrapper['verify_model_role'];route=dict(source_authority=self.pinned['source_authority'],source_registry_root=str(self.x.reg),editable_files=[],editable_roots=[])
         with patch.dict(os.environ,ITERVOX_ROUTE_KEY='cix-public-general',ITERVOX_ROUTE_RUN_ID=self.successor['runID']):
