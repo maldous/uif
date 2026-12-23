@@ -1,0 +1,174 @@
+{
+  "compatible_publisher_target_sha256": "b146f2d53bdd9b3ebccdb236a5b575433df2831cde96317d434192e8dee1f777",
+  "critical_writes_unchanged": true,
+  "exact_retained_author_source_projection": true,
+  "existing_write_reserve_preserved": true,
+  "external_human_merge_unchanged": true,
+  "generation_unchanged": true,
+  "incumbent_required_hook_preserved": true,
+  "independent_reviewer_after_projection": true,
+  "known_pre_effect_reservation_retry": true,
+  "local_cas_append_only": true,
+  "managed_handoff_summary_proven": true,
+  "native_base": "ad7166a0d2c01a787569f598b91238ceaac41fe7",
+  "native_build": {
+    "binary_sha256": "472a77976817c2ef6aafd09b441f926b46b0d511e34a5e823474289b060c942e",
+    "command": "Go 1.26.11; normal untagged go build -p 2 -o on539-candidate ./cmd/itervox; exact committed source"
+  },
+  "native_commit": "7c87da67db05f173a888af66ab5ab957ab11598f",
+  "native_source_patch_sha256": "11a5bfe31471bdf0d8dc49a6d32f60c220ccd1bd78b4903239e9bc03f6159a31",
+  "native_tree": "9fb31be5a7f87ad6c770562cf38692d6cdfdfee2",
+  "no_replay_of_original": true,
+  "prior_qualification": {
+    "native_commit": "ad7166a0d2c01a787569f598b91238ceaac41fe7",
+    "protected_source": "8c927b5e2e742727ccfe03d3e98fd125685cb763",
+    "qualification_manifest_sha256": "71b7840f8814500f0a8de1594cc619ea4131ce319b05edaeb18e1ab72fc28b75"
+  },
+  "publisher_refreshed_base": "8c927b5e2e742727ccfe03d3e98fd125685cb763",
+  "publisher_source_commit": "a89a88c398a401151fc148232328cbfd37688b79",
+  "publisher_source_delta_sha256": "0e9e497dd379bc32c579add7b6809d76d7a74aa6a806964492d0bb37cdd8e516",
+  "publisher_source_manifest_sha256": "d60b61258fbd80ef07d62bfe584456a82ce56b86d08ebfc70a408cc5ff723d59",
+  "qualification": {
+    "fixtures": {
+      "actual-b2": {
+        "clean_release_binary": true,
+        "log_file": "qualification-evidence/actual-b2.log",
+        "log_sha256": "05c128b9af745ac34bf352ad7f378351798d2b00003b82e0c743dd80fa8850e6",
+        "passed": true,
+        "synthetic_history_sha256": "aff99910d217e28d62c3da3a4c5a7e7913f7950b3f84e9a1d5c9b6dcf229609a",
+        "synthetic_only": true,
+        "tested_source_commit": "7c87da67db05f173a888af66ab5ab957ab11598f"
+      },
+      "actual-cloud": {
+        "clean_release_binary": true,
+        "log_file": "qualification-evidence/actual-cloud.log",
+        "log_sha256": "932cc3ba54800154a161921bd1352423974eb4d32287cfe4b13490ef0777dbec",
+        "passed": true,
+        "synthetic_history_sha256": "d3324c5898af112c8df278c64b14acf330fbf458ce5660fb8fb333db2913bdc1",
+        "synthetic_only": true,
+        "tested_source_commit": "7c87da67db05f173a888af66ab5ab957ab11598f"
+      },
+      "actual-isolation-bubblewrap": {
+        "log_file": "qualification-evidence/actual-isolation-bubblewrap.log",
+        "log_sha256": "9a1da128d4cee14c3307733e97318038cf02b6fe2950e87b48b674b5508d0b96",
+        "passed": true,
+        "synthetic_only": true,
+        "tested_source_commit": "7c87da67db05f173a888af66ab5ab957ab11598f"
+      },
+      "actual-isolation-landlock": {
+        "log_file": "qualification-evidence/actual-isolation-landlock.log",
+        "log_sha256": "189a2ac3effdde2fa4c08695e822e7efdabb9c9418a1f0e9b5a08a51e6544474",
+        "passed": true,
+        "synthetic_only": true,
+        "tested_source_commit": "7c87da67db05f173a888af66ab5ab957ab11598f"
+      },
+      "actual-negative": {
+        "clean_release_binary": true,
+        "log_file": "qualification-evidence/actual-negative.log",
+        "log_sha256": "c0c793c070b31c27a4205050d1bff5fbd965f6c22ca37924fdb9fa602228694d",
+        "passed": true,
+        "synthetic_history_sha256": "4f550dc8dcef199190fa6f184785a885e5eba64ddf9834fac20aeb71163871ba",
+        "synthetic_only": true,
+        "tested_source_commit": "7c87da67db05f173a888af66ab5ab957ab11598f"
+      },
+      "actual-nonstart": {
+        "clean_release_binary": true,
+        "log_file": "qualification-evidence/actual-nonstart.log",
+        "log_sha256": "84cda1eb3dbe8968b7c392d13d3d5df671817f8747f19e5326d93ba2460abd97",
+        "passed": true,
+        "synthetic_history_sha256": "aa2e1294e6ce96a23ed5972b101bfa4df90aa5980d708cfcd32917e636eb5f2d",
+        "synthetic_only": true,
+        "tested_source_commit": "7c87da67db05f173a888af66ab5ab957ab11598f"
+      },
+      "actual-old-single-parent": {
+        "clean_release_binary": true,
+        "log_file": "qualification-evidence/actual-old-single-parent.log",
+        "log_sha256": "5d523bbc69b8d9daf71427b115a6a09431b55b50a3cbc12ab8436bc976b4566c",
+        "passed": true,
+        "synthetic_history_sha256": "c96ef8dfd245a17d76868dbe01324adfb5586b35929f3723c204af076c6a4508",
+        "synthetic_only": true,
+        "tested_source_commit": "7c87da67db05f173a888af66ab5ab957ab11598f"
+      },
+      "actual-retry": {
+        "clean_release_binary": true,
+        "log_file": "qualification-evidence/actual-retry.log",
+        "log_sha256": "44e93e4340349a6ee17e62d63a21947daa463eb644c5ae8d01ac5003df02a710",
+        "passed": true,
+        "synthetic_history_sha256": "249041938596b2b4fecdbbd7c2e90da5614a0154e2d9d66ff862c081eb33d4b8",
+        "synthetic_only": true,
+        "tested_source_commit": "7c87da67db05f173a888af66ab5ab957ab11598f"
+      },
+      "full-isolated": {
+        "log_file": "qualification-evidence/full-isolated.log",
+        "log_sha256": "0e2e47fd79487649309893887528086837f89aef75fc3625b0a2eb07ea750362",
+        "passed": true,
+        "synthetic_only": true,
+        "tested_source_commit": "7c87da67db05f173a888af66ab5ab957ab11598f"
+      },
+      "installer-sterile": {
+        "log_file": "qualification-evidence/installer-sterile.log",
+        "log_sha256": "c758d590c96a8ec0e9e9dce0fe76ca2ae47a4355f2160eec8041236f3206fee0",
+        "passed": true,
+        "synthetic_only": true,
+        "tested_source_commit": "7c87da67db05f173a888af66ab5ab957ab11598f"
+      },
+      "publisher-actual-cross": {
+        "log_file": "qualification-evidence/publisher-actual-cross.log",
+        "log_sha256": "d33cc64b00ce0d98890a4fe565c24d49cb3f928b2ae11593ee6552f34443733f",
+        "passed": true,
+        "synthetic_only": true,
+        "tested_source_commit": "a89a88c398a401151fc148232328cbfd37688b79"
+      },
+      "publisher-failed-hook-refusal": {
+        "log_file": "qualification-evidence/publisher-failed-hook-refusal.log",
+        "log_sha256": "90ead0430214eba6050c542aa30a62edf0fbb3dad87617038182aaab5fb3ba94",
+        "passed": true,
+        "synthetic_only": true,
+        "tested_source_commit": "a89a88c398a401151fc148232328cbfd37688b79"
+      },
+      "publisher-full": {
+        "log_file": "qualification-evidence/publisher-full.log",
+        "log_sha256": "b3c21fd19c8f96de0b60e555985dffb19d6fb245afea6ec25c05b0c40c0b90af",
+        "passed": true,
+        "synthetic_only": true,
+        "tested_source_commit": "a89a88c398a401151fc148232328cbfd37688b79"
+      },
+      "publisher-sterile": {
+        "log_file": "qualification-evidence/publisher-sterile.log",
+        "log_sha256": "ecb1caf69301c3fb2a6290baeadb7af745346557ffe3a25e64a0de1fb7c266ac",
+        "passed": true,
+        "synthetic_only": true,
+        "tested_source_commit": "a89a88c398a401151fc148232328cbfd37688b79"
+      },
+      "retained-native-clean-merge": {
+        "clean_release_binary": true,
+        "log_file": "qualification-evidence/retained-native-clean-merge.log",
+        "log_sha256": "b4f653290bc27887c93f197309a0c75d47b35bab771da5be27ac71f08ade35bb",
+        "passed": true,
+        "synthetic_history_sha256": "6f58fb83ffba67991d8181cd395ed8b31b5e9f6700503890fc6d7f2d14a5f9af",
+        "synthetic_only": true,
+        "tested_source_commit": "f2da933975afe9b97d22bd405fb6a9560fa38b04"
+      },
+      "retained-native-staged-fast-forward": {
+        "clean_release_binary": true,
+        "log_file": "qualification-evidence/retained-native-staged-fast-forward.log",
+        "log_sha256": "45e87788f0a8d5b689ae7314f57583e117e1920897a838e704f15a9c963af678",
+        "passed": true,
+        "synthetic_history_sha256": "f6717833fec587b55002045f2cf89c471ae7f5828bcf7757d3b41f03b7ac07d1",
+        "synthetic_only": true,
+        "tested_source_commit": "f2da933975afe9b97d22bd405fb6a9560fa38b04"
+      }
+    },
+    "historical_runtime_cross_sha256": "8634da8c2c9a1b4461f300d37ecfb332bb74edfff19bed34716c66e08a6dcb98",
+    "isolation_assertion_note": "Production process isolation chooses bubblewrap where available. Earlier fixture falsely required directory listing itself fail; bubblewrap intentionally exposes an empty read-only mask. Final fixture tests exact protected descendants unavailable/unlisted, attempted writes denied, original bytes unchanged, on actual bubblewrap and Landlock. Native runtime code unchanged.",
+    "runtime_source_equality": "Final 7c source differs from exact f2 current-runtime actual clean-merge and staged-dirty qualification only in two fixture test files, verified by Git. Final actual managed, retry, failed-hook, Cloud, B2 and nonstart rerun.",
+    "superseded_fixture_diagnostic_sha256": "f109b944671f59ab01aa531a069fff532be92613cfe4e29cdd211bffbac2d2b5"
+  },
+  "qualification_manifest_sha256": "95287513b12d44358646c598c989ef8b935ee48cb0b30d5ffdd6e7adb0b81e30",
+  "required_hook_failure_or_unknown_held": true,
+  "retained_original_patch_unchanged": true,
+  "route_count": 10,
+  "shared_capacity": 64,
+  "source_authority_checks_unchanged": true,
+  "unknown_original_effect_held": true
+}
