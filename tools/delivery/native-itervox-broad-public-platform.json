@@ -36,17 +36,23 @@
     "provider-leaky-test4": "3da560178688688a7d445103c8aa984e2865d641995d2c9b00177d6a55ba6551",
     "rate-final-exact-generation": "9ce784b7b55c37c3db06314c42418bd25780c82fe9e57226b47d94b2e7291b3d",
     "rate-final-focused": "17050c10181405d62d7e0155ff2beddb618de529ac3a5bb1253c367833fb4044",
-    "rate-final-hosted-block": "8c2764dc5134ce122cecc7dc99312a6419f766b587dc5d9cd3e8d3c13f72477a",
-    "rate-final-hosted-missing": "93a3df886164abba435cb9ccf16389a0826a6dc76303d3391721e10272f8449e",
-    "rate-final-prestage-cix": "c01f11844ebd9ae6006e51edcbc2b127750d8b160cd3e9cec83fa90b2e9068f1",
-    "rate-final-reviewed-rebase": "9c4c371384ed88ce570289016a0ca1399cdcb08d74917c3308b57aa85abddd57",
+    "rate-final-hosted-block": "9b9150ac6526f6b440529717869b046919e7493fe2a92d684dcdcce977fc57e5",
+    "rate-final-hosted-missing": "db9604539ce1efb8c8e3d179da31d050d9124c7ecfb69780d625c4d2fc99d6e9",
+    "rate-final-prestage-cix": "410f0e7aa4c52c2d103900ee93bc122f89746a8397f3ebb9b4accb3e9dc77530",
+    "rate-final-reviewed-rebase": "f9b056bf7ba38f682ad7c32187f3702ac252371d7918d4f3e31794d7fed24da3",
     "rate-final-root-generation": "6cdf21697a1b1dbdad5a4471078a65f9e24cb9f1a7505113167eef65507ff67b",
     "rate-final-tracker": "90c6fe8aac89dda296eefdf6a2f58aa53a899bbb29585df51672cb0ff859f01d",
     "recorded-public-preview": "1b93ea5d77d70f29e48c02692a34048f21f07dc3bf5d9cb0d38699a1be14f07c",
     "resumed-review-adversarial": "f614f2135b984180de2162280e0f7c7e5dd27775aa681a8cbf0c51858ca35f61",
     "resumed-review-copied": "5d2b76a1757fc17e0ba8f30bbf7a1393747c9c19ce50f32f4312ea747309f7e1"
   },
-  "qualification_manifest_sha256": "9f37f68f75dc4baae9cb869ecc377ce429cca9a4e2c81d64657bce66918eed4b",
+  "qualification_full_fixture_log_sha256": {
+    "rate-final-hosted-block": "8c2764dc5134ce122cecc7dc99312a6419f766b587dc5d9cd3e8d3c13f72477a",
+    "rate-final-hosted-missing": "93a3df886164abba435cb9ccf16389a0826a6dc76303d3391721e10272f8449e",
+    "rate-final-prestage-cix": "c01f11844ebd9ae6006e51edcbc2b127750d8b160cd3e9cec83fa90b2e9068f1",
+    "rate-final-reviewed-rebase": "9c4c371384ed88ce570289016a0ca1399cdcb08d74917c3308b57aa85abddd57"
+  },
+  "qualification_manifest_sha256": "1e9cb9e6ba090d40ef47a5733e36f69bfdcabf1675743716a8a9d373cd01ea95",
   "qualified_route_generation_delta_sha256": "08bda2b02598167281a66502f0a711f0682c5d9883fd3074c0dbb5583ba949e0",
   "source_provenance": [
     "008798c0add9c40103e8befc10cad2250aa878e3",
