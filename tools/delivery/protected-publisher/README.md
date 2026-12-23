@@ -391,3 +391,28 @@ lineage, and append further corrections by the same expected-head owner action.
 The original single-parent protocol remains unchanged. A demonstrably
 unstarted prepared host reservation may be succeeded only by the exact immutable
 prior held history and distinct host marker.
+
+Report correction does not create a source stage or PR. A genuine independent
+report block retains its original canonical report, reviewed input, raw verdict
+and exact role/session/archive. A fresh read-only author may prepare a revised
+report followed by a distinct reviewer; an untyped historical block may only
+receive a freshly attributed independent review of the same original first.
+The final independent approval binds the exact revision. Version 2 of the
+protected report acceptance retains the complete ordered original history, so
+the same keyed final report comment (and only its confirmed state transition)
+survives checkout and rolling-history cleanup. Earlier version 1 receipts remain
+valid. The explicitly enrolled ANQR-only report route has zero writable source
+paths and its own independent ANQR reviewer; ordinary ANQR sources never borrow
+this route or CIX review identity.
+
+A historical report keeps its original immutable launcher and original model
+journal. Only a fresh report-specific reviewer, requalification, or read-only
+correction role may bind a separately retained reviewed successor transport.
+The protected report owner independently verifies the stage marker against the
+exact selected launcher bytes, operator companion-config digest, unchanged
+route policy, deterministic old-companion-to-new-companion input layout and
+the corresponding completed model journal. Earlier model journals remain
+bound to the old generation. This does not migrate an ordinary source role,
+rewrite an old route or grant source paths. A report's final approval still
+requires the exact independently reviewed immutable report body before the
+same keyed delivery and state settlement.

@@ -118,9 +118,42 @@ m=runpy.run_path(sys.argv[1]);original=m['verify_owner_original'](m['ROUTE'],m['
         def review():return subprocess.run(["/usr/bin/python3","-I","-c",script,str(self.script),"review",stage,"run-bcde"],cwd=work,env=reviewer_env,text=True,capture_output=True,timeout=10)
         got=review();self.assertEqual(got.returncode,0,got.stderr)
         record["native_stages"][stage]["reviewed_evidence_input_sha"]="unbound";filename.write_text(json.dumps(record));self.assertNotEqual(review().returncode,0)
+        # A blocked report may elect a new read-only correction; the original reviewer
+        # and author identities stay immutable and the subsequent reviewer remains distinct.
+        old=record["native_stages"][stage];old["reviewed_evidence_input_sha"]="b"*64;old["session"]="ses_review"
+        correction="evidence-correction:run-bcde";claim={"run_id":"run-cdef","stage":correction,"session":"ses_corrected","correction_failure_sha256":"c"*64,"correction_archive_ref":"d"*64,"reviewed_evidence_sha":"a"*64,"reviewed_evidence_input_sha":"b"*64}
+        record["native_stages"][correction]=claim
+        rereview=stage+":evidence:run-cdef";record["native_stages"][rereview]={"run_id":"run-defa","stage":rereview,"role_profile":"existing-reviewer","reviewed_evidence_sha":"e"*64,"reviewed_evidence_input_sha":"f"*64}
+        filename.write_text(json.dumps(record))
+        def check(role,stage,run):return subprocess.run(["/usr/bin/python3","-I","-c",script,str(self.script),role,stage,run],cwd=work,env=dict(env,ITERVOX_ROUTE_RUN_ID=run),text=True,capture_output=True,timeout=10)
+        self.assertEqual(check("read",correction,"run-cdef").returncode,0)
+        self.assertNotEqual(check("edit",correction,"run-cdef").returncode,0)
+        self.assertEqual(check("review",rereview,"run-defa").returncode,0)
+        claim["reviewed_evidence_sha"]="f"*64;filename.write_text(json.dumps(record));self.assertNotEqual(check("read",correction,"run-cdef").returncode,0)
+        claim["reviewed_evidence_sha"]="a"*64;claim["session"]="";filename.write_text(json.dumps(record));self.assertNotEqual(check("review",rereview,"run-defa").returncode,0)
         for changed in ({"ordinary_source":True},{"paths":["src/a.ts"]},{"roots":["src"]},{"evidence_only":False}):
             bad=dict(env,ITERVOX_ROUTE_SOURCE_AUTHORITY=json.dumps(auth|changed))
             self.assertNotEqual(self.read_scope(bad,work,verify=True).returncode,0)
+
+    def test_anqr_report_route_zero_scope_and_distinct_review_role(self):
+        env,work,_,record,filename=self.fixture("bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb","UIF-2001",[])
+        self.route.update(source_paths=[],source_roots=[],source_evidence_only=True)
+        self.routes={"anqr-report":self.route};self.write_policy()
+        auth=record["source_authority"];auth.pop("paths");auth.update(ordinary_source=False,evidence_only=True)
+        record["route"].update(key="anqr-report",source_paths=[],source_roots=[],source_evidence_only=True,source_explicit_repository=True,reviewer_profile="anqr-reviewer")
+        record["native_launch"]={"run_id":"run-abcd","session":"ses_author"}
+        filename.write_text(json.dumps(record))
+        env.update(ITERVOX_ROUTE_KEY="anqr-report",ITERVOX_ROUTE_SOURCE_AUTHORITY=json.dumps(auth))
+        out=self.read_scope(env,work,verify=True)
+        self.assertEqual(out.returncode,0,out.stderr)
+        self.assertEqual(json.loads(out.stdout),{"files":[],"roots":[]})
+        for changed in ({"reviewer_profile":"cix-reviewer"},{"source_evidence_only":False},{"source_paths":["src/a.ts"]}):
+            old=record["route"];record["route"]=old|changed;filename.write_text(json.dumps(record))
+            self.assertNotEqual(self.read_scope(env,work,verify=True).returncode,0)
+            record["route"]=old
+        filename.write_text(json.dumps(record))
+        self.route["source_roots"]=["src"];self.write_policy()
+        self.assertNotEqual(self.read_scope(env,work,verify=True).returncode,0)
 
     def test_root_owner_authority_only_existing_tracked_files(self):
         env,work,home,record,filename=self.fixture("bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb","UIF-2001",[])
