@@ -110,6 +110,21 @@ class PublicForge(fixture.ScopedForge):
         self.threads[0]["isResolved"]=False
         with self.assertRaisesRegex(SystemExit,"review threads"):self.dispatch()
         self.assertEqual(self.effects,["push","create"])
+    def test_prior_human_path_touch_then_revert_cannot_downgrade(self):
+        first=self.head
+        (self.repo/SOURCE).write_text("prior\n")
+        self.work("commit","-am",ISSUE+" Revert fixture Makefile")
+        second=self.work("rev-parse","HEAD")
+        (self.repo/"README.md").write_text("final ordinary scoped source\n")
+        self.work("add","README.md");self.work("commit","-m",ISSUE+" Update related files")
+        third=self.work("rev-parse","HEAD")
+        self.git("--git-dir="+str(self.stage),"fetch",str(self.repo),third)
+        m=self.module["cix_human_merge"];g=m.__globals__
+        stage=dict(issue_id=UID,identifier=ISSUE,run_id="run-a",branch=BRANCH,paths=["README.md"],base=self.base,stage=str(self.stage))
+        run=dict(runID="run-a",branchName=BRANCH,nativePreparedRebase=True,repositoryRoute={})
+        with patch.dict(g,state=self.temp,prepared_linear_chain=lambda *_:[first,second,third],pub={"run":self.real_run}):
+            self.assertTrue(m(dict(ID=UID,Identifier=ISSUE),run,stage))
+
     def test_exact_prepared_append_chain_requires_original_parent_and_checks(self):
         self.assertTrue(self.dispatch()["awaiting_human_merge"])
         old=self.head

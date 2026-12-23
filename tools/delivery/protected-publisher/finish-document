@@ -2908,12 +2908,17 @@ def cix_human_merge(item, run, staged):
     if lane.get("lane")=="human" or any(native_default_human_path(path) for path in staged["paths"]):
         return True
     if run.get("nativePreparedRebase"):
-        parent=prepared_append_parent(run["repositoryRoute"],run)
-        if parent:
-            changed=pub["run"]("git","--no-replace-objects","--git-dir="+staged["stage"],"diff-tree","-r","--no-renames","--name-only","-z",staged["base"],parent,
-                               env={"PATH":"/usr/bin:/bin","GIT_CONFIG_NOSYSTEM":"1","GIT_CONFIG_GLOBAL":"/dev/null","GIT_ALLOW_PROTOCOL":"file"},timeout=4)
-            # The original numbered human lane is never downgraded by its correction.
-            return any(native_default_human_path(path.decode("utf-8")) for path in changed.split(b"\0") if path)
+        chain=prepared_linear_chain(run["repositoryRoute"],run)
+        if chain:
+            # A path touched then reverted still belonged to the original
+            # highest lane. Verify every exact step, not just endpoint delta.
+            parent=staged["base"]
+            for head in chain:
+                changed=pub["run"]("git","--no-replace-objects","--git-dir="+staged["stage"],"diff-tree","-r","--no-renames","--name-only","-z",parent,head,
+                                   env={"PATH":"/usr/bin:/bin","GIT_CONFIG_NOSYSTEM":"1","GIT_CONFIG_GLOBAL":"/dev/null","GIT_ALLOW_PROTOCOL":"file"},timeout=4)
+                if any(native_default_human_path(path.decode("utf-8")) for path in changed.split(b"\0") if path):
+                    return True
+                parent=head
     return False
 
 
@@ -3013,17 +3018,22 @@ def append_prepared_correction(selected,item,run,staged,scoped,receiver,blocked_
                 and not merge.exists() and not merge.is_symlink(),"prepared append source custody changed")
         require(publication_scope(item,run,staged["branch"],key,selected,event=True)[0]=="In Review","prepared append current owner changed")
         scoped["check_publisher"]()
-    def destination(head):
+    def destination(head,*,acknowledged=False):
         pr=scoped["api"]("repos/"+repo+"/pulls/"+number,timeout=4)
         viewer=scoped["api"]("user",timeout=4)["id"]
         require(pr["node_id"]==old["node"] and str(pr["number"])==number and pr["user"]["id"]==viewer==old["owner"]
                 and pr["state"]=="open" and pr["draft"] is False and pr.get("merged_at") is None
                 and pr["head"]["repo"]["full_name"]==repo and pr["head"]["ref"]==old["public_branch"] and pr["head"]["sha"]==head
-                and pr["base"]["repo"]["full_name"]==repo and pr["base"]["ref"]=="develop" and pr["base"]["sha"]==staged["base"]
+                and pr["base"]["repo"]["full_name"]==repo and pr["base"]["ref"]=="develop"
                 and pr["title"]==key+" Update related files" and pr["body"]=="Refs "+key,"prepared append exact public original changed")
+        live_base=pr["base"]["sha"]
+        if live_base!=staged["base"]:
+            require(acknowledged and scoped["api"]("repos/"+repo+"/git/ref/heads/develop",timeout=4)["object"]["sha"]==live_base,
+                    "prepared append current develop changed before send")
+            prepared_develop_proof(scoped,staged,staged["base"],live_base,allpaths)
         return pr
     def readback(head):
-        destination(head)
+        destination(head,acknowledged=True)
         require(scoped["api"]("repos/"+repo+"/git/ref/heads/"+old["public_branch"],timeout=4)["object"]["sha"]==head,"prepared append public ref changed")
         c=scoped["api"]("repos/"+repo+"/git/commits/"+head,timeout=4)
         require(c["sha"]==head and [p["sha"] for p in c["parents"]]==[old["head"]]

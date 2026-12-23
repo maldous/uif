@@ -70,6 +70,24 @@ class PreparedWire(fixture.TestNativeRebase):
         # Exact observed readback is idempotent; no mutation or merge replay.
         prior=stem.read_bytes();self.callbacks["observed"]("17",self.public,after,self.bytes_git)
         self.assertEqual(stem.read_bytes(),prior)
+    def test_moving_develop_after_ack_disjoint_but_touch_revert_refused(self):
+        self.advance()
+        def local_run(*args,**kw):
+            env=dict(self.env)
+            env.update(kw.get("env",{}));env["GIT_ALLOW_PROTOCOL"]="file"
+            return fixture.fixture.native(*args,env=env)
+        scoped={"run":local_run,"ENV":self.env,"URL":str(self.remote)}
+        prove=self.m["prepared_develop_proof"]
+        prove(scoped,self.stage_record,self.base,self.tip,[fixture.fixture.DOC])
+        original=(self.wt/fixture.fixture.DOC).read_bytes()
+        (self.wt/fixture.fixture.DOC).write_text("touch and revert fixture\n")
+        self.work("commit","-am","touch candidate")
+        (self.wt/fixture.fixture.DOC).write_bytes(original)
+        self.work("commit","-am","revert candidate")
+        self.work("push",str(self.remote),"develop")
+        with self.assertRaisesRegex(SystemExit,"touched source scope"):
+            prove(scoped,self.stage_record,self.base,self.work("rev-parse","HEAD"),[fixture.fixture.DOC])
+
     def test_linear_steps_exact_patch_and_authorship(self):
         self.work("switch",fixture.fixture.BRANCH)
         (self.wt/fixture.fixture.DOC).write_text("corrected second source step\n")
