@@ -177,6 +177,45 @@ m=runpy.run_path(sys.argv[1]);original=m['verify_owner_original'](m['ROUTE'],m['
         journal.write_text(json.dumps(dict(run_id=intermediate)));journal.chmod(0o600)
         self.assertNotEqual(check().returncode,0)
 
+    def test_malformed_evidence_approval_wrapper_requires_original_archive_and_finished_model(self):
+        env,work,_,record,filename=self.fixture("bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb","UIF-2001",[])
+        auth=record["source_authority"];auth.pop("paths");auth.update(ordinary_source=False,evidence_only=True)
+        record["route"]["reviewer_profile"]="existing-reviewer";author="run-abcd";prior="run-bcde";fresh="run-cdef"
+        record["native_launch"]={"run_id":author,"session":"ses_author"}
+        key=hashlib.sha256(auth["issue_id"].encode()).hexdigest();root=filename.parent
+        sha=lambda b:hashlib.sha256(b).hexdigest()
+        def store(name,data):
+            f=root/name;f.write_bytes(json.dumps(data).encode());f.chmod(0o600);return f
+        report=store("evidence-"+key+".json",dict(issue_id=auth["issue_id"],run_id=author,base="a"*40,tree="b"*40,contents="report",handoff_sha256=sha(b"report")))
+        stage="review:existing-reviewer"
+        marker=dict(stage=stage,run_id=prior,role_profile="existing-reviewer",session="ses_prior",
+                    reviewed_evidence_sha=sha(b"report"),reviewed_evidence_input_sha=sha(report.read_bytes()))
+        record["native_stages"]={stage:marker}
+        old=dict(Identifier=record["identifier"],branchName=record["branch_name"],runID=prior,nativeOriginalRunID=prior,
+                 nativeClaimStage=stage,Status="succeeded",Kind="reviewer",TurnCount=1,agentSessionID="ses_prior",
+                 nativeExitSessionID="ses_prior",reviewVerdict="approve",repositoryRoute=json.loads(json.dumps(record)))
+        name="evidence-malformed-"+key+"-"+prior+".json"
+        oldfile=store(name+".history",old)
+        model=store("model-turn-"+key+"-fixture.json",dict(run_id=prior,issue_id=auth["issue_id"],phase="finished",exit=0,
+                 role="review",role_original_run=prior,role_profile="existing-reviewer",stage=stage,turn=1,session="",stream_sha256="f"*64))
+        verdict=json.dumps(dict(verdict="approve",reasons=[]))
+        archive=store(name,dict(issue_id=auth["issue_id"],identifier=record["identifier"],author_run=author,review_run=prior,
+                 review_stage=stage,review_session="ses_prior",base="a"*40,tree="b"*40,report_sha256=sha(b"report"),
+                 input_sha256=sha(report.read_bytes()),verdict_sha256=sha(verdict.encode()),verdict_json=verdict,qualified=False,
+                 history_sha256=sha(oldfile.read_bytes()),model_sha256=sha(model.read_bytes())))
+        alias=stage+":evidence-malformed:"+prior
+        selected=dict(marker,stage=alias,run_id=fresh,evidence_malformed_run_id=prior,evidence_malformed_archive_sha256=sha(archive.read_bytes()))
+        selected.pop("session");record["native_stages"][alias]=selected;filename.write_text(json.dumps(record))
+        env.update(ITERVOX_ROUTE_SOURCE_AUTHORITY=json.dumps(auth),ITERVOX_ROUTE_RUN_ID=fresh)
+        script="""import runpy,sys
+m=runpy.run_path(sys.argv[1]);original=m['verify_owner_original'](m['ROUTE'],m['ROUTE']['source_authority']);m['verify_model_role'](m['ROUTE'],*sys.argv[2:],original)"""
+        def check(role="review"):
+            return subprocess.run(["/usr/bin/python3","-I","-c",script,str(self.script),role,alias,fresh],cwd=work,env=env,text=True,capture_output=True,timeout=10)
+        result=check();self.assertEqual(result.returncode,0,result.stderr)
+        self.assertNotEqual(check("edit").returncode,0)
+        for file in (archive,oldfile,model,report):
+            b=file.read_bytes();file.write_bytes(b+b" ");self.assertNotEqual(check().returncode,0);file.write_bytes(b)
+
     def test_anqr_report_route_zero_scope_and_distinct_review_role(self):
         env,work,_,record,filename=self.fixture("bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb","UIF-2001",[])
         self.route.update(source_paths=[],source_roots=[],source_evidence_only=True)

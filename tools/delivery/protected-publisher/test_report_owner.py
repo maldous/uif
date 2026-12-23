@@ -73,6 +73,42 @@ class ReportOwner(unittest.TestCase):
         if self.fail=="state":self.fail=None;raise TimeoutError("lost response")
         return dict(success=True)
     def settle(self):return self.m["settle_report"](self.item,self.run,effect_receiver=self.receiver)
+    def test_malformed_approval_needs_fresh_independent_structured_review(self):
+        pinned=json.loads(self.routepath.read_text());old=self.reviewer
+        stage=old["nativeClaimStage"];prior=old["runID"]
+        old["nativeExitSessionID"]=old["agentSessionID"];old["FinishedAt"]="2026-12-23T01:00:02Z"
+        for key in ("reviewNoSourceStage","reviewedHead","reviewedTree","reviewedEvidenceSHA","reviewedEvidenceInputSHA","reviewedVerdictSHA"):
+            old.pop(key,None)
+        self.write(self.history,[self.run,old])
+        with self.assertRaises(SystemExit):self.m["verify_report_original"](self.item,self.run)
+        uid_hash=sha(UID.encode())
+        model_path=self.reg/("model-turn-"+uid_hash+"-"+sha(prior.encode())+".json")
+        model=json.loads(model_path.read_bytes())
+        archive_path=self.reg/("evidence-malformed-"+uid_hash+"-"+prior+".json")
+        old_path=self.reg/(archive_path.name+".history");self.write(old_path,old)
+        verdict=json.dumps(dict(verdict="approve",reasons=[]),separators=(",",":")).encode()
+        archive=dict(issue_id=UID,identifier=KEY,author_run=self.run["runID"],review_run=prior,review_stage=stage,
+                     review_session=old["agentSessionID"],base=self.record["base"],tree=self.record["tree"],
+                     report_sha256=self.record["handoff_sha256"],input_sha256=sha(self.evidence.read_bytes()),
+                     verdict_sha256=sha(verdict),verdict_json=verdict.decode(),qualified=False,
+                     history_sha256=sha(old_path.read_bytes()),model_sha256=sha(model_path.read_bytes()))
+        self.write(archive_path,archive)
+        fresh="review:cix-reviewer:evidence-malformed:"+prior;rid="run-c3"
+        claim=dict(pinned["native_stages"][stage],stage=fresh,run_id=rid,session="fresh-review",
+                   evidence_malformed_run_id=prior,evidence_malformed_archive_sha256=sha(archive_path.read_bytes()))
+        pinned["native_stages"][fresh]=claim;self.write(self.routepath,pinned)
+        final=dict(old,runID=rid,nativeOriginalRunID=rid,nativeClaimStage=fresh,repositoryRoute=pinned,
+                   agentSessionID=claim["session"],nativeExitSessionID=claim["session"],StartedAt="2026-12-23T01:00:03Z",
+                   reviewNoSourceStage=True,reviewedHead=self.record["base"],reviewedTree=self.record["tree"],
+                   reviewedEvidenceSHA=self.record["handoff_sha256"],reviewedEvidenceInputSHA=sha(self.evidence.read_bytes()),
+                   reviewedVerdictSHA=sha(self.verdict.read_bytes()))
+        self.write(self.history,[self.run,old,final])
+        self.write(self.reg/("model-turn-"+uid_hash+"-"+sha(rid.encode())+".json"),dict(model,run_id=rid,role_original_run=rid,stage=fresh))
+        self.assertEqual(self.m["verify_report_original"](self.item,self.run)["review_run"],rid)
+        for path in (archive_path,old_path,model_path):
+            raw=path.read_bytes();path.write_bytes(raw+b" ")
+            with self.assertRaises(SystemExit):self.m["verify_report_original"](self.item,self.run)
+            path.write_bytes(raw)
     def test_exact_report_reviewer_nonstart_is_not_model_replay(self):
         pinned=json.loads(self.routepath.read_text())
         semantic="review:cix-reviewer";old=pinned["native_stages"][semantic]
@@ -145,7 +181,7 @@ class ReportOwner(unittest.TestCase):
         pinned=json.loads(self.routepath.read_text());route=pinned["route"]
         rootdir=Path(self.temp.name);old=rootdir/"old";new=rootdir/"new"
         wrapper=(H.parent/"local/opencode").read_bytes()
-        self.assertEqual(sha(wrapper),"d0b02bf941184066d5fb16982ced4e1e7beee99a1888810e51df2a0b1c8fcd35")
+        self.assertEqual(sha(wrapper),"59c7e0e8fe551827ec9cb626cc3976eb1bcf8232b4514bff6daa842bf25b5bf5")
         policy={"asset_root":str(rootdir),"routes":{route["key"]:dict(team=route["team_id"],project=route["project_id"],repository=route["clone_url"],
                 base=route["base_branch"],root=route["root"],staging=route["staging_url"],source_owner_id=route["source_owner_id"],
                 source_registry_root=str(self.reg),source_paths=[],source_roots=[],editable_roots=[],issue_scopes={})}}
