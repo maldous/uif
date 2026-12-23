@@ -1,0 +1,396 @@
+{
+  "compatible_publisher_target_sha256": "4888d36ef1fcf333fd60023761196362b008e4ee06bd80a760e2df4a5abbaa05",
+  "critical_writes_unchanged": true,
+  "existing_write_reserve_preserved": true,
+  "external_human_merge_unchanged": true,
+  "generation_unchanged": true,
+  "native_base": "fcca75bd8084445b7779d51a39021f8902958cce",
+  "native_build": {
+    "binary_sha256": "be6f4e1fbabefe1b2db9e16fb6a76209ed27ad71ded69810b3423e7e8adc15cc",
+    "command": "go build -p 2 -o ../frozen-candidate ./cmd/itervox; Go 1.26.11, exact prior embedded web assets"
+  },
+  "native_commit": "d434d64547c18287321298640142ade4d549b3b0",
+  "native_source_patch_sha256": "0ab064107c8660c36ae36e5342fd2c8a98479b7aa0af8440619d47b9bb518afd",
+  "native_tree": "b1e770803d32c1c4e60e6cd83b842f8b0d1a1b07",
+  "prior_qualification": {
+    "native_commit": "fcca75bd8084445b7779d51a39021f8902958cce",
+    "protected_source": "7ce38fb2cd91c302a505797dfefc617f512f4889",
+    "qualification_manifest_sha256": "94cad89eb69ab524648ceb5004ccf5ba9568ad994728bbe3f7b948125ba8185a",
+    "unchanged_existing_scope": true
+  },
+  "publisher_unchanged": true,
+  "qualification": {
+    "baseline_negative_and_cli_environment": {
+      "explanation": "Synthetic baseline owner batch and reserve tests intentionally fail predecessor. Existing unrelated GitHub real-daemon harness timed out waiting for #2 on both bba and d434; production change applies only Linear background. Full cmd suite not asserted passed. Exact affected tracker/store/orchestrator and store command wiring passed, no waivers.",
+      "full-cli-attempt": {
+        "log_file": "qualification-evidence/full-cli-attempt.log",
+        "log_sha256": "11dae40da0fa5a83f12f4e3cc98abf592d38e0590398ac5fb8b964f053c98c4c",
+        "not_claimed_as_pass": true
+      },
+      "linear-initial-concurrent-timeout": {
+        "log_file": "qualification-evidence/linear-initial-concurrent-timeout.log",
+        "log_sha256": "9873b289416e8f298e623736988a22b1c6e4ba8958f0188ea0d0cd5bfd9f6fec",
+        "not_claimed_as_pass": true
+      },
+      "nonstart-initial-concurrent-timeout": {
+        "log_file": "qualification-evidence/nonstart-initial-concurrent-timeout.log",
+        "log_sha256": "2817ae7d3ec9e628008fa570bee3811aec248665d1928de4ce0e2f04d6e9b919",
+        "not_claimed_as_pass": true
+      },
+      "optional-initial-concurrent-timeout": {
+        "log_file": "qualification-evidence/optional-initial-concurrent-timeout.log",
+        "log_sha256": "e7d345aa56b86346072811fe5f437ab04067456f4983cdc3a3869a3a7970d4d2",
+        "not_claimed_as_pass": true
+      },
+      "owner-batch-negative": {
+        "log_file": "qualification-evidence/owner-batch-negative.log",
+        "log_sha256": "421b024faa78589cb6535eeab9c1e03c2e1b413c4920e7169845ccbe08c74c4f",
+        "not_claimed_as_pass": true
+      },
+      "store-reserve-negative": {
+        "log_file": "qualification-evidence/store-reserve-negative.log",
+        "log_sha256": "944f86fc67c52aa2d64e9115dc27e2f641402d79c1e9d3961610a70fb98a804c",
+        "not_claimed_as_pass": true
+      },
+      "unchanged-github-cli-bba": {
+        "log_file": "qualification-evidence/unchanged-github-cli-bba.log",
+        "log_sha256": "bd4ba3cbcbce58b95dcc31ad4e0205969e51e254b73b2c05aca83062ae73aeb4",
+        "not_claimed_as_pass": true
+      },
+      "unchanged-github-cli-d434": {
+        "log_file": "qualification-evidence/unchanged-github-cli-d434.log",
+        "log_sha256": "6875af1e7d6c2fcb068d4631102168fe5deb631e74314bb3cf8b1c74acc883b0",
+        "not_claimed_as_pass": true
+      }
+    },
+    "fixtures": {
+      "anqr": {
+        "clean_release_binary": true,
+        "history_file": "qualification-evidence/anqr-history.json",
+        "history_sha256": "46a21db1f1ddec0a4b69f6ba6af3900e6103a9525da3867b3747c96ed43390a2",
+        "log_file": "qualification-evidence/anqr.log",
+        "log_sha256": "2b7a1460dc01e172d86b24d73684f2227ca7efc85720c677575911f7c9784ce3",
+        "passed": true,
+        "synthetic_only": true
+      },
+      "anqr-terminal-assertion": {
+        "clean_release_binary": true,
+        "history_file": "qualification-evidence/anqr-terminal-assertion-history.json",
+        "history_sha256": "b23180fd5cda86c21013fe2be8812a44516e1038dea9760bb81ac489c8ff4bbe",
+        "log_file": "qualification-evidence/anqr-terminal-assertion.log",
+        "log_sha256": "a6e7bdb6b35692815ae24f6732d1fb18b7ef8840690831d7055df4365f9ceaf4",
+        "passed": true,
+        "synthetic_only": true
+      },
+      "append": {
+        "clean_release_binary": true,
+        "history_file": "qualification-evidence/append-history.json",
+        "history_sha256": "1cdefabc40306b3f4bf951766710e97953097dd273cc917632a75f511a1a71b9",
+        "log_file": "qualification-evidence/append.log",
+        "log_sha256": "4a6f5b11be20f06568d20bdf8c07ced53a16ffb66b8744f4e5272ed031a5d2dc",
+        "passed": true,
+        "synthetic_only": true
+      },
+      "bba-independent-full8": {
+        "log_file": "qualification-evidence/bba-independent-full8.log",
+        "log_sha256": "97027cfbd89d40304a59abb93179cff271399336e2d4ab11199f14d4e74e267b",
+        "passed": true,
+        "synthetic_only": true
+      },
+      "cmd-store-wiring": {
+        "log_file": "qualification-evidence/cmd-store-wiring.log",
+        "log_sha256": "49260c7c7dd28659d349866d32391a06e0a05e75863bf264533e02293e6da6bf",
+        "passed": true,
+        "synthetic_only": true
+      },
+      "corrected-report-placeholder": {
+        "clean_release_binary": true,
+        "history_file": "qualification-evidence/corrected-report-placeholder-history.json",
+        "history_sha256": "48d5d0915f057a32016d8cff0379232afe42ca21ec5d0485be7444ffa493ae25",
+        "log_file": "qualification-evidence/corrected-report-placeholder.log",
+        "log_sha256": "558acd840e7e3385dd651a6a8c8859ca7d5a6182408b9e0cb97813e31ab68ffa",
+        "passed": true,
+        "synthetic_only": true
+      },
+      "crossowner": {
+        "clean_release_binary": true,
+        "history_file": "qualification-evidence/crossowner-history.json",
+        "history_sha256": "52187c2cf8ce01972741787e2dfc7c024cb291ae76ffaf107c913e2b0933b01f",
+        "log_file": "qualification-evidence/crossowner.log",
+        "log_sha256": "3870d3377132b11127dc2906a5953099d5bd631996d0b865447e1b0ae4d7f427",
+        "passed": true,
+        "synthetic_only": true
+      },
+      "d434-combined-runtime-suites": {
+        "log_file": "qualification-evidence/d434-combined-runtime-suites.log",
+        "log_sha256": "11dae40da0fa5a83f12f4e3cc98abf592d38e0590398ac5fb8b964f053c98c4c",
+        "passed": true,
+        "synthetic_only": true
+      },
+      "d434-remaining-native-suites": {
+        "log_file": "qualification-evidence/d434-remaining-native-suites.log",
+        "log_sha256": "b90500729895ce3ed5a037839e9d3de9c1b21117b3f5492ccec5321363ba4d93",
+        "passed": true,
+        "synthetic_only": true
+      },
+      "evidence-nonstart": {
+        "clean_release_binary": true,
+        "history_file": "qualification-evidence/evidence-nonstart-history.json",
+        "history_sha256": "e069fee1981fad3dbf5249ad21d4858e0ae4301ca64cafc35ffb4e0888175a93",
+        "log_file": "qualification-evidence/evidence-nonstart.log",
+        "log_sha256": "d338a625eef92c4190b72f1e340c8ac6e990eb001c81b64401c8afbb1be5f099",
+        "passed": true,
+        "synthetic_only": true
+      },
+      "historical": {
+        "clean_release_binary": true,
+        "history_file": "qualification-evidence/historical-history.json",
+        "history_sha256": "c06eaad471c38dd44439a8fb89cb7cd973059ad67b2b25c360f4d3cf59594ec3",
+        "log_file": "qualification-evidence/historical.log",
+        "log_sha256": "ee1fce8c562f1ba694998774682d247c9b463f587368cfff2dbead2ca39343fd",
+        "passed": true,
+        "synthetic_only": true
+      },
+      "installer-sterile": {
+        "log_file": "qualification-evidence/installer-sterile.log",
+        "log_sha256": "ae6d01258ec1816628e657c538312fb529c8447fc2e7111f8023f2164cdc9222",
+        "passed": true,
+        "synthetic_only": true
+      },
+      "linear": {
+        "clean_release_binary": true,
+        "history_file": "qualification-evidence/linear-history.json",
+        "history_sha256": "f1c7516eaeaeec4558fdb6c12b1e9ebd9485127cb6dfd1d81bfcae7d4100c8bc",
+        "log_file": "qualification-evidence/linear.log",
+        "log_sha256": "12b351f9f330f09179be9d9ed9b290342da2a2297e0f1f4c57e6d9d86eca2c40",
+        "passed": true,
+        "synthetic_only": true
+      },
+      "malformed": {
+        "clean_release_binary": true,
+        "history_file": "qualification-evidence/malformed-history.json",
+        "history_sha256": "9543aa882165aea123f77272c18981c097349aeeb1cc5c24b2d4f10ca344f113",
+        "log_file": "qualification-evidence/malformed.log",
+        "log_sha256": "ecba55c06f064dae38b83f9b60f7b8dd7c135a87742eef67ffc9feb42d453ec8",
+        "passed": true,
+        "synthetic_only": true
+      },
+      "mixed": {
+        "clean_release_binary": true,
+        "history_file": "qualification-evidence/mixed-history.json",
+        "history_sha256": "50862cb655e173908dafc70e05a55e1e7199be8a68c463bd978627c4f3b14390",
+        "log_file": "qualification-evidence/mixed.log",
+        "log_sha256": "158658ceb6a644d17ed1ca0da451ef3b489c82c30a31a2f504febdd798913eb5",
+        "passed": true,
+        "synthetic_only": true
+      },
+      "no-cost": {
+        "clean_release_binary": true,
+        "history_file": "qualification-evidence/no-cost-history.json",
+        "history_sha256": "948ccfeb80f7c69a2f99c85c94590a5de95c0ed9a243703c627525c40b12cb7d",
+        "log_file": "qualification-evidence/no-cost.log",
+        "log_sha256": "f2991b797ddaddcbbc296351f2c94f39506d8e69dd16989310673601c7a6ea19",
+        "passed": true,
+        "synthetic_only": true
+      },
+      "nonstart": {
+        "clean_release_binary": true,
+        "history_file": "qualification-evidence/nonstart-history.json",
+        "history_sha256": "8e8fd130ebe7a187027fa45f989f27af158c06519b99ab435a03bbc3244a5c01",
+        "log_file": "qualification-evidence/nonstart.log",
+        "log_sha256": "f6af7ea8a1dd282702d0be0550316d75681658ccecf3a39c18048b03b2fb212e",
+        "passed": true,
+        "synthetic_only": true
+      },
+      "old-bridge": {
+        "clean_release_binary": true,
+        "history_file": "qualification-evidence/old-bridge-history.json",
+        "history_sha256": "0f5cdf6cf25f6a5f217b2da92e513c8fcae809c34e7a9bc04c056976890035ed",
+        "log_file": "qualification-evidence/old-bridge.log",
+        "log_sha256": "ad3bf96969b209b2edd39ba988e4ba1669d69efa9716f5331740734aef72db77",
+        "passed": true,
+        "synthetic_only": true
+      },
+      "optional": {
+        "clean_release_binary": true,
+        "history_file": "qualification-evidence/optional-history.json",
+        "history_sha256": "20cc2868a6db5221581b35771dff97f82a387f14a62f1c3c676e80f209f656a8",
+        "log_file": "qualification-evidence/optional.log",
+        "log_sha256": "425b0dfb524ae7caadaffbeaaf391cbaeb7fb43f44b7ab7969d7dfb403de7f19",
+        "passed": true,
+        "synthetic_only": true
+      },
+      "owner-batch-exact": {
+        "log_file": "qualification-evidence/owner-batch-exact.log",
+        "log_sha256": "7a90193a369b6f3b2454ba3a8a9ed0f745c38b0f058f71c8cf9f042ae0be5c1c",
+        "passed": true,
+        "synthetic_only": true
+      },
+      "prepared-cas": {
+        "clean_release_binary": true,
+        "history_file": "qualification-evidence/prepared-cas-history.json",
+        "history_sha256": "b9fc2175902309bd968f61855de710cb1a463fe092dfced8cdc1b50ac751303f",
+        "log_file": "qualification-evidence/prepared-cas.log",
+        "log_sha256": "cff15ab214be971c24f77b128a4386c28ef5cd7c39fcf4fe1aff8419ac99d43d",
+        "passed": true,
+        "synthetic_only": true
+      },
+      "prepared-nonstart": {
+        "clean_release_binary": true,
+        "history_file": "qualification-evidence/prepared-nonstart-history.json",
+        "history_sha256": "4260ba009cbdc9b3f6d4a2aad6cad242e86ebba9010ee66388fb42ee50802b7d",
+        "log_file": "qualification-evidence/prepared-nonstart.log",
+        "log_sha256": "f4d0650d553f0eb8679f171e4db9584cc2a445c23c6288199644815afb696d72",
+        "passed": true,
+        "synthetic_only": true
+      },
+      "prepared-normal": {
+        "clean_release_binary": true,
+        "history_file": "qualification-evidence/prepared-normal-history.json",
+        "history_sha256": "394641539583c9763c2e138dc05c3fbdf5523df825c5b880f026cf300bd00d3f",
+        "log_file": "qualification-evidence/prepared-normal.log",
+        "log_sha256": "2ce7a4c1e720d771b4d7c4137df6edb0af4aa2352145484edd1926db76a9e8a7",
+        "passed": true,
+        "synthetic_only": true
+      },
+      "projection": {
+        "clean_release_binary": true,
+        "history_file": "qualification-evidence/projection-history.json",
+        "history_sha256": "11f357aee06a2b12b26c31e44a84bc4af940ba1d36dbe04eca071ad3be67674a",
+        "log_file": "qualification-evidence/projection.log",
+        "log_sha256": "24227fa9430a99ef323bf23423e82fa7ff2a8dbb87ba09ddd2b7982627d0e46f",
+        "passed": true,
+        "synthetic_only": true
+      },
+      "repeat": {
+        "clean_release_binary": true,
+        "history_file": "qualification-evidence/repeat-history.json",
+        "history_sha256": "d2ea331e36273de71032605e57c6a8021b89722b21cd26d55df9d8de872597a6",
+        "log_file": "qualification-evidence/repeat.log",
+        "log_sha256": "34ab02f8aebfd27ef122cd890fc96eea8a824536730ddbf81ad7a9fe987a86bb",
+        "passed": true,
+        "synthetic_only": true
+      },
+      "repeated": {
+        "clean_release_binary": true,
+        "history_file": "qualification-evidence/repeated-history.json",
+        "history_sha256": "6cd1cbec63fa34422006f0fe5e0c693901bbb53dbdc64eee90e4e013ab0d80d1",
+        "log_file": "qualification-evidence/repeated.log",
+        "log_sha256": "254649d1a2e1bd9f7faf13ae3fbd7548587431efc94c3b197fff43cf40d3bdd9",
+        "passed": true,
+        "synthetic_only": true
+      },
+      "report": {
+        "clean_release_binary": true,
+        "history_file": "qualification-evidence/report-history.json",
+        "history_sha256": "865a96e417341eb2e9fe691901d29e5a9b0e74d0c7cded3d1202d6ed03172d88",
+        "log_file": "qualification-evidence/report.log",
+        "log_sha256": "c4111c4f439889064d371af0a08ec6015f1bb98802b410d6b3830cc807ddb2dc",
+        "passed": true,
+        "synthetic_only": true
+      },
+      "staged-source-unqualified": {
+        "clean_release_binary": true,
+        "history_file": "qualification-evidence/staged-source-unqualified-history.json",
+        "history_sha256": "057633c02ee0bea0205f68731637398d4e168605c80325f0f9677ebe0777b964",
+        "log_file": "qualification-evidence/staged-source-unqualified.log",
+        "log_sha256": "ac5e8a7295950781da81380d528b8b5dfd261096345ca61959c4257814437f7b",
+        "passed": true,
+        "synthetic_only": true
+      },
+      "store-reserve-exact": {
+        "log_file": "qualification-evidence/store-reserve-exact.log",
+        "log_sha256": "e59c176b156472f022a2a725dc5bff02bb9914dcf043c37cbf3022c947ccd3a2",
+        "passed": true,
+        "synthetic_only": true
+      },
+      "structured-future": {
+        "clean_release_binary": true,
+        "history_file": "qualification-evidence/structured-future-history.json",
+        "history_sha256": "e1bda254bdb6345ca08b3f443ebc7383b61eb84550d4198a8fcae3d85573c813",
+        "log_file": "qualification-evidence/structured-future.log",
+        "log_sha256": "042af78c51718f7c9ef8ba515a4b50c2234725c37bc0052e4258656b63632eaa",
+        "passed": true,
+        "synthetic_only": true
+      },
+      "structured-historical": {
+        "clean_release_binary": true,
+        "historical_test_only_guard_patch_sha256": "635a2f7fde9716f51b13649337627b95c5cf921077313677eb6d1e877ee09bf0",
+        "history_file": "qualification-evidence/structured-historical-history.json",
+        "history_sha256": "5a2187f4fd39e4c0d914d515d19686181ebe8ac398e4190db55380d41fafa6df",
+        "log_file": "qualification-evidence/structured-historical.log",
+        "log_sha256": "b6105f46b4cb12efb9e1603be938ddca7dedb23d48b730f81c8a8589533cb3e6",
+        "passed": true,
+        "synthetic_only": true
+      },
+      "terminal-dirty": {
+        "clean_release_binary": true,
+        "history_file": "qualification-evidence/terminal-dirty-history.json",
+        "history_sha256": "99fd6d6b566941218d072c72290d745f820a2287381dbf4a2cc230b8b782beb3",
+        "log_file": "qualification-evidence/terminal-dirty.log",
+        "log_sha256": "6bb5cf3c6defd279a33c326e90b5e58079b4393736d8aa9a08e43ceb1b3bcb53",
+        "passed": true,
+        "synthetic_only": true
+      },
+      "terminal-legacy-clean": {
+        "clean_release_binary": true,
+        "history_file": "qualification-evidence/terminal-legacy-clean-history.json",
+        "history_sha256": "7585a865ce5a5f9b1cab1f2b6c2f2989e6f5bf43bb0fd551a56e84b4065499e3",
+        "log_file": "qualification-evidence/terminal-legacy-clean.log",
+        "log_sha256": "3c037649a12c007a7affe640126e3525e21875fa14462150881c72dfc3fbc037",
+        "passed": true,
+        "synthetic_only": true
+      },
+      "terminal-prestage": {
+        "clean_release_binary": true,
+        "history_file": "qualification-evidence/terminal-prestage-history.json",
+        "history_sha256": "0ccdf4336e578aa234b440709a490188561393aeaa0f46330b1c0bef2232154e",
+        "log_file": "qualification-evidence/terminal-prestage.log",
+        "log_sha256": "f47d9100b35d12e2ae2fbb2fae9d28a193ea7111680d2b558390f08ae1e7ced1",
+        "passed": true,
+        "synthetic_only": true
+      },
+      "terminal-runtime": {
+        "clean_release_binary": true,
+        "history_file": "qualification-evidence/terminal-runtime-history.json",
+        "history_sha256": "8dc8539c3cb005c366e2eae2fd0b3a3b05220163fcf4f4c54433fcc1f262e251",
+        "log_file": "qualification-evidence/terminal-runtime.log",
+        "log_sha256": "eda9acb3a79b5bbd7856c10d5d39b94cc8f354ec4c1b24b8d397913b5159477f",
+        "passed": true,
+        "synthetic_only": true
+      },
+      "triple": {
+        "clean_release_binary": true,
+        "history_file": "qualification-evidence/triple-history.json",
+        "history_sha256": "c290fffe0f685d6ecb347213c3f96e83281321f19cbd1db75e919609276fa58a",
+        "log_file": "qualification-evidence/triple.log",
+        "log_sha256": "604699c968c310565cd26e11c791f455aeb42b30a64008811f88fcc75e252aac",
+        "passed": true,
+        "synthetic_only": true
+      },
+      "typed": {
+        "clean_release_binary": true,
+        "history_file": "qualification-evidence/typed-history.json",
+        "history_sha256": "aa388fbc9568bc1a39e9b4fba46e7ebec8b2d02e39410d73789ed853771443a9",
+        "log_file": "qualification-evidence/typed.log",
+        "log_sha256": "497be1942c926c233b4796a4fd3acd2a68137f0b3eae4c914c67120e5e05d493",
+        "passed": true,
+        "synthetic_only": true
+      },
+      "unsent-missing-retry-moving-base": {
+        "clean_release_binary": true,
+        "history_file": "qualification-evidence/unsent-missing-retry-moving-base-history.json",
+        "history_sha256": "cbb218ac33b22c95fac98d5379f99bee3342cd6e28e51a0d41c672adc4ac9db7",
+        "log_file": "qualification-evidence/unsent-missing-retry-moving-base.log",
+        "log_sha256": "df0fbe0ccccb960ef7b8e31d33ac62ae9eb6ca2f0034151a0df457e9ed5bb630",
+        "passed": true,
+        "synthetic_only": true
+      }
+    },
+    "live_changes": false
+  },
+  "qualification_manifest_sha256": "a2d36d0640d84245a93ccd1732b3d5088cd2a50e3e201f7d8199239d9f996557",
+  "route_count": 9,
+  "shared_capacity": 64,
+  "source_authority_checks_unchanged": true
+}
