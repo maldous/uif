@@ -387,6 +387,11 @@ def native_launch_shape(value, stage=None):
                 and all(re.fullmatch(r"[a-f0-9]{40}",value.get(k,"")) for k in ("correction_base","correction_tree"))
                 and all(re.fullmatch(r"[a-f0-9]{64}",value.get(k,"")) for k in evidence|{"correction_failure_sha256","correction_archive_ref"}),
                 "invalid report correction stage")
+    if stage=="review:offmenu-reviewer":
+        required|={"reviewed_validation_sha","reviewed_validation_input_sha","requested_model"}
+        require(value.get("role_profile")=="offmenu-reviewer"
+                and all(re.fullmatch(r"[a-f0-9]{64}",value.get(k,"")) for k in ("reviewed_validation_sha","reviewed_validation_input_sha"))
+                and bool(value.get("requested_model")),"invalid OffMenu post-validation reviewer original")
     if stage and (re.fullmatch(r"source-(?:prepared-)?rebase:run-[a-f0-9]+",stage) or re.fullmatch(r"source-prepared-rebase:run-[a-f0-9]+:retry:run-[a-f0-9]+",stage)):
         required |= correction | {"correction_head","correction_failure_sha256"}
         if ":retry:" in stage:
@@ -3042,9 +3047,28 @@ def automatic(selected=None, *, effect_receiver=None, observe_linear_original=No
         if selected and selected != key:
             continue
         run = runs.get(key)
-        if (item["State"]!="In Review" or not run or run["Status"]!="succeeded"
+        if (not run or run["Status"]!="succeeded"
                 or not re.fullmatch(r"UIF-[1-9][0-9]*",key) or pending(item)):
             continue
+        if offmenu_ordinary_selected(item,run):
+            if item["State"] not in ("In Review","Done") or (item["State"]=="Done" and not offmenu_unsettled(item,run)):
+                continue
+            try:
+                if selected:
+                    print(json.dumps(continue_offmenu_original(item,run,receiver=effect_receiver)),flush=True)
+                else:
+                    offmenu_owner_stage(item,run,settlement=item["State"]=="Done")
+                    # Reuse the existing enrolled issue publisher; the scan
+                    # itself never reads the credential or actuates a validator.
+                    subprocess.run(["systemctl","--user","start","--no-block","uif-publish@"+key+".service"],check=True)
+            except (Exception,SystemExit) as error:
+                print(json.dumps({"issue":key,"run":run["runID"],"held":str(error) if isinstance(error,SystemExit) else type(error).__name__}),flush=True)
+                if selected:raise SystemExit(1) from None
+            continue
+        if ((run.get("repositoryRoute") or {}).get("route") or {}).get("key")=="offmenu":
+            require(not selected,"OffMenu original owner identity mismatch")
+            continue
+        if item["State"]!="In Review":continue
         if run.get("evidencePending") is not None:
             try:
                 verify_report_original(item,run)
@@ -3335,6 +3359,319 @@ def publication_scope(original,run,branch,key,selected,*,event,route=None):
         require(issue["team"].get("id") == UIF_TEAM and issue["project"].get("id") == UIF_PROJECT,
                 "native tracker route changed")
     return issue["state"]["name"], {a["url"] for a in issue["attachments"]["nodes"]}
+
+def offmenu_owner_stage(item,run,*,settlement=False):
+    """Read the original OffMenu stage from the existing protected custody.
+
+    This is not a route enrollment or an automatic dispatcher entrypoint.
+    The existing native independent reviewer/Controller remain separate.
+    """
+    uid=item["ID"];key=item["Identifier"]
+    require(re.fullmatch(r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}",uid)
+            and re.fullmatch(r"UIF-[1-9][0-9]*",key)
+            and item["State"] in (("In Review","Done") if settlement else ("In Review",)) and not pending(item)
+            and not run.get("Kind") and run.get("Status")=="succeeded"
+            and run.get("Identifier")==key and run.get("Title")==item["Title"],
+            "OffMenu original native issue unavailable")
+    registry=state/"repository-routes"
+    info=registry.lstat()
+    require(registry.resolve()==registry and stat.S_ISDIR(info.st_mode)
+            and info.st_uid==os.geteuid() and not info.st_mode&0o077,
+            "OffMenu original registry not private")
+    original=private_original(registry/("route-"+hashlib.sha256(uid.encode()).hexdigest()+".json"),limit=1024*1024)
+    route=original["route"];auth=original["source_authority"]
+    root=svc/"home/.local/share/uif/local-inference/project-routes/offmenu"
+    require(route.get("root")==str(root/"workspaces") and route.get("staging_url")==str(root/"outgoing.git")
+            and route.get("key")=="offmenu" and route.get("clone_url")=="https://github.com/maldous/offmenu.git"
+            and route.get("project_id")=="ce60c1ab-a732-4a71-8471-14c9dc393886"
+            and route.get("team_id")==UIF_TEAM and route.get("reviewer_profile")=="offmenu-reviewer"
+            and auth.get("description_sha256")==hashlib.sha256(item["Description"].encode()).hexdigest(),
+            "OffMenu original repository or authority differs")
+    native_route_history(original,run.get("repositoryRoute"),run)
+    staged=native_uif_stage(item,run,original)
+    def git(*args):
+        return pub["run"]("git","--no-replace-objects","--git-dir="+staged["stage"],*args,
+             env={"PATH":"/usr/bin:/bin","GIT_CONFIG_NOSYSTEM":"1","GIT_CONFIG_GLOBAL":"/dev/null","GIT_ALLOW_PROTOCOL":"file"},timeout=4)
+    require(hashlib.sha256(git("show","-s","--format=%an <%ae>%n%cn <%ce>",staged["head"])).hexdigest()==
+            "f39dd8b3caa9c2f42b717d046c323e37ca928a78c1cd1ec5282272fb030924a9","OffMenu unknown native commit identity")
+    names=git("diff-tree","-r","-z","--no-renames","--name-only",staged["base"],staged["head"])
+    paths=sorted(set(p.decode("utf-8") for p in names.split(b"\0") if p))
+    require(paths and set(paths)<=set(auth.get("paths",[])),"OffMenu exact native source paths differ")
+    for path in paths:
+        require(all(git("ls-tree",ref,"--",path).startswith(b"100644 blob ") for ref in (staged["base"],staged["head"])),
+                "OffMenu original is not modified regular tracked text")
+        blob=git("cat-file","blob",staged["head"]+":"+path)
+        require(b"\0" not in blob,"OffMenu original binary source")
+        blob.decode("utf-8")
+    git("diff","--check",staged["base"],staged["head"])
+    return dict(staged,paths=paths),original
+
+
+def offmenu_fresh_authority(item,run,original,*,settlement=False):
+    """Re-read the same owner, current description and accepted source scope.
+
+    Native already bound exact owner-source paths. A byte-identical current
+    description by the authenticated original owner retains those paths;
+    no fresh path expansion is inferred from issue prose or worker output.
+    """
+    data=linear("""query($id:String!){viewer{id} issue(id:$id){creator{id}
+      history(first:50){nodes{updatedDescription actorId}pageInfo{hasNextPage}}
+      id identifier title description branchName state{name}
+      team{id key} project{id} archivedAt trashed assignee{id} delegate{id}
+      attachments(first:100){nodes{url}pageInfo{hasNextPage}}
+      children(first:100){nodes{state{type}}pageInfo{hasNextPage}}
+      inverseRelations(first:100){nodes{type issue{state{type}}}pageInfo{hasNextPage}}}}""",id=item["ID"])
+    issue=data["issue"];auth=original["source_authority"];history=issue["history"]
+    writer=next((x["actorId"] for x in history["nodes"] if x["updatedDescription"]),
+                None if history["pageInfo"]["hasNextPage"] else issue["creator"]["id"])
+    require(writer==data["viewer"]["id"]==issue["creator"]["id"]==auth["owner_id"]==_GENERIC_OWNER_ID
+            and issue["id"]==item["ID"] and issue["identifier"]==item["Identifier"]
+            and issue["team"]=={"id":UIF_TEAM,"key":"UIF"}
+            and issue["project"]["id"]==original["route"]["project_id"]
+            and issue["state"]["name"] in (("In Review","Done") if settlement else ("In Review",)) and not issue["archivedAt"] and not issue["trashed"]
+            and issue["title"]==item["Title"]==run["Title"] and issue["description"]==item["Description"]
+            and hashlib.sha256(issue["description"].encode()).hexdigest()==auth["description_sha256"]
+            and issue["branchName"]==original["branch_name"] and not issue["delegate"]
+            and (not issue["assignee"] or issue["assignee"]["id"]==auth["owner_id"])
+            and not issue["attachments"]["pageInfo"]["hasNextPage"]
+            and not issue["children"]["pageInfo"]["hasNextPage"]
+            and all(c["state"]["type"] in ("completed","canceled") for c in issue["children"]["nodes"])
+            and not issue["inverseRelations"]["pageInfo"]["hasNextPage"]
+            and all(r["type"]!="blocks" or r["issue"]["state"]["type"] in ("completed","canceled")
+                    for r in issue["inverseRelations"]["nodes"]),"OffMenu fresh original owner or issue custody differs")
+    observed=dict(id=issue["id"],project_id=issue["project"]["id"],state=issue["state"]["name"])
+    if settlement:observed["links"]={a["url"] for a in issue["attachments"]["nodes"]}
+    return dict(auth),observed
+
+
+def begin_offmenu_original(item,run,*,receiver,enrollment):
+    """Protected owner pre-review phase; no scheduler registration or merge.
+
+    Enrollment is supplied only by the existing protected owner after its
+    dedicated scoped validator and original review contract are enrolled.
+    There is intentionally no CLI or ordinary dispatcher fallback here.
+    """
+    require(receiver is not None,"OffMenu existing protected receiver unavailable")
+    # The installed source manifest pins all these modules; isolated Python
+    # must resolve them from the same protected source directory only.
+    import sys
+    sys.path.insert(0,str(here))
+    try:
+        from offmenu_owner_flow import begin_ordinary_validation
+        from offmenu_windmill_transport import Transport
+        from offmenu_owner import check_scope as owner_scope
+        from offmenu_source_authority import project_original
+    finally:
+        sys.path.pop(0)
+    require(type(enrollment) is dict and set(enrollment)=={"validation_root","script_hashes","policy_sha256",
+            "capacity_policy_sha256","implementation_actors","unit_identity"}
+            and all(re.fullmatch(r"[a-f0-9]{64}",enrollment[k]) for k in ("policy_sha256","capacity_policy_sha256"))
+            and type(enrollment["implementation_actors"]) is list and bool(enrollment["implementation_actors"]),
+            "OffMenu existing owner enrollment unavailable")
+    staged,original=offmenu_owner_stage(item,run)
+    fresh,_=offmenu_fresh_authority(item,run,original)
+    authorized=dict(staged,repository="maldous/offmenu",public_branch="feature/"+item["Identifier"].lower()+"-"+staged["head"][:12])
+    project_original(authorized,original,fresh)
+    root=Path(original["route"]["owner_validation_root"])
+    info=root.lstat()
+    require(root==Path(enrollment["validation_root"]) and root.resolve()==root and stat.S_ISDIR(info.st_mode)
+            and info.st_uid==os.geteuid() and stat.S_IMODE(info.st_mode)==0o700,
+            "OffMenu existing owner validation namespace differs")
+    # No broad credential discovery: loading this exact owner file is the only
+    # supported transport. If absent, neither PR nor validation may be sent.
+    validator=Transport.from_owner_file(script_hashes=enrollment["script_hashes"])
+    scoped=runpy.run_path(str(here/"publish-document"))["publish"].__globals__
+    receipts=pub["RECEIPTS"]/"public/offmenu"
+    def current():
+        actual,=[i for i in read(state/"tracker_store.json")["Issues"].values() if i["ID"]==item["ID"]]
+        require(actual==item and latest().get(item["Identifier"])==run and offmenu_owner_stage(actual,run)==(staged,original),
+                "OffMenu native original changed")
+        live=operator("state")
+        require(not live.get("dispatchPaused") and item["Identifier"] not in live["paused"]
+                and not any(row["identifier"]==item["Identifier"] for group in ("running","retrying") for row in live[group]),
+                "OffMenu original active work")
+        observed,linear_item=offmenu_fresh_authority(actual,run,original)
+        require(observed==fresh,"OffMenu fresh source authority changed")
+        return linear_item
+    def linear_read(uid):
+        require(uid==item["ID"],"OffMenu foreign tracker original")
+        return current()
+    def check_scope():
+        current()
+        owner_scope(scoped["api"])
+    with receiver.egress(authorize=check_scope):
+        for directory in (receipts.parent,receipts):
+            directory.mkdir(mode=0o700,exist_ok=True)
+            info=directory.lstat()
+            require(directory.resolve()==directory and stat.S_ISDIR(info.st_mode) and info.st_uid==os.geteuid()
+                    and not info.st_mode&0o077,"OffMenu private receipt namespace differs")
+    scoped.update(REPO="maldous/offmenu",URL="https://github.com/maldous/offmenu.git",PUBLIC_SELECTOR="offmenu",
+                  PUBLIC_OWNER="offmenu",ALLOW_REBASE=False,RECEIPTS=receipts,
+                  check_publisher=lambda:owner_scope(scoped["api"]))
+    class ProtectedValidator:
+        def run_script(self,path,args,*,job_id):
+            with receiver.egress(authorize=check_scope):
+                return validator.run_script(path,args,job_id=job_id)
+        def get_job(self,job_id,*,path,parent=None):
+            with receiver.egress(authorize=check_scope):
+                return validator.get_job(job_id,path=path,parent=parent)
+    return begin_ordinary_validation(staged,original,fresh,root,ProtectedValidator(),scoped,
+          check_scope=check_scope,linear_read=linear_read,receiver=receiver,
+          policy_sha256=enrollment["policy_sha256"],capacity_policy_sha256=enrollment["capacity_policy_sha256"],
+          implementation_actors=enrollment["implementation_actors"],unit_identity=enrollment["unit_identity"])
+
+
+def offmenu_ordinary_selected(item,run):
+    """Only the existing original route, never an inferred project or pilot."""
+    r=(run.get("repositoryRoute") or {}).get("route",{})
+    return (r.get("key")=="offmenu" and r.get("project_id")=="ce60c1ab-a732-4a71-8471-14c9dc393886"
+            and r.get("clone_url")=="https://github.com/maldous/offmenu.git"
+            and r.get("team_id")==UIF_TEAM and r.get("reviewer_profile")=="offmenu-reviewer"
+            and item.get("ProjectID") in ("",r.get("project_id")) and item.get("TeamID")==UIF_TEAM
+            and item.get("RouteIdentityKnown") is True)
+
+
+def offmenu_unsettled(item,run):
+    """A Done readback only reenters a retained, unsettled original."""
+    try:
+        staged,pinned=offmenu_owner_stage(item,run,settlement=True)
+        sys.path.insert(0,str(here))
+        try:
+            from offmenu_owner_flow import project_ordinary_stage
+            from offmenu_validation import request_for
+        finally:sys.path.pop(0)
+        stage=project_ordinary_stage(staged,pinned,pinned["source_authority"])
+        root=Path(pinned["route"]["owner_validation_root"])
+        key=request_for(stage)["operation_key"]
+        return (root/("offmenu-prepared-"+key+".json")).is_file() and not (root/("offmenu-settled-"+key+".json")).is_file()
+    except (Exception,SystemExit):return False
+
+
+def continue_offmenu_original(item,run,*,receiver):
+    """One existing enrolled publisher invocation; preserve source and effect custody."""
+    require(receiver is not None,"OffMenu enrolled owner receiver unavailable")
+    sys.path.insert(0,str(here))
+    try:
+        from offmenu_enrollment import load_enrollment,actor_for,unit_proof,static_owner_material,read_private
+        from offmenu_owner_flow import project_ordinary_stage,settle_reviewed_original,_reserve
+        from offmenu_validation import request_for,_retained,fingerprint,retained_request
+        from offmenu_review_receipt import review_input,review_receipt
+        from offmenu_owner import original_observation
+    finally:sys.path.pop(0)
+    settlement=item["State"]=="Done"
+    staged,pinned=offmenu_owner_stage(item,run,settlement=settlement)
+    fresh,_=offmenu_fresh_authority(item,run,pinned,settlement=settlement)
+    stage=project_ordinary_stage(staged,pinned,fresh);request=request_for(stage);key=request["operation_key"]
+    root=Path(pinned["route"]["owner_validation_root"]);d=load_enrollment(state)
+    require(root==Path(d["validation_root"]),"OffMenu owner installed namespace differs")
+    actors=actor_for(stage,pinned,run)
+    path=root/("offmenu-validation-"+key+".receipt.json")
+    prepared_path=root/("offmenu-prepared-"+key+".json")
+    if not path.exists() and not path.is_symlink():
+        require(not settlement,"OffMenu Done without verified validation")
+        return begin_offmenu_original(item,run,receiver=receiver,enrollment=dict(
+            validation_root=d["validation_root"],script_hashes=d["script_hashes"],
+            policy_sha256=d["policy_sha256"],capacity_policy_sha256=d["capacity_policy_sha256"],
+            implementation_actors=actors,unit_identity=lambda request,terminal:unit_proof(d,request,terminal)))
+    # Do not call prepare/validator again once terminal receipt exists. A
+    # previous controller merge may already have closed the canonical PR.
+    validation=_retained(path);prepared=_retained(prepared_path)
+    request=retained_request(stage,root/("offmenu-validation-"+key+".json"))
+    require(_retained(root/("offmenu-validation-"+key+".json"))==request
+            and prepared["operation_key"]==key and prepared["original"]==request["identity"]
+            and prepared["authority"]==request["authority"] and review_input(stage,validation),
+            "OffMenu exact retained validator/PR original differs")
+    history=read(svc/"logs/history.json")
+    reviewers=[r for r in history if r.get("Identifier")==item["Identifier"] and r.get("Kind")=="reviewer"]
+    claim=pinned.get("native_stages",{}).get("review:offmenu-reviewer")
+    exact=[r for r in reviewers if claim and r.get("nativeOriginalRunID")==claim.get("run_id")]
+    if not exact:
+        require(not settlement,"OffMenu Done without independent review")
+        return {"issue":item["Identifier"],"status":"awaiting-independent-review"}
+    require(len(exact)==1,"OffMenu repeated reviewer original")
+    review=exact[0]
+    native_route_history(pinned,review.get("repositoryRoute"),review,active_feedback=True)
+    # Actual immutable verdict bytes captured by native completion, not model
+    # prose or a synthetic approved reviewer.
+    verdict_path=Path(pinned["route"]["root"])/"issues"/hashlib.sha256(item["ID"].encode()).hexdigest()/"worktrees"/item["Identifier"]/".itervox/review"/item["Identifier"]/"offmenu-reviewer/verdict.json"
+    require(verdict_path.resolve()==verdict_path,"OffMenu canonical reviewer verdict path")
+    verdict=read_private(verdict_path)
+    review_receipt(stage,validation,history,pinned,verdict,implementation_actors=actors)
+    def git(*args):
+        return pub["run"]("git","--no-replace-objects","--git-dir="+staged["stage"],*args,
+                          env={"PATH":"/usr/bin:/bin","GIT_CONFIG_NOSYSTEM":"1","GIT_CONFIG_GLOBAL":"/dev/null","GIT_ALLOW_PROTOCOL":"file"},timeout=4)
+    material=static_owner_material(d,stage,prepared,actors,
+                json.loads(git("show",stage["base"]+":tools/delivery/integration-policy.json")),
+                json.loads(git("show",stage["base"]+":tools/delivery/capacity-policy.json")),
+                git("rev-parse",stage["base"]+":.github/workflows").decode().strip(),
+                git("rev-parse",stage["head"]+":.github/workflows").decode().strip())
+    # Keep a prior owner-material binding immutable even if later metadata
+    # arrives; Controller refuses a changed original. No acceptance inferred.
+    runtime=d["runtime"]
+    material_path=Path(runtime["claimRoot"])/("offmenu-reviewed-"+key+".json")
+    if material_path.exists() or material_path.is_symlink():
+        old=_retained(material_path)
+        if "full_issue_acceptance" not in old and "full_issue_acceptance" in material:
+            # Existing merge-only original cannot acquire another binding.
+            raise SystemExit("OffMenu existing original full issue acceptance requires owner reconciliation")
+    def current():
+        # Preserve real source identity and fresh issue ownership even after a
+        # confirmed state effect. Cache lag alone cannot authorize mutation.
+        actual,=[i for i in read(state/"tracker_store.json")["Issues"].values() if i["ID"]==item["ID"]]
+        require(offmenu_owner_stage(actual,run,settlement=True)==(staged,pinned),"OffMenu owner original changed")
+        observed,live=offmenu_fresh_authority(actual,run,pinned,settlement=True)
+        require(observed==fresh,"OffMenu owner source changed")
+        work=operator("state")
+        require(not work.get("dispatchPaused") and item["Identifier"] not in work["paused"]
+                and not any(row["identifier"]==item["Identifier"] for group in ("running","retrying") for row in work[group]),
+                "OffMenu active native work")
+        return live
+    def linear_read(uid):
+        require(uid==item["ID"],"OffMenu foreign current issue")
+        live=current();return {k:live[k] for k in ("id","project_id","state")}
+    def complete_issue(uid,meta,*,readback_only=False):
+        require(uid==item["ID"] and "full_issue_acceptance" in material
+                and meta["validation_operation_key"]==key,"OffMenu existing full issue acceptance")
+        merge=meta["merge_commit_sha"];url="https://github.com/maldous/offmenu/pull/"+str(prepared["pr"]["pr"])
+        def authority():
+            observe=original_observation(stage,material,pub["api"],linear_read)
+            require(observe["github"].get("merge_commit_sha")==merge and observe["develop_contains_merge"] is True
+                    and observe["merge_commit"]["parents"]==[stage["base"],stage["head"]]
+                    and observe["merge_commit"]["tree"]==stage["tree"],"OffMenu exact canonical merged original")
+        def effect(action,target,send,observed):
+            op=("offmenu-linear",uid,stage["run_id"],stage["branch"],stage["head"],merge,action,target)
+            if observed():
+                if receiver.inspect(op) is not None:
+                    require(receiver.reconcile(op,lambda k:op if k==op and observed() else None,authorize=authority)==op,
+                            "OffMenu original effect readback held")
+                return
+            require(not readback_only,"OffMenu accepted original has missing destination readback")
+            require(receiver.perform(op,send,verify=lambda k:op if k==op and observed() else None,authorize=authority)==op,
+                    "OffMenu original effect unconfirmed")
+        authority()
+        def attach():
+            require(current()["state"]=="In Review","OffMenu issue no longer open")
+            result=linear("""mutation($id:String!,$url:String!){attachmentLinkGitHubPR(issueId:$id,url:$url,linkKind:contributes,skipLinkback:true){success}}""",id=uid,url=url)
+            require(result["attachmentLinkGitHubPR"]["success"] is True,"OffMenu canonical PR link unconfirmed")
+        effect("attachment",url,attach,lambda:url in current()["links"])
+        def mark():
+            live=current();require(live["state"]=="In Review" and url in live["links"],"OffMenu original state/link changed")
+            operator("issues/"+item["Identifier"]+"/state",data={"state":"Done"},method="PATCH")
+        effect("state","Done",mark,lambda:current()["state"]=="Done" and url in current()["links"])
+        return {"success":True}
+    result=settle_reviewed_original(runtime,stage,material,validation,history,pinned,verdict,api=pub["api"],
+        linear_read=linear_read,complete_issue=complete_issue,receiver=receiver,complete_issue_owns_custody=True)
+    if result.get("status")=="accepted":
+        require(current()["state"]=="Done","OffMenu accepted state not observed")
+        # The Controller may have observed Done after a lost state response
+        # without calling completeIssue again. Reconcile our original sender
+        # receipt now, readback only; no new effect or replay after acceptance.
+        complete_issue(item["ID"],dict(validation_operation_key=key,
+                       merge_commit_sha=result["merge_commit_sha"]),readback_only=True)
+        _reserve(root/("offmenu-settled-"+key+".json"),dict(operation_key=key,issue_id=item["ID"],status="accepted",
+                controller_result_sha256=fingerprint(result)))
+    return result
+
 
 def failure_path(scoped,stage):
     return scoped["RECEIPTS"]/("check-failed-"+stage["head"]+".json")

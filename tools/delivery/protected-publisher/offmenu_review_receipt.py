@@ -55,7 +55,9 @@ def _route(record, stage, pinned):
     route=record["repositoryRoute"]
     require(route["issue_id"]==stage["issue_id"]
             and route["identifier"]==stage["identifier"] and route["branch_name"]==stage["branch"]
-            and route["route"]==pinned["route"],"exact native original route")
+            and route["route"]==pinned["route"]
+            and ("owner_source_projection" not in stage or route.get("source_authority")==pinned.get("source_authority")),
+            "exact native original route")
     return route
 
 
@@ -76,6 +78,9 @@ def review_receipt(stage, validation, history, pinned, verdict_raw, *, implement
             and route["project_id"]==PROJECT and route["clone_url"]==REPO
             and route["base_branch"]=="develop" and isinstance(route.get("reviewer_profile"),str),
             "pinned OffMenu owner review route")
+    if "owner_source_projection" in stage:
+        require(pinned.get("source_authority")==stage["owner_source_projection"]["source_authority"],
+                "pinned OffMenu owner source authority changed")
     original=[(i,a) for i,a in enumerate(history) if a.get("Identifier")==stage["identifier"]
               and a.get("runID")==stage["run_id"] and not a.get("Kind") and a.get("Status")=="succeeded"]
     require(len(original)==1,"exact original author history")

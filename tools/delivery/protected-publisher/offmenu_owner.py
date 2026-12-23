@@ -16,6 +16,7 @@ import signal
 import stat
 import subprocess
 import time
+from offmenu_source_authority import stage_projection
 
 HERE = Path(__file__).resolve().parent
 REPO = "maldous/offmenu"
@@ -71,7 +72,8 @@ def check_scope(api):
 
 def original_observation(stage, retained, api, linear_read):
     """Observe current facts, preserving independent owner validation/review."""
-    key, paths = SCOPE[stage["issue_id"]]
+    scoped=stage_projection(stage)
+    key, paths = scoped if scoped is not None else SCOPE[stage["issue_id"]]
     require(stage["identifier"] == key and stage["repository"] == REPO
             and stage["route_key"] == "offmenu" and sorted(set(stage["paths"])) == stage["paths"]
             and set(stage["paths"]) <= set(paths)
@@ -153,8 +155,10 @@ def prepare_original_pr(stage, transport, *, check_scope, linear_read, receiver)
     """
     require(transport["REPO"]==REPO and transport.get("PUBLIC_SELECTOR")=="offmenu"
             and transport.get("ALLOW_REBASE") is False,"OffMenu original transport mismatch")
-    require(stage["issue_id"] in SCOPE and stage["identifier"]==SCOPE[stage["issue_id"]][0],
-            "OffMenu exact source issue")
+    scoped=stage_projection(stage)
+    key, paths = scoped if scoped is not None else SCOPE[stage["issue_id"]]
+    require(stage["identifier"]==key and bool(stage["paths"]) and stage["paths"]==sorted(set(stage["paths"]))
+            and set(stage["paths"])<=set(paths),"OffMenu exact source issue")
     receiver_key=(stage["run_id"], stage["head"], stage["branch"])
     require(all(isinstance(x,str) and x for x in receiver_key),"OffMenu original run identity")
     transport["destination_readback"]=lambda phase,number,public,base,head,path,digest,**kw: prepare_destination(
@@ -169,7 +173,7 @@ def prepare_original_pr(stage, transport, *, check_scope, linear_read, receiver)
     return result
 
 
-def run_owner(runtime, stage, material_ref, *, api, linear_read, complete_issue, receiver):
+def run_owner(runtime, stage, material_ref, *, api, linear_read, complete_issue, receiver, complete_issue_owns_custody=False):
     """Invoke actual incumbent Controller/Gateway through typed parent RPC."""
     retained = material_read(material_ref["path"], material_ref["sha256"], Path(runtime["claimRoot"]))
     node = Path(runtime["node"])
@@ -210,7 +214,12 @@ def run_owner(runtime, stage, material_ref, *, api, linear_read, complete_issue,
                         and obs["develop_contains_merge"] is True
                         and obs["merge_commit"]["parents"]==[stage["base"],stage["head"]]
                         and obs["merge_commit"]["tree"]==stage["tree"],"OffMenu canonical settlement absent")
-                return complete_issue(original,meta)
+                if not complete_issue_owns_custody:
+                    return complete_issue(original,meta)
+            # The ordinary protected callback owns its durable per-effect
+            # receiver. Avoid nesting the receiver lock; callback rechecks
+            # the same canonical original inside its own authorization.
+            return complete_issue(original,meta)
         raise ValueError("OffMenu foreign typed effect")
     config=dict(runtime={k:v for k,v in runtime.items() if k not in ("node","nodeHash")},
                 stage=stage,materialRef=material_ref)

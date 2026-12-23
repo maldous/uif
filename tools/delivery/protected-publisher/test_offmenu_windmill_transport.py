@@ -1,6 +1,9 @@
 """Fixture for exact Windmill v1.850.0 REST shape, no network."""
 import json
 import unittest
+import tempfile
+from pathlib import Path
+from unittest.mock import patch
 from offmenu_windmill_transport import Transport, ORIGIN, SCOPES
 from offmenu_validation import WRAPPER, SCRIPT, INNER
 
@@ -22,6 +25,24 @@ class Opener:
         return Response(self.body,self.status)
 
 class TestTransport(unittest.TestCase):
+    def test_only_exact_dedicated_owner_file(self):
+        from offmenu_windmill_transport import OWNER_KEY_NAME
+        with tempfile.TemporaryDirectory() as temp:
+            root=Path(temp);root.chmod(0o700);target=root/OWNER_KEY_NAME
+            target.write_text("fixture-dedicated-not-real\n");target.chmod(0o400)
+            o=Opener(UID.encode(),201)
+            with patch("offmenu_windmill_transport.OWNER_KEY_ROOT",root):
+                t=Transport.from_owner_file(script_hashes=HASHES,opener=o)
+                self.assertEqual(t.run_script(WRAPPER,ARGS,job_id=UID),UID)
+                self.assertEqual(o.calls[0][0].get_header("Authorization"),"Bearer fixture-dedicated-not-real")
+                target.chmod(0o600)
+                with self.assertRaises(ValueError):Transport.from_owner_file(script_hashes=HASHES,opener=o)
+                target.unlink();(root/"other").write_text("fixture-foreign-not-real");(root/"other").chmod(0o400);target.symlink_to(root/"other")
+                with self.assertRaises(OSError):Transport.from_owner_file(script_hashes=HASHES,opener=o)
+                target.unlink()
+                with self.assertRaises(OSError):Transport.from_owner_file(script_hashes=HASHES,opener=o)
+                self.assertEqual(len(o.calls),1)
+
     def test_exact_submit(self):
         o=Opener(UID.encode(),201);t=Transport("fixture-not-real",script_hashes=HASHES,opener=o)
         self.assertEqual(t.run_script(WRAPPER,ARGS,job_id=UID),UID)
@@ -40,21 +61,38 @@ class TestTransport(unittest.TestCase):
         self.assertEqual(len(o.calls),1)
 
     def test_exact_descendant_readback(self):
-        body=dict(type="CompletedJob",id=CHILD,script_path=SCRIPT,script_hash=HASHES[SCRIPT],job_kind="script",
-                  permissioned_as="u/admin",parent_job=UID,success=True,canceled=False,
-                  is_skipped=False,args={"fixture":1},result={"fixture":2})
+        root_id="cccccccc-cccc-4ccc-8ccc-cccccccccccc"
+        def row(j,path,parent,args,result):
+            return dict(type="CompletedJob",id=j,script_path=path,script_hash=HASHES[path],job_kind="script",
+                        permissioned_as="u/admin",parent_job=parent,success=True,canceled=False,
+                        is_skipped=False,args=args,result=result)
+        middle=row(CHILD,SCRIPT,UID,{"fixture":1},{"windmill_job_id":root_id})
+        inner=row(root_id,INNER,CHILD,{"fixture":2},{"fixture":3})
+        result=dict(action="status",project_checks_job_id=CHILD,observed=[middle,inner])
+        body=row(UID,WRAPPER,None,ARGS,result)
         o=Opener(json.dumps(body).encode());t=Transport("fixture-not-real",script_hashes=HASHES,opener=o)
+        # Path-confined external token must never issue a child GET even when
+        # the caller knows its id. Parent read returns only exact enrolled proof.
+        with self.assertRaises(ValueError):t.get_job(CHILD,path=SCRIPT,parent=UID)
+        self.assertEqual(len(o.calls),0)
+        out=t.get_job(UID,path=WRAPPER)
+        self.assertNotIn("observed",out["result"])
         self.assertEqual(t.get_job(CHILD,path=SCRIPT,parent=UID),
-                         dict(job_id=CHILD,path=SCRIPT,status="success",args={"fixture":1},result={"fixture":2}))
-        self.assertEqual(o.calls[0][0].full_url,ORIGIN+"/jobs_u/get/"+CHILD+"?no_logs=true&no_code=true")
-        for k,v in [("id",UID),("script_path",WRAPPER),("parent_job",None),("script_hash","foreign-version"),("permissioned_as","u/other"),
-                    ("success",False),("is_skipped",True),("result","WINDMILL_TOO_BIG")]:
-            o.body=json.dumps(dict(body,**{k:v})).encode()
-            with self.assertRaises(ValueError):t.get_job(CHILD,path=SCRIPT,parent=UID)
+                         dict(job_id=CHILD,path=SCRIPT,status="success",args={"fixture":1},result={"windmill_job_id":root_id}))
+        self.assertEqual(t.get_job(root_id,path=INNER,parent=CHILD)["result"],{"fixture":3})
+        self.assertEqual(len(o.calls),1)
+        self.assertEqual(o.calls[0][0].full_url,ORIGIN+"/jobs_u/get/"+UID+"?no_logs=true&no_code=true")
+        for k,v in [("id",UID),("script_path",WRAPPER),("parent_job",None),("script_hash","foreign-version"),
+                    ("permissioned_as","u/other"),("success",False),("is_skipped",True),("result","WINDMILL_TOO_BIG")]:
+            forged=dict(body,result=dict(result,observed=[dict(middle,**{k:v}),inner]))
+            o.body=json.dumps(forged).encode()
+            new=Transport("fixture-not-real",script_hashes=HASHES,opener=o)
+            with self.assertRaises(ValueError):new.get_job(UID,path=WRAPPER)
+            with self.assertRaises(ValueError):new.get_job(CHILD,path=SCRIPT,parent=UID)
         o.body=json.dumps(dict(body,type="QueuedJob")).encode()
-        self.assertEqual(t.get_job(CHILD,path=SCRIPT,parent=UID)["status"],"pending")
+        self.assertEqual(t.get_job(UID,path=WRAPPER)["status"],"pending")
         o.status=404
-        with self.assertRaisesRegex(RuntimeError,"reconcile only"):t.get_job(CHILD,path=SCRIPT,parent=UID)
-        self.assertTrue(all(r.method=="GET" for r,_ in o.calls))
+        with self.assertRaisesRegex(RuntimeError,"reconcile only"):t.get_job(UID,path=WRAPPER)
+        self.assertTrue(all(r.method=="GET" and r.full_url==ORIGIN+"/jobs_u/get/"+UID+"?no_logs=true&no_code=true" for r,_ in o.calls))
 
 if __name__=="__main__":unittest.main()
