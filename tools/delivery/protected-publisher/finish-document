@@ -1301,6 +1301,122 @@ def optional_committed_question(source,question,detector,receipt):
     return handoff
 
 
+def verify_retained_projection_git(pinned,run,source_id,plan,proof,patch,index=None,*,candidate_run):
+    """Read private archived originals, not the projected commit's ancestry."""
+    sha=lambda b:hashlib.sha256(b).hexdigest()
+    uid=pinned['issue_id'];route=pinned['route'];shape=plan.get('shape')
+    core={'shape','old_base','old_base_tree','retained_head','retained_tree','retained_base','new_base','new_tree','patch_sha256','scope_sha256'}
+    dirty=shape=='native-staged-fast-forward'
+    require(shape in ('old-single-parent','native-clean-merge','native-staged-fast-forward') and set(plan)==core|({'index_sha256'} if dirty else {'original_author_head','handoff_sha256'}), 'retained projection plan shape differs')
+    require(all(re.fullmatch(r'[a-f0-9]{40}',plan[k]) for k in ('old_base','old_base_tree','retained_head','retained_tree','retained_base','new_base','new_tree')) and all(re.fullmatch(r'[a-f0-9]{64}',plan[k]) for k in ('patch_sha256','scope_sha256')) and (dirty or re.fullmatch(r'[a-f0-9]{40}',plan['original_author_head'])), 'retained projection plan object differs')
+    require(plan['new_base']==proof['base'] and plan['new_tree']==proof['tree'] and sha(patch)==plan['patch_sha256']==proof['patch_sha256'] and 0<len(patch)<=1024*1024, 'retained projection patch proof differs')
+    bare=Path(route['root'])/'issues'/sha(uid.encode())/'.bare'
+    st=bare.lstat();require(bare.resolve()==bare and stat.S_ISDIR(st.st_mode) and st.st_uid==os.geteuid() and not stat.S_IMODE(st.st_mode)&0o002,'retained projection archive not private original')
+    env={'PATH':'/usr/bin:/bin','GIT_CONFIG_NOSYSTEM':'1','GIT_CONFIG_GLOBAL':'/dev/null','GIT_ALLOW_PROTOCOL':'file'}
+    def git(*args,extra=None):
+        return pub['run']('git','--no-replace-objects','--git-dir='+str(bare),*args,env=dict(env,**(extra or {})),timeout=4)
+    def value(*args):return git(*args).decode().strip()
+    def desc(old,new):
+        git('merge-base','--is-ancestor',old,new)
+    def parents(head):return value('rev-list','--parents','-n','1',head).split()
+    def diff(base,tree):return git('diff','--binary','--no-ext-diff','--no-textconv','--no-renames',base,tree,'--')
+    require(value('rev-parse','--is-bare-repository')=='true' and value('rev-parse','--verify','refs/itervox/retained-author-original/'+source_id)==plan['retained_head'] and value('rev-parse','--verify','refs/itervox/retained-author-tree/'+source_id)==plan['retained_tree'] and value('rev-parse','--verify','refs/itervox/retained-author-candidate/'+candidate_run)==proof['head'], 'retained projection original archive differs')
+    require(value('rev-parse',plan['old_base']+'^{tree}')==plan['old_base_tree'] and plan['old_base']!=plan['new_base'], 'retained projection initial base differs')
+    desc(plan['old_base'],plan['retained_base']);desc(plan['retained_base'],plan['new_base'])
+    if dirty:
+        require(index is not None and sha(index)==plan['index_sha256'] and plan['retained_head']==plan['retained_base']!=plan['old_base'], 'retained projection staged index differs')
+        # Read the original index without modifying owner custody. The full
+        # exact stage-0 index entries must equal the archived tree's blobs.
+        with tempfile.TemporaryDirectory(prefix='retained-index-') as tmp:
+            file=Path(tmp)/'index';file.write_bytes(index);file.chmod(0o600)
+            raw=git('ls-files','--stage','-z',extra={'GIT_INDEX_FILE':str(file),'GIT_OPTIONAL_LOCKS':'0'})
+            entries=[]
+            for line in raw.split(b'\0'):
+                if not line:continue
+                meta,path=line.split(b'\t',1);mode,blob,stage=meta.split()
+                require(stage==b'0','retained projection index conflict')
+                entries.append((path,mode,blob))
+            tree=[]
+            for line in git('ls-tree','-r','-z',plan['retained_tree']).split(b'\0'):
+                if not line:continue
+                meta,path=line.split(b'\t',1);mode,kind,blob=meta.split();require(kind==b'blob','retained projection index tree contains nonblob')
+                tree.append((path,mode,blob))
+            require(entries==tree,'retained projection index/tree correspondence differs')
+    else:
+        require(index is None and plan['handoff_sha256']==proof['handoff_sha256'] and parents(plan['original_author_head'])==[plan['original_author_head'],plan['old_base']] and value('rev-parse',plan['retained_head']+'^{tree}')==plan['retained_tree'], 'retained projection clean author differs')
+        if shape=='old-single-parent':require(plan['retained_head']==plan['original_author_head'] and plan['retained_base']==plan['old_base'],'retained projection original single parent differs')
+        else:require(plan['retained_base']!=plan['old_base'] and parents(plan['retained_head'])==[plan['retained_head'],plan['original_author_head'],plan['retained_base']] and diff(plan['old_base'],plan['original_author_head'])==patch,'retained projection native merge differs')
+    require(diff(plan['retained_base'],plan['retained_tree'])==patch and parents(proof['head'])==[proof['head'],proof['base']] and value('rev-parse',proof['head']+'^{tree}')==proof['tree'] and diff(proof['base'],proof['tree'])==patch,'retained projection exact patch/tree differs')
+    paths=[p.decode() for p in git('diff','--name-only','--no-renames','-z',proof['base'],proof['tree'],'--').split(b'\0') if p]
+    auth=pinned['source_authority'];explicit=auth.get('paths',[]);roots=auth.get('roots',[])
+    require(paths and all(p in explicit or any(p.startswith(root.rstrip('/')+'/') for root in roots) for p in paths),'retained projection outside exact source authority')
+    for path in paths:
+        require(not git('log','--full-history','--format=%H',plan['old_base']+'..'+plan['new_base'],'--',':(literal)'+path) and git('--literal-pathspecs','ls-tree','-z',plan['old_base'],'--',path)==git('--literal-pathspecs','ls-tree','-z',plan['new_base'],'--',path),'retained projection concurrent develop touched source path')
+    git('diff','--check',proof['base'],proof['tree'],'--')
+    return paths
+
+
+def verify_retained_author_projection(pinned,candidate,run,raw,receipt,readproof,*,historical):
+    """Only host-generated projection of one finished ordinary original.
+    The archived original is never relabelled as a completed author turn."""
+    import datetime
+    sha=lambda b:hashlib.sha256(b).hexdigest()
+    uid=pinned['issue_id'];key=pinned['identifier'];source_id=receipt['source_run_id'];plan=receipt['projection'];proof=receipt['proof'];phase='committed-author-source-projected-after-develop-advance'
+    reg=state/'repository-routes';scope=readproof('.scope');patch=readproof('.patch');diagnostic=readproof('.diagnostic');comments=readproof('.comments');hr=readproof('.history');ir=readproof('.input');rr=readproof('.route')
+    source=json.loads(hr);question=json.loads(ir);old=json.loads(rr);observations=json.loads(comments);dirty=plan['shape']=='native-staged-fast-forward'
+    fields={'version','phase','issue_id','identifier','source_run_id','source_stage','source_session','host_run_id','route_sha256','model_sha256','history_sha256','input_sha256','question_key','proof','projection','projection_diagnostic_sha256','projection_comments_sha256'}
+    require(set(receipt)==fields and receipt['version']==1 and receipt['phase']==phase and receipt['issue_id']==uid and receipt['identifier']==key and receipt['source_stage']=='' and source_id==native_stage_source_run(run),'retained projection receipt identity differs')
+    require((sha(hr),sha(ir),sha(rr),sha(scope),sha(patch),sha(diagnostic),sha(comments))==(receipt['history_sha256'],receipt['input_sha256'],receipt['route_sha256'],plan['scope_sha256'],plan['patch_sha256'],receipt['projection_diagnostic_sha256'],receipt['projection_comments_sha256']),'retained projection immutable archive digest differs')
+    require(old.get('native_stages',{})=={} and source.get('repositoryRoute')==old and source.get('runID')==source.get('nativeOriginalRunID')==source_id and source.get('Identifier')==key and source.get('branchName')==run.get('branchName')==pinned['branch_name'] and source.get('Status')==('failed' if dirty else 'input_required') and source.get('TurnCount')==(1 if dirty else 2) and source.get('TotalTokens',0)>0 and source.get('agentSessionID')==source.get('nativeExitSessionID')==receipt['source_session'] and bool(receipt['source_session']) and not any(source.get(k) for k in ('Kind','nativeClaimStage','nativeResumed','nativeVerifiedUnsent','nativeSessionMismatch','publicationPending','PRURL','evidencePending')),'retained projection original history differs')
+    oldclaim=old['native_launch'];require(oldclaim['run_id']==source_id and oldclaim.get('session')==receipt['source_session'] and source.get('profileName')==oldclaim.get('profile') and all(source.get(k,'')==oldclaim.get(v,'')==run.get(k,'') for k,v in (('nativeProviderProfile','profile'),('Backend','backend'),('pool','pool'),('WorkerHost','host'))),'retained projection original model binding differs')
+    native_route_history(pinned,old,source,active_feedback=True)
+    def when(text):
+        m=re.fullmatch(r'(.{19})(?:[.]([0-9]{1,9}))?(Z|[+-][0-9]{2}:[0-9]{2})',text or '');require(m is not None,'retained projection timestamp differs')
+        return datetime.datetime.fromisoformat(m[1]+m[3].replace('Z','+00:00')),int((m[2] or '').ljust(9,'0'))
+    start=when(source['StartedAt']);end=when(source['FinishedAt']);prefix,sep,rest=diagnostic.decode().partition(' level=WARN msg=')
+    require(sep and prefix.startswith('time=') and start<=when(prefix[5:])<=(end[0]+datetime.timedelta(seconds=1),end[1]),'retained projection diagnostic outside original run')
+    if dirty:
+        reason='turn 1: stderr: original develop advanced and was merged; recheck your affected work before committing\nLocal turn refused (CalledProcessError). Reconcile before retrying.'
+        expected='"worker: turn failed" issue_id='+uid+' issue_identifier='+key+' turn=1 error='+json.dumps(reason)
+        require(question is None and receipt['question_key']=='' and rest==expected,'retained projection dirty source was not exact host diagnostic')
+    else:
+        reason='original source authority unavailable; preserve original custody' if plan['shape']=='old-single-parent' else 'source candidate lacks publisher single-parent shape'
+        expected='"worker: daemon push refused (push: daemon)" issue_identifier='+key+' branch='+pinned['branch_name']+' reason='+json.dumps(reason)
+        require(rest==expected and question.get('IssueID')==uid and question.get('Identifier')==key and question.get('SessionID')==receipt['source_session'] and question.get('BranchName')==pinned['branch_name'] and question.get('Reviewer') is False and question.get('QuestionCommentKey')==receipt['question_key'] and bool(receipt['question_key']) and not any(question.get(k) for k in ('GuardrailApprovalID','NativeStageWaitRunID','NativeStageWaitSHA','QuotaCustody')) and question.get('Context')=="Patches only (push: daemon): Itervox did not push this run's branch.\n- "+reason+"\n\nFix the cause (or ask the agent to), then reply to resume; Itervox runs its checks again and pushes when the run ends.",'retained projection original queue differs')
+    require(type(observations) is list and all(type(x) is dict and set(x)=={'id','at','body_sha256','question'} and x['id'] and re.fullmatch(r'[a-f0-9]{64}',x['body_sha256']) and type(x['question']) is bool for x in observations) and len({x['id'] for x in observations})==len(observations),'retained projection comment observation differs')
+    known=[x for x in observations if x['question']]
+    require(not known and all(when(x['at'])<=end for x in observations) if dirty else len(known)<=1 and all(when(x['at'])<when(question['QueuedAt']) for x in observations if not x['question']) and (not question.get('QuestionCommentID') or len(known)==1 and known[0]['id']==question['QuestionCommentID']),'retained projection original has intervening reply')
+    # Reconstruct exact scope from immutable owner route and original title;
+    # current owner authority is independently revalidated at publication.
+    a=old['source_authority'];s=json.loads(scope);policy=s['Scope']
+    require(a==pinned.get('source_authority') and a.get('public') is True and a.get('ordinary_source') is True and not a.get('evidence_only') and set(s)=={'Issue','Identifier','Branch','TitleSHA256','DescriptionSHA256','Route','Scope','Authority'} and s['Issue']==uid and s['Identifier']==key and s['Branch']==pinned['branch_name'] and s['TitleSHA256']==sha(source['Title'].encode()) and s['DescriptionSHA256']==a['description_sha256'] and s['Route']==old['route'] and s['Authority']==a and set(policy)=={'OwnerID','TeamID','ProjectID','Repository','ExplicitRepository','EvidenceOnly','ReviewerProfile','Paths','Roots'} and all(policy[k]=='' for k in ('OwnerID','TeamID','ProjectID','Repository','ReviewerProfile')) and policy['ExplicitRepository'] is False and policy['EvidenceOnly'] is False and sorted(policy['Paths'] or [])==sorted(a.get('paths',[])) and sorted(policy['Roots'] or [])==sorted(a.get('roots',[])) and bool(a.get('paths') or a.get('roots')),'retained projection initial owner source scope differs')
+    original_slot='committed-stage:'+source_id;retry_slot='committed-stage-retry:'+source_id;markers=pinned.get('native_stages',{});claim=markers[original_slot];effective=raw;held=None;candidate_run=receipt['host_run_id']
+    require(claim.get('run_id')==candidate_run and claim.get('correction_failure_sha256')==sha(raw),'retained projection original reservation differs')
+    if markers.get(retry_slot,{}).get('run_id')==run['runID']:
+        retry_stem='committed-stage-retry-'+sha((uid+'\0'+source_id).encode());rr2=private_unsent_evidence(reg/(retry_stem+'.retry-route'));heldraw=private_unsent_evidence(reg/(retry_stem+'.held-history'));effective=private_unsent_evidence(reg/(retry_stem+'.json'));retry=json.loads(effective);held=json.loads(heldraw);retry_route=json.loads(rr2)
+        require(retry==dict(receipt,host_run_id=run['runID'],prior_host_run_id=candidate_run,prior_receipt_sha256=sha(raw),prior_held_history_sha256=sha(heldraw),retry_route_sha256=sha(rr2)) and retry_route==held.get('repositoryRoute') and retry_route.get('native_stages')=={original_slot:claim} and held.get('runID')==candidate_run and held.get('Identifier')==key and held.get('Status')=='stage_recovery_held' and held.get('nativeCommittedStageRecovery') is True and held.get('nativeCommittedStageEvidenceSHA256')==sha(raw) and held.get('nativeCommittedStageSourceRunID')==held.get('nativeOriginalRunID')==source_id and not any(held.get(k) for k in ('Kind','nativeClaimStage','agentSessionID','nativeExitSessionID','publicationPending','PRURL','nativeResumed','nativeVerifiedUnsent','nativeSessionMismatch')) and all(type(held.get(k)) is int and held[k]==0 for k in ('TurnCount','TotalTokens','InputTokens','OutputTokens')) and markers[retry_slot]==dict(claim,stage=retry_slot,run_id=run['runID'],correction_failure_sha256=sha(effective)),'retained projection known nonstart retry differs')
+        require({k:v for k,v in retry_route.items() if k!='native_stages'}=={k:v for k,v in old.items() if k!='native_stages'} and held.get('branchName')==pinned['branch_name'] and all(held.get(k,'')==run.get(k,'')==source.get(k,'') for k in ('profileName','nativeProviderProfile','Backend','pool','WorkerHost')) and end<=when(held['StartedAt'])<=when(held['FinishedAt'])<=when(run['StartedAt']),'retained projection retry original route/time differs')
+        native_route_history(pinned,retry_route,held,active_feedback=True);claim=markers[retry_slot];slot=retry_slot
+    else:
+        require(candidate_run==run['runID'] and (retry_slot not in markers or historical),'retained projection host reservation differs');slot=original_slot
+    require(end<=when(run['StartedAt'])<=when(run['FinishedAt']) and (not run.get('AppSessionID') or re.fullmatch(r'[a-f0-9]{32}',run['AppSessionID'])) and sha(effective)==run.get('nativeCommittedStageEvidenceSHA256') and claim==candidate.get('native_stages',{}).get(slot) and claim.get('run_id')==run['runID'] and claim.get('correction_author_run_id')==source_id and not claim.get('session') and all(claim.get('correction_'+k)==proof[k] for k in ('head','base','tree')) and all(claim.get(k,'')==oldclaim.get(k,'') for k in ('profile','backend','pool','host','command_sha256','role_profile')),'retained projection host binding differs')
+    history=[r for r in read(svc/'logs/history.json') if r.get('Identifier')==key];expected=[source]+([held] if held else [])+[run];seen=[x for x in history if x.get('runID') in {q['runID'] for q in expected}]
+    require(seen==expected[-len(seen):] and seen and seen[-1]==run and (historical or not any(not x.get('Kind') for x in history[history.index(run)+1:])), 'retained projection actual history chain differs')
+    models=[]
+    for file in reg.glob('model-turn-'+sha(uid.encode())+'-*.json'):
+        mraw=private_unsent_evidence(file);m=json.loads(mraw);require(m.get('run_id') not in {run['runID'],candidate_run} ,'retained projection host has model activity')
+        if m.get('run_id')==source_id:
+            require(m.get('issue_id')==uid and m.get('role_original_run')==source_id and m.get('role')=='edit' and m.get('role_profile')==source['profileName'] and m.get('stage')==m.get('session')=='' and m.get('turn')==1 and m.get('phase')=='finished' and type(m.get('exit')) is int and m['exit']==0 and re.fullmatch(r'[a-f0-9]{64}',m.get('stream_sha256','')) and (m.get('initial_source_base'),m.get('initial_source_tree'),m.get('initial_source_scope_sha256'))==(plan['old_base'],plan['old_base_tree'],plan['scope_sha256']),'retained projection finished original model differs');models.append(sha(mraw))
+        elif not historical:
+            require(m.get('role')=='review','retained projection has unexpected author model activity')
+    require(models==[receipt['model_sha256']],'retained projection exact model journal differs')
+    require(set(proof)=={'head','base','tree','patch_sha256','handoff_sha256'} and all(re.fullmatch(r'[a-f0-9]{40}',proof[k]) for k in ('head','base','tree')) and all(re.fullmatch(r'[a-f0-9]{64}',proof[k]) for k in ('patch_sha256','handoff_sha256')) and run.get('publicationPending')==dict(issue_id=uid,identifier=key,route_key=pinned['route']['key'],repository=pinned['route']['clone_url'],stage=pinned['route']['staging_url'],branch=pinned['branch_name'],run_id=source_id,**{k:proof[k] for k in ('head','base','tree','handoff_sha256')}),'retained projection exact publication intent differs')
+    verify_retained_projection_git(pinned,run,source_id,plan,proof,patch,readproof('.index') if dirty else None,candidate_run=candidate_run)
+    if dirty:
+        handoff=json.loads(private_unsent_evidence(reg/('handoff-'+sha((uid+'\0'+source_id).encode())+'.json'),limit=65536));text=('Native host retained the original finished author source. Exact scoped patch SHA256: '+plan['patch_sha256']+'. Original model run: '+source_id+'. Independent review and normal checks remain required.\n').encode();require(handoff==dict(issue_id=uid,run_id=source_id,sha256=sha(text),contents=base64.b64encode(text).decode()) and sha(text)==proof['handoff_sha256'],'retained projection neutral original handoff differs')
+    return source,proof
+
+
 def verify_native_committed_stage(pinned,candidate,run,*,historical=False):
     """Recover a committed original from the exact host-generated authority hold."""
     uid=pinned["issue_id"];key=pinned["identifier"];source_id=native_stage_source_run(run)
@@ -1314,6 +1430,8 @@ def verify_native_committed_stage(pinned,candidate,run,*,historical=False):
     def readproof(ext): return private_unsent_evidence(reg/(stem+ext),limit=12*1024*1024)
     def sha(raw): return hashlib.sha256(raw).hexdigest()
     raw=readproof(".json");receipt=json.loads(raw)
+    if receipt.get("phase")=="committed-author-source-projected-after-develop-advance":
+        return verify_retained_author_projection(pinned,candidate,run,raw,receipt,readproof,historical=historical)
     effective_raw=raw;prior_held=None
     original_slot="committed-stage:"+source_id;retry_slot="committed-stage-retry:"+source_id
     retry_marker=pinned.get("native_stages",{}).get(retry_slot)
