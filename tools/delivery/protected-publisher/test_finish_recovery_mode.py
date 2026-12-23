@@ -58,6 +58,12 @@ class RecoveryMode(unittest.TestCase):
         native_api.assert_called_once_with("repos/maldous/uif/git/ref/heads/feature/uif-9-"+HEAD[:12],timeout=4)
         enroll.assert_called_once_with(ROOT)
 
+    def test_timer_has_only_exact_user_runtime_bus_in_clean_environment(self):
+        text=(ROOT/"units/uif-publisher-recovery.service").read_text()
+        self.assertIn("ExecStart=:/usr/bin/env -i HOME=%h PATH=/usr/bin:/bin LANG=C.UTF-8 XDG_RUNTIME_DIR=%t",text)
+        self.assertNotIn("DBUS_SESSION_BUS_ADDRESS",text)
+        self.assertNotIn("EnvironmentFile=",text)
+        self.assertIn("finish-document --recover-and-scan",text)
     def test_combined_timer_scans_once_after_original_recovery(self):
         r=Pending();enroll=Mock(return_value=r);auto=Mock()
         recovery=Mock(return_value={"reconciled":0,"held":0,"deferred":0})
