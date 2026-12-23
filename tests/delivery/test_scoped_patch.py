@@ -52,16 +52,19 @@ class ScopedPatchTest(unittest.TestCase):
         import os
         helper=commands["native_scope"]
         root=self.source.parent/"local-inference"
-        work=root/"workspaces/worktrees/UIF-1"
+        import hashlib
+        uid="11111111-1111-4111-8111-111111111111"
+        issue_root=root/"workspaces/issues"/hashlib.sha256(uid.encode()).hexdigest()
+        work=issue_root/"worktrees/UIF-1"
         origin="https://github.com/maldous/uif.git"
         branch="feature/uif-1-test"
-        native=dict(KEY="uif",ISSUE_ID="11111111-1111-4111-8111-111111111111",
+        native=dict(KEY="uif",ISSUE_ID=uid,
                     TEAM_ID="53f584e7-70a1-4b1e-b982-b815210e47d4",
                     PROJECT_ID="ffb6c7d9-4eff-46eb-a805-99f0cc2edfa0",
                     REPOSITORY=origin,STAGING=str(root/"outgoing.git"),BASE="develop",
-                    RUN_ID="run-abcd",BRANCH=branch,ROOT=str(root/"workspaces"))
+                    RUN_ID="run-abcd",BRANCH=branch,ROOT=str(root/"workspaces"),ISSUE_ROOT=str(issue_root))
         env={"ITERVOX_ROUTE_"+k:v for k,v in native.items()}
-        with patch.dict(helper.__globals__, ROOT=root,git=lambda *args:str(root/"workspaces/.bare")):
+        with patch.dict(helper.__globals__, ROOT=root,git=lambda *args:str(issue_root/".bare")):
             with patch.dict(os.environ,{},clear=True):
                 self.assertFalse(helper(work,origin,branch))
             with patch.dict(os.environ,env,clear=True):
@@ -71,7 +74,7 @@ class ScopedPatchTest(unittest.TestCase):
                 del bad["ITERVOX_ROUTE_"+key]
                 with self.subTest(key=key),patch.dict(os.environ,bad,clear=True),self.assertRaises(SystemExit):
                     helper(work,origin,branch)
-            for key in ("TEAM_ID","PROJECT_ID","BRANCH","STAGING","ROOT","REPOSITORY","BASE","ISSUE_ID","RUN_ID"):
+            for key in ("TEAM_ID","PROJECT_ID","BRANCH","STAGING","ROOT","ISSUE_ROOT","REPOSITORY","BASE","ISSUE_ID","RUN_ID"):
                 bad=dict(env,**{"ITERVOX_ROUTE_"+key:"foreign"})
                 with self.subTest(key=key),patch.dict(os.environ,bad,clear=True),self.assertRaises(SystemExit):
                     helper(work,origin,branch)

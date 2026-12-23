@@ -14,7 +14,20 @@ import sys
 import tempfile
 
 HERE = Path(__file__).resolve().parent
-ROOT = Path.home() / ".local/share/uif/local-inference"
+def runtime_root():
+    if not os.environ.get("ITERVOX_ROUTE_KEY"):
+        return Path.home()/".local/share/uif/local-inference"
+    root=Path(os.environ.get("ITERVOX_ROUTE_ROOT",""))
+    if (not root.is_absolute() or root.resolve()!=root
+            or root.parts[-5:]!=(".local","share","uif","local-inference","workspaces")
+            or os.environ.get("ITERVOX_ROUTE_TEAM_ID")!="53f584e7-70a1-4b1e-b982-b815210e47d4"
+            or os.environ.get("ITERVOX_ROUTE_PROJECT_ID")!="ffb6c7d9-4eff-46eb-a805-99f0cc2edfa0"
+            or os.environ.get("ITERVOX_ROUTE_REPOSITORY")!="https://github.com/maldous/uif.git"):
+        raise SystemExit("native operator source root differs")
+    return root.parent
+
+
+ROOT = runtime_root()
 
 
 def checked_args(args):
@@ -122,6 +135,21 @@ def check_candidate(base, revision):
     git("diff", "--check", base, revision)
 
 
+def native_workspace_parent():
+    if not os.environ.get("ITERVOX_ROUTE_KEY"):
+        return ROOT/"workspaces/worktrees"
+    uid=os.environ.get("ITERVOX_ROUTE_ISSUE_ID","")
+    root=ROOT/"workspaces"
+    if not re.fullmatch(r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}",uid):
+        raise SystemExit("native issue workspace identity unavailable")
+    issue_root=root/"issues"/hashlib.sha256(uid.encode()).hexdigest()
+    if (os.environ.get("ITERVOX_ROUTE_ROOT")!=str(root)
+            or os.environ.get("ITERVOX_ROUTE_ISSUE_ROOT")!=str(issue_root)
+            or issue_root.resolve()!=issue_root):
+        raise SystemExit("native issue workspace root differs")
+    return issue_root/"worktrees"
+
+
 def native_scope(work, origin, branch):
     """The trusted native launcher passes only original route context here.
     The inner model receives a fresh environment and no Git metadata.
@@ -129,13 +157,14 @@ def native_scope(work, origin, branch):
     """
     prefix = "ITERVOX_ROUTE_"
     fields = ("KEY", "ISSUE_ID", "TEAM_ID", "PROJECT_ID", "REPOSITORY",
-              "STAGING", "BASE", "RUN_ID", "BRANCH", "ROOT")
+              "STAGING", "BASE", "RUN_ID", "BRANCH", "ROOT", "ISSUE_ROOT")
     values = {key: os.environ.get(prefix+key) for key in fields}
     if all(value is None for value in values.values()):
         return False
     if not all(values.values()):
         raise SystemExit("incomplete native route context")
     root = ROOT/"workspaces"
+    parent = native_workspace_parent()
     if (values["TEAM_ID"] != "53f584e7-70a1-4b1e-b982-b815210e47d4"
             or values["PROJECT_ID"] != "ffb6c7d9-4eff-46eb-a805-99f0cc2edfa0"
             or values["REPOSITORY"] != origin
@@ -144,8 +173,8 @@ def native_scope(work, origin, branch):
             or values["ROOT"] != str(root) or values["STAGING"] != str(ROOT/"outgoing.git")
             or not re.fullmatch(r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}", values["ISSUE_ID"])
             or not re.fullmatch(r"run-[a-f0-9]+",values["RUN_ID"])
-            or work.parent != root/"worktrees"
-            or Path(git("rev-parse","--path-format=absolute","--git-common-dir")).resolve() != root/".bare"):
+            or work.parent != parent
+            or Path(git("rev-parse","--path-format=absolute","--git-common-dir")).resolve() != parent.parent/".bare"):
         raise SystemExit("native route does not match enrolled UIF workspace")
     return True
 
@@ -362,7 +391,11 @@ def main():
     args = checked_args(sys.argv[1:])
     os.umask(0o077)
     work = Path.cwd()
-    if args != ["--version"] and work.parent not in (ROOT / "workspaces", ROOT / "workspaces/worktrees"):
+    native_parent = native_workspace_parent() if args != ["--version"] else ROOT/"workspaces/worktrees"
+    if args != ["--version"] and os.environ.get("ITERVOX_ROUTE_KEY"):
+        if Path.home()!=native_parent.parent/"agent-state/home":
+            raise SystemExit("native model home is not original private issue home")
+    if args != ["--version"] and work.parent not in (ROOT / "workspaces", native_parent):
         raise SystemExit("expected a dedicated local workspace")
     with ExitStack() as locks:
         mounts = []
@@ -386,7 +419,7 @@ def main():
             return subprocess.call([*sandbox, "/opt/opencode", *args], env=env)
         validate_tree(work)
         scope = None
-        if work.parent == ROOT / "workspaces/worktrees":
+        if work.parent == native_parent:
             scope = patch_scope(work, resume="--session" in args)
         elif os.environ.get("ITERVOX_AGENT") or (work / ".git").exists():
             raise SystemExit("managed work requires a scoped worktree")
@@ -395,7 +428,10 @@ def main():
         if birth == b"-":
             raise SystemExit("workspace creation time unavailable")
         key = hashlib.sha256(f"hosted:{work}:{work.stat().st_ino}".encode() + birth).hexdigest()
-        state = ROOT / "sessions" / key
+        session_root = (Path.home()/".local/share/uif-wrapper/sessions"
+                        if os.environ.get("ITERVOX_ROUTE_KEY") else ROOT/"sessions")
+        session_root.mkdir(parents=True,exist_ok=True)
+        state = session_root / key
         if "--session" in args and not state.is_dir():
             raise SystemExit("no local session store for this workspace")
         state.mkdir(exist_ok=True)

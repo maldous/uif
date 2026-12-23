@@ -125,7 +125,26 @@ def implementation_feedback():
     Existing report work is intentionally not required to contain a patch.
     """
     work = Path.cwd()
-    expected = Path.home() / ".local/share/uif/local-inference/workspaces/worktrees"
+    root=Path.home()/".local/share/uif/local-inference/workspaces"
+    expected=root/"worktrees"
+    if os.environ.get("ITERVOX_ROUTE_KEY"):
+        # Preserve the existing UIF-only implementation check for a native
+        # isolated issue workspace. Other enrolled projects own their checks.
+        if (os.environ.get("ITERVOX_ROUTE_TEAM_ID")!=UIF_TEAM or
+                os.environ.get("ITERVOX_ROUTE_PROJECT_ID")!=UIF_PROJECT):
+            return
+        root=svc/"home/.local/share/uif/local-inference/workspaces"
+        uid=os.environ.get("ITERVOX_ROUTE_ISSUE_ID","")
+        require(re.fullmatch(r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}",uid),
+                "native implementation issue identity unavailable")
+        issue_root=root/"issues"/hashlib.sha256(uid.encode()).hexdigest()
+        require(os.environ.get("ITERVOX_ROUTE_ROOT")==str(root) and
+                os.environ.get("ITERVOX_ROUTE_ISSUE_ROOT")==str(issue_root) and
+                issue_root.resolve()==issue_root,
+                "native implementation workspace differs")
+        expected=issue_root/"worktrees"
+        require(work.parent==expected and re.fullmatch(r"UIF-[1-9][0-9]*",work.name),
+                "native implementation worktree differs")
     if work.parent != expected or not re.fullmatch(r"UIF-[1-9][0-9]*", work.name):
         return
     try:
@@ -136,6 +155,9 @@ def implementation_feedback():
     if len(items) != 1:
         return  # No inferred scope, existing publisher still verifies identity.
     item = items[0]
+    if os.environ.get("ITERVOX_ROUTE_KEY"):
+        require(item["ID"]==uid and item["BranchName"]==os.environ.get("ITERVOX_ROUTE_BRANCH"),
+                "native implementation original scope differs")
     if item["ProjectSlug"] != "21558318e036" or item["TeamKey"] != "UIF":
         return
     if requested_source_paths(item["Description"]) is None:
@@ -195,7 +217,7 @@ def required_feedback():
 
 # Reviewed launcher byte identity is pinned below. Routed feedback reads the
 # native original route binding before executing that trusted local source.
-TRUSTED_LAUNCHER_SHA256 = "c37a37c6045c87f9c2124126a47cb9ab7c904f6a31cf60e3cd7794f38a71f5e1"
+TRUSTED_LAUNCHER_SHA256 = "e26e71435eb1a8c4ad8f36364841bfc8a7a44ee8c29281031dea9660fc6b3383"
 
 
 def feedback_launcher(work):
@@ -223,7 +245,8 @@ def feedback():
     """Return a failing test ID to this unpublished run via Itervox steering."""
     work = Path.cwd()
     launcher = feedback_launcher(work)
-    if work.parent != launcher["ROOT"] / "workspaces/worktrees":
+    parent = launcher["native_workspace_parent"]() if os.environ.get("ITERVOX_ROUTE_KEY") else launcher["ROOT"] / "workspaces/worktrees"
+    if work.parent != parent:
         return
     base, _, _, head = launcher["patch_scope"](work, resume=True)
     git = launcher["git"]
@@ -342,7 +365,7 @@ def native_uif_binding(item, run):
     route = pinned["route"]
     fields = {"key", "team_id", "project_id", "clone_url", "base_branch", "root", "staging_url"}
     require(type(route) is dict
-            and fields <= set(route) <= fields | {"existing_labels", "issue_ids", "trusted_launcher"}
+            and fields <= set(route) <= fields | {"existing_labels", "issue_ids", "trusted_launcher", "trusted_inputs"}
             and type(route["key"]) is str and bool(route["key"])
             and route["team_id"] == item.get("TeamID") == UIF_TEAM
             and route["project_id"] == item.get("ProjectID") == UIF_PROJECT
@@ -351,6 +374,8 @@ def native_uif_binding(item, run):
             and route["base_branch"] == "develop"
             and route["root"] == str((svc / "home/.local/share/uif/local-inference/workspaces").resolve())
             and route["staging_url"] == str(svc / "home/.local/share/uif/local-inference/outgoing.git")
+            and type(route.get("trusted_inputs", [])) is list
+            and all(type(p) is str and Path(p).is_absolute() and str(Path(p))==p for p in route.get("trusted_inputs", []))
             and route.get("existing_labels", []) == []
             and route.get("issue_ids", []) in ([], [uid]),
             "native route is not the enrolled UIF destination")

@@ -411,7 +411,10 @@ class NativeProjectRoute(unittest.TestCase):
         self.write_original(self.uif,self.uif_run["repositoryRoute"])
         host=self.module["feedback_launcher"]
         env=dict(ITERVOX_ROUTE_KEY="uif",ITERVOX_ROUTE_ISSUE_ID=self.uif["ID"],
-                 ITERVOX_ROUTE_BRANCH=self.uif_run["branchName"])
+                 ITERVOX_ROUTE_BRANCH=self.uif_run["branchName"],
+                 ITERVOX_ROUTE_ROOT=self.uif_run["repositoryRoute"]["route"]["root"],
+                 ITERVOX_ROUTE_TEAM_ID=self.uif["TeamID"],ITERVOX_ROUTE_PROJECT_ID=self.uif["ProjectID"],
+                 ITERVOX_ROUTE_REPOSITORY=self.uif_run["repositoryRoute"]["route"]["clone_url"])
         with patch.dict(os.environ,env,clear=True),patch.dict(host.__globals__,read=lambda _:{"Issues":{self.uif["ID"]:self.uif}}):
             self.assertIn("patch_scope",host(work))
             self.uif_run["repositoryRoute"]["route"]["trusted_launcher"]=str(self.work/"file")

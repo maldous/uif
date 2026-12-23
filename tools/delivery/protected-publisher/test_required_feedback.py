@@ -1,4 +1,6 @@
 import json
+import os
+import hashlib
 from pathlib import Path
 import runpy
 import subprocess
@@ -19,6 +21,31 @@ REPORT = "Delivery mode: report-only\nDo not edit `src/uif/evidence_dependencies
 class RequiredFeedback(unittest.TestCase):
     def setUp(self):
         self.m = runpy.run_path(str(ROOT / "finish-document"))
+
+    def test_native_isolated_issue_root_preserves_uif_only_scope(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home=Path(tmp)/"home"
+            original="11111111-1111-4111-8111-111111111111"
+            root=home/".local/share/uif/local-inference/workspaces"
+            issue_root=root/"issues"/hashlib.sha256(original.encode()).hexdigest()
+            work=issue_root/"worktrees/UIF-1649"
+            env=dict(ITERVOX_ROUTE_KEY="uif",ITERVOX_ROUTE_TEAM_ID=self.m["UIF_TEAM"],
+                     ITERVOX_ROUTE_PROJECT_ID=self.m["UIF_PROJECT"],ITERVOX_ROUTE_ISSUE_ID=original,
+                     ITERVOX_ROUTE_ROOT=str(root),ITERVOX_ROUTE_ISSUE_ROOT=str(issue_root),
+                     ITERVOX_ROUTE_BRANCH="feature/uif-1649-test")
+            item=dict(Identifier="UIF-1649",ID=original,BranchName=env["ITERVOX_ROUTE_BRANCH"],
+                      ProjectSlug="21558318e036",TeamKey="UIF",Description=REPORT)
+            fn=self.m["implementation_feedback"]
+            with patch.dict(os.environ,env,clear=True),patch.object(Path,"home",return_value=home), \
+                 patch.object(Path,"cwd",return_value=work),patch.dict(fn.__globals__,svc=Path(tmp),read=lambda _:{"Issues":{original:item}}):
+                fn()
+            with patch.dict(os.environ,env,clear=True),patch.object(Path,"home",return_value=home), \
+                 patch.object(Path,"cwd",return_value=root/"worktrees/UIF-1649"),patch.dict(fn.__globals__,svc=Path(tmp)),self.assertRaisesRegex(SystemExit,"worktree differs"):
+                fn()
+            with patch.dict(os.environ,dict(env,ITERVOX_ROUTE_PROJECT_ID="foreign"),clear=True), \
+                 patch.object(Path,"home",return_value=home),patch.object(Path,"cwd",return_value=work), \
+                 patch.dict(fn.__globals__,read=lambda _:self.fail("foreign project read")):
+                fn()
 
     def test_legacy_and_explicit_scopes(self):
         scope = self.m["requested_source_paths"]
