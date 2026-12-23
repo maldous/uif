@@ -132,7 +132,9 @@ def issue_view(data, expected_id):
     assignee_id = data['assigneeId']
     if assignee_id is not None:
         identifier(assignee_id, r'[a-f0-9-]{36}')
-    if not isinstance(data['description'], str) or not isinstance(data['title'], str):
+    # Explicit null is part of the scope contract; a missing key is not.
+    description = data['description']
+    if (description is not None and not isinstance(description, str)) or not isinstance(data['title'], str):
         raise ValueError('missing scope')
     status = data['statusType']
     if status not in {'backlog', 'unstarted', 'started', 'completed', 'canceled', 'triage'}:
@@ -155,7 +157,7 @@ def issue_view(data, expected_id):
         raise ValueError('duplicate dependency')
     return {'id': expected_id, 'team_id': data['teamId'], 'project_id': project_id,
             'assignee_id': assignee_id, 'status_type': status, 'updated_at': updated,
-            'scope_sha256': sha({'title': data['title'], 'description': data['description']}),
+            'scope_sha256': sha({'title': data['title'], 'description': description}),
             'blocked_by': sorted(ids)}
 
 def reconstruct(target, reader, clock=lambda: datetime.now(timezone.utc)):
