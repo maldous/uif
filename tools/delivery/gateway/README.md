@@ -54,3 +54,18 @@ Caddy access log's exact call/session/run/issue/status independently qualifies
 the native readback. Missing, rotated, partial, ambiguous, or delayed metadata
 leaves original custody held. This does not settle previously observed
 GitHub/Linear/tool effects and never replays unknown operations.
+
+## Optional offline catalogue discovery (UIF-1658)
+
+The independent `catalog_discovery.py` report reads retained anonymous public
+monthly catalogue bytes and their raw Ed25519 signature. It uses the existing
+runtime's cryptography package with the pinned upstream public key. It has no
+network, credential, configuration, router, account or eligibility write
+path. Run `python catalog_discovery.py catalog.raw catalog.sig` offline;
+optionally supply `--observed identities.json` containing only exact separate
+nonsecret provider/model pairs, not credentials or requests. It reports
+tool-capable text metadata and provenance; claims and existing mechanism
+labels must never be treated as current free pricing, account scope, health,
+or admission. Unsupported and remote models remain discovery only. The
+current native gateway still independently qualifies each exact account and
+model; missing/invalid/older catalogue reports never disable or enroll routes.

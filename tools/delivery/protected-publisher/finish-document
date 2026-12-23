@@ -1,6 +1,6 @@
 #!/usr/bin/python3 -I
 """Publish a verified staged tree and reconcile the same native Linear issue."""
-import base64, subprocess, hashlib, json, os, re, runpy, stat, sys, time
+import base64, subprocess, hashlib, json, os, re, runpy, stat, sys, time, tempfile
 from pathlib import Path
 from urllib.request import Request, build_opener, ProxyHandler, HTTPRedirectHandler
 
@@ -341,7 +341,7 @@ def native_launch_shape(value, stage=None):
     required={"profile","backend","pool","host","command_sha256"}
     optional={"stage","role_profile","run_id","session"}
     correction={"correction_author_run_id","correction_base","correction_tree"}
-    if stage and re.fullmatch(r"source-rebase:run-[a-f0-9]+",stage):
+    if stage and re.fullmatch(r"source-(?:prepared-)?rebase:run-[a-f0-9]+",stage):
         required |= correction | {"correction_head","correction_failure_sha256"}
         require(type(value) is dict and value.get("correction_author_run_id")==stage.split(":",1)[1]
                 and not value.get("session") and not value.get("role_profile")
@@ -1008,10 +1008,12 @@ def reviewed_rebase_unsent(receipt, identity):
 def verify_native_reviewed_rebase(pinned,candidate,run,*,historical=False,depth=0):
     """Only the incumbent exact-unsent stage can undergo a host-only rebase."""
     uid=pinned["issue_id"];key=pinned["identifier"];host=run.get("runID","");prior=run.get("nativeReviewedRebaseSourceRunID","")
+    prepared=run.get("nativePreparedRebase") is True
     require(depth<16 and pinned["route"].get("reviewer_profile")=="cix-reviewer"
             and run.get("nativeReviewedRebase") is True and not run.get("Kind") and run.get("Status")=="succeeded"
             and re.fullmatch(r"run-[a-f0-9]+",host) and re.fullmatch(r"run-[a-f0-9]+",prior) and host!=prior
-            and run.get("nativeOriginalRunID")==prior and run.get("nativeClaimStage")=="source-rebase:"+prior
+            and re.fullmatch(r"run-[a-f0-9]+",run.get("nativeOriginalRunID",""))
+            and run.get("nativeClaimStage")==("source-prepared-rebase:" if prepared else "source-rebase:")+prior
             and not any(run.get(k) for k in ("agentSessionID","nativeExitSessionID","nativeResumed","nativeVerifiedUnsent","nativeSessionMismatch","PRURL"))
             and all(type(run.get(k)) is int and run[k]==0 for k in ("TurnCount","TotalTokens","InputTokens","OutputTokens")),
             "reviewed rebase is not an exact host-only source")
@@ -1020,26 +1022,54 @@ def verify_native_reviewed_rebase(pinned,candidate,run,*,historical=False,depth=
     def raw(path):return private_unsent_evidence(path,limit=12*1024*1024)
     def sha(data):return hashlib.sha256(data).hexdigest()
     plan=json.loads(raw(base));recraw=raw(Path(str(base)+".receipt"));receipt=json.loads(recraw)
-    unsentraw=raw(Path(str(base)+".unsent"));unsent=json.loads(unsentraw)
+    unsentraw=None if prepared else raw(Path(str(base)+".unsent"));unsent=None if prepared else json.loads(unsentraw)
     verdict=raw(Path(str(base)+".verdict"))
     oldraw=raw(reg/("stage-rebase-original-"+hashlib.sha256((uid+"\0"+prior).encode()).hexdigest()+".json"));old=json.loads(oldraw)
     new=json.loads(raw(Path(str(base)+".stage")));archive=json.loads(raw(reg/("stage-rebase-history-"+suffix+".json")))
     require(type(archive) is list and len(archive)==2,"reviewed rebase source/review archive differs")
     author,review=archive
-    known=dict(version=1,phase="owner-base-advanced-before-publication",issue_id=uid,identifier=key,
+    known=dict(version=1,phase="owner-prepared-source-rebased-before-merge" if prepared else "owner-base-advanced-before-publication",issue_id=uid,identifier=key,
                route_key=pinned["route"]["key"],repository=pinned["route"]["clone_url"],branch=pinned["branch_name"],
                stage_run_id=prior,stage_intent_sha256=sha(oldraw),reviewed_head=old["head"],reviewed_tree=old["tree"],
                old_base=old["base"],new_base=new["base"],review_run_id=review.get("runID"),review_stage=review.get("nativeClaimStage"),
                review_session=review.get("agentSessionID"),reviewed_verdict_sha256=sha(verdict),
-               public_branch="feature/"+key.lower()+"-"+old["head"][:12],unsent_evidence_sha256=sha(unsentraw))
+               public_branch=receipt.get("public_branch") if prepared else "feature/"+key.lower()+"-"+old["head"][:12])
+    if prepared:
+        creation=raw(Path(str(base)+".creation"));pendingraw=raw(Path(str(base)+".pending"));ackraw=raw(Path(str(base)+".ack"))
+        before_raw=raw(Path(str(base)+".numbered-before"));after_raw=raw(Path(str(base)+".numbered-after"))
+        created,pending,ack,before,after=map(json.loads,(creation,pendingraw,ackraw,before_raw,after_raw))
+        binding=before.get("binding")
+        require(type(binding) is list and len(binding)==3 and re.fullmatch(r"[a-f0-9]{64}",binding[0])
+                and re.fullmatch(r"[a-f0-9]{40}",binding[1]) and binding[2]==old["branch"]
+                and receipt.get("public_branch")=="feature/"+key.lower()+"-"+binding[1][:12]
+                and before==dict(binding=binding,node=receipt.get("pr_node"),owner=receipt.get("pr_owner"),base=old["base"],head=old["head"],tree=old["tree"])
+                and after==dict(before,base=new["base"],head=new["head"],tree=new["tree"])
+                and pending==dict(before,pending=new["base"])
+                and ack==dict(pending,ack_head=ack.get("ack_head"),observed_head=new["head"])
+                and ack.get("ack_head") in (old["head"],new["head"])
+                and created.get("binding")==binding and created.get("owner")==before["owner"]
+                and created.get("repository")=="cix-project/cix" and created.get("title")==key+" Update related files" and created.get("body")=="Refs "+key
+                and isinstance(before["owner"],int) and before["owner"]>0 and bool(before["node"])
+                and type(receipt.get("pr_number")) is int and receipt["pr_number"]>0,
+                "reviewed prepared rebase numbered custody differs")
+        recorded=review.get("reviewedVerdictSHA","")
+        known.update(reviewed_verdict_digest_recorded=bool(recorded),new_head=new["head"],new_tree=new["tree"],patch_sha256=plan.get("patch_sha256"),
+                     pr_number=receipt["pr_number"],pr_node=before["node"],pr_owner=before["owner"],publication_identity=binding[0],
+                     creation_receipt_sha256=sha(creation),rebase_pending_sha256=sha(pendingraw),rebase_ack_sha256=sha(ackraw),
+                     numbered_before_sha256=sha(before_raw),numbered_after_sha256=sha(after_raw))
+        require((not recorded or recorded==sha(verdict)) and type(receipt.get("reviewed_verdict_digest_recorded")) is bool,
+                "reviewed prepared rebase historic digest attribution differs")
+    else:
+        known["unsent_evidence_sha256"]=sha(unsentraw)
+        require(unsent==reviewed_rebase_unsent(receipt,unsent.get("run_identity"))
+                and re.fullmatch(r"[a-f0-9]{64}",unsent.get("run_identity",""))
+                and review.get("reviewedVerdictSHA")==sha(verdict),"reviewed unsent owner proof differs")
     require(receipt==known and sha(recraw)==run.get("nativeReviewedRebaseReceiptSHA256")
-            and unsent==reviewed_rebase_unsent(receipt,unsent.get("run_identity"))
-            and re.fullmatch(r"[a-f0-9]{64}",unsent.get("run_identity",""))
-            and json.loads(verdict).get("verdict")=="approve" and review.get("reviewedVerdictSHA")==sha(verdict),
+            and json.loads(verdict).get("verdict")=="approve",
             "reviewed rebase owner and independent approval receipt differ")
     require(plan==dict(version=1,old_stage=old,receipt_sha256=sha(recraw),new_base=new["base"],
                        new_head=new["head"],new_tree=new["tree"],patch_sha256=plan.get("patch_sha256"),
-                       candidate_ref="refs/itervox/rebase-candidate/"+host,run_id=host)
+                       candidate_ref="refs/itervox/rebase-candidate/"+host,run_id=host,**({"prepared":True} if prepared else {}))
             and re.fullmatch(r"[a-f0-9]{64}",plan["patch_sha256"])
             and new==run.get("publicationPending") and new==dict(old,run_id=host,base=new["base"],head=new["head"],tree=new["tree"])
             and old==author.get("publicationPending") and old.get("run_id")==prior
@@ -1062,21 +1092,24 @@ def verify_native_reviewed_rebase(pinned,candidate,run,*,historical=False,depth=
             and (historical or not any(not r.get("Kind") for r in history[history.index(run)+1:])),
             "reviewed rebase history differs")
     require(author.get("Status")=="succeeded" and not author.get("Kind") and not author.get("PRURL")
+            and author.get("nativeOriginalRunID")==run.get("nativeOriginalRunID")
             and review.get("Kind")=="reviewer" and review.get("runID")!=author.get("runID")
             and all(r.get("Identifier")==key and r.get("branchName")==old["branch"] for r in archive),
             "reviewed rebase archived source identity differs")
     native_route_history(pinned,author["repositoryRoute"],author,active_feedback=True)
-    source=author;committed_host=None;rebased_host=None
+    source=author;committed_host=None;rebased_host=None;prepared_host=None
     if author.get("nativeCommittedStageRecovery"):
         source,_=verify_native_committed_stage(pinned,author["repositoryRoute"],author,historical=True);committed_host=author["runID"]
     elif author.get("nativeReviewedRebase"):
-        source=verify_native_reviewed_rebase(pinned,author["repositoryRoute"],author,historical=True,depth=depth+1);rebased_host=author["runID"]
+        source=verify_native_reviewed_rebase(pinned,author["repositoryRoute"],author,historical=True,depth=depth+1)
+        if author.get("nativePreparedRebase"):prepared_host=author["runID"]
+        else:rebased_host=author["runID"]
     elif str(author.get("nativeClaimStage","")).startswith("correction:"):
         verify_native_cix_correction(pinned,author["repositoryRoute"],author,historical=True)
     else:
         require(not author.get("nativeClaimStage") and not author.get("nativeStageRecovery"),"reviewed rebase unsupported original role")
         native_route_history(pinned,author["repositoryRoute"],author)
-    validate_cix_reviewer(pinned,source,review,old,verdict="approve",committed_host=committed_host,rebased_host=rebased_host)
+    validate_cix_reviewer(pinned,source,review,old,verdict="approve",committed_host=committed_host,rebased_host=rebased_host,prepared_host=prepared_host)
     def git(*args):
         return pub["run"]("git","--no-replace-objects","--git-dir="+old["stage"],*args,
                           env={"PATH":"/usr/bin:/bin","GIT_CONFIG_NOSYSTEM":"1","GIT_CONFIG_GLOBAL":"/dev/null","GIT_ALLOW_PROTOCOL":"file"},timeout=4)
@@ -1086,7 +1119,8 @@ def verify_native_reviewed_rebase(pinned,candidate,run,*,historical=False,depth=
             and line("rev-list","--parents","-n","1",new["head"])==new["head"]+" "+new["base"]
             and line("rev-parse",old["head"]+"^{tree}")==old["tree"]
             and line("rev-parse",new["head"]+"^{tree}")==new["tree"]
-            and line("merge-base",old["base"],new["base"])==old["base"],
+            and line("merge-base",old["base"],new["base"])==old["base"]
+            and (not prepared or git("show","-s","--format=%an%x00%ae%x00%B",old["head"])==git("show","-s","--format=%an%x00%ae%x00%B",new["head"])) ,
             "reviewed rebase archived Git identity differs")
     oldpatch=git("diff","--binary","--no-ext-diff","--no-textconv","--no-renames",old["base"],old["head"],"--")
     newpatch=git("diff","--binary","--no-ext-diff","--no-textconv","--no-renames",new["base"],new["head"],"--")
@@ -1097,6 +1131,42 @@ def verify_native_reviewed_rebase(pinned,candidate,run,*,historical=False,depth=
     for file in reg.glob("model-turn-"+hashlib.sha256(uid.encode()).hexdigest()+"-*.json"):
         require(json.loads(raw(file)).get("run_id")!=host,"reviewed rebase host executed model")
     return source
+
+def prepared_native_binding(pinned,run,item):
+    """Return same PR identity and original publication run, never new branch."""
+    require(run.get("nativePreparedRebase") is True and run.get("nativeReviewedRebase") is True,
+            "prepared native original route unavailable")
+    verify_native_reviewed_rebase(pinned,run["repositoryRoute"],run)
+    reg=state/"repository-routes";uid=pinned["issue_id"];key=pinned["identifier"];current=run
+    def read(path):return json.loads(private_unsent_evidence(path,limit=12*1024*1024))
+    previous=None;retained=None;original_signature=None
+    for _ in range(16):
+        suffix=hashlib.sha256((uid+"\0"+current["runID"]).encode()).hexdigest()
+        plan=reg/("stage-rebase-plan-"+suffix+".json")
+        receipt=read(Path(str(plan)+".receipt"));numbered=read(Path(str(plan)+".numbered-after"))
+        marker=dict(pr=str(receipt["pr_number"]),public_branch=receipt["public_branch"],**numbered)
+        signature=(marker["pr"],marker["node"],marker["owner"],marker["public_branch"],tuple(marker["binding"]))
+        if retained is None:retained=marker;original_signature=signature
+        require(signature==original_signature,"prepared reviewed rebase changed original PR identity")
+        previous=read(reg/("stage-rebase-history-"+suffix+".json"))[0]
+        if not previous.get("nativePreparedRebase"):break
+        current=previous
+    else:raise SystemExit("prepared reviewed rebase lineage too deep")
+    require(previous is not None and previous.get("Status")=="succeeded" and previous.get("Identifier")==key
+            and previous.get("publicationPending",{}).get("head")==retained["binding"][1]
+            and previous.get("branchName")==retained["binding"][2]
+            and hashlib.sha256(json.dumps([(key,previous["runID"],uid,item["Description"]),previous["Title"]]).encode()).hexdigest()==retained["binding"][0],
+            "prepared reviewed rebase original publication identity differs")
+    return retained,previous["runID"]
+
+def prepared_reentry_binding(item,run):
+    if not run.get("nativePreparedRebase"):return None
+    uid=item["ID"];reg=state/"repository-routes"
+    pinned=private_original(reg/("route-"+hashlib.sha256(uid.encode()).hexdigest()+".json"),limit=1024*1024)
+    retained,original_run=prepared_native_binding(pinned,run,item)
+    suffix=hashlib.sha256((uid+"\0"+run["runID"]).encode()).hexdigest()
+    receipt=json.loads(private_unsent_evidence(reg/("stage-rebase-plan-"+suffix+".json.receipt")))
+    return dict(retained,original_run_id=original_run,creation_receipt_sha256=receipt["creation_receipt_sha256"])
 
 def verify_native_stage_recovery(pinned,candidate,run):
     """A host-only stage recovery preserves the original model/history identity."""
@@ -2067,6 +2137,108 @@ def record_reviewed_base_advance(selected,item,run,staged,scoped,effect_receiver
     return True
 
 
+def prepared_rebase_callbacks(selected,item,run,stage,scoped,receiver,retained=None):
+    """Extend the exact incumbent normal PR rebase; never create a second PR."""
+    require(_PUBLIC_TRANSPORTS[selected]=="cix-public","prepared reviewed rebase outside incumbent CIX")
+    uid=item["ID"];key=item["Identifier"];repo=_SCOPED_PILOTS[selected][3];root=scoped["RECEIPTS"]
+    reg=state/"repository-routes"
+    stem=root/("prepared-rebase-"+stage["head"]+".json")
+    identity=hashlib.sha256(json.dumps([(key,run["runID"],uid,item["Description"]),run["Title"]]).encode()).hexdigest()
+    binding=retained["binding"] if retained else [identity,stage["head"],stage["branch"]]
+    public="feature/"+key.lower()+"-"+binding[1][:12]
+    pending_keys=None
+    def snapshot():
+        nonlocal pending_keys
+        pending_keys=receiver.pending_originals_snapshot()
+    def sha(data):return hashlib.sha256(data).hexdigest()
+    def file(ext):return Path(str(stem)+ext)
+    def readraw(path):return private_unsent_evidence(path,limit=1024*1024)
+    def copy_exact(target,data):
+        if target.exists() or target.is_symlink():
+            require(readraw(target)==data,"prepared reviewed rebase retained receipt changed")
+            return
+        fd,name=tempfile.mkstemp(prefix=".prepared-rebase-",dir=root)
+        try:
+            with os.fdopen(fd,"wb") as output:
+                output.write(data);output.flush();os.fsync(output.fileno())
+            os.link(name,target)
+            directory=os.open(root,os.O_DIRECTORY)
+            try:os.fsync(directory)
+            finally:os.close(directory)
+        finally:os.unlink(name)
+    def exact_number(number,saved):
+        require(re.fullmatch(r"[1-9][0-9]*",number) and saved.get("binding")==binding
+                and set(saved)=={"binding","node","owner","base","head","tree"}
+                and isinstance(saved["owner"],int) and saved["owner"]>0 and bool(saved["node"]),
+                "prepared reviewed rebase numbered receipt malformed")
+        for other in root.glob("*.json"):
+            if other.name==number+".json":continue
+            if re.fullmatch(r"(?:merge-)?[1-9][0-9]*[.]json",other.name):
+                require(json.loads(readraw(other)).get("binding")!=binding,"prepared reviewed rebase has another original")
+        merge=root/("merge-"+number+".json")
+        require(not merge.exists() and not merge.is_symlink(),"prepared reviewed rebase already has merge intent")
+    def before(number,branch,saved,newbase,git):
+        require(pending_keys is not None and not any((len(op)>3 and op[:3]==("github",repo,binding[0])) or (len(op)>2 and op[:2]==("linear-publication",uid)) for op in pending_keys),
+                "prepared reviewed rebase has uncertain original effect")
+        require(branch==public and saved.get("head")==stage["head"] and saved.get("base")==stage["base"] and saved.get("tree")==stage["tree"]
+                and newbase!=stage["base"],"prepared reviewed rebase original source differs")
+        exact_number(number,saved)
+        old=readraw(root/(number+".json"));require(json.loads(old)==saved,"prepared reviewed rebase numbered receipt changed")
+        creation=readraw(root/("create-"+binding[1]+".json"));created=json.loads(creation)
+        require(created.get("binding")==binding and created.get("owner")==saved["owner"] and created.get("repository")==repo
+                and created.get("title")==key+" Update related files" and created.get("body")=="Refs "+key,
+                "prepared reviewed rebase creation receipt differs")
+        if not retained:
+            require(created.get("base")==stage["base"] and created.get("tree")==stage["tree"],"prepared reviewed rebase initial custody differs")
+        original=readraw(reg/("stage-"+hashlib.sha256(uid.encode()).hexdigest()+".json"))
+        require(json.loads(original)==run["publicationPending"],"prepared reviewed rebase stage changed")
+        route=private_original(reg/("route-"+hashlib.sha256(uid.encode()).hexdigest()+".json"),limit=1024*1024)
+        review=cix_reviewer(item,run,verdict="approve")
+        verdict=readraw(Path(route["route"]["root"])/"issues"/hashlib.sha256(uid.encode()).hexdigest()/"worktrees"/key/".itervox"/"review"/key/"cix-reviewer"/"verdict.json")
+        recorded=review.get("reviewedVerdictSHA","")
+        require((not recorded or recorded==sha(verdict)) and json.loads(verdict).get("verdict")=="approve",
+                "prepared reviewed rebase lacks exact approved raw source")
+        expected=dict(version=1,phase="owner-prepared-source-rebased-before-merge",issue_id=uid,identifier=key,
+                      route_key=stage["route_key"],repository=stage["repository"],branch=stage["branch"],stage_run_id=stage["run_id"],
+                      stage_intent_sha256=sha(original),reviewed_head=stage["head"],reviewed_tree=stage["tree"],old_base=stage["base"],
+                      new_base=newbase,review_run_id=review["runID"],review_stage=review["nativeClaimStage"],review_session=review["agentSessionID"],
+                      reviewed_verdict_sha256=sha(verdict),reviewed_verdict_digest_recorded=bool(recorded),public_branch=public,pr_number=int(number),pr_node=saved["node"],pr_owner=saved["owner"],
+                      publication_identity=binding[0],creation_receipt_sha256=sha(creation),numbered_before_sha256=sha(old))
+        copy_exact(file(".creation"),creation);copy_exact(file(".numbered-before"),old)
+        copy_exact(file(".request"),json.dumps(expected).encode())
+    def pending(number,branch,saved):
+        require(branch==public and json.loads(readraw(file(".request")))["pr_number"]==int(number),"prepared reviewed rebase request differs")
+        raw=readraw(root/(number+".json"));require(json.loads(raw)==saved,"prepared reviewed rebase pending record differs")
+        before=json.loads(readraw(file(".numbered-before")));request=json.loads(readraw(file(".request")))
+        require(saved==dict(before,pending=request["new_base"]),"prepared reviewed rebase pending record not exact")
+        copy_exact(file(".pending"),raw)
+    def ack(number,branch,saved):
+        request=json.loads(readraw(file(".request")));before=json.loads(readraw(file(".numbered-before")))
+        require(branch==public and request["pr_number"]==int(number) and json.loads(readraw(file(".pending")))==dict(before,pending=request["new_base"])
+                and saved==dict(before,pending=request["new_base"],ack_head=saved.get("ack_head"),observed_head=saved.get("observed_head"))
+                and re.fullmatch(r"[a-f0-9]{40}",saved.get("observed_head","")) and saved["observed_head"]!=before["head"]
+                and saved["ack_head"] in (before["head"],saved["observed_head"]),"prepared reviewed rebase acknowledged head differs")
+        raw=readraw(root/(number+".json"));require(json.loads(raw)==saved,"prepared reviewed rebase acknowledged receipt differs")
+        copy_exact(file(".ack"),raw)
+    def observed(number,branch,saved,git):
+        request=json.loads(readraw(file(".request")));before=json.loads(readraw(file(".numbered-before")));acknowledged=json.loads(readraw(file(".ack")))
+        exact_number(number,saved)
+        require(branch==public and request["pr_number"]==int(number) and saved==dict(before,base=request["new_base"],head=acknowledged["observed_head"],tree=saved.get("tree"))
+                and re.fullmatch(r"[a-f0-9]{40}",saved.get("tree","")) and sha(readraw(file(".creation")))==request["creation_receipt_sha256"]
+                and sha(readraw(file(".numbered-before")))==request["numbered_before_sha256"],
+                "prepared reviewed rebase observed numbered receipt differs")
+        raw=readraw(root/(number+".json"));require(json.loads(raw)==saved,"prepared reviewed rebase final numbered receipt changed")
+        oldpatch=git("diff","--binary","--no-ext-diff","--no-textconv","--no-renames",stage["base"],stage["head"],"--")
+        newpatch=git("diff","--binary","--no-ext-diff","--no-textconv","--no-renames",saved["base"],saved["head"],"--")
+        require(oldpatch==newpatch and bool(oldpatch) and git("show","-s","--format=%P",saved["head"]).decode().strip()==saved["base"]
+                and git("rev-parse",saved["head"]+"^{tree}").decode().strip()==saved["tree"],"prepared reviewed rebase changed source bytes")
+        copy_exact(file(".numbered-after"),raw)
+        receipt=dict(request,new_head=saved["head"],new_tree=saved["tree"],patch_sha256=sha(oldpatch),
+                     rebase_pending_sha256=sha(readraw(file(".pending"))),rebase_ack_sha256=sha(readraw(file(".ack"))),
+                     numbered_after_sha256=sha(raw))
+        copy_exact(stem,json.dumps(receipt).encode())
+    return {"snapshot":snapshot,"before":before,"pending":pending,"ack":ack,"observed":observed}
+
 def native_default_human_path(path):
     import fnmatch
     name=Path(path).name
@@ -2095,6 +2267,7 @@ def cix_human_merge(item, run, staged):
 def reconcile_public(selected,item, run, *, effect_receiver=None, observe_linear_original=None):
     require(effect_receiver is not None and public_selected(selected,item),"public enrolled original required")
     staged=verify_public_stage(selected,item,run)
+    retained=prepared_reentry_binding(item,run)
     with effect_receiver.egress():
         scoped=public_transport(selected,create_receipts=True)
     if _PUBLIC_TRANSPORTS[selected]=="cix-public":
@@ -2122,7 +2295,7 @@ def reconcile_public(selected,item, run, *, effect_receiver=None, observe_linear
     except scoped.get("SOURCE_CHECK_FAILURE",()) as failure:
         record_source_failure(selected,item,run,staged,scoped,effect_receiver,failure.diagnostic)
         raise SystemExit("owner source typecheck failure retained") from None
-    if tip!=staged["base"] and _PUBLIC_TRANSPORTS[selected]=="cix-public":
+    if tip!=staged["base"] and _PUBLIC_TRANSPORTS[selected]=="cix-public" and not run.get("nativePreparedRebase"):
         if record_reviewed_base_advance(selected,item,run,staged,scoped,effect_receiver,tip):
             raise SystemExit("CIX independent reviewed base advanced; exact host rebase retained")
     reentry=original_reentry_module()
@@ -2137,14 +2310,14 @@ def reconcile_public(selected,item, run, *, effect_receiver=None, observe_linear
                 current=reentry["resolve_prepared"](scoped["RECEIPTS"],item,run,staged,
                             effect_receiver.pending_originals_snapshot(),original_name=sidecar.name,
                             repository=repository,project_id=_SCOPED_PILOTS[selected][2],
-                            project_slug=_CACHED_PUBLIC_PROJECT_SLUGS.get(selected))
+                            project_slug=_CACHED_PUBLIC_PROJECT_SLUGS.get(selected),retained=retained)
             else:
                 original=reentry["read_json"](sidecar)
                 merged=original.get("phase")=="verified"
                 current=reentry["resolve_reserved"](scoped["RECEIPTS"],item,run,staged["head"],
                             effect_receiver.pending_originals_snapshot(),original_name=sidecar.name,
                             repository=repository,project_id=_SCOPED_PILOTS[selected][2],
-                            project_slug=_CACHED_PUBLIC_PROJECT_SLUGS.get(selected),phase="verified" if merged else "reserved")
+                            project_slug=_CACHED_PUBLIC_PROJECT_SLUGS.get(selected),phase="verified" if merged else "reserved",retained=retained)
             require(current==marker,"public queued original wake changed")
             if prepared:
                 pr=scoped["api"]("repos/"+repository+"/pulls/"+marker["pr"],timeout=4)
@@ -2210,6 +2383,11 @@ def finish(branch, base, head, path, digest, correction=None, *, event=None,
         original_stage = native_uif_stage(original,run,route)
     if original_stage is not None:
         require(not correction and (branch,base,head,digest)==tuple(original_stage[k] for k in ("branch","base","head","tree")), "native publication candidate changed")
+    retained=None;original_publication_run=run["runID"]
+    if run.get("nativePreparedRebase"):
+        require(scoped_owner is not None and _PUBLIC_TRANSPORTS[selected]=="cix-public","prepared reviewed publication route differs")
+        pinned=private_original(state/"repository-routes"/("route-"+hashlib.sha256(original["ID"].encode()).hexdigest()+".json"),limit=1024*1024)
+        retained,original_publication_run=prepared_native_binding(pinned,run,original)
     def current():
         return publication_scope(original,run,branch,key,selected,event=event,route=route)
     def idle():
@@ -2228,8 +2406,8 @@ def finish(branch, base, head, path, digest, correction=None, *, event=None,
             require(native_uif_binding(fresh,latest()[key]) == route,"native original route changed")
             require(native_uif_stage(fresh,latest()[key],route) == original_stage,"native stage changed")
     def operation(receipt, action, target):
-        return ("linear-publication", original["ID"], run["runID"], branch,
-                stage_head, receipt["merge"], action, target)
+        return ("linear-publication", original["ID"], original_publication_run, branch,
+                retained["binding"][1] if retained else stage_head, receipt["merge"], action, target)
 
     def observe_original(op):
         # The caller can bind an enrolled attributable receipt reader, never a
@@ -2263,13 +2441,13 @@ def finish(branch, base, head, path, digest, correction=None, *, event=None,
                 "original Linear effect unconfirmed")
 
     # Bind any native PR refresh to this exact tracker operation and scope.
-    identity = hashlib.sha256(json.dumps([event,run["Title"]]).encode()).hexdigest() if event else None
+    identity = retained["binding"][0] if retained else hashlib.sha256(json.dumps([event,run["Title"]]).encode()).hexdigest() if event else None
     require(effect_receiver is not None, "Linear effect receiver not bound")
     with effect_receiver.egress():
         status, links = current()
     if status=="Done":
         with effect_receiver.egress():
-            public = f"feature/{key.lower()}-{head[:12]}"
+            public = retained["public_branch"] if retained else f"feature/{key.lower()}-{head[:12]}"
             result, = transport["api"]("repos/"+repository+"/pulls","-X","GET","-f","state=closed","-f","head="+repository.split("/")[0]+":"+public)
             number = str(result["number"])
             require(result["merged_at"] and "https://github.com/"+repository+"/pull/"+number in links,
@@ -2277,7 +2455,7 @@ def finish(branch, base, head, path, digest, correction=None, *, event=None,
             file = transport["RECEIPTS"] / (number+".json")
             if identity:
                 require(file.is_file(),"reconcile missing publisher receipt")
-                saved = transport["prior_receipt"](file,[identity,head,branch],result)
+                saved = transport["prior_receipt"](file,retained["binding"] if retained else [identity,head,branch],result)
                 base, head, digest = saved["base"], saved["head"], saved["tree"]
             receipt = (transport["destination_readback"]("after",number,public,base,head,path,digest) if scoped_owner is not None else json.loads(pub["run"](pub["READER"],"after",number,public,base,head,path or "-",digest)))
             url = "https://github.com/"+repository+"/pull/" + number
@@ -2296,6 +2474,9 @@ def finish(branch, base, head, path, digest, correction=None, *, event=None,
         publish_options["wake_marker"] = wake_marker
     if scoped_owner is not None:
         publish_options["prepare_only"]=cix_human_merge(original,run,scoped_stage)
+        if _PUBLIC_TRANSPORTS[selected]=="cix-public":
+            publish_options["review_rebase"]=prepared_rebase_callbacks(selected,original,run,scoped_stage,scoped_owner,effect_receiver,retained)
+            if retained:publish_options["retained_pr"]=retained
     receipt = transport["publish"](stage,branch,base,head,path,digest,check_scope=check_scope,run_identity=identity,
                              **publish_options)
     print(json.dumps(receipt),flush=True)
@@ -2664,7 +2845,10 @@ def verify_public_stage(selected, item, run):
             and (_PUBLIC_TRANSPORTS.get(selected)!="cix-public" or route.get("reviewer_profile")=="cix-reviewer"),
             "public source route mismatch")
     staged = native_uif_stage(item, run, original)
-    if run.get("nativeReviewedRebase"):
+    prepared=None
+    if run.get("nativePreparedRebase"):
+        prepared,_=prepared_native_binding(original,run,item)
+    elif run.get("nativeReviewedRebase"):
         suffix=hashlib.sha256((uid+"\0"+run["runID"]).encode()).hexdigest()
         history=json.loads(private_unsent_evidence(registry/("stage-rebase-history-"+suffix+".json"),limit=12*1024*1024))
         proof=json.loads(private_unsent_evidence(registry/("stage-rebase-plan-"+suffix+".json.unsent")))
@@ -2675,9 +2859,13 @@ def verify_public_stage(selected, item, run):
         return pub["run"]("git", "--no-replace-objects", "--git-dir=" + staged["stage"], *args,
                           env={"PATH":"/usr/bin:/bin", "GIT_CONFIG_NOSYSTEM":"1",
                                "GIT_CONFIG_GLOBAL":"/dev/null", "GIT_ALLOW_PROTOCOL":"file"}, timeout=4)
-    identity = git("show", "-s", "--format=%an <%ae>%n%cn <%ce>", staged["head"])
+    signer_head=prepared["binding"][1] if prepared else staged["head"]
+    identity = git("show", "-s", "--format=%an <%ae>%n%cn <%ce>", signer_head)
     require(hashlib.sha256(identity).hexdigest() == "f39dd8b3caa9c2f42b717d046c323e37ca928a78c1cd1ec5282272fb030924a9",
             "unknown public identity")
+    if prepared:
+        require(git("show","-s","--format=%an%x00%ae%x00%B",signer_head)==git("show","-s","--format=%an%x00%ae%x00%B",staged["head"]),
+                "prepared reviewed source author or message differs")
     if str(run.get("nativeClaimStage","")).startswith("pre-stage-correction:"):
         verify_prestage_failure_archive(selected,item,run,original,git)
     if str(run.get("nativeClaimStage","")).startswith("owner-review-correction:"):
@@ -2767,17 +2955,18 @@ def recover_public_sidecars(selector,receiver, *, wake=wake_native_publisher):
             item,=[i for i in read(state/"tracker_store.json")["Issues"].values() if i["ID"]==uid]
             run=latest()[key]
             staged=verify_public_stage(selector,item,run)
+            retained=prepared_reentry_binding(item,run)
             if _PUBLIC_TRANSPORTS[selector]=="cix-public": verify_cix_review(item,run)
             require(not pending(item),"public native tracker effects pending")
             pending_keys=receiver.pending_originals_snapshot()
             def resolve_prepared():
                 return reentry["resolve_prepared"](receipts,item,run,staged,pending_keys,
                                     original_name=selected[0],repository=repository,project_id=project,
-                                    project_slug=_CACHED_PUBLIC_PROJECT_SLUGS.get(selector))
+                                    project_slug=_CACHED_PUBLIC_PROJECT_SLUGS.get(selector),retained=retained)
             marker=(resolve_prepared() if prepared else
                     reentry["resolve_reserved"](receipts,item,run,staged["head"],pending_keys,
                                      original_name=selected[0],repository=repository,project_id=project,
-                                     project_slug=_CACHED_PUBLIC_PROJECT_SLUGS.get(selector),phase=original["phase"]))
+                                     project_slug=_CACHED_PUBLIC_PROJECT_SLUGS.get(selector),phase=original["phase"],retained=retained))
             pr=scoped["api"]("repos/"+repository+"/pulls/"+marker["pr"],timeout=4)
             viewer=scoped["api"]("user",timeout=4)["id"]
             human=prepared and cix_human_merge(item,run,staged)
@@ -2824,12 +3013,14 @@ def cix_reviewer(item,run,*,verdict="approve"):
     host=None
     if run.get("nativeCommittedStageRecovery"):
         source,_=verify_native_committed_stage(pinned,run["repositoryRoute"],run);host=run["runID"]
-    rebased=None
+    rebased=None;prepared=None
     if run.get("nativeReviewedRebase"):
-        source=verify_native_reviewed_rebase(pinned,run["repositoryRoute"],run);rebased=run["runID"]
-    return validate_cix_reviewer(pinned,source,reviewer,staged,verdict=verdict,committed_host=host,rebased_host=rebased)
+        source=verify_native_reviewed_rebase(pinned,run["repositoryRoute"],run)
+        if run.get("nativePreparedRebase"):prepared=run["runID"]
+        else:rebased=run["runID"]
+    return validate_cix_reviewer(pinned,source,reviewer,staged,verdict=verdict,committed_host=host,rebased_host=rebased,prepared_host=prepared)
 
-def validate_cix_reviewer(pinned,run,reviewer,staged,*,verdict,missing_retry=False,committed_host=None,rebased_host=None):
+def validate_cix_reviewer(pinned,run,reviewer,staged,*,verdict,missing_retry=False,committed_host=None,rebased_host=None,prepared_host=None):
     native_route_history(pinned,reviewer.get("repositoryRoute"),reviewer,active_feedback=True)
     stage=reviewer.get("nativeClaimStage","")
     expected_stage=("review:cix-reviewer:"+run["runID"] if
@@ -2838,12 +3029,14 @@ def validate_cix_reviewer(pinned,run,reviewer,staged,*,verdict,missing_retry=Fal
         expected_stage="review:cix-reviewer:committed:"+committed_host
     if rebased_host:
         expected_stage="review:cix-reviewer:rebase:"+rebased_host
+    if prepared_host:
+        expected_stage="review:cix-reviewer:prepared-rebase:"+prepared_host
     claim=pinned.get("native_stages",{}).get(stage,{})
     retry=re.fullmatch(r"review:cix-reviewer:retry:(run-[a-f0-9]+)",stage)
     if retry:
         require(not missing_retry,"nested missing-artifact retry not authorized")
         history=[r for r in read(svc/"logs/history.json") if r.get("Identifier")==pinned["identifier"]]
-        author_pos=[i for i,r in enumerate(history) if r.get("runID")== (committed_host or rebased_host or run.get("runID"))]
+        author_pos=[i for i,r in enumerate(history) if r.get("runID")== (committed_host or rebased_host or prepared_host or run.get("runID"))]
         old_pos=[i for i,r in enumerate(history) if r.get("runID")==retry[1]]
         retry_pos=[i for i,r in enumerate(history) if r.get("runID")==reviewer.get("runID")]
         require(len(author_pos)==len(old_pos)==len(retry_pos)==1
@@ -2854,7 +3047,7 @@ def validate_cix_reviewer(pinned,run,reviewer,staged,*,verdict,missing_retry=Fal
                 and old.get("reviewedVerdictSHA")==hashlib.sha256(b"{}\n").hexdigest()
                 and len({run.get("agentSessionID"),old.get("agentSessionID"),reviewer.get("agentSessionID")})==3,
                 "missing reviewer does not bind exact original source")
-        validate_cix_reviewer(pinned,run,old,staged,verdict="block",missing_retry=True,committed_host=committed_host,rebased_host=rebased_host)
+        validate_cix_reviewer(pinned,run,old,staged,verdict="block",missing_retry=True,committed_host=committed_host,rebased_host=rebased_host,prepared_host=prepared_host)
         archive=state/"repository-routes"/("review-missing-"+hashlib.sha256(pinned["issue_id"].encode()).hexdigest()+"-"+retry[1]+".json")
         require(private_unsent_evidence(archive)==b"{}\n","missing reviewer placeholder archive differs")
         expected_stage=stage

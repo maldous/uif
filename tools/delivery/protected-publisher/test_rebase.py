@@ -102,6 +102,9 @@ class TestNativeRebase(unittest.TestCase):
                 return dict(data=dict(node=dict(headRefOid=oid, commits=dict(nodes=[
                     dict(commit=dict(oid=oid, statusCheckRollup=dict(state=state)))]))))
             if "HEAD_REF_FORCE_PUSHED_EVENT" in " ".join(args):
+                if self.fail=="moving-after-crash":
+                    self.fail="moving-after-recovered"
+                    raise InterruptedError("crash after acknowledgement")
                 if self.fail == "delayed-event":
                     self.fail = ""
                     return dict(data=dict(node=dict(timelineItems=dict(nodes=[]))))
@@ -131,6 +134,15 @@ class TestNativeRebase(unittest.TestCase):
                       str(self.remote), self.public)
             self.pr["head"]["sha"] = self.updated
             self.pr["base"]["sha"] = self.tip
+            if self.fail in ("moving-after","moving-after-conflict","moving-after-crash"):
+                self.requested_tip=self.tip
+                self.work("switch","develop")
+                path=fixture.DOC if self.fail=="moving-after-conflict" else "docs/after.md"
+                (self.wt/path).write_text("later concurrent work\n")
+                self.work("add",path);self.work("commit","-m","later concurrent work")
+                self.work("push",str(self.remote),"develop")
+                self.tip=self.work("rev-parse","HEAD")
+                self.pr["base"]["sha"]=self.tip
             if self.fail == "lost":
                 raise subprocess.TimeoutExpired("gh", 60)
             return {"data": {"updatePullRequestBranch": {"pullRequest": {
@@ -170,6 +182,122 @@ class TestNativeRebase(unittest.TestCase):
             self.pr["base"]["sha"] = side if rest_side else middle
             self.graphql_base = side if graphql_side else middle
         self.advance = parallel
+
+    def test_cix_same_number_rebase_stops_before_merge_and_retains_owner_receipt(self):
+        callbacks=[]
+        receiver=SimpleNamespace(egress=lambda **_:__import__("contextlib").nullcontext(),
+              perform=lambda key,send,**_: (send(),key)[1],inspect=lambda _:None)
+        def call(name,*args):
+            callbacks.append((name,args))
+        with patch.dict(fixture.scope,ALLOW_REBASE=False,PUBLIC_OWNER="cix-public"):
+            with self.assertRaisesRegex(SystemExit,"awaits independent review"):
+                fixture.publish(*self.args,run_identity="run-test",effect_receiver=receiver,
+                                check_scope=lambda:None,review_rebase=dict(snapshot=lambda:None,**{n:lambda *a,n=n:call(n,*a) for n in ("before","pending","ack","observed")}))
+        self.assertEqual(self.effects,["push","create","rebase"])
+        self.assertEqual([n for n,_ in callbacks],["before","pending","ack","observed"])
+        saved=json.loads((fixture.scope["RECEIPTS"]/"17.json").read_text())
+        self.assertEqual(saved["head"],self.updated)
+        self.assertFalse((fixture.scope["RECEIPTS"]/"merge-17.json").exists())
+        self.assertEqual(callbacks[-1][1][2],saved)
+        self.assertEqual(saved["binding"][1],self.head)
+    def test_cix_independently_reviewed_new_stage_resumes_same_pr(self):
+        self.test_cix_same_number_rebase_stops_before_merge_and_retains_owner_receipt()
+        saved=json.loads((fixture.scope["RECEIPTS"]/"17.json").read_text())
+        self.git("--git-dir="+str(self.stage),"fetch",str(self.remote),"+refs/heads/"+self.public+":refs/heads/"+fixture.BRANCH)
+        self.args=[self.stage,fixture.BRANCH,self.tip,self.updated,None,saved["tree"]]
+        retained=dict(pr="17",public_branch=self.public,**saved)
+        receiver=SimpleNamespace(egress=lambda **_:__import__("contextlib").nullcontext(),
+                               perform=lambda *_a,**_kw: (_ for _ in ()).throw(AssertionError("duplicate create")))
+        with patch.dict(fixture.scope,ALLOW_REBASE=False,PUBLIC_OWNER="cix-public"):
+            result=fixture.publish(*self.args,run_identity="run-test",effect_receiver=receiver,
+                                   check_scope=lambda:None,retained_pr=retained)
+        self.assertEqual(result["pr"],17)
+        self.assertEqual(self.effects,["push","create","rebase","merge"])
+        self.assertEqual(result["branch"],self.public)
+
+    def test_cix_new_review_human_lane_cannot_auto_merge_same_pr(self):
+        self.test_cix_same_number_rebase_stops_before_merge_and_retains_owner_receipt()
+        saved=json.loads((fixture.scope["RECEIPTS"]/"17.json").read_text())
+        self.git("--git-dir="+str(self.stage),"fetch",str(self.remote),"+refs/heads/"+self.public+":refs/heads/"+fixture.BRANCH)
+        self.args=[self.stage,fixture.BRANCH,self.tip,self.updated,None,saved["tree"]]
+        retained=dict(pr="17",public_branch=self.public,**saved)
+        receiver=SimpleNamespace(egress=lambda **_:__import__("contextlib").nullcontext())
+        with patch.dict(fixture.scope,ALLOW_REBASE=False,PUBLIC_OWNER="cix-public"):
+            result=fixture.publish(*self.args,run_identity="run-test",effect_receiver=receiver,
+                                   check_scope=lambda:None,retained_pr=retained,prepare_only=True)
+        self.assertTrue(result["awaiting_human_merge"])
+        self.assertEqual(self.effects,["push","create","rebase"])
+        self.assertFalse((fixture.scope["RECEIPTS"]/"merge-17.json").exists())
+
+    def test_cix_unknown_rebase_never_reissued(self):
+        self.fail="lost"
+        callbacks=[]
+        receiver=SimpleNamespace(egress=lambda **_:__import__("contextlib").nullcontext(),
+              perform=lambda key,send,**_: (send(),key)[1],inspect=lambda _:None)
+        opts=dict(run_identity="run-test",effect_receiver=receiver,check_scope=lambda:None,
+                  review_rebase=dict(snapshot=lambda:None,**{n:lambda *a,n=n:callbacks.append(n) for n in ("before","pending","ack","observed")}))
+        with patch.dict(fixture.scope,ALLOW_REBASE=False,PUBLIC_OWNER="cix-public"):
+            with self.assertRaises(subprocess.TimeoutExpired):fixture.publish(*self.args,**opts)
+            with self.assertRaises(SystemExit):fixture.publish(*self.args,**opts)
+        self.assertEqual(self.effects,["push","create","rebase"])
+        self.assertEqual(callbacks,["before","pending"])
+        self.assertFalse((fixture.scope["RECEIPTS"]/"merge-17.json").exists())
+
+    def test_cix_observed_rebase_receipt_retry_never_reissues_branch_update(self):
+        calls=[]
+        receiver=SimpleNamespace(egress=lambda **_:__import__("contextlib").nullcontext(),
+              perform=lambda key,send,**_: (send(),key)[1],inspect=lambda _:None)
+        def observed(*args):
+            calls.append("observed")
+            if len(calls)==1:raise InterruptedError("owner receipt before completion")
+        opts=dict(run_identity="run-test",effect_receiver=receiver,check_scope=lambda:None,
+                  review_rebase=dict(snapshot=lambda:None,before=lambda *_:None,pending=lambda *_:None,ack=lambda *_:None,observed=observed))
+        with patch.dict(fixture.scope,ALLOW_REBASE=False,PUBLIC_OWNER="cix-public"):
+            with self.assertRaises(InterruptedError):fixture.publish(*self.args,**opts)
+            with self.assertRaisesRegex(SystemExit,"awaits independent review"):fixture.publish(*self.args,**opts)
+        self.assertEqual(self.effects,["push","create","rebase"]);self.assertEqual(calls,["observed","observed"])
+        self.assertFalse((fixture.scope["RECEIPTS"]/"merge-17.json").exists())
+
+    def test_cix_observed_rebase_with_later_disjoint_develop_keeps_requested_parent(self):
+        self.fail="moving-after"
+        calls=[]
+        receiver=SimpleNamespace(egress=lambda **_:__import__("contextlib").nullcontext(),
+               perform=lambda key,send,**_: (send(),key)[1],inspect=lambda _:None)
+        opts=dict(run_identity="run-test",effect_receiver=receiver,check_scope=lambda:None,
+                  review_rebase=dict(snapshot=lambda:None,before=lambda *_:None,pending=lambda *_:None,
+                     ack=lambda *_:None,observed=lambda *a:calls.append(a)))
+        with patch.dict(fixture.scope,ALLOW_REBASE=False,PUBLIC_OWNER="cix-public"):
+            with self.assertRaisesRegex(SystemExit,"awaits independent review"):fixture.publish(*self.args,**opts)
+        self.assertEqual(calls[0][2]["base"],self.requested_tip)
+        self.assertNotEqual(self.tip,self.requested_tip)
+        self.assertEqual(self.effects,["push","create","rebase"])
+
+    def test_cix_acknowledged_rebase_with_later_disjoint_develop_recovers_without_replay(self):
+        self.fail="moving-after-crash"
+        calls=[]
+        receiver=SimpleNamespace(egress=lambda **_:__import__("contextlib").nullcontext(),
+               perform=lambda key,send,**_: (send(),key)[1],inspect=lambda _:None)
+        opts=dict(run_identity="run-test",effect_receiver=receiver,check_scope=lambda:None,
+                  review_rebase=dict(snapshot=lambda:None,before=lambda *_:None,pending=lambda *_:None,
+                     ack=lambda *_:None,observed=lambda *a:calls.append(a)))
+        with patch.dict(fixture.scope,ALLOW_REBASE=False,PUBLIC_OWNER="cix-public"):
+            with self.assertRaises(InterruptedError):fixture.publish(*self.args,**opts)
+            with self.assertRaisesRegex(SystemExit,"awaits independent review"):fixture.publish(*self.args,**opts)
+        self.assertEqual(calls[0][2]["base"],self.requested_tip)
+        self.assertEqual(self.effects,["push","create","rebase"])
+
+    def test_cix_observed_rebase_with_later_conflicting_develop_holds(self):
+        self.fail="moving-after-conflict"
+        calls=[]
+        receiver=SimpleNamespace(egress=lambda **_:__import__("contextlib").nullcontext(),
+               perform=lambda key,send,**_: (send(),key)[1],inspect=lambda _:None)
+        opts=dict(run_identity="run-test",effect_receiver=receiver,check_scope=lambda:None,
+                  review_rebase=dict(snapshot=lambda:None,before=lambda *_:None,pending=lambda *_:None,
+                       ack=lambda *_:None,observed=lambda *a:calls.append(a)))
+        with patch.dict(fixture.scope,ALLOW_REBASE=False,PUBLIC_OWNER="cix-public"):
+            with self.assertRaisesRegex(SystemExit,"later develop touched candidate path"):fixture.publish(*self.args,**opts)
+        self.assertEqual(calls,[])
+        self.assertEqual(self.effects,["push","create","rebase"])
 
     def test_interposed_develop_base_revalidates_and_merges(self):
         self.interposed_base()
