@@ -107,6 +107,82 @@ class ExternalFixtures(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(await allowance.async_filter_deployments('uif-tools',[deployment(r) for r in sorted(routes)]),
                              [deployment(r) for r in sorted(routes) if not r.startswith('external:xkiro')])
 
+    def test_groq_and_zai_exact_documented_models_only(self):
+        official={"object":"list","data":[
+            {"id":"openai/gpt-oss-120b","active":True,"context_window":131072},
+            {"id":"openai/gpt-oss-20b","active":False},
+            {"id":"qwen/qwen3.8-27b","active":True},
+            {"id":"openai/gpt-oss-safeguard-20b","active":True},
+            {"id":"whisper-large-v3","active":True}]}
+        self.assertEqual(ext.catalog_routes('groq',official),{'external:groq/openai/gpt-oss-120b':131072})
+        self.assertEqual(ext.catalog_routes('zai',{'data':[
+            {'id':'glm-4.7-flash'},{'id':'glm-4.5-flash'},{'id':'glm-4.6v-flash'},
+            {'id':'glm-5.3-flash'},{'id':'glm-4.7-flashx'},{'id':'glm-4.7'}]}),{
+                'external:zai/glm-4.7-flash':200000,
+                'external:zai/glm-4.5-flash':128000,
+                'external:zai/glm-4.6v-flash':128000})
+        for provider, name in [('groq','openai/gpt-oss-20b'),('zai','glm-4.6v-flash')]:
+            params={'model': ext.native_model(provider,name),'api_base':ext.BASES[provider]}
+            self.assertEqual(identity(params),f'external:{provider}/{name}')
+            self.assertNotEqual(identity({**params,'api_base':'https://wrong.invalid/v1/'}),identity(params))
+            self.assertIsNone(ext.split(f'external:{provider}/paid/not-known'))
+
+    async def test_direct_candidates_hosted_paid_tools_refused_without_affecting_others(self):
+        allowance=SharedAllowance()
+        for provider,name in [('groq','openai/gpt-oss-20b'),('zai','glm-4.7-flash')]:
+            params={'model':ext.native_model(provider,name),'api_base':ext.BASES[provider],
+                    'tools':[{'type':'function','function':{'name':'local'}}]}
+            immediate=await allowance.async_pre_call_deployment_hook(params,'acompletion')
+            if provider=='groq':
+                self.assertEqual(immediate['service_tier'],'on_demand')
+                response=await allowance.async_pre_call_deployment_hook(
+                    {**params,'service_tier':'auto'},'aresponses')
+                self.assertEqual(response['service_tier'],'default')
+            else:
+                self.assertIsNone(immediate)
+                self.assertNotIn('service_tier',await allowance.async_pre_call_deployment_hook(
+                    {**params,'service_tier':'auto'},'acompletion'))
+            for forbidden in ({'tools':[{'type':'web_search'}]},
+                              {'web_search_options':{}}, {'service_tier':'flex'},
+                              {'extra_body':{'tools':[{'type':'mcp'}]}}):
+                with self.assertRaisesRegex(Exception,"local function tools"):
+                    await allowance.async_pre_call_deployment_hook({**params,**forbidden},'acompletion')
+            self.assertIsNone(await allowance.async_pre_call_deployment_hook(
+                {**params,'api_base':'https://unrelated.invalid/v1/','tools':[{'type':'web_search'}]},'acompletion'))
+
+    async def test_groq_zai_generic_rate_limit_not_unjustified_account_hold(self):
+        allowance=SharedAllowance()
+        error=SimpleNamespace(status_code=429,body={'error':{'message':'shared account full'}},
+                              response=SimpleNamespace(headers={'retry-after':'10'}))
+        for provider,name in [('groq','openai/gpt-oss-20b'),('zai','glm-4.7-flash')]:
+            allowance.external_quota(f'external:{provider}/{name}',error)
+            self.assertEqual(allowance.external_holds,{})
+            self.assertFalse(allowance.external_held(f'external:{provider}/{name}'))
+
+    async def test_groq_zai_current_authenticated_catalog_unknown_refuses_only_account(self):
+        allowance=SharedAllowance()
+        allowance.external_keys={'groq':'synthetic-groq','zai':'synthetic-zai'}
+        def transport(request):
+            self.assertIn(request.headers.get('Authorization'),('Bearer synthetic-groq','Bearer synthetic-zai'))
+            if request.url.host=='api.groq.com':
+                return httpx.Response(401,json={'error':'synthetic'})
+            self.assertEqual(request.url.path,'/api/paas/v4/models')
+            return httpx.Response(200,json={'data':[{'id':'glm-4.7-flash'},{'id':'glm-5.3-flash'}]})
+        original=httpx.AsyncClient
+        with patch('quota.httpx.AsyncClient',side_effect=lambda **kw:original(
+                transport=httpx.MockTransport(transport),**kw)):
+            self.assertIs(await allowance.external_eligible('groq'),False)
+            self.assertEqual(await allowance.external_eligible('zai'),{'external:zai/glm-4.7-flash':200000})
+
+    async def test_actual_stock_groq_and_zai_local_tools(self):
+        for provider,name in [('groq','openai/gpt-oss-20b'),('groq','openai/gpt-oss-120b'),
+                              ('zai','glm-4.7-flash'),('zai','glm-4.5-flash'),('zai','glm-4.6v-flash')]:
+            with self.subTest(provider=provider,model=name):
+                await self.stock_stream(provider,name,None,True)
+
+    async def test_new_direct_reported_positive_cost_refuses(self):
+        await self.stock_stream('zai','glm-4.7-flash',0.01,False)
+
     async def test_actual_stock_streaming_two_linked_tool_calls(self):
         for provider,name in [('requesty','google/gemma-4-31b-it'),('xkiro','qwen/model:free')]:
             with self.subTest(provider=provider):
@@ -127,8 +203,7 @@ class ExternalFixtures(unittest.IsolatedAsyncioTestCase):
             data=json.loads(request.content)
             calls.append(data)
             i=len(calls)
-            self.assertEqual(str(request.url).split('/v1/')[0]+'/v1/',ext.BASES[provider])
-            self.assertEqual(request.url.path,'/v1/chat/completions')
+            self.assertEqual(str(request.url),ext.BASES[provider]+'chat/completions')
             self.assertEqual(data['model'],name)
             self.assertNotIn('provider',data)
             if i==2:
@@ -146,8 +221,13 @@ class ExternalFixtures(unittest.IsolatedAsyncioTestCase):
             chunks.append(chunk([],usage=usage_data))
             return httpx.Response(200,headers={'content-type':'text/event-stream'},
                  content=''.join('data: '+json.dumps(c)+'\n\n' for c in chunks)+'data: [DONE]\n\n')
-        client=AsyncOpenAI(api_key='synthetic-not-real-key',base_url=ext.BASES[provider],
-                           http_client=httpx.AsyncClient(transport=httpx.MockTransport(transport)),max_retries=0)
+        http_client=httpx.AsyncClient(transport=httpx.MockTransport(transport))
+        if provider == 'groq':
+            from litellm.llms.custom_httpx.http_handler import AsyncHTTPHandler
+            client=AsyncHTTPHandler(client=http_client)
+        else:
+            client=AsyncOpenAI(api_key='synthetic-not-real-key',base_url=ext.BASES[provider],
+                           http_client=http_client,max_retries=0)
         original=litellm.acompletion
         async def complete(**kw):
             return await original(client=client,timeout=4,**kw)
@@ -158,7 +238,7 @@ class ExternalFixtures(unittest.IsolatedAsyncioTestCase):
             Path(directory, 'tool.json').write_text(fixture)
             with patch('litellm.acompletion',complete),patch('quota.__file__',str(Path(directory,'quota.py'))):
                 await asyncio.wait_for(allowance.qualify(router,route),timeout=12)
-        await client.close()
+        await http_client.aclose()
         if expected:
             self.assertEqual(len(calls),2)
             router.aapply.assert_awaited_once()

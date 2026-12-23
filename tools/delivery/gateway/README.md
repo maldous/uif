@@ -121,3 +121,43 @@ observations are unchanged; observations do not qualify additional modes.
 No output field is an account entitlement, route admission, authorization,
 zero-cost receipt or instruction to enable endpoint exposure. The report
 records the SHA-256 of the exact verified public response.
+
+### Dormant direct Groq and Z.ai free API candidates
+
+The same owner-metadata binding supports `groq-delivery` or `zai-delivery`
+through the existing private file workflow after the operator has verified
+the exact no-payment, no-auto-topup, free-only account and public-source
+terms. Standard inference key only; no management key, paid plan, or trial.
+An authenticated model list alone does not prove account-level cost or plan.
+Do not set `UIF_GROQ_KEY_FILE` or `UIF_ZAI_KEY_FILE` until that owner
+verification, real cost evidence and existing admission qualification.
+
+* Groq: the [Free limit table](https://console.groq.com/docs/rate-limits)
+  intersected with the [production models](https://console.groq.com/docs/models)
+  currently identifies GPT-OSS-20B and 120B as production tool-chat candidates.
+  Query the exact authenticated live models endpoint; preview Qwen and
+  safeguard and enterprise-only/other modalities are not this capability.
+  The existing LiteLLM `groq/` provider dialect routes named models only.
+  Stock usage pricing is nominal standard tariff, not actual Free account
+  spend; verify actual billing/usage with the owner. Free and paid
+  [account plans differ](https://console.groq.com/docs/billing-faqs).
+* Z.ai: the [official prices](https://docs.z.ai/guides/overview/pricing)
+  identify GLM-4.7-Flash, GLM-4.5-Flash and GLM-4.6V-Flash as free.
+  Their [text](https://docs.z.ai/guides/llm/glm-4.7) and
+  [vision](https://docs.z.ai/guides/vlm/glm-4.6v) documentation describes
+  native function calling. Intersect exact current authenticated catalogue
+  and documented free models; never infer from model-name substrings.
+  Existing LiteLLM `zai/` dialect uses the standard
+  [general API](https://docs.z.ai/api-reference/introduction), not the
+  subscription/Coding Plan. Bundle exhaustion may spill into PAYG, so
+  exact zero-spend account verification is essential. A positive reported
+  cost on these zero-price candidates refuses qualification.
+
+These dormant direct integrations accept the existing host-local function
+tool calls, not provider-hosted search or remote MCP tools, explicit paid
+service tiers or provider option overrides. Generic vendor 429 does not
+prove account-wide quota exhaustion: the existing native deployment
+cooldown remains independent, without suppressing healthy sibling models
+or treating an unknown original as unsent. Existing provider route
+behavior and shared pool selection are unchanged. Tests use synthetic
+transport only and cannot establish real owner account entitlement.

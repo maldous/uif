@@ -236,7 +236,7 @@ class SharedAllowance(CustomLogger):
         ext = external.split(route)
         if ext:
             tag, name = ext
-            model = 'openai/' + name
+            model = external.native_model(tag, name)
         elif api:
             model, tag = route.removeprefix('direct:'), 'direct-api'
         elif workers or plan:
@@ -270,16 +270,24 @@ class SharedAllowance(CustomLogger):
                 test['model'] = model
                 test['stream'] = True
                 test['num_retries'] = 0
-                if ext and tag == 'requesty':
+                if ext and (tag == 'requesty' or tag in external.DOCUMENTED):
                     test['stream_options'] = {'include_usage': True}
                 for color in ('blue', 'red'):
                     if (workers and workers_held()) or (api and await direct_cooling()) or (ext and self.external_held(route)):
                         return
                     stream = await acompletion(**test)
                     chunks = [part async for part in stream]
-                    if ext and tag == 'requesty':
+                    if ext and (tag == 'requesty' or tag in external.DOCUMENTED):
                         usage = [part.usage for part in chunks if getattr(part, 'usage', None) is not None]
-                        if not usage or not external.zero(getattr(usage[-1], 'cost', None)):
+                        if tag == 'requesty':
+                            if not usage or not external.zero(getattr(usage[-1], 'cost', None)):
+                                return
+                        elif tag == 'zai' and any(getattr(part, 'cost', None) is not None
+                                                and not external.zero(part.cost) for part in usage):
+                            # Z.ai stock map has zero price for these models.
+                            # Groq's stock standard pricing is a nominal estimate,
+                            # not an actual billed charge on a Free account.
+                            # Never use either as owner-account entitlement.
                             return
                     reply = stream_chunk_builder(chunks=chunks)
                     choice = reply.choices[0]
@@ -378,6 +386,23 @@ class SharedAllowance(CustomLogger):
         # Native Responses enters this hook before LiteLLM translates it.
         # Its bridged chat call re-enters with messages for the same normalization.
         model = str(kwargs.get('model'))
+        base = (kwargs.get('api_base') or '').rstrip('/') + '/'
+        provider = kwargs.get('custom_llm_provider')
+        direct_free = next((tag for tag in external.DOCUMENTED if base == external.BASES[tag]
+                            and (model.startswith(external.NATIVE_PREFIX[tag])
+                                 or provider == tag)), None)
+        if direct_free:
+            if not external.local_function_request(kwargs):
+                raise HTTPException(400, 'Selected free provider supports local function tools only.')
+            # Neutral caller auto/default requests are standard service, never
+            # the provider's auto-upgrade path. Groq's native chat and
+            # Responses wire have different names for their standard tier.
+            if direct_free == 'groq':
+                return {**kwargs, 'service_tier': 'default' if call_type in
+                        ('aresponses', 'responses') else 'on_demand'}
+            if 'service_tier' in kwargs:
+                return {k: v for k, v in kwargs.items() if k != 'service_tier'}
+            return
         workers = model.startswith('cloudflare/@cf/') or (
             kwargs.get('custom_llm_provider') == 'cloudflare' and model.startswith('@cf/'))
         if not workers or 'messages' not in kwargs:
@@ -456,7 +481,7 @@ class SharedAllowance(CustomLogger):
                                                time.monotonic() + delay)
 
     async def external_eligible(self, provider):
-        if self.external_held(f'external:{provider}/fixture/model'):
+        if self.external_holds.get(provider, 0) > time.monotonic():
             return None
         try:
             async with httpx.AsyncClient(base_url=external.BASES[provider], trust_env=False,
