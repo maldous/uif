@@ -71,6 +71,18 @@ class PublicForge(fixture.ScopedForge):
         self.assertEqual(self.effects,["push","create","merge"])
         self.assertEqual(self.linear_effects,["attach","done"])
         self.assertFalse((self.temp/"receipts"/"17.json").exists())
+    def test_CIX_blank_cache_exact_slug_live_UUID_and_original(self):
+        result=self.finish(cache_missing=True,project_slug="36ab0f59f007")
+        self.assertEqual(result["state"],"Done")
+        self.assertEqual(self.effects,["push","create","merge"])
+        self.assertEqual(self.linear_effects,["attach","done"])
+
+    def test_CIX_blank_cache_wrong_live_UUID_refuses_effects(self):
+        with self.assertRaisesRegex(SystemExit,"current ownership or scope"):
+            self.finish(cache_missing=True,project_slug="36ab0f59f007",wrong_project=True)
+        self.assertEqual(self.effects,[])
+        self.assertEqual(self.linear_effects,[])
+
     def test_required_check_failure_cannot_merge(self):
         self.check_results[0]["conclusion"]="failure"
         with self.assertRaisesRegex(SystemExit,"required checks not all passed"):self.dispatch()
@@ -97,21 +109,32 @@ class PublicForge(fixture.ScopedForge):
 
 
 class IndependentOriginal(unittest.TestCase):
+    def test_transition_blank_cache_CIX_exact_known_slug_only(self):
+        m=runpy.run_path(str(ROOT/"finish-document"))
+        selected=m["cix_selected"]
+        item=dict(ID=UID,Identifier=ISSUE,ProjectID="",ProjectSlug="36ab0f59f007")
+        self.assertTrue(selected(item))
+        for fields in (dict(ProjectID="wrong"),dict(ProjectID=None),dict(ProjectSlug="d89f5658aa84"),
+                       dict(ProjectSlug="wrong"),dict(ID="wrong"),dict(Identifier="wrong")):
+            with self.subTest(fields=fields):self.assertFalse(selected(dict(item,**fields)))
+        self.assertTrue(selected(dict(item,ProjectID=PROJECT)))
+        self.assertFalse(m["cached_public_project"]("offmenu",item,PROJECT))
+
     def test_verdict_without_exact_review_head_is_not_authority(self):
         m=runpy.run_path(str(ROOT/"finish-document"))
         verify=m["verify_cix_review"]
         item=dict(ID=UID,Identifier=ISSUE)
         run=dict(Identifier=ISSUE,runID="run-impl",agentSessionID="writer",FinishedAt="01",Kind="",Status="succeeded")
         staged=dict(head="a"*40,tree="b"*40,branch=BRANCH)
-        stage="review:independent"
-        claim=dict(profile="provider",role_profile="independent",run_id="run-review",session="reviewer")
+        stage="review:cix-reviewer"
+        claim=dict(profile="provider",role_profile="cix-reviewer",run_id="run-review",session="reviewer")
         reviewer=dict(Identifier=ISSUE,Kind="reviewer",FinishedAt="02",Status="succeeded",reviewVerdict="approve",
                       reviewedHead=staged["head"],reviewedTree=staged["tree"],nativeOriginalRunID="run-review",
-                      nativeProviderProfile="provider",profileName="independent",agentSessionID="reviewer",
+                      nativeProviderProfile="provider",profileName="cix-reviewer",agentSessionID="reviewer",
                       branchName=BRANCH,runID="run-review",nativeClaimStage=stage,repositoryRoute={})
         with patch.dict(verify.__globals__,verify_public_stage=lambda *_:staged,read=lambda _:[run,reviewer],
-                        private_original=lambda _ :dict(native_stages={stage:claim}),native_route_history=lambda *a,**kw:None):
+                        private_original=lambda _ :dict(route={"reviewer_profile":"cix-reviewer"},native_stages={stage:claim}),native_route_history=lambda *a,**kw:None):
             self.assertEqual(verify(item,run),"run-review")
-            for field,value in (("reviewedHead","wrong"),("reviewedTree","wrong"),("reviewVerdict","block"),("agentSessionID","writer")):
+            for field,value in (("reviewedHead","wrong"),("reviewedTree","wrong"),("reviewVerdict","block"),("agentSessionID","writer"),("nativeClaimStage","review:wrong"),("profileName","wrong")):
                 with patch.dict(reviewer,{field:value}),self.assertRaisesRegex(SystemExit,"not bound"):
                     verify(item,run)

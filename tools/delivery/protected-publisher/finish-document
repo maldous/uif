@@ -612,9 +612,24 @@ def anqr_transport(*,create_receipts=False):
     return public_transport("anqr",create_receipts=create_receipts)
 
 
+# The cache may omit a UUID after the native transition. Only exact known
+# slugs for these two enrolled public pilots can stand in for a blank cache
+# field. Immutable original route and live full Linear UUID still bind every
+# publication effect. Unknown, missing or mismatched nonempty UUIDs refuse.
+_CACHED_PUBLIC_PROJECT_SLUGS={"anqr":"d89f5658aa84","cix-public":"36ab0f59f007"}
+
+
+def cached_public_project(selected,item,project):
+    slug=_CACHED_PUBLIC_PROJECT_SLUGS.get(selected)
+    return (item.get("ProjectID")==project or
+            (slug is not None and item.get("ProjectID")=="" and item.get("ProjectSlug")==slug))
+
+
 def public_selected(selected,item):
     key,uid,project,_,_=_SCOPED_PILOTS[selected]
-    return item.get("ID")==uid and item.get("Identifier")==key and item.get("ProjectID")==project
+    return (item.get("ID")==uid and item.get("Identifier")==key
+            and cached_public_project(selected,item,project))
+
 
 
 
@@ -855,7 +870,7 @@ def reconcile_public(selected,item, run, *, effect_receiver=None, observe_linear
             merged=original.get("phase")=="verified"
             current=reentry["resolve_reserved"](scoped["RECEIPTS"],item,run,staged["head"],
                         effect_receiver.pending_originals_snapshot(),original_name="merge-"+marker["pr"]+".json",
-                        repository=repository,project_id=_SCOPED_PILOTS[selected][2],
+                        repository=repository,project_id=_SCOPED_PILOTS[selected][2],project_slug=_CACHED_PUBLIC_PROJECT_SLUGS.get(selected),
                         phase="verified" if merged else "reserved")
             require(current==marker,"public queued original wake changed")
             if merged:
@@ -1358,7 +1373,7 @@ def verify_public_stage(selected, item, run):
     key, uid, project, repository, _ = _SCOPED_PILOTS[selected]
     require(item.get("ID") == uid and item.get("Identifier") == key == run.get("Identifier")
             and item.get("TeamID") == UIF_TEAM and item.get("TeamKey") == "UIF"
-            and item.get("ProjectID") == project and item.get("RouteIdentityKnown") is True
+            and cached_public_project(selected,item,project) and item.get("RouteIdentityKnown") is True
             and run.get("Status") == "succeeded" and not run.get("Kind"),
             "public source pilot identity mismatch")
     registry = state / "repository-routes"
@@ -1377,7 +1392,8 @@ def verify_public_stage(selected, item, run):
             and route["base_branch"] == "develop"
             and route["root"] == str(root / "workspaces")
             and route["staging_url"] == str(root / "outgoing.git")
-            and uid in route.get("issue_ids", []) and route.get("existing_labels", []) == [],
+            and uid in route.get("issue_ids", []) and route.get("existing_labels", []) == []
+            and (selected!="cix-public" or route.get("reviewer_profile")=="cix-reviewer"),
             "public source route mismatch")
     staged = native_uif_stage(item, run, original)
     def git(*args):
@@ -1436,7 +1452,7 @@ def recover_public_sidecars(selector,receiver, *, wake=wake_native_publisher):
             if selector=="cix-public": verify_cix_review(item,run)
             require(not pending(item),"public native tracker effects pending")
             marker=reentry["resolve_reserved"](receipts,item,run,staged["head"],receiver.pending_originals_snapshot(),
-                                     original_name=selected[0],repository=repository,project_id=project,
+                                     original_name=selected[0],repository=repository,project_id=project,project_slug=_CACHED_PUBLIC_PROJECT_SLUGS.get(selector),
                                      phase=original["phase"])
             pr=scoped["api"]("repos/"+repository+"/pulls/"+marker["pr"],timeout=4)
             viewer=scoped["api"]("user",timeout=4)["id"]
@@ -1471,7 +1487,9 @@ def verify_cix_review(item,run):
     native_route_history(pinned,reviewer.get("repositoryRoute"),reviewer,active_feedback=True)
     stage=reviewer.get("nativeClaimStage","")
     claim=pinned.get("native_stages",{}).get(stage,{})
-    require(stage.startswith("review:") and reviewer.get("Status")=="succeeded"
+    require(pinned.get("route",{}).get("reviewer_profile")=="cix-reviewer"
+            and stage=="review:cix-reviewer" and claim.get("role_profile")=="cix-reviewer"
+            and reviewer.get("Status")=="succeeded"
             and reviewer.get("reviewVerdict")=="approve" and not reviewer.get("nativeSessionMismatch")
             and reviewer.get("reviewedHead")==staged["head"] and reviewer.get("reviewedTree")==staged["tree"]
             and reviewer.get("nativeOriginalRunID")==claim.get("run_id")

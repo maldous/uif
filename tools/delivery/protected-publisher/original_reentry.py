@@ -62,14 +62,16 @@ def reserved_snapshot(receipt_dir):
 
 
 def resolve_reserved(receipt_dir, item, run, stage_head, pending_keys, *, original_name,
-                     repository=REPO, project_id=None, phase="reserved"):
+                     repository=REPO, project_id=None, project_slug=None, phase="reserved"):
     """Derive wake binding from exact staged bytes and the passing native run."""
     root = Path(receipt_dir)
     require(phase in ("reserved","verified"),"invalid original recovery phase")
     try:
         key = item["Identifier"]
         require(KEY.fullmatch(key) and item["State"] == "In Review"
-                and (item["ProjectSlug"] == PROJECT if project_id is None else item["ProjectID"]==project_id)
+                and (item["ProjectSlug"] == PROJECT if project_id is None else
+                     (item["ProjectID"]==project_id or
+                      (item["ProjectID"]=="" and project_slug is not None and item.get("ProjectSlug")==project_slug)))
                 and item["TeamKey"] == "UIF"
                 and item["Title"] == run["Title"] and run["Identifier"] == key
                 and run["Status"] == "succeeded" and not run["Kind"] and SHA.fullmatch(stage_head),

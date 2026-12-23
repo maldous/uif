@@ -149,9 +149,10 @@ class ScopedForge(unittest.TestCase):
             self.dispatch()
         self.assertEqual(self.effects,["push","create"])
 
-    def finish(self, *, wrong_project=False, lost_attachment=False):
+    def finish(self, *, wrong_project=False, lost_attachment=False, cache_missing=False, project_slug="d89f5658aa84"):
         stage=dict(stage=str(self.stage),base=self.base,head=self.head,tree=self.tree,branch=BRANCH)
-        item=dict(ID=UID,Identifier=ISSUE,ProjectID=PROJECT,TeamKey="UIF",Title="Scoped source",Description="exact source")
+        item=dict(ID=UID,Identifier=ISSUE,ProjectID="" if cache_missing else PROJECT,
+                  ProjectSlug=project_slug,TeamKey="UIF",Title="Scoped source",Description="exact source")
         run=dict(Identifier=ISSUE,runID="run-anqr",Status="succeeded",Kind="",branchName=BRANCH,Title=item["Title"])
         if not hasattr(self,"linear_state"):
             self.linear_state="In Review";self.links=set();self.linear_effects=[]
@@ -196,15 +197,21 @@ class ScopedForge(unittest.TestCase):
         self.assertEqual(self.module["recovery_route"](target),"anqr_linear")
         self.assertEqual(self.module["recovery_route"]((*target[:-2],"attachment","https://github.com/maldous/uif/pull/17")),None)
 
+    def test_transition_cache_missing_UUID_live_project_still_exact(self):
+        result=self.finish(cache_missing=True)
+        self.assertEqual(result["state"],"Done")
+        self.assertEqual(self.effects,["push","create","merge"])
+        self.assertEqual(self.linear_effects,["attach","done"])
+
     def test_linear_wrong_project_no_forge_effects(self):
-        with self.assertRaisesRegex(SystemExit,"current ownership or scope"):self.finish(wrong_project=True)
+        with self.assertRaisesRegex(SystemExit,"current ownership or scope"):self.finish(wrong_project=True,cache_missing=True)
         self.assertEqual(self.effects,[])
         self.assertEqual(self.linear_effects,[])
 
     def test_verified_merge_wakes_only_exact_in_review_original(self):
         # Simulate process disappearance after receiving the immutable merge
         # but before starting either tracker effect.
-        item=dict(ID=UID,Identifier=ISSUE,ProjectID=PROJECT,TeamKey="UIF",Title="Scoped source",
+        item=dict(ID=UID,Identifier=ISSUE,ProjectID="",ProjectSlug="d89f5658aa84",TeamKey="UIF",Title="Scoped source",
                   Description="exact source",State="In Review")
         run=dict(Identifier=ISSUE,runID="run-anqr",Status="succeeded",Kind="",branchName=BRANCH,Title=item["Title"])
         event=(ISSUE,run["runID"],UID,item["Description"])
