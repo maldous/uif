@@ -900,15 +900,18 @@ def evidence_malformed_author(route, original, semantic, selected, role_profile)
             or prior.get("role_profile")!=role_profile or prior.get("session")!=a["review_session"]
             or prior.get("reviewed_evidence_sha")!=a["report_sha256"] or prior.get("reviewed_evidence_input_sha")!=a["input_sha256"]
             or selected.get("reviewed_evidence_sha")!=a["report_sha256"] or selected.get("reviewed_evidence_input_sha")!=a["input_sha256"]
-            or sha(verdict)!=a["verdict_sha256"] or v.get("verdict")!="approve" or not isinstance(reasons,list) or not all(isinstance(x,str) for x in reasons)
-            or not (not reasons or any(not x.strip() for x in reasons))
-            or v.get("findings") or v.get("comments")
+            or sha(verdict)!=a["verdict_sha256"]
+            or not ((old.get("reviewVerdict")=="approve" and v.get("verdict")=="approve"
+                     and isinstance(reasons,list) and all(isinstance(x,str) for x in reasons)
+                     and (not reasons or any(not x.strip() for x in reasons)) and not v.get("findings") and not v.get("comments"))
+                    or (old.get("reviewVerdict")=="block" and verdict==b"{}\n"
+                        and not old.get("CommentCount") and not old.get("reviewArtifactMissing")))
             or sha(oldraw)!=a["history_sha256"] or old.get("Identifier")!=original["identifier"]
             or old.get("runID")!=prior_run or old.get("nativeOriginalRunID")!=prior_run
             or old.get("Status")!="succeeded" or old.get("Kind")!="reviewer"
             or old.get("nativeClaimStage")!=a["review_stage"] or old.get("branchName")!=original["branch_name"]
             or old.get("agentSessionID")!=a["review_session"] or old.get("nativeExitSessionID")!=a["review_session"]
-            or old.get("reviewVerdict")!="approve" or old.get("TurnCount")!=1
+            or old.get("TurnCount")!=1
             or any(old.get(k) for k in ("reviewNoSourceStage","reviewedHead","reviewedTree","reviewedEvidenceSHA","reviewedEvidenceInputSHA","reviewedVerdictSHA","publicationPending","PRURL"))
             or old.get("repositoryRoute",{}).get("native_stages",{}).get(a["review_stage"])!=prior):
         raise SystemExit("original malformed evidence verdict proof differs")
