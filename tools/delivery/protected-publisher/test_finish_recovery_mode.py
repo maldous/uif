@@ -58,6 +58,27 @@ class RecoveryMode(unittest.TestCase):
         native_api.assert_called_once_with("repos/maldous/uif/git/ref/heads/feature/uif-9-"+HEAD[:12],timeout=4)
         enroll.assert_called_once_with(ROOT)
 
+    def test_combined_timer_scans_once_after_original_recovery(self):
+        r=Pending();enroll=Mock(return_value=r);auto=Mock()
+        recovery=Mock(return_value={"reconciled":0,"held":0,"deferred":0})
+        with patch.dict(self.m["cli"].__globals__,automatic=auto,recover_originals=recovery), contextlib.redirect_stdout(io.StringIO()):
+            self.m["cli"](["--recover-and-scan"],enroll_recovery=enroll)
+        enroll.assert_called_once_with(ROOT)
+        recovery.assert_called_once()
+        auto.assert_called_once_with()
+
+    def test_combined_timer_preserves_failure_and_scans_existing_state(self):
+        r=Pending();auto=Mock()
+        with patch.dict(self.m["cli"].__globals__,automatic=auto,recover_originals=Mock(side_effect=RuntimeError("read failure"))):
+            with self.assertRaisesRegex(RuntimeError,"read failure"):
+                self.m["cli"](["--recover-and-scan"],enroll_recovery=lambda _:r)
+        auto.assert_called_once_with()
+        auto.reset_mock()
+        with patch.dict(self.m["cli"].__globals__,automatic=auto):
+            with self.assertRaisesRegex(RuntimeError,"unenrolled"):
+                self.m["cli"](["--recover-and-scan"],enroll_recovery=Mock(side_effect=RuntimeError("unenrolled")))
+        auto.assert_not_called()
+
     def test_wrong_git_ref_or_head_keeps_original(self):
         receiver=Pending(GITHUB)
         for bad in ({"ref":REF,"object":{"type":"commit","sha":"d"*40}},

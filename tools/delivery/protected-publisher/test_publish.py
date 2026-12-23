@@ -9,6 +9,7 @@ import subprocess
 import tempfile
 import unittest
 from unittest.mock import Mock, patch
+from types import SimpleNamespace
 
 ROOT = Path(__file__).resolve().parent
 publish = runpy.run_path(str(ROOT / "publish-document"))["publish"]
@@ -116,14 +117,16 @@ class TestPublication(unittest.TestCase):
 
     def test_registration_retries_only_the_read(self):
         self.fail = "registering"
-        with patch("time.sleep") as pause:
+        pause=Mock()
+        with patch.dict(scope,time=SimpleNamespace(sleep=pause)):
             self.assertEqual(publish(*self.args, check_scope=self.check_scope)["merge"], MERGE)
         pause.assert_called_once()
         self.assertEqual(self.effects, ["push","create","merge"])
 
     def test_failed_check_never_retries_or_merges(self):
         self.fail = "failed check"
-        with patch("time.sleep") as pause, self.assertRaises(subprocess.CalledProcessError):
+        pause=Mock()
+        with patch.dict(scope,time=SimpleNamespace(sleep=pause)), self.assertRaises(subprocess.CalledProcessError):
             publish(*self.args, check_scope=self.check_scope)
         pause.assert_not_called()
         self.assertEqual(self.effects, ["push","create"])

@@ -1,0 +1,55 @@
+{
+  "gateway_manifest_sha256": "b7b972ce96b3b7b3c39254c2c280a1e0f87c533c6903f9076d95249a6ad5f4f7",
+  "gateway_source_compatibility": "Workers destination-only portable text normalization, separate qualified source pipeline; no provider ranking/billing/account mutation",
+  "gateway_source_sha256": "044881dc5697b17bad29a83c948975ff20722411e8b8f58f37c7ed35acda1226",
+  "native_build": {
+    "binary_filename": "itervox-linux-amd64",
+    "binary_sha256": "fbe81bdc9253b4bc97269dfee30abc629e6d000853978cdea65d4d064cc3b134",
+    "build_vcs_modified": false,
+    "flags": "go build -trimpath -o ../itervox-linux-amd64 ./cmd/itervox",
+    "go": "1.26.11"
+  },
+  "native_commit": "7002e0666ff40aaeaab46a3d5996cae3866bae57",
+  "native_predecessor_delta": {
+    "file": "native-retained-stage-recovery.patch",
+    "sha256": "3de4ef567505274fc649fb0def7a838f61c8c3d8a8bc3928bfd1cc12a49e0e7e"
+  },
+  "native_tree": "b238ac53adf7d749925a570023ba8a69b7047301",
+  "preservation": {
+    "deferred": "OffMenu parser/creation route generation and separate pre-stage correction. No source replay or unknown effect inference.",
+    "existing_routes": "unchanged eight routes and nine profiles",
+    "existing_write_reserve": "preserve through exact observed reset, no extra reads or bypass",
+    "global_capacity": 64,
+    "no_source": "missing reviewer artifact retry requires exact source and original evidence, no inferred approval",
+    "one_scheduler": true,
+    "originals": "finished original model exact committed source, original route identity and handoff, zero-token host recovery only, independent exact review and human merge lane unchanged"
+  },
+  "prior_native_commit": "060cea9575c1bbf416ca730400bac2978abb4faf",
+  "product": "Itervox",
+  "protected_develop_ancestor": "6267937b53c5d6df7d85b37a1c76fc9dbc872fe1",
+  "protected_publisher_manifest_sha256": "f0a6dc6b9a2b5a462946f89e9ef2d8941cc39178654be49f7f7e89b555cb1f3b",
+  "publisher_scope": "Exact retained original/committed-host and no-stage review receipts; existing native 60s recovery service adds one ordinary state scan coalescing event burst; no additional scheduler, rate limit weakening, external human merge or effect replay.",
+  "qualification": {
+    "actual_copied_retained_origins": "Uninstrumented exact native candidate on 15 local read-only copied records: 11 valid forms (9 original author, 2 correction role); 1 unresolved resumed continuation and 3 without source held. Fresh actual owner read mandatory before staging. No live staging, network or replay.",
+    "actual_owner_readback": "Exact approved retained source authority unchanged on eight independently checked real records. Separate actual copied-record proof; no live stage yet.",
+    "final-committed": "bff7f6faa6ba0de00c1ad2945a502e5617ffaa4d9bd6eeceaaee183f2764572a",
+    "final-no-stage": "0378a02daa3c91c3e73776f4fc5c069467eefcd03869c4d424d05c611e959d54",
+    "final-stale": "36a8705353969a3be22878e01cff929fcc7797a7ab077c899e047a0016ca6b1d",
+    "focused": "c5eea3c576d9faf7d702ddd82a7c5ac13422789fd53cdca09480b0025575bd04",
+    "tracker": "242ec1e23fa6f57168d4cb235c03f3bac63b50c679230820d3700c4f7d81ef66"
+  },
+  "qualification_manifest_sha256": "e25033bdfd559a4f1b27398df1b56d9c762df5c1e1f89a09be96a2350ac72eab",
+  "release_archive_sha256": "cef086166589c2edc7488bc825e8896a53a6c5ade96500da009e1295a2f832ff",
+  "source_provenance": [
+    "3b009989569e0f6d216746417d3848f2084382f6",
+    "6b14619ad94f9e97423107d607fc15790607265f",
+    "005bdd9cb346004b165e12be6aebc99e93013adf",
+    "77e05ccbf9909b9104629d792bcedb6589733c9a",
+    "2544e01f29b7ba3472a8772f549ac4d3abd5ed55",
+    "9abfec1d740647adced84b506097e961a32c4b10",
+    "3e40f957bd1615ec33e75c4df6437823ee0354b3"
+  ],
+  "status": "source qualified; production recovery and publication not yet proven",
+  "upstream_commit": "507e19a30a17fbc6c0ec0dd24918bae424cda6ac",
+  "upstream_tag": "v0.3.3"
+}
