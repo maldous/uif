@@ -322,7 +322,13 @@ def private_original(path, *, missing=False, limit=16384):
                 "native original route record not private")
         data = original.read(limit+1)
     require(len(data) <= limit, "native original record too large")
-    result = json.loads(data)
+    def unique(pairs):
+        result={}
+        for key,value in pairs:
+            require(key not in result,"duplicate native original field")
+            result[key]=value
+        return result
+    result = json.loads(data,object_pairs_hook=unique)
     require(type(result) is dict, "invalid native original record")
     return result
 
@@ -332,7 +338,7 @@ def native_launch_shape(value, stage=None):
     required={"profile","backend","pool","host","command_sha256"}
     optional={"stage","role_profile","run_id","session"}
     correction={"correction_author_run_id","correction_base","correction_tree"}
-    if stage and re.fullmatch(r"owner-correction:run-[a-f0-9]+",stage):
+    if stage and re.fullmatch(r"owner-(?:review-)?correction:run-[a-f0-9]+",stage):
         required |= correction | {"correction_head","correction_failure_sha256","correction_archive_ref"}
         require(type(value) is dict and re.fullmatch(r"run-[a-f0-9]+",value.get("correction_author_run_id",""))
                 and all(re.fullmatch(r"[a-f0-9]{40}",value.get(k,"")) for k in ("correction_base","correction_tree","correction_head"))
@@ -437,14 +443,15 @@ def match_native_role(claim, run, *, role):
             and not any(run.get(k) for k in ("nativeResumed","nativeVerifiedUnsent","nativeSessionMismatch")))
 
 
-def verify_native_cix_correction(pinned, candidate, run):
+def verify_native_cix_correction(pinned, candidate, run, *, historical=False, parked_stage=None,lineage=None):
     """Check the native correction lineage; existing independent review follows."""
     require(pinned.get("identifier")=="UIF-1647"
             and pinned.get("issue_id")=="0e5dd4f5-5779-402e-a5e3-f93adb963cd7"
             and pinned.get("route",{}).get("key")=="cix-public"
             and pinned["route"].get("reviewer_profile")=="cix-reviewer"
-            and not run.get("Kind") and run.get("Status")=="succeeded",
+            and not run.get("Kind") and run.get("Status")==("stage_approval_pending" if parked_stage else "succeeded"),
             "native correction is not approved CIX source")
+    pending_stage=parked_stage or run.get("publicationPending")
     stage=run.get("nativeClaimStage","")
     match=re.fullmatch(r"correction:(run-[a-f0-9]+)",stage)
     require(match is not None,"invalid CIX correction stage")
@@ -452,11 +459,11 @@ def verify_native_cix_correction(pinned, candidate, run):
     require(claim==candidate.get("native_stages",{}).get(stage)
             and match_native_role(claim,run,role=claim.get("role_profile"))
             and run.get("branchName")==pinned.get("branch_name")
-            and type(run.get("publicationPending")) is dict,
+            and type(pending_stage) is dict,
             "native correction session or staged source differs")
     # Durable history is append-only. The blocked review must refer to the
     # one completed original author, not a synthetic replay or reviewer.
-    history=[r for r in read(svc/"logs/history.json") if r.get("Identifier")==pinned["identifier"]]
+    history=lineage if lineage is not None else [r for r in read(svc/"logs/history.json") if r.get("Identifier")==pinned["identifier"]]
     launch=pinned.get("native_launch",{})
     author_id=launch.get("run_id")
     authors=[(i,r) for i,r in enumerate(history) if r.get("runID")==author_id and not r.get("Kind")]
@@ -480,23 +487,92 @@ def verify_native_cix_correction(pinned, candidate, run):
             and len({author.get("agentSessionID"),blocked.get("agentSessionID"),run.get("agentSessionID")})==3
             and all(r.get("branchName")==pinned["branch_name"] for r in (author,blocked,corrected))
             and all(not r.get("publicationPending") and not r.get("PRURL") for r in history[:ci])
-            and not any(not r.get("Kind") for r in history[ci+1:]),
+            and (historical or not any(not r.get("Kind") for r in history[ci+1:])),
             "native correction does not follow proven blocked original")
     for historical in (author,blocked):
         native_route_history(pinned,historical.get("repositoryRoute"),historical,active_feedback=True)
     # The native no-effect correction proof must match this exact lineage.
     require(claim.get("correction_author_run_id")==author_id
-            and claim.get("correction_base")==run["publicationPending"].get("base")
-            and claim.get("correction_base")!=run["publicationPending"].get("head")
+            and claim.get("correction_base")==pending_stage.get("base")
+            and claim.get("correction_base")!=pending_stage.get("head")
             and len([k for k in pinned.get("native_stages",{}) if k.startswith("correction:")])==1,
             "native correction no-effect source proof changed")
     return True
 
 
+def verify_native_review_correction(pinned,candidate,run):
+    match=re.fullmatch(r"owner-review-correction:(run-[a-f0-9]+)",str(run.get("nativeClaimStage","")))
+    require(match is not None and pinned["route"]["key"] in ("cix-public","cix-public-general")
+            and pinned["route"]["clone_url"]=="https://github.com/cix-project/cix.git"
+            and pinned["route"]["reviewer_profile"]=="cix-reviewer" and not run.get("Kind")
+            and run.get("Status")=="succeeded", "native review correction outside approved CIX source")
+    claim=pinned["native_stages"].get(run["nativeClaimStage"],{})
+    require(claim==candidate.get("native_stages",{}).get(run["nativeClaimStage"])
+            and match_native_role(claim,run,role=claim.get("role_profile"))
+            and type(run.get("publicationPending")) is dict and run.get("branchName")==pinned["branch_name"],
+            "native review correction stage/session differs")
+    history=[r for r in read(svc/"logs/history.json") if r.get("Identifier")==pinned["identifier"]]
+    ids=[r.get("runID") for r in history]
+    require(len(ids)==len(set(ids)) and run["runID"] in ids and claim["correction_author_run_id"] in ids and match[1] in ids,
+            "native review correction history missing")
+    a,b,c=(ids.index(x) for x in (claim["correction_author_run_id"],match[1],run["runID"]))
+    require(b==a+1 and c==b+1 and history[c]==run and not any(not r.get("Kind") for r in history[c+1:]),
+            "native review correction history not consecutive")
+    old,review=history[a:b+1]; stage=old.get("publicationPending")
+    old_claim=old.get("nativeClaimStage","")
+    require(not old.get("Kind") and old.get("Status")=="succeeded" and type(stage) is dict
+            and not old.get("PRURL") and not review.get("publicationPending") and not review.get("PRURL")
+            and tuple(stage.get(k) for k in ("base","head","tree"))==tuple(claim.get(k) for k in ("correction_base","correction_head","correction_tree"))
+            and run["publicationPending"]["head"]!=stage["head"] and len({old.get("agentSessionID"),review.get("agentSessionID"),run.get("agentSessionID")})==3,
+            "native review correction old source changed")
+    if old_claim.startswith("correction:"):
+        verify_native_cix_correction(pinned,old["repositoryRoute"],old,historical=True)
+    else:
+        require(not old_claim,"unsupported previous CIX correction role")
+        native_route_history(pinned,old.get("repositoryRoute"),old)
+    validate_cix_reviewer(pinned,old,review,stage,verdict="block")
+    return True
+
+
+def verify_review_failure_archive(selected,item,run,pinned,git):
+    claim=pinned["native_stages"][run["nativeClaimStage"]]
+    prior=claim["correction_author_run_id"];review_id=run["nativeClaimStage"].split(":",1)[1]
+    uid=item["ID"];key=item["Identifier"]; registry=state/"repository-routes"
+    suffix=hashlib.sha256(uid.encode()).hexdigest()
+    raw=private_unsent_evidence(registry/("stage-failed-"+suffix+"-"+prior+".json"))
+    old=json.loads(raw)
+    history=[r for r in read(svc/"logs/history.json") if r.get("Identifier")==key]
+    author,=[r for r in history if r.get("runID")==prior];review,=[r for r in history if r.get("runID")==review_id]
+    require(old==author.get("publicationPending") and old.get("issue_id")==uid and old.get("identifier")==key
+            and old.get("run_id")==prior and old.get("route_key")==pinned["route"]["key"]
+            and old.get("branch")==pinned["branch_name"] and old.get("repository")==pinned["route"]["clone_url"]
+            and old.get("stage")==pinned["route"]["staging_url"]
+            and tuple(old.get(k) for k in ("base","head","tree"))==tuple(claim[k] for k in ("correction_base","correction_head","correction_tree")),
+            "retained review failure archived stage differs")
+    head=claim["correction_head"]
+    require(git("rev-parse","--verify",claim["correction_archive_ref"]).decode().strip()==head
+            and git("rev-parse",head+"^{tree}").decode().strip()==old["tree"]
+            and git("show","-s","--format=%P",head).decode().strip()==old["base"],
+            "retained review failure archived Git differs")
+    evidence=private_unsent_evidence(pub["RECEIPTS"]/"public/cix-public"/("review-blocked-"+head+".json"))
+    verdict=private_unsent_evidence(registry/("review-blocked-"+suffix+"-"+review_id+".json"))
+    require(hashlib.sha256(evidence).hexdigest()==claim["correction_failure_sha256"]
+            and hashlib.sha256(verdict).hexdigest()==review.get("reviewedVerdictSHA")
+            and json.loads(verdict).get("verdict")=="block","review failure evidence digest differs")
+    identity=hashlib.sha256(json.dumps([(key,prior,uid,item["Description"]),author["Title"]]).encode()).hexdigest()
+    expected=dict(version=1,phase="owner-review-blocked-before-publication",issue_id=uid,identifier=key,
+        run_id=prior,run_identity=identity,repository="cix-project/cix",route_key=old["route_key"],
+        branch=old["branch"],base=old["base"],head=head,tree=old["tree"],
+        stage_intent_sha256=hashlib.sha256(raw).hexdigest(),public_branch="feature/"+key.lower()+"-"+head[:12],
+        check="independent-review", review_run_id=review_id,review_stage=review["nativeClaimStage"],
+        review_session=review["agentSessionID"],review_verdict_sha256=review["reviewedVerdictSHA"])
+    require(json.loads(evidence)==expected,"review failure receipt differs from exact original")
+
+
 def verify_native_owner_correction(pinned,candidate,run):
     """Only a fresh exact ANQR source correction of a retained failed stage."""
     match=re.fullmatch(r"owner-correction:(run-[a-f0-9]+)",str(run.get("nativeClaimStage","")))
-    require(match is not None and pinned.get("route",{}).get("key") in ("anqr","anqr-next")
+    require(match is not None and pinned.get("route",{}).get("key") in ("anqr","anqr-next","anqr-general")
             and pinned["route"].get("clone_url")=="https://github.com/maldous/anqr-v3.git"
             and not run.get("Kind") and run.get("Status")=="succeeded",
             "native owner correction outside approved ANQR source")
@@ -557,7 +633,7 @@ def verify_owner_failure_archive(selected,item,run,pinned,git):
             and type(receipt["diagnostic_codes"]) is list and bool(receipt["diagnostic_codes"])
             and all(re.fullmatch(r"TS[0-9]+",v) for v in receipt["diagnostic_codes"])
             and type(receipt["diagnostic_paths"]) is list and bool(receipt["diagnostic_paths"])
-            and set(receipt["diagnostic_paths"])<=_PUBLIC_SOURCE_PATHS[selected],
+            and all(source_path_authorized(selected,p) for p in receipt["diagnostic_paths"]),
             "retained owner source failure receipt differs")
     return True
 
@@ -618,13 +694,99 @@ def verify_native_postmodel(pinned,candidate,run):
     return r
 
 
+def native_stage_source_run(run):
+    return run.get("nativeStageSourceRunID") if run.get("nativeStageRecovery") else run.get("runID")
+
+
+def verify_native_stage_recovery(pinned,candidate,run):
+    """A host-only stage recovery preserves the original model/history identity."""
+    source_id=native_stage_source_run(run);uid=pinned["issue_id"];key=pinned["identifier"]
+    require(run.get("nativeStageRecovery") is True and not run.get("Kind") and run.get("Status")=="succeeded"
+            and re.fullmatch(r"run-[a-f0-9]+",source_id or "") and run.get("runID")!=source_id
+            and run.get("nativeOriginalRunID")==source_id
+            and not any(run.get(k) for k in ("nativeClaimStage","agentSessionID","AppSessionID","nativeResumed","nativeVerifiedUnsent","nativeSessionMismatch","PRURL"))
+            and all(type(run.get(k)) is int and run[k]==0 for k in ("TurnCount","TotalTokens","InputTokens","OutputTokens")),
+            "native stage recovery is not exact host-only completion")
+    suffix=hashlib.sha256((uid+"\0"+source_id).encode()).hexdigest();registry=state/"repository-routes"
+    history=[r for r in read(svc/"logs/history.json") if r.get("Identifier")==key]
+    author_pin=private_original(registry/("human-stage-author-"+suffix+".json"),missing=True,limit=12*1024*1024)
+    host_pin=private_original(registry/("human-stage-settled-"+suffix+".json"),missing=True,limit=12*1024*1024)
+    if author_pin is not None or host_pin is not None:
+        basefields=dict(version=1,issue_id=uid,source_run_id=source_id,wait_sha256=run.get("nativeStageWaitSHA256"))
+        require(author_pin is not None and host_pin is not None
+                and all(set(pin)==set(basefields)|{"runs"} and all(pin[k]==v for k,v in basefields.items())
+                        and type(pin["runs"]) is list and pin["runs"] for pin in (author_pin,host_pin))
+                and author_pin["runs"][-1].get("runID")==source_id and host_pin["runs"]==[run],
+                "durable stage archived source or host history differs")
+        pinned_rows=author_pin["runs"]+host_pin["runs"]
+        by_id={r.get("runID"):r for r in pinned_rows}
+        require(len(by_id)==len(pinned_rows) and all(r.get("Identifier")==key for r in pinned_rows)
+                and all(r==by_id[r.get("runID")] for r in history if r.get("runID") in by_id),
+                "durable stage archive conflicts with visible history")
+        history=pinned_rows+[r for r in history if r.get("runID") not in by_id]
+    originals=[(i,r) for i,r in enumerate(history) if r.get("runID")==source_id]
+    hosts=[(i,r) for i,r in enumerate(history) if r.get("runID")==run["runID"]]
+    require(len(originals)==len(hosts)==1,"native stage recovery original history missing")
+    i,source=originals[0];j,host=hosts[0]
+    require(j==i+1 and host==run and source.get("Status")=="stage_approval_pending" and not source.get("Kind")
+            and not source.get("publicationPending") and not source.get("PRURL")
+            and source.get("nativeStageSourceRunID")==source_id and source.get("nativeStageWaitSHA256")==run.get("nativeStageWaitSHA256")
+            and source.get("nativeOriginalRunID")==source_id and source.get("agentSessionID")
+            and source.get("branchName")==run.get("branchName")==pinned["branch_name"]
+            and not any(not r.get("Kind") for r in history[j+1:]),
+            "native stage recovery does not follow exact parked source")
+    wraw=private_unsent_evidence(registry/("human-stage-wait-"+suffix+".json"),limit=12*1024*1024)
+    draw=private_unsent_evidence(registry/("human-stage-decision-"+suffix+".json"))
+    wait=json.loads(wraw);decision=json.loads(draw)
+    require(hashlib.sha256(wraw).hexdigest()==run.get("nativeStageWaitSHA256")
+            and hashlib.sha256(draw).hexdigest()==run.get("nativeStageDecisionSHA256")
+            and set(wait)=={"version","stage","route_sha256","route_snapshot","model_sha256","request","handoff","question_key"}
+            and wait["version"]==1 and wait["stage"]==run.get("publicationPending")
+            and wait["route_snapshot"]==source.get("repositoryRoute")
+            and hashlib.sha256(json.dumps(wait["route_snapshot"],separators=(",",":"),ensure_ascii=False).encode()).hexdigest()==wait["route_sha256"],
+            "native stage recovery retained wait differs")
+    stage=wait["stage"];request=wait["request"];handoff=wait["handoff"]
+    require(stage.get("issue_id")==uid and stage.get("identifier")==key and stage.get("run_id")==source_id
+            and stage.get("repository")==pinned["route"]["clone_url"] and stage.get("stage")==pinned["route"]["staging_url"]
+            and stage.get("branch")==pinned["branch_name"] and all(re.fullmatch("[a-f0-9]{40}",stage.get(k,"")) for k in ("base","head","tree"))
+            and handoff==dict(issue_id=uid,run_id=source_id,sha256=stage["handoff_sha256"])
+            and request.get("RunID")==source_id and request.get("Identifier")==key and request.get("Lane")=="human"
+            and request.get("Status")=="pending" and re.fullmatch(r"[a-f0-9]{24}",request.get("ID",""))
+            and request.get("Command")==f"Stage exact commit {stage['head']} from {stage['branch']} to private local {stage['stage']} (no public forge push or merge)"
+            and type(request.get("Paths")) is list and request["Paths"] and request.get("PathsTotal",0)>=len(request["Paths"]),
+            "native stage recovery approval is not exact private stage")
+    require(set(decision)=={"version","wait_sha256","request_id","approved","via","reply_sha256","decided_at"}
+            and decision["version"]==1 and decision["wait_sha256"]==run["nativeStageWaitSHA256"]
+            and decision["request_id"]==request["ID"] and decision["approved"] is True
+            and decision["via"] in ("dashboard","tracker","slack")
+            and re.fullmatch(r"[a-f0-9]{64}",decision["reply_sha256"]) and decision["decided_at"],
+            "native stage recovery exact human decision unavailable")
+    model_hashes=[]
+    for file in sorted(registry.glob("model-turn-"+hashlib.sha256(uid.encode()).hexdigest()+"-*.json")):
+        raw=private_unsent_evidence(file);model=json.loads(raw)
+        require(model.get("issue_id")==uid,"native stage model receipt differs")
+        if model.get("run_id")!=source_id:continue
+        require(model.get("phase")=="finished" and type(model.get("exit")) is int and model["exit"]==0
+                and model.get("role")=="edit" and model.get("role_original_run")==source_id
+                and re.fullmatch(r"[a-f0-9]{64}",model.get("stream_sha256","")),"native stage model not definitely finished")
+        model_hashes.append(hashlib.sha256(raw).hexdigest())
+    require(model_hashes and model_hashes==wait["model_sha256"],"native stage exact model proof differs")
+    native_route_history(pinned,source["repositoryRoute"],source,active_feedback=True)
+    if str(source.get("nativeClaimStage","")).startswith("correction:"):
+        verify_native_cix_correction(pinned,source["repositoryRoute"],source,historical=True,parked_stage=stage,lineage=history[:i+1])
+    else:
+        require(not source.get("nativeClaimStage"),"unsupported parked source correction role")
+        native_route_history(pinned,source["repositoryRoute"],source)
+    return source
+
+
 def native_route_history(pinned, candidate, run, *, active_feedback=False):
     core={"issue_id","identifier","branch_name","route"}
-    optional={"native_launch","native_stages"}
+    optional={"native_launch","native_stages","source_authority"}
     require(type(candidate) is dict and core<=set(pinned)<=core|optional and
             core<=set(candidate)<=core|optional and
             all(candidate[k]==pinned[k] for k in core) and
-            candidate.get("native_launch")==pinned.get("native_launch"),
+            candidate.get("native_launch")==pinned.get("native_launch") and candidate.get("source_authority")==pinned.get("source_authority"),
             "native completion differs from original route")
     for snapshot in (pinned,candidate):
         stages=snapshot.get("native_stages",{})
@@ -653,10 +815,14 @@ def native_route_history(pinned, candidate, run, *, active_feedback=False):
             "native completion differs from original stage history")
     if active_feedback:
         return
+    if run.get("nativeStageRecovery"):
+        return verify_native_stage_recovery(pinned,candidate,run)
     if run.get("nativePostModelRecovery"):
         return verify_native_postmodel(pinned,candidate,run)
     # Original implementation remains the default. A CIX review correction
     # is a separately bound successor, never a substitution of the old run.
+    if str(run.get("nativeClaimStage","")).startswith("owner-review-correction:"):
+        return verify_native_review_correction(pinned,candidate,run)
     if str(run.get("nativeClaimStage","")).startswith("owner-correction:"):
         return verify_native_owner_correction(pinned,candidate,run)
     if str(run.get("nativeClaimStage","")).startswith("correction:"):
@@ -769,17 +935,18 @@ def native_uif_stage(item, run, binding):
     require(type(pending) is dict and pending == original, "native completion differs from original staging intent")
     handoff_digest=original.get("handoff_sha256")
     require(type(handoff_digest) is str and re.fullmatch(r"[a-f0-9]{64}",handoff_digest), "native handoff digest missing")
-    receipt_key=hashlib.sha256((item["ID"]+"\0"+run["runID"]).encode()).hexdigest()
+    source_run_id=native_stage_source_run(run)
+    receipt_key=hashlib.sha256((item["ID"]+"\0"+source_run_id).encode()).hexdigest()
     handoff=private_original(state/"repository-routes"/("handoff-"+receipt_key+".json"),limit=12*1024*1024)
     require(set(handoff)=={"issue_id","run_id","sha256","contents"} and
-            handoff["issue_id"]==item["ID"] and handoff["run_id"]==run["runID"] and
+            handoff["issue_id"]==item["ID"] and handoff["run_id"]==source_run_id and
             handoff["sha256"]==handoff_digest, "native handoff differs from original intent")
     contents=base64.b64decode(handoff["contents"],validate=True)
     require(len(contents)<=8*1024*1024 and hashlib.sha256(contents).hexdigest()==handoff_digest,
             "native handoff bytes differ from original intent")
     expected = dict(issue_id=item["ID"], identifier=item["Identifier"],
                     route_key=binding["route"]["key"], repository=binding["route"]["clone_url"],
-                    stage=str(stage), branch=branch, run_id=run["runID"],
+                    stage=str(stage), branch=branch, run_id=source_run_id,
                     head=head, base=parents[1], tree=tree, handoff_sha256=handoff_digest)
     require(original == expected, "native stage differs from original intent")
     if run.get("nativePostModelRecovery") is True:
@@ -823,15 +990,25 @@ def public_transport(selected, *, create_receipts=False):
                         and not (info.st_mode & 0o077),"public receipt namespace not private")
     def readback(phase,number,public,base,head,path,digest,**kw):
         require(re.fullmatch(r"feature/"+_SCOPED_PILOTS[selected][0].lower()+r"-[a-f0-9]{12}",public),"public readback issue mismatch")
+        if selected in _GENERIC_ORIGINALS:
+            return owner["destination_bound"](globals_["api"],phase,number,public,base,head,path or "-",digest,
+                  issue=_SCOPED_PILOTS[selected][0],paths_scope=exact_original_scope(selected),**kw)
         return owner["destination"](globals_["api"],phase,number,public,base,head,path or "-",digest,**kw)
     # ANQR has no configured GitHub status checks. Its project-pinned checks
     # run on the original candidate and every validated rebase via verify_tree.
     # The normal merge API still enforces GitHub's exact effective policy.
-    globals_.update(REPO=owner["REPO"],PUBLIC_SELECTOR=selected,URL="https://github.com/"+owner["REPO"]+".git",
+    globals_.update(REPO=owner["REPO"],PUBLIC_SELECTOR=selected,PUBLIC_OWNER=owner_key,URL="https://github.com/"+owner["REPO"]+".git",
                     RECEIPTS=receipts,verify_tree=owner["qualification"],
                     check_publisher=lambda:owner["check_scope"](globals_["api"]),
                     destination_readback=readback)
-    if owner_key=="anqr":
+    if selected in _GENERIC_ORIGINALS:
+        def qualify(git,base,head):
+            kwargs={"paths_scope":exact_original_scope(selected)}
+            if owner_key=="anqr":kwargs["issue"]=_SCOPED_PILOTS[selected][0]
+            return owner["qualification"](git,base,head,**kwargs)
+        globals_["verify_tree"]=qualify
+        if owner_key=="anqr":globals_["SOURCE_CHECK_FAILURE"]=owner["SourceCheckFailure"]
+    elif owner_key=="anqr":
         globals_["SOURCE_CHECK_FAILURE"]=owner["SourceCheckFailure"]
         globals_["verify_tree"]=lambda git,base,head:owner["qualification"](git,base,head,issue=_SCOPED_PILOTS[selected][0])
     if owner_key in ("anqr","cloud"):
@@ -853,6 +1030,134 @@ _PUBLIC_TRANSPORTS={"anqr":"anqr","anqr-1586":"anqr","anqr-1527":"anqr","cix-pub
 _CACHED_PUBLIC_PROJECT_SLUGS={"anqr":"d89f5658aa84","anqr-1586":"d89f5658aa84","anqr-1527":"d89f5658aa84","cix-public":"36ab0f59f007","cloud-source":"8f2fed722b90"}
 
 
+# Project owner contracts already approved for ordinary public source.
+# OffMenu remains a distinct incumbent Controller transport; CQ is protected
+# bootstrap-only until its own ordinary source owner route is qualified.
+_GENERIC_PUBLIC_ROUTES={
+    "anqr-general":("anqr","e780fce4-7412-4060-90bc-68b1fc000502","maldous/anqr-v3",1355302295,"d89f5658aa84"),
+    "cix-public-general":("cix-public","9015ca89-b012-4b29-98f9-dbc17c9b8eb6","cix-project/cix",1404986815,"36ab0f59f007"),
+    "cloud-general":("cloud","b434235f-cc3f-4077-b031-1ff52d7b63cf","maldous/aldous-info-platform",1455889950,"8f2fed722b90"),
+}
+_GENERIC_OWNER_ID="ba297b04-d7be-4b25-b9ae-27cecdf3d411"
+_GENERIC_ORIGINALS={}
+_AUTHORITY_FIELDS={"owner_id","issue_id","team_id","project_id","repository","public","ordinary_source","description_sha256","paths"}
+_SCOPE_PATH=r"[A-Za-z0-9_-]+(?:[.][A-Za-z0-9_-]+)*(?:/[A-Za-z0-9_-]+(?:[.][A-Za-z0-9_-]+)*)*"
+
+
+def authority_paths(value):
+    return (type(value) is list and all(type(p) is str and re.fullmatch(_SCOPE_PATH,p) for p in value)
+            and len(value)==len(set(value)))
+
+
+def ordinary_authority_path(name):
+    p=Path(name)
+    return (re.fullmatch(_SCOPE_PATH,name) is not None and p.name.lower() not in {
+            "agents.md","claude.md","gemini.md","workflow.md","opencode.json","opencode.jsonc",
+            "credentials","credentials.json","id_rsa","id_ed25519"}
+            and p.suffix.lower() not in {".pem",".key",".p12",".pfx",".env"})
+
+
+def register_public_original(path):
+    """Load exact native owner binding into this invocation's finite catalog.
+
+    Authoritative data is private daemon state, not tracker prose, model
+    output or a client-selected repo. Native launcher owns writable scope;
+    publisher independently enforces the same immutable owner authority.
+    """
+    registry=state/"repository-routes"
+    info=registry.lstat()
+    require(registry.resolve()==registry and stat.S_ISDIR(info.st_mode) and info.st_uid==os.geteuid() and not info.st_mode&0o077,"generic native route registry not private")
+    original=private_original(path,limit=1024*1024)
+    route=original.get("route",{});auth=original.get("source_authority")
+    if route.get("key") not in _GENERIC_PUBLIC_ROUTES or auth is None:
+        return None
+    owner,project,repository,repo_id,slug=_GENERIC_PUBLIC_ROUTES[route["key"]]
+    uid=original.get("issue_id","");key=original.get("identifier","");branch=original.get("branch_name","")
+    registry=state/"repository-routes"
+    expected_path=registry/("route-"+hashlib.sha256(uid.encode()).hexdigest()+".json")
+    root=svc/"home/.local/share/uif/local-inference/project-routes"/route["key"]
+    fields=set(auth) if type(auth) is dict else set()
+    paths=auth.get("paths",[]) if type(auth) is dict else None
+    authority_roots=auth.get("roots",[]) if type(auth) is dict else None
+    bounds=route.get("source_paths",[]);roots=route.get("source_roots",[])
+    require(path==expected_path and re.fullmatch(r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}",uid)
+            and re.fullmatch(r"UIF-[1-9][0-9]*",key)
+            and re.fullmatch("feature/"+key.lower()+r"-[a-z0-9_-]+",branch)
+            and route.get("team_id")==UIF_TEAM and route.get("project_id")==project
+            and route.get("clone_url")=="https://github.com/"+repository+".git"
+            and route.get("base_branch")=="develop" and route.get("source_owner_id")==_GENERIC_OWNER_ID
+            and route.get("root")==str(root/"workspaces") and route.get("staging_url")==str(root/"outgoing.git")
+            and route.get("issue_ids",[])==[] and route.get("existing_labels",[])==[]
+            and (owner!="cix-public" or route.get("source_explicit_repository") is True and route.get("reviewer_profile")=="cix-reviewer")
+            and (owner=="cix-public" or not route.get("reviewer_profile"))
+            and (_AUTHORITY_FIELDS-{"paths"})<=fields<=_AUTHORITY_FIELDS|{"roots"}
+            and auth.get("owner_id")==_GENERIC_OWNER_ID
+            and auth.get("issue_id")==uid and auth.get("team_id")==UIF_TEAM and auth.get("project_id")==project
+            and auth.get("repository")==route["clone_url"] and auth.get("public") is True and auth.get("ordinary_source") is True
+            and re.fullmatch(r"[a-f0-9]{64}",auth.get("description_sha256",""))
+            and authority_paths(paths) and authority_paths(authority_roots) and bool(paths or authority_roots)
+            and paths==sorted(paths) and authority_roots==sorted(authority_roots)
+            and not (paths and authority_roots)
+            and authority_paths(bounds) and authority_paths(roots) and bool(bounds or roots)
+            and set(authority_roots)<=set(roots) and all(ordinary_authority_path(r) for r in authority_roots)
+            and all(ordinary_authority_path(p) and (p in bounds or any(p.startswith(r+"/") for r in roots)) for p in paths),
+            "generic public original source authority differs")
+    selector="original-"+uid
+    require(not any(k!=selector and (v[0]==key or v[1]==uid) for k,v in _SCOPED_PILOTS.items()),
+            "generic public source conflicts with retained original")
+    binding=dict(issue_id=uid,identifier=key,branch_name=branch,route=route,source_authority=auth)
+    require(selector not in _GENERIC_ORIGINALS or _GENERIC_ORIGINALS[selector]==binding,
+            "generic original authority changed")
+    _GENERIC_ORIGINALS[selector]=binding
+    _SCOPED_PILOTS[selector]=(key,uid,project,repository,repo_id)
+    _PUBLIC_TRANSPORTS[selector]=owner
+    _CACHED_PUBLIC_PROJECT_SLUGS[selector]=slug
+    _PUBLIC_SOURCE_PATHS[selector]=frozenset(paths)
+    _PUBLIC_OWNER_ROUTES[selector]=_PUBLIC_OWNER_ROUTES[{"anqr":"anqr","cix-public":"cix-public","cloud":"cloud-source"}[owner]]
+    return selector
+
+
+def source_path_authorized(selected,path):
+    if selected not in _GENERIC_ORIGINALS:
+        return path in _PUBLIC_SOURCE_PATHS[selected]
+    auth=_GENERIC_ORIGINALS[selected]["source_authority"]
+    return ordinary_authority_path(path) and (path in auth.get("paths",[]) or
+                  any(path.startswith(root+"/") for root in auth.get("roots",[])))
+
+
+def exact_original_scope(selected):
+    """Only exact native private staged tracked files enter owner qualification.
+
+    Root-scoped originals never authorize arbitrary paths in readback/rebase.
+    Re-read native original, stage and source authority before computing the
+    exact change set, even in periodic receipt recovery.
+    """
+    if selected not in _GENERIC_ORIGINALS or not _GENERIC_ORIGINALS[selected]["source_authority"].get("roots"):
+        return _PUBLIC_SOURCE_PATHS[selected]
+    key,uid,_,_,_=_SCOPED_PILOTS[selected]
+    item,=[i for i in read(state/"tracker_store.json")["Issues"].values() if i["ID"]==uid]
+    run=latest().get(key)
+    require(run is not None,"root-scoped original run unavailable")
+    verified=verify_public_stage(selected,item,run)
+    return frozenset(verified["paths"])
+
+
+def hydrate_public_originals():
+    registry=state/"repository-routes"
+    if not registry.exists() and not registry.is_symlink():
+        return
+    info=registry.lstat()
+    require(stat.S_ISDIR(info.st_mode) and info.st_uid==os.geteuid() and not info.st_mode&0o077,
+            "generic native route registry not private")
+    for path in sorted(registry.glob("route-[a-f0-9]*.json")):
+        if not re.fullmatch(r"route-[a-f0-9]{64}[.]json",path.name):
+            continue
+        try: register_public_original(path)
+        except (Exception,SystemExit):
+            # Unknown originals are held; never reroute them to UIF.
+            continue
+
+
 def cached_public_project(selected,item,project):
     slug=_CACHED_PUBLIC_PROJECT_SLUGS.get(selected)
     return (item.get("ProjectID")==project or
@@ -862,16 +1167,29 @@ def cached_public_project(selected,item,project):
 def public_selected(selected,item):
     key,uid,project,_,_=_SCOPED_PILOTS[selected]
     return (item.get("ID")==uid and item.get("Identifier")==key
-            and cached_public_project(selected,item,project))
+            and cached_public_project(selected,item,project)
+            and (selected not in _GENERIC_ORIGINALS or
+                 hashlib.sha256(item.get("Description","").encode()).hexdigest()==_GENERIC_ORIGINALS[selected]["source_authority"]["description_sha256"]))
 
 
 
 
 def public_selector(item):
-    return next((k for k in _PUBLIC_TRANSPORTS if public_selected(k,item)),None)
+    selected=next((k for k in _PUBLIC_TRANSPORTS if public_selected(k,item)),None)
+    if selected:return selected
+    uid=item.get("ID","")
+    if not re.fullmatch(r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}",uid):return None
+    path=state/"repository-routes"/("route-"+hashlib.sha256(uid.encode()).hexdigest()+".json")
+    if path.exists() or path.is_symlink():
+        try:
+            selected=register_public_original(path)
+            if selected and public_selected(selected,item):return selected
+        except (Exception,SystemExit):
+            return None
+    return None
 
 def public_assignee_ok(selected,issue,viewer):
-    return (not issue["assignee"] or (selected in ("anqr-1586","anqr-1527") and issue["assignee"]["id"]==viewer==issue["creator"]["id"]=="ba297b04-d7be-4b25-b9ae-27cecdf3d411"))
+    return (not issue["assignee"] or ((selected in ("anqr-1586","anqr-1527") or selected in _GENERIC_ORIGINALS) and issue["assignee"]["id"]==viewer==issue["creator"]["id"]=="ba297b04-d7be-4b25-b9ae-27cecdf3d411"))
 
 def anqr_selected(item):
     return public_selected("anqr",item)
@@ -896,7 +1214,9 @@ def automatic(selected=None, *, effect_receiver=None, observe_linear_original=No
         try:
             if sibling:
                 verify_public_stage(sibling,item,run)
-                if sibling=="cix-public": verify_cix_review(item,run)
+                if _PUBLIC_TRANSPORTS[sibling]=="cix-public":
+                    try: verify_cix_review(item,run)
+                    except SystemExit: cix_reviewer(item,run,verdict="block")
             else:
                 native_uif_stage(item, run, native_uif_binding(item, run))
             if selected:
@@ -1109,6 +1429,11 @@ def publication_scope(original,run,branch,key,selected,*,event,route=None):
             and not issue["inverseRelations"]["pageInfo"]["hasNextPage"]
             and all(r["type"]!="blocks" or r["issue"]["state"]["type"] in ("completed","canceled")
                     for r in issue["inverseRelations"]["nodes"]), "reconcile current ownership or scope")
+    if selected in _GENERIC_ORIGINALS:
+        auth=_GENERIC_ORIGINALS[selected]["source_authority"]
+        require(data["viewer"]["id"]==issue["creator"]["id"]==auth["owner_id"]
+                and hashlib.sha256(issue["description"].encode()).hexdigest()==auth["description_sha256"],
+                "current generic owner source authority changed")
     if route is not None:
         require(issue["team"].get("id") == UIF_TEAM and issue["project"].get("id") == UIF_PROJECT,
                 "native tracker route changed")
@@ -1118,16 +1443,17 @@ def failure_path(scoped,stage):
     return scoped["RECEIPTS"]/("check-failed-"+stage["head"]+".json")
 
 
-def record_source_failure(selected,item,run,staged,scoped,effect_receiver,diagnostic):
+def record_source_failure(selected,item,run,staged,scoped,effect_receiver,diagnostic,*,review=None):
     """Retain deterministic owner check failure before any GitHub send."""
-    require(selected in ("anqr","anqr-1586","anqr-1527"),"unapproved owner correction")
+    require(_PUBLIC_TRANSPORTS.get(selected)==("cix-public" if review else "anqr"),"unapproved owner correction")
+    require(not (review and run.get("nativeStageRecovery")),"recovered source block awaits exact source-bound native correction support")
     key=item["Identifier"];uid=item["ID"];repo=_SCOPED_PILOTS[selected][3]
     identity=hashlib.sha256(json.dumps([(key,run["runID"],uid,item["Description"]),run["Title"]]).encode()).hexdigest()
     binding=[identity,staged["head"],staged["branch"]]
     public="feature/"+key.lower()+"-"+staged["head"][:12]
     ref="refs/heads/"+public
     root=scoped["RECEIPTS"]
-    path=failure_path(scoped,staged)
+    path=root/("review-blocked-"+staged["head"]+".json") if review else failure_path(scoped,staged)
     source=state/"repository-routes"/("stage-"+hashlib.sha256(uid.encode()).hexdigest()+".json")
     reentry=original_reentry_module()
     # Systemd admits exactly one publisher invocation for this issue. Take
@@ -1163,13 +1489,26 @@ def record_source_failure(selected,item,run,staged,scoped,effect_receiver,diagno
         require(prs==[],"owner failure has original public PR")
         raw=private_unsent_evidence(source)
         require(json.loads(raw)==run["publicationPending"],"owner failure stage intent changed")
-        payload=dict(version=1,phase="owner-check-failed-before-publication",issue_id=uid,
+        if review:
+            require(cix_reviewer(fresh,run,verdict="block")==review,"owner blocked review changed")
+        payload=dict(version=1,phase="owner-review-blocked-before-publication" if review else "owner-check-failed-before-publication",issue_id=uid,
                      identifier=key,run_id=run["runID"],run_identity=identity,repository=repo,
                      route_key=staged["route_key"],branch=staged["branch"],base=staged["base"],
                      head=staged["head"],tree=staged["tree"],stage_intent_sha256=hashlib.sha256(raw).hexdigest(),
                      public_branch=public,**diagnostic)
-        scoped["record"](path,payload,exclusive=True)
+        if review and (path.exists() or path.is_symlink()):
+            require(json.loads(private_unsent_evidence(path))==payload,"owner failure original differs")
+        else: scoped["record"](path,payload,exclusive=True)
     return payload
+
+
+def native_default_human_path(path):
+    import fnmatch
+    name=Path(path).name
+    return (any(fnmatch.fnmatchcase(name,p) for p in (".gitlab-ci.yml","WORKFLOW.md","CODEOWNERS","jest.config.*",
+        "vitest.config.*","pytest.ini",".coveragerc","codecov.yml",".golangci.yml","Makefile"))
+        or path.startswith((".github/",".circleci/"))
+        or path.startswith(".itervox/") and not path.startswith(".itervox/handoff/"))
 
 
 def cix_human_merge(item, run, staged):
@@ -1179,13 +1518,13 @@ def cix_human_merge(item, run, staged):
     known Makefile human lane. No new lane or external approval is inferred.
     """
     require(staged["issue_id"]==item["ID"] and staged["identifier"]==item["Identifier"]
-            and staged["run_id"]==run["runID"] and staged["branch"]==run["branchName"],
+            and staged["run_id"]==native_stage_source_run(run) and staged["branch"]==run["branchName"],
             "human lane original identity mismatch")
     lanes=private_original(state/"push_lanes.json",missing=True,limit=1048576) or {}
     lane=lanes.get(item["Identifier"],{})
     require(type(lane) is dict and (not lane or lane.get("lane") in ("human","second_opinion")),
             "invalid native push lane")
-    return lane.get("lane")=="human" or any(Path(path).name=="Makefile" for path in staged["paths"])
+    return lane.get("lane")=="human" or any(native_default_human_path(path) for path in staged["paths"])
 
 
 def reconcile_public(selected,item, run, *, effect_receiver=None, observe_linear_original=None):
@@ -1193,7 +1532,14 @@ def reconcile_public(selected,item, run, *, effect_receiver=None, observe_linear
     staged=verify_public_stage(selected,item,run)
     with effect_receiver.egress():
         scoped=public_transport(selected,create_receipts=True)
-    if selected=="cix-public": verify_cix_review(item,run)
+    if _PUBLIC_TRANSPORTS[selected]=="cix-public":
+        try: verify_cix_review(item,run)
+        except SystemExit:
+            blocked=cix_reviewer(item,run,verdict="block")
+            record_source_failure(selected,item,run,staged,scoped,effect_receiver,
+                 dict(check="independent-review",review_run_id=blocked["runID"],review_stage=blocked["nativeClaimStage"],
+                      review_session=blocked["agentSessionID"],review_verdict_sha256=blocked["reviewedVerdictSHA"]),review=blocked)
+            raise SystemExit("owner independent review block retained") from None
     stage=staged["stage"]
     repository=_SCOPED_PILOTS[selected][3]
     def git(*args):
@@ -1235,7 +1581,7 @@ def reconcile_public(selected,item, run, *, effect_receiver=None, observe_linear
             if prepared:
                 pr=scoped["api"]("repos/"+repository+"/pulls/"+marker["pr"],timeout=4)
                 reentry["verify_original_pr"](marker,pr,scoped["api"]("user",timeout=4)["id"],
-                                             repository=repository,merged=selected=="cix-public" and cix_human_merge(item,run,staged) and bool(pr.get("merged_at")))
+                                             repository=repository,merged=cix_human_merge(item,run,staged) and bool(pr.get("merged_at")))
             if merged:
                 scoped["destination_readback"]("after",marker["pr"],marker["public_branch"],
                               marker["remote_base"],marker["remote_head"],"-",marker["tree"])
@@ -1308,7 +1654,7 @@ def finish(branch, base, head, path, digest, correction=None, *, event=None,
         if scoped_owner is not None:
             fresh, = [i for i in read(state/"tracker_store.json")["Issues"].values() if i["Identifier"]==key]
             require(verify_public_stage(selected,fresh,latest()[key])==scoped_stage,"public stage changed")
-            if selected=="cix-public": verify_cix_review(fresh,latest()[key])
+            if _PUBLIC_TRANSPORTS[selected]=="cix-public": verify_cix_review(fresh,latest()[key])
         if route is not None:
             fresh, = [i for i in read(state/"tracker_store.json")["Issues"].values() if i["Identifier"]==key]
             require(native_uif_binding(fresh,latest()[key]) == route,"native original route changed")
@@ -1380,7 +1726,7 @@ def finish(branch, base, head, path, digest, correction=None, *, event=None,
     publish_options = {"effect_receiver":effect_receiver}
     if wake_marker is not None:
         publish_options["wake_marker"] = wake_marker
-    if selected=="cix-public":
+    if scoped_owner is not None:
         publish_options["prepare_only"]=cix_human_merge(original,run,scoped_stage)
     receipt = transport["publish"](stage,branch,base,head,path,digest,check_scope=check_scope,run_identity=identity,
                              **publish_options)
@@ -1528,6 +1874,7 @@ def observe_original_linear(original):
 def recover_originals(receiver, *, observe_linear_original=None, observe_github_ref=None,
                       recover_merge_sidecars=None, snapshot_merge_sidecars=None):
     """Reconcile only durable sending intents. No scheduler, publish or send."""
+    hydrate_public_originals()
     observers = {"linear": observe_linear_original or observe_original_linear,
                  "github_ref": observe_github_ref or observe_original_ref,
                  **{k+"_linear":observe_original_linear for k in _PUBLIC_TRANSPORTS},
@@ -1728,10 +2075,13 @@ def verify_public_stage(selected, item, run):
     info = registry.lstat()
     require(stat.S_ISDIR(info.st_mode) and info.st_uid == os.geteuid()
             and not (info.st_mode & 0o077), "native route registry not private")
-    original = private_original(registry / ("route-" + hashlib.sha256(uid.encode()).hexdigest() + ".json"))
+    path = registry / ("route-" + hashlib.sha256(uid.encode()).hexdigest() + ".json")
+    original = private_original(path,limit=1024*1024 if selected in _GENERIC_ORIGINALS else 16384)
+    if selected in _GENERIC_ORIGINALS:
+        require(register_public_original(path)==selected and public_selected(selected,item),"generic public stage authority changed")
     native_route_history(original, run.get("repositoryRoute"), run)
     route = original["route"]
-    route_key="anqr-next" if selected in ("anqr-1586","anqr-1527") else "cloud" if selected=="cloud-source" else selected
+    route_key=_GENERIC_ORIGINALS[selected]["route"]["key"] if selected in _GENERIC_ORIGINALS else "anqr-next" if selected in ("anqr-1586","anqr-1527") else "cloud" if selected=="cloud-source" else selected
     root = svc / "home/.local/share/uif/local-inference/project-routes" / route_key
     require(original["issue_id"] == uid and original["identifier"] == key
             and original["branch_name"] == run.get("branchName")
@@ -1741,8 +2091,9 @@ def verify_public_stage(selected, item, run):
             and route["base_branch"] == "develop"
             and route["root"] == str(root / "workspaces")
             and route["staging_url"] == str(root / "outgoing.git")
-            and uid in route.get("issue_ids", []) and route.get("existing_labels", []) == []
-            and (selected!="cix-public" or route.get("reviewer_profile")=="cix-reviewer"),
+            and (route.get("issue_ids",[])==[] if selected in _GENERIC_ORIGINALS else uid in route.get("issue_ids", []))
+            and route.get("existing_labels", []) == []
+            and (_PUBLIC_TRANSPORTS.get(selected)!="cix-public" or route.get("reviewer_profile")=="cix-reviewer"),
             "public source route mismatch")
     staged = native_uif_stage(item, run, original)
     def git(*args):
@@ -1752,8 +2103,11 @@ def verify_public_stage(selected, item, run):
     identity = git("show", "-s", "--format=%an <%ae>%n%cn <%ce>", staged["head"])
     require(hashlib.sha256(identity).hexdigest() == "f39dd8b3caa9c2f42b717d046c323e37ca928a78c1cd1ec5282272fb030924a9",
             "unknown public identity")
+    if str(run.get("nativeClaimStage","")).startswith("owner-review-correction:"):
+        require(_PUBLIC_TRANSPORTS.get(selected)=="cix-public","review correction route differs")
+        verify_review_failure_archive(selected,item,run,original,git)
     if str(run.get("nativeClaimStage","")).startswith("owner-correction:"):
-        require(selected in ("anqr","anqr-1586","anqr-1527"),"owner correction route differs")
+        require(_PUBLIC_TRANSPORTS.get(selected)=="anqr","owner correction route differs")
         verify_owner_failure_archive(selected,item,run,original,git)
     if str(run.get("nativeClaimStage","")).startswith("correction:"):
         claim=original["native_stages"][run["nativeClaimStage"]]
@@ -1762,7 +2116,7 @@ def verify_public_stage(selected, item, run):
                 "native correction base tree changed")
     changes = git("diff-tree", "-r", "-z", "--no-renames", "--name-only", staged["base"], staged["head"])
     paths = frozenset(p.decode("utf-8") for p in changes.split(b"\0") if p)
-    require(bool(paths) and paths <= _PUBLIC_SOURCE_PATHS[selected], "public source file scope mismatch")
+    require(bool(paths) and all(source_path_authorized(selected,path) for path in paths), "public source file scope mismatch")
     for path in paths:
         require(all(git("ls-tree", ref, "--", path).startswith(b"100644 blob ")
                     for ref in (staged["base"], staged["head"])), "unexpected public source file mode")
@@ -1770,7 +2124,9 @@ def verify_public_stage(selected, item, run):
         require(b"\0" not in candidate, "non-text public source candidate")
         candidate.decode("utf-8")
     git("diff", "--check", staged["base"], staged["head"])
-    return dict(staged, paths=sorted(paths), incumbent_owner=_PUBLIC_OWNER_ROUTES[selected])
+    result=dict(staged, paths=sorted(paths), incumbent_owner=_PUBLIC_OWNER_ROUTES[selected])
+    if selected in _GENERIC_ORIGINALS:result["source_authority"]=original["source_authority"]
+    return result
 
 
 
@@ -1781,12 +2137,12 @@ def recover_public_sidecars(selector,receiver, *, wake=wake_native_publisher):
     reentry=original_reentry_module()
     key,uid,project,_,_=_SCOPED_PILOTS[selector]
     snapshot=scoped["pending_merge_snapshot"]()
-    if _PUBLIC_TRANSPORTS[selector]=="anqr":
+    if _PUBLIC_TRANSPORTS[selector] in ("anqr","cloud","cix-public"):
         # All ANQR issues share one repo receipt namespace; consume only
         # the immutable original exact issue. Malformed originals remain held.
         def merge_issue(name):
             try: return reentry["read_json"](receipts/name).get("issue")==key
-            except (OSError,ValueError,RuntimeError): return selector=="anqr"
+            except (OSError,ValueError,RuntimeError): return selector in ("anqr","cix-public","cloud-source")
         snapshot=tuple(name for name in snapshot if merge_issue(name))
     batch=receiver.next_recovery_batch(snapshot,lane=selector+"-merge-sidecars",size=1)
     result={"merge_sidecars":scoped["recover_original_merges"](snapshot=batch,limit=1,after=0,
@@ -1828,7 +2184,7 @@ def recover_public_sidecars(selector,receiver, *, wake=wake_native_publisher):
             item,=[i for i in read(state/"tracker_store.json")["Issues"].values() if i["ID"]==uid]
             run=latest()[key]
             staged=verify_public_stage(selector,item,run)
-            if selector=="cix-public": verify_cix_review(item,run)
+            if _PUBLIC_TRANSPORTS[selector]=="cix-public": verify_cix_review(item,run)
             require(not pending(item),"public native tracker effects pending")
             pending_keys=receiver.pending_originals_snapshot()
             def resolve_prepared():
@@ -1841,7 +2197,7 @@ def recover_public_sidecars(selector,receiver, *, wake=wake_native_publisher):
                                      project_slug=_CACHED_PUBLIC_PROJECT_SLUGS.get(selector),phase=original["phase"]))
             pr=scoped["api"]("repos/"+repository+"/pulls/"+marker["pr"],timeout=4)
             viewer=scoped["api"]("user",timeout=4)["id"]
-            human=selector=="cix-public" and cix_human_merge(item,run,staged)
+            human=prepared and cix_human_merge(item,run,staged)
             if human and prepared and pr["state"]=="open":
                 reentry["verify_original_pr"](marker,pr,viewer,repository=repository)
                 return result
@@ -1865,9 +2221,11 @@ def recover_public_sidecars(selector,receiver, *, wake=wake_native_publisher):
 
 
 
-def verify_cix_review(item,run):
+def cix_reviewer(item,run,*,verdict="approve"):
     """Consume the incumbent independent-review verdict with exact guarded head."""
-    staged=verify_public_stage("cix-public",item,run)
+    selected=public_selector(item) or "cix-public"
+    require(_PUBLIC_TRANSPORTS.get(selected)=="cix-public","CIX independent review scope differs")
+    staged=verify_public_stage(selected,item,run)
     history=read(svc/"logs/history.json")
     originals=[i for i,r in enumerate(history) if r.get("Identifier")==item["Identifier"]
                and r.get("runID")==run.get("runID") and not r.get("Kind") and r.get("Status")=="succeeded"]
@@ -1877,16 +2235,21 @@ def verify_cix_review(item,run):
     require(bool(reviews),"CIX independent exact-source review not recorded")
     reviewer=reviews[-1]
     uid=item["ID"]
-    pinned=private_original(state/"repository-routes"/("route-"+hashlib.sha256(uid.encode()).hexdigest()+".json"))
+    path=state/"repository-routes"/("route-"+hashlib.sha256(uid.encode()).hexdigest()+".json")
+    pinned=private_original(path,limit=1024*1024) if selected in _GENERIC_ORIGINALS else private_original(path)
+    source=verify_native_stage_recovery(pinned,run["repositoryRoute"],run) if run.get("nativeStageRecovery") else run
+    return validate_cix_reviewer(pinned,source,reviewer,staged,verdict=verdict)
+
+def validate_cix_reviewer(pinned,run,reviewer,staged,*,verdict):
     native_route_history(pinned,reviewer.get("repositoryRoute"),reviewer,active_feedback=True)
     stage=reviewer.get("nativeClaimStage","")
     expected_stage=("review:cix-reviewer:"+run["runID"] if
-                    str(run.get("nativeClaimStage","")).startswith("correction:") else "review:cix-reviewer")
+                    bool(run.get("nativeClaimStage")) else "review:cix-reviewer")
     claim=pinned.get("native_stages",{}).get(stage,{})
     require(pinned.get("route",{}).get("reviewer_profile")=="cix-reviewer"
             and stage==expected_stage and claim.get("role_profile")=="cix-reviewer"
             and reviewer.get("Status")=="succeeded"
-            and reviewer.get("reviewVerdict")=="approve" and not reviewer.get("nativeSessionMismatch")
+            and reviewer.get("reviewVerdict")==verdict and not reviewer.get("nativeSessionMismatch")
             and reviewer.get("reviewedHead")==staged["head"] and reviewer.get("reviewedTree")==staged["tree"]
             and reviewer.get("nativeOriginalRunID")==claim.get("run_id")
             and reviewer.get("nativeProviderProfile")==claim.get("profile")
@@ -1898,8 +2261,15 @@ def verify_cix_review(item,run):
             and (expected_stage=="review:cix-reviewer" or
                  match_native_role(claim,reviewer,role="cix-reviewer")),
             "CIX independent review is not bound to exact original source")
-    return reviewer["runID"]
+    if verdict=="block":
+        require(re.fullmatch(r"[a-f0-9]{64}",reviewer.get("reviewedVerdictSHA","")),
+                "CIX blocked review raw verdict digest missing")
+    return reviewer
 
+
+
+def verify_cix_review(item,run):
+    return cix_reviewer(item,run)["runID"]
 
 
 def recover_anqr_sidecars(receiver,*,wake=wake_native_publisher):
@@ -1936,10 +2306,11 @@ def cli(argv, *, enroll_issue=None, enroll_recovery=None, observe_linear_origina
                                    snapshot_merge_sidecars=pub.get("pending_merge_snapshot"))
         if reenter_reserved is not None:
             result["reserved_wake"] = reenter_reserved(receiver)
-            for selector in _PUBLIC_TRANSPORTS:
-                receipts=pub["RECEIPTS"]/"public"/selector
-                if receipts.exists() or receipts.is_symlink():
-                    result[selector]=recover_public_sidecars(selector,receiver)
+            hydrate_public_originals()
+            candidates=tuple(k for k,v in sorted(_PUBLIC_TRANSPORTS.items()) if
+                             (pub["RECEIPTS"]/"public"/v).exists() or (pub["RECEIPTS"]/"public"/v).is_symlink())
+            for selector in (receiver.next_recovery_batch(candidates,lane="public-recovery-originals",size=5) if candidates else ()):
+                result[selector]=recover_public_sidecars(selector,receiver)
         print(json.dumps(result),flush=True)
     elif len(argv)==2 and argv[0]=="--issue":
         if enroll_issue is None:

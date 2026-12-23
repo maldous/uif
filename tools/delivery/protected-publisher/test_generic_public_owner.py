@@ -1,0 +1,218 @@
+"""Actual disposable original stages and owner publication beyond static pilots."""
+from contextlib import redirect_stdout
+from copy import deepcopy
+import base64
+import hashlib
+import io
+import json
+from pathlib import Path
+import runpy
+import subprocess
+import tempfile
+import unittest
+from unittest.mock import Mock, patch
+
+import test_anqr_owner as fixture
+
+HERE=Path(__file__).resolve().parent
+OWNER="ba297b04-d7be-4b25-b9ae-27cecdf3d411"
+TEAM="53f584e7-70a1-4b1e-b982-b815210e47d4"
+PROJECT="e780fce4-7412-4060-90bc-68b1fc000502"
+REPO="maldous/anqr-v3"
+DESC="Delivery mode: implementation\nRequested tracked files:\n- "
+SOURCE="src/capabilities/analysis/fresh-synthetic.ts"
+ISSUE="UIF-1801"
+UID="00000000-0000-4000-8000-000000001801"
+BRANCH="feature/uif-1801-delivery"
+
+def record(svc,state,uid,key,source,*,repo=REPO,project=PROJECT,route_key="anqr-general",roots=("src","tests"),authority_root=None):
+    route_root=svc/"home/.local/share/uif/local-inference/project-routes"/route_key
+    auth=dict(owner_id=OWNER,issue_id=uid,team_id=TEAM,project_id=project,
+              repository="https://github.com/"+repo+".git",public=True,ordinary_source=True,
+              description_sha256=hashlib.sha256((DESC+source).encode()).hexdigest(),paths=[source])
+    if authority_root:
+        auth.pop("paths");auth["roots"]=[authority_root]
+    route=dict(key=route_key,team_id=TEAM,project_id=project,clone_url=auth["repository"],
+               base_branch="develop",root=str(route_root/"workspaces"),staging_url=str(route_root/"outgoing.git"),
+               source_owner_id=OWNER,source_roots=list(roots),source_paths=[])
+    if route_key=="cix-public-general":route.update(reviewer_profile="cix-reviewer",source_explicit_repository=True)
+    r=dict(issue_id=uid,identifier=key,branch_name="feature/"+key.lower()+"-delivery",
+           source_authority=auth,route=route)
+    path=state/"repository-routes"/("route-"+hashlib.sha256(uid.encode()).hexdigest()+".json")
+    path.write_text(json.dumps(r));path.chmod(0o600)
+    return path,r
+
+class AuthorityRefill(unittest.TestCase):
+    def setUp(self):
+        self.m=runpy.run_path(str(HERE/"finish-document"))
+        self.root=Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.svc=self.root/"service";self.state=self.svc/"state"
+        (self.state/"repository-routes").mkdir(parents=True,mode=0o700)
+        self.g=self.m["register_public_original"].__globals__
+        self.enterContext(patch.dict(self.g,svc=self.svc,state=self.state,pub={"RECEIPTS":self.root/"receipts"}))
+        (self.root/"receipts").mkdir(mode=0o700)
+    def test_refill_two_unlisted_authorities_same_owner_namespace(self):
+        for num,source in ((1801,SOURCE),(1802,"tests/conformance/another.ts")):
+            key="UIF-"+str(num);uid="00000000-0000-4000-8000-"+str(num).zfill(12)
+            p,r=record(self.svc,self.state,uid,key,source)
+            item=dict(ID=uid,Identifier=key,Description=DESC+source,ProjectID="",ProjectSlug="d89f5658aa84")
+            selected=self.m["public_selector"](item)
+            self.assertEqual(selected,"original-"+uid)
+            self.assertEqual(self.m["_PUBLIC_SOURCE_PATHS"][selected],frozenset([source]))
+            self.assertEqual(self.m["public_transport"](selected,create_receipts=True)["RECEIPTS"],self.root/"receipts/public/anqr")
+            self.assertIsNone(self.m["public_selector"](dict(item,Description="changed")))
+        self.assertEqual(len(self.m["_GENERIC_ORIGINALS"]),2)
+    def test_other_approved_public_owners_retain_incumbent_transport(self):
+        for key,uid,source,repo,project,route,roots,namespace,allow in (
+            ("UIF-1803","00000000-0000-4000-8000-000000001803","rust/cix-native/src/lib.rs","cix-project/cix",
+             "9015ca89-b012-4b29-98f9-dbc17c9b8eb6","cix-public-general",("rust",),"cix-public",False),
+            ("UIF-1804","00000000-0000-4000-8000-000000001804","dist/index.html","maldous/aldous-info-platform",
+             "b434235f-cc3f-4077-b031-1ff52d7b63cf","cloud-general",("dist",),"cloud",True)):
+            p,r=record(self.svc,self.state,uid,key,source,repo=repo,project=project,route_key=route,roots=roots)
+            selected=self.m["register_public_original"](p)
+            transport=self.m["public_transport"](selected,create_receipts=True)
+            self.assertEqual(transport["REPO"],repo);self.assertEqual(transport["ALLOW_REBASE"],allow)
+            self.assertEqual(transport["RECEIPTS"],self.root/"receipts"/"public"/namespace)
+            if namespace=="cix-public":
+                r["route"].pop("source_explicit_repository");p.write_text(json.dumps(r))
+                with self.assertRaises(SystemExit):self.m["register_public_original"](p)
+    def test_wrong_owner_repo_path_or_cix_explicit_record_refuses(self):
+        p,r=record(self.svc,self.state,UID,ISSUE,SOURCE)
+        for change in ({"owner_id":"wrong"},{"repository":"https://github.com/cix-project/cix-operations.git"},{"paths":["tools/deploy.sh"]}):
+            bad=deepcopy(r);bad["source_authority"].update(change);p.write_text(json.dumps(bad))
+            with self.assertRaises(SystemExit):self.m["register_public_original"](p)
+        p.write_text(json.dumps(r));self.m["register_public_original"](p)
+        bad=deepcopy(r);bad["source_authority"]["paths"]=["src/other.ts"];p.write_text(json.dumps(bad))
+        with self.assertRaisesRegex(SystemExit,"authority changed"):self.m["register_public_original"](p)
+
+class GenericForge(fixture.ScopedForge):
+    locals().update({name:None for name in vars(fixture.ScopedForge) if name.startswith("test_")})
+    issue,uid,source=ISSUE,UID,SOURCE
+    authority_root=None
+    def setUp(self):
+        self.enterContext(patch.dict(fixture.__dict__,ISSUE=self.issue,UID=self.uid,SOURCE=self.source,BRANCH="feature/"+self.issue.lower()+"-delivery"))
+        super().setUp()
+    def make_transport(self,pub):
+        self.svc=self.temp/"service";self.state=self.svc/"state"
+        (self.state/"repository-routes").mkdir(parents=True,mode=0o700)
+        self.enterContext(patch.dict(pub.__globals__,svc=self.svc,state=self.state,pub={**pub.__globals__["pub"],"run":runpy.run_path(str(HERE/"publish-document"))["run"]}))
+        self.path,self.original=record(self.svc,self.state,self.uid,self.issue,self.source,authority_root=self.authority_root)
+        self.selected=self.module["register_public_original"](self.path)
+        return self.module["public_transport"](self.selected,create_receipts=True)
+    def test_real_disposable_stage_and_normal_owner_forge_settlement(self):
+        import shutil
+        route=self.original["route"];newstage=Path(route["staging_url"])
+        newstage.parent.mkdir(parents=True)
+        shutil.copytree(self.stage,newstage);newstage.chmod(0o700)
+        intent=dict(issue_id=self.uid,identifier=self.issue,route_key=route["key"],repository=route["clone_url"],
+                    stage=str(newstage),branch=fixture.BRANCH,run_id="run-abc",head=self.head,base=self.base,tree=self.tree,
+                    handoff_sha256=hashlib.sha256(b"synthetic exact handoff").hexdigest())
+        uid_hash=hashlib.sha256(self.uid.encode()).hexdigest()
+        def write(name,val):
+            p=self.state/"repository-routes"/name;p.write_text(json.dumps(val));p.chmod(0o600)
+        write("stage-"+uid_hash+".json",intent)
+        write("handoff-"+hashlib.sha256((self.uid+"\0run-abc").encode()).hexdigest()+".json",
+              dict(issue_id=self.uid,run_id="run-abc",sha256=intent["handoff_sha256"],contents=base64.b64encode(b"synthetic exact handoff").decode()))
+        item=dict(ID=self.uid,Identifier=self.issue,Description=DESC+self.source,ProjectID=PROJECT,ProjectSlug="d89f5658aa84",
+                  TeamID=TEAM,TeamKey="UIF",RouteIdentityKnown=True,State="In Review",Title="Exact")
+        run=dict(Identifier=self.issue,Title=item["Title"],runID="run-abc",Status="succeeded",Kind="",
+                 branchName=fixture.BRANCH,repositoryRoute=self.original,publicationPending=intent)
+        sha=hashlib.sha256
+        def signer(data=b""):
+            if data==b"Test <test@example.invalid>\nTest <test@example.invalid>\n":
+                return Mock(hexdigest=lambda:"f39dd8b3caa9c2f42b717d046c323e37ca928a78c1cd1ec5282272fb030924a9")
+            return sha(data)
+        # Only the installed signer fingerprint and local forge/Linear APIs
+        # are fixtures. Actual immutable route, Git stage and handoff checked.
+        verify=self.module["verify_public_stage"]
+        with patch.object(hashlib,"sha256",signer):
+            stage=verify(self.selected,item,run)
+            self.assertEqual(stage["paths"],[self.source])
+            self.assertEqual(stage["source_authority"],self.original["source_authority"])
+            self.assertEqual(stage["head"],self.head)
+            with self.assertRaises(SystemExit):verify(self.selected,dict(item,Description="wrong"),run)
+            state="In Review";links=set();effects=[]
+            def linear(query,**variables):
+                nonlocal state
+                if "mutation" in query:
+                    links.add(variables["url"]);effects.append("attach");return {"attachmentLinkGitHubPR":{"success":True}}
+                return dict(viewer=dict(id=OWNER),issue=dict(id=self.uid,identifier=self.issue,creator=dict(id=OWNER),
+                    title=item["Title"],description=item["Description"],branchName=fixture.BRANCH,state=dict(name=state),
+                    team=dict(id=TEAM,key="UIF"),project=dict(id=PROJECT,slugId="d89f5658aa84"),archivedAt=None,trashed=False,
+                    history=dict(nodes=[],pageInfo=dict(hasNextPage=False)),assignee=dict(id=OWNER),delegate=None,
+                    attachments=dict(nodes=[dict(url=u) for u in links],pageInfo=dict(hasNextPage=False)),
+                    children=dict(nodes=[],pageInfo=dict(hasNextPage=False)),inverseRelations=dict(nodes=[],pageInfo=dict(hasNextPage=False))))
+            def operator(endpoint,**kw):
+                nonlocal state
+                if endpoint=="state":return dict(paused=[],running=[],retrying=[])
+                effects.append("done");state="Done"
+            finish=self.module["finish"]
+            with patch.dict(finish.__globals__,read=lambda _ :{"Issues":{self.uid:item}},latest=lambda:{self.issue:run},
+                            pending=lambda _:False,linear=linear,operator=operator),redirect_stdout(io.StringIO()):
+                result=finish(fixture.BRANCH,self.base,self.head,None,self.tree,event=(self.issue,run["runID"],self.uid,item["Description"]),
+                              effect_receiver=self.receiver,scoped_owner=self.transport,scoped_stage=stage)
+        self.assertEqual(result["state"],"Done");self.assertEqual(self.effects,["push","create","merge"]);self.assertEqual(effects,["attach","done"])
+        self.assertTrue((self.temp/"receipts/public/anqr/17.json").exists())
+
+class SecondGenericForge(GenericForge):
+    issue,uid,source="UIF-1802","00000000-0000-4000-8000-000000001802","tests/conformance/second-synthetic.ts"
+
+class RootGenericForge(GenericForge):
+    issue,uid,source="UIF-1981","00000000-0000-4000-8000-000000001981","src/capabilities/analysis/owner-root.ts"
+    authority_root="src"
+
+class RootGenericForgeSecond(GenericForge):
+    issue,uid,source="UIF-1982","00000000-0000-4000-8000-000000001982","tests/conformance/owner-root.ts"
+    authority_root="tests"
+
+class RootAuthorityRefill(AuthorityRefill):
+    test_refill_two_unlisted_authorities_same_owner_namespace=None
+    test_other_approved_public_owners_retain_incumbent_transport=None
+    test_wrong_owner_repo_path_or_cix_explicit_record_refuses=None
+    def test_only_bound_root_existing_source_paths(self):
+        p,r=record(self.svc,self.state,UID,ISSUE,SOURCE,authority_root="src")
+        selected=self.m["register_public_original"](p)
+        scope=self.m["source_path_authorized"]
+        self.assertTrue(scope(selected,SOURCE))
+        self.assertTrue(scope(selected,"src/capabilities/another.ts"))
+        for foreign in ("tests/example.ts","src2/example.ts","src/../tests/example.ts","src/AGENTS.md","src/id_ed25519","src/secret.pem"):
+            self.assertFalse(scope(selected,foreign))
+        self.assertTrue(self.m["native_default_human_path"]("src/jest.config.js"))
+        self.assertFalse(self.m["native_default_human_path"]("src/capabilities/analysis/ordinary.ts"))
+        for altered in ({"roots":["tools"]},{"roots":["src/../tests"]},{"roots":["src"],"paths":[SOURCE]}):
+            bad=deepcopy(r);bad["source_authority"].update(altered);p.write_text(json.dumps(bad))
+            with self.assertRaises(SystemExit):self.m["register_public_original"](p)
+
+
+class PublicRecoveryCursor(unittest.TestCase):
+    def test_exact_existing_namespaces_and_durable_nonstarving_cursor(self):
+        from custody_receiver import Authority, EnrolledInvocationReceiver
+        m=runpy.run_path(str(HERE/"finish-document"))
+        with tempfile.TemporaryDirectory() as t:
+            base=Path(t);receipt=base/"receipts";receipt.mkdir(mode=0o700)
+            public=receipt/"public";public.mkdir(mode=0o700)
+            for owner in ("anqr","cix-public","cloud"):(public/owner).mkdir(mode=0o700)
+            authority=Authority(receipt,clock=lambda:0,boot_id="synthetic")
+            receiver=EnrolledInvocationReceiver(authority,"recovery",ttl_seconds=5)
+            # Bounded catalog uses actual namespace, not selector directory.
+            calls=[]
+            def recover(k,r):
+                namespace=m["_PUBLIC_TRANSPORTS"][k]
+                assert (public/namespace).is_dir()
+                calls.append(k)
+                return dict(held=0)
+            with patch.dict(m["cli"].__globals__,pub={"RECEIPTS":receipt},
+                           hydrate_public_originals=lambda:None,
+                           recover_originals=lambda *a,**kw:{},recover_public_sidecars=recover):
+                with redirect_stdout(io.StringIO()):
+                    m["cli"](["--recover-originals"],enroll_recovery=lambda _:receiver,reenter_reserved=lambda _: {})
+            self.assertEqual(set(calls),{"anqr","anqr-1586","anqr-1527","cix-public","cloud-source"})
+            self.assertEqual(len(calls),5)
+            keys=tuple(calls)+("original-00000000-0000-4000-8000-000000001801","original-00000000-0000-4000-8000-000000001802")
+            pages=[receiver.next_recovery_batch(keys,lane="public-recovery-originals",size=2) for _ in range(4)]
+            self.assertEqual(set(sum((list(x) for x in pages),[])),set(keys))
+            for key in keys:
+                self.assertEqual(receiver.next_recovery_batch(("merge-1.json","merge-2.json"),lane=key+"-reserved-wakes",size=1),("merge-1.json",))
+                self.assertEqual(receiver.next_recovery_batch(("merge-1.json","merge-2.json"),lane=key+"-reserved-wakes",size=1),("merge-2.json",))
+            for invalid in ("foreign-merge-sidecars","original-malformed-reserved-wakes"):
+                with self.assertRaises(ValueError):receiver.next_recovery_batch(("merge-1.json",),lane=invalid,size=1)

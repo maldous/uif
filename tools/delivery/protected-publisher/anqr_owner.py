@@ -79,13 +79,14 @@ def typecheck_failure(result, changed):
                 diagnostic_paths=sorted(paths))
 
 
-def qualification(git, base, head, *, assets=None, issue=ISSUE):
+def qualification(git, base, head, *, assets=None, issue=ISSUE, paths_scope=None):
     """Run the existing pinned owner checks in disposable networkless isolation."""
-    require(issue in SOURCE_SCOPES,"unknown ANQR public source issue")
+    require(issue in SOURCE_SCOPES or paths_scope is not None,"unknown ANQR public source issue")
+    scope=SOURCE_SCOPES[issue] if paths_scope is None else frozenset(paths_scope)
     files = runpy.run_path(str(HERE/"verify-test"))["files"]
     old,new = files(git,base),files(git,head)
     changed = {n for n in old.keys() | new.keys() if old.get(n) != new.get(n)}
-    require(bool(changed) and changed <= SOURCE_SCOPES[issue] and all(n in old and n in new
+    require(bool(changed) and changed <= scope and all(n in old and n in new
             and old[n][0] == new[n][0] == "100644" for n in changed), "ANQR source scope changed")
     git("diff","--check",base,head)
     assets = assets or HERE.parent / "project-checks/anqr"
@@ -145,9 +146,12 @@ def qualification(git, base, head, *, assets=None, issue=ISSUE):
 def destination(api, phase, number, public, base, head, path, digest, *, timeout=30):
     """Check original scope, real PR files and immutable Git object identities."""
     match=re.fullmatch(r"feature/(uif-[1-9][0-9]*)-[a-f0-9]{12}",public)
-    issue=match[1].upper() if match else None
-    require(issue in SOURCE_SCOPES,"invalid ANQR destination scope")
-    return scoped_destination(api,phase,number,public,base,head,path,digest,repo=REPO,issue=issue,paths_scope=SOURCE_SCOPES[issue],check_scope=check_scope,timeout=timeout)
+    derived=match[1].upper() if match else None
+    require(derived in SOURCE_SCOPES,"invalid ANQR destination scope")
+    return destination_bound(api,phase,number,public,base,head,path,digest,issue=derived,paths_scope=SOURCE_SCOPES[derived],timeout=timeout)
+
+def destination_bound(api,phase,number,public,base,head,path,digest,*,issue,paths_scope,timeout=30):
+    return scoped_destination(api,phase,number,public,base,head,path,digest,repo=REPO,issue=issue,paths_scope=frozenset(paths_scope),check_scope=check_scope,timeout=timeout)
 
 def scoped_destination(api,phase,number,public,base,head,path,digest,*,repo,issue,paths_scope,check_scope,timeout=30):
     require(phase in ("before","after") and path=="-" and

@@ -154,7 +154,7 @@ def resolve_prepared(receipt_dir,item,run,stage,pending_keys,*,original_name,rep
                 and item["Title"]==run["Title"] and run["Identifier"]==key
                 and run["Status"]=="succeeded" and not run["Kind"]
                 and stage["issue_id"]==item["ID"] and stage["identifier"]==key
-                and stage["run_id"]==run["runID"] and stage["branch"]==run["branchName"]
+                and stage["run_id"]==(run.get("nativeStageSourceRunID") if run.get("nativeStageRecovery") else run["runID"]) and stage["branch"]==run["branchName"]
                 and stage["repository"]=="https://github.com/"+repository+".git"
                 and all(SHA.fullmatch(stage[x]) for x in ("head","base","tree")),
                 "native prepared issue differs from staged original")

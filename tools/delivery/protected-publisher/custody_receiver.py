@@ -328,16 +328,22 @@ class EnrolledInvocationReceiver(Receiver):
 
 
     def next_recovery_batch(self, keys, *, lane, size):
-        if lane not in ("effects", "merge-sidecars", "reserved-wakes", "anqr-merge-sidecars", "anqr-reserved-wakes", "cix-public-merge-sidecars", "cix-public-reserved-wakes") or type(size) is not int or not 1 <= size <= 64:
+        selector=r"(?:anqr|anqr-1586|anqr-1527|cix-public|cloud-source|original-[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})"
+        if (type(lane) is not str or
+            (lane not in ("effects","merge-sidecars","reserved-wakes","public-recovery-originals")
+             and not re.fullmatch(selector+r"-(?:merge-sidecars|reserved-wakes)",lane))
+            or type(size) is not int or not 1<=size<=64):
             raise ValueError("invalid durable recovery lane")
-        indexed = {}
+        indexed={}
         for key in keys:
-            if lane == "effects":
-                identity = operation_key(key)
-            elif type(key) is str and re.fullmatch(r"merge-[1-9][0-9]*[.]json", key):
-                identity = key
+            if lane=="effects":
+                identity=operation_key(key)
+            elif lane=="public-recovery-originals" and type(key) is str and re.fullmatch(selector,key):
+                identity=key
+            elif lane!="public-recovery-originals" and type(key) is str and re.fullmatch(r"merge-[1-9][0-9]*[.]json",key):
+                identity=key
             else:
-                raise ValueError("invalid original merge marker")
+                raise ValueError("invalid original recovery marker")
             indexed[identity] = key
         ordered = sorted(indexed)
         if not ordered:

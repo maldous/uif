@@ -88,14 +88,14 @@ def check_scope(api, *, timeout=30):
     return viewer["id"]
 
 
-def qualification(git, base, head):
+def qualification(git, base, head, *, paths_scope=None):
     """Use the project's existing checks against exact immutable Git source."""
     require(all(re.fullmatch(r"[a-f0-9]{40}", rev) for rev in (base, head)),
             "Cloud immutable revisions required")
     files = runpy.run_path(str(HERE / "verify-test"))["files"]
     old, new = files(git, base), files(git, head)
     changed = {name for name in old.keys() | new.keys() if old.get(name) != new.get(name)}
-    require(changed == PATHS and all(name in old and name in new
+    require((changed == PATHS if paths_scope is None else bool(changed) and changed <= frozenset(paths_scope)) and all(name in old and name in new
             and old[name][0] == new[name][0] == "100644" for name in changed),
             "Cloud approved export-confinement source scope changed")
     git("diff", "--check", base, head)
@@ -153,14 +153,18 @@ def qualification(git, base, head):
                     "Cloud staged source differs")
         isolated(False, "npm run lint; npm run test:lint; npm test; "
                         "python3 -I -B scripts/test_check_export.py; "
-                        "python3 -I -O -B scripts/test_check_export.py; "
-                        "python3 -I -B -c " + shlex.quote(EXPORT_CONFINEMENT_PROBE))
+                        "python3 -I -O -B scripts/test_check_export.py")
+        if paths_scope is None or PATHS & changed:
+            isolated(False,"python3 -I -B -c " + shlex.quote(EXPORT_CONFINEMENT_PROBE))
     return git("rev-parse", head + "^{tree}").decode().strip()
 
 
 def destination(api, phase, number, public, base, head, path, digest, *, timeout=30):
-    """Reuse current source-only expected-head readback for this one fixed issue."""
+    return destination_bound(api,phase,number,public,base,head,path,digest,timeout=timeout,issue=ISSUE,paths_scope=PATHS)
+
+def destination_bound(api, phase, number, public, base, head, path, digest, *, timeout=30, issue, paths_scope):
+    """Reuse current source-only expected-head readback for exact bound issue."""
     module = runpy.run_path(str(HERE / "anqr_owner.py"))
     return module["scoped_destination"](api, phase, number, public, base, head, path, digest,
-                  repo=REPO, issue=ISSUE, paths_scope=PATHS, check_scope=check_scope,
+                  repo=REPO, issue=issue, paths_scope=paths_scope, check_scope=check_scope,
                   timeout=timeout)
