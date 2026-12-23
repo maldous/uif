@@ -1,0 +1,479 @@
+"""Narrow the stock router's healthy set using current account metadata."""
+from fastapi import HTTPException
+from litellm import RateLimitError
+import asyncio
+from contextvars import ContextVar
+from datetime import datetime, timezone
+import os
+import sys
+import time
+import re
+import json
+from pathlib import Path
+from urllib3.util import Retry
+from urllib3.exceptions import InvalidHeader
+import httpx
+from litellm.integrations.custom_logger import CustomLogger
+
+
+DAILY = "Rate limit exceeded: free-models-per-day-high-balance."
+
+
+async def read(client, path):
+    response = await client.get(path)
+    response.raise_for_status()
+    return response.json()
+
+
+async def endpoints(client, model):
+    try:
+        data = (await read(client, f'models/{model}/endpoints'))['data']
+        return {(f'openrouter/{model}', row['tag']) for row in data['endpoints']
+                if data['id'] == model and row['status'] == 0
+                and {'tools', 'max_tokens'} <= set(row['supported_parameters'])
+                and row['pricing']['prompt'] == row['pricing']['completion'] == '0'}
+    except (httpx.HTTPError, LookupError, ValueError, TypeError, AttributeError):
+        return set()
+
+
+DIRECT_URL = 'https://api.openai.com/v1/'
+DIRECT = 'direct:openai/responses/'
+
+
+def identity(params):
+    model = params['model']
+    if model.startswith('openrouter/'):
+        tag, = params['extra_body']['provider']['only']
+        return model, tag
+    if model.startswith('openai/responses/'):
+        base = (params.get('api_base') or '').rstrip('/') + '/'
+        if base == DIRECT_URL:
+            return 'direct:' + model
+        if base != os.getenv('UIF_PLAN_URL'):
+            return None
+    return model
+
+
+async def openrouter(client):
+    account, catalog = await asyncio.gather(read(client, 'key'), read(client, 'models/user'))
+    key = account['data']
+    expiry = key['expires_at']
+    if expiry is not None and datetime.fromisoformat(expiry) <= datetime.now(timezone.utc):
+        return set()
+    if key['limit'] != 0 or key['include_byok_in_limit'] is not True:
+        return set()
+    remaining = key['free_model_daily_requests']['remaining']
+    if type(remaining) is not int or remaining < 0:
+        return set()
+    if remaining == 0:
+        return None  # Verified account exhaustion, distinct from a failed lookup.
+    deferred = set(os.environ['UIF_OPENROUTER_DEFERRED'].split())
+    models = {m['id'] for m in catalog['data']
+              if re.fullmatch(r'[\w.-]+/[\w.-]+:free', m['id'])
+              and m['id'].removesuffix(':free') not in deferred
+              and m.get('canonical_slug') not in deferred
+              and {'tools', 'max_tokens'} <= set(m.get('supported_parameters') or [])
+              and m['pricing']['prompt'] == m['pricing']['completion'] == '0'}
+    available = set().union(*await asyncio.gather(*(endpoints(client, m) for m in models)))
+    return available
+
+
+def is_cloudflare(route):
+    return isinstance(route, str) and route.startswith("cloudflare/@cf/")
+
+
+async def direct_cooling():
+    from litellm.proxy.proxy_server import llm_router
+    if llm_router is None:
+        return False
+    return bool(await llm_router.health().cooldowns.async_get_active_cooldowns([DIRECT], None))
+
+
+async def subscription(client):
+    return await responses(client, False)
+
+
+async def direct(client):
+    return await responses(client, True)
+
+
+async def responses(client, api):
+    from litellm import get_model_info
+    routes = {}
+    for row in (await read(client, 'models'))['data']:
+        name = row['id']
+        if not re.fullmatch(r'[a-zA-Z0-9._-]+', name):
+            continue
+        # Subscription credits cover ordinary Responses, not Codex API traffic.
+        if api and 'codex' in name.lower():
+            continue
+        try:
+            info = get_model_info('openai/' + name)
+        except Exception:
+            continue
+        window = info.get('max_input_tokens')
+        if info.get('supports_function_calling') and type(window) is int and window > 0:
+            if api:
+                # GPT Audio requires audio input or output even on Chat Completions.
+                if name.startswith('gpt-audio') and info.get('supports_audio_output'):
+                    continue
+                endpoints = info.get('supported_endpoints')
+                # Some tool-capable text models have no endpoint metadata.
+                # Require the actual Responses tool exchange, avoiding hosted search.
+                if endpoints and '/v1/responses' not in endpoints:
+                    continue
+                if not endpoints and (info.get('mode') != 'chat' or info.get('supports_web_search')):
+                    continue
+            routes[(DIRECT if api else 'openai/responses/') + name] = window
+    return routes
+
+
+def workers_exhausted():
+    # This gateway serves one Workers Free account. Its allowance resets at 00:00 UTC.
+    return Path(__file__).with_name('.workers-free-exhausted')
+
+
+def daily_limit(error):
+    text = str(error)
+    return (re.search(r'"code"\s*:\s*3036\b', text) or
+            (re.search(r'"code"\s*:\s*4006\b', text) and 'daily free allocation' in text.lower()))
+
+
+def workers_held():
+    try:
+        observed = workers_exhausted().stat().st_mtime
+        return datetime.fromtimestamp(observed, timezone.utc).date() == datetime.now(timezone.utc).date()
+    except FileNotFoundError:
+        return False
+
+
+async def cloudflare(client):
+    if workers_held():
+        return None
+    try:
+        token = await read(client, 'tokens/verify')
+    except httpx.HTTPStatusError as exc:
+        if exc.response.status_code == 401:
+            return set()
+        raise
+    grant = token['result']
+    if not (token['success'] and grant['status'] == 'active'
+            and datetime.fromisoformat(grant['expires_on']) > datetime.now(timezone.utc)):
+        return set()
+    catalog = await read(client, 'ai/models/search?per_page=100&task=Text%20Generation')
+    if not catalog['success']:
+        raise ValueError('Workers AI catalog unavailable')
+    routes = {}
+    for row in catalog['result']:
+        props = {p['property_id']: p['value'] for p in row.get('properties') or []}
+        if (props.get('function_calling') == 'true'
+                and props.get('require_workers_paid') in (None, 'false')
+                and re.fullmatch(r'@cf/[\w.-]+/[\w.-]+', row['name'])
+                and str(props.get('context_window', '')).isdigit()):
+            routes['cloudflare/' + row['name']] = int(props['context_window'])
+    return routes
+
+
+def registered_routes(*, require_window=False):
+    from litellm.proxy.proxy_server import llm_router
+    if llm_router is None:
+        return set()
+    registry = llm_router.registry()
+    routes = set()
+    for row in registry.deployments('uif-tools', source='named') or ():
+        if require_window:
+            # A best-effort refresh may leave a qualified deployment without a limit.
+            # Let the native refresh recover it without repeating the tool call.
+            try:
+                limit = registry.router_model_info(row, 'uif-tools').get('max_input_tokens')
+            except Exception:
+                continue
+            if type(limit) is not int or limit <= 0:
+                continue
+        routes.add(identity(row['litellm_params']))
+    return routes
+
+
+class SharedAllowance(CustomLogger):
+    def __init__(self):
+        super().__init__()
+        # A missing local binding disables just this account.
+        self.plan_key = ''
+        if os.getenv('UIF_PLAN_LOCAL_KEY_FILE'):
+            try:
+                self.plan_key = Path(os.environ['UIF_PLAN_LOCAL_KEY_FILE']).read_text().strip()
+            except OSError:
+                pass
+        self.api_key = ''
+        if os.getenv('UIF_RESPONSES_KEY_FILE'):
+            try:
+                self.api_key = Path(os.environ['UIF_RESPONSES_KEY_FILE']).read_text().strip()
+            except OSError:
+                pass
+        self.pending = {}
+        self.windows = {}
+        self.selection = ContextVar('uif_selection', default=None)
+        self.checking = {}
+        self.retry = {}
+        self.backoff = {}
+
+    async def qualify(self, router, route):
+        """Only a public tool example goes to a previously unseen free endpoint."""
+        from litellm.router_api import ChangeSet
+        from litellm.types.router import Deployment, LiteLLM_Params
+        workers = is_cloudflare(route)
+        plan = isinstance(route, str) and route.startswith('openai/responses/')
+        api = isinstance(route, str) and route.startswith(DIRECT)
+        if api:
+            model, tag = route.removeprefix('direct:'), 'direct-api'
+        elif workers or plan:
+            model, tag = route, 'workers-ai' if workers else 'subscription'
+        else:
+            model, tag = route
+        name = model.removeprefix('openrouter/')
+        provider = dict(only=[tag], allow_fallbacks=False, require_parameters=True,
+                        max_price=dict(prompt=0, completion=0, request=0, image=0))
+        headers = {}
+        admitted = False
+        status = None
+        try:
+            if workers or plan or api:
+                # Use the same stock client and actual streamed tool continuation as the worker.
+                from litellm import acompletion, stream_chunk_builder
+                test = json.loads(Path(__file__).with_name('tool.json').read_text())
+                if api:
+                    if not self.api_key:
+                        return
+                    binding = dict(api_base=DIRECT_URL, api_key=self.api_key, store=False)
+                elif plan:
+                    binding = dict(api_base=os.environ['UIF_PLAN_URL'], api_key=self.plan_key, store=False)
+                else:
+                    binding = dict(api_key=os.environ['CLOUDFLARE_API_KEY'])
+                test.update(binding)
+                test['model'] = model
+                test['stream'] = True
+                test['num_retries'] = 0
+                for color in ('blue', 'red'):
+                    if (workers and workers_held()) or (api and await direct_cooling()):
+                        return
+                    stream = await acompletion(**test)
+                    reply = stream_chunk_builder(chunks=[part async for part in stream])
+                    choice = reply.choices[0]
+                    call, = choice.message.tool_calls
+                    if (not call.id or reply.model not in (model, model.removeprefix('cloudflare/').removeprefix('openai/responses/'))
+                            or choice.finish_reason != 'tool_calls' or call.function.name != 'record_color'
+                            or json.loads(call.function.arguments) != {'color': color}):
+                        return
+                    test['messages'].extend([
+                        dict(role='assistant', content='', tool_calls=[call.model_dump()]),
+                        dict(role='tool', tool_call_id=call.id, content='Done'),
+                        dict(role='user', content='Now call record_color once with red.')])
+                if (workers and workers_held()) or (api and await direct_cooling()):
+                    return
+                params = LiteLLM_Params(model=model, **binding)
+                deployment = Deployment(model_name='uif-tools', litellm_params=params,
+                    model_info={'id': route, 'supports_function_calling': True,
+                                'max_input_tokens': self.windows[route]})
+                result = {}
+            else:
+                key = os.environ['OPENROUTER_API_KEY']
+                test = json.loads(Path(__file__).with_name('tool.json').read_text())
+                async with httpx.AsyncClient(trust_env=False) as client:
+                    response = await client.post('https://openrouter.ai/api/v1/chat/completions',
+                        headers={'Authorization': 'Bearer ' + key},
+                        json=dict(test, model=name, provider=provider))
+                headers = response.headers
+                status = response.status_code
+                response.raise_for_status()
+                result = response.json()
+                choice = result['choices'][0]
+                call, = choice['message']['tool_calls']
+                if not (result['model'] == name and result['usage']['cost'] == 0
+                        and result['usage']['is_byok'] is False and choice['finish_reason'] == 'tool_calls'
+                        and call['function']['name'] == 'record_color'
+                        and json.loads(call['function']['arguments']) == {'color': 'blue'}):
+                    print('UIF tool check mismatch', name, tag, file=sys.stderr, flush=True)
+                    return
+                params = LiteLLM_Params(model=model, api_key=key, extra_body={'provider': provider})
+                deployment = Deployment(model_name='uif-tools', litellm_params=params,
+                    model_info={'id': f'{name}@{tag}', 'supports_function_calling': True})
+            await router.aapply(ChangeSet(upsert=[deployment], refresh_model_info=not (workers or plan or api)))
+            admitted = True
+            self.backoff.pop(route, None)
+            print('UIF tool check passed', name, tag, result.get('id'), file=sys.stderr, flush=True)
+        except Exception as error:
+            self.direct_quota(route, error)
+            if workers and daily_limit(error):
+                workers_exhausted().touch(mode=0o600)
+            status = getattr(error, 'status_code', status)
+            headers = getattr(getattr(error, 'response', None), 'headers', headers)
+            print('UIF tool check unavailable', name, tag, status, file=sys.stderr, flush=True)
+        finally:
+            if not admitted:
+                try:
+                    delay = Retry().parse_retry_after(headers['retry-after'])
+                except (KeyError, InvalidHeader):
+                    delay = None
+                # Use the server's retry interval or back off on subsequent demand.
+                if delay is None:
+                    delay = self.backoff.get(route, router.retry_after)
+                    self.backoff[route] = min(delay * 2, Retry.DEFAULT_BACKOFF_MAX)
+                self.retry[route] = time.monotonic() + delay
+
+    def ready_routes(self, *, require_window=True):
+        # Native upsert publishes the ID before its asynchronous catalog read finishes.
+        pending = {r for r, task in self.checking.items() if not task.done()}
+        return registered_routes(require_window=require_window) - pending
+
+    async def discover(self, available):
+        from litellm.proxy.proxy_server import llm_router
+        if llm_router is None:
+            return
+        registered = self.ready_routes(require_window=False)
+        tasks = []
+        for route in available - registered:
+            if self.retry.get(route, 0) > time.monotonic():
+                continue
+            if route not in self.checking or self.checking[route].done():
+                self.checking[route] = asyncio.create_task(self.qualify(llm_router, route))
+            tasks.append(self.checking[route])
+        if not tasks:
+            return
+        # Registration alone does not establish usability during a native cooldown.
+        rows = llm_router.registry().deployments('uif-tools', source='named') or ()
+        ready = available & self.ready_routes()
+        ids = [row['model_info']['id'] for row in rows
+               if identity(row['litellm_params']) in ready and not row['model_info'].get('blocked')]
+        cooling = await llm_router.health().cooldowns.async_get_active_cooldowns(ids, None)
+        if not set(ids).difference(key for key, _ in cooling):
+            await asyncio.gather(*(asyncio.shield(task) for task in tasks))
+
+    async def async_pre_call_deployment_hook(self, kwargs, call_type):
+        # Workers AI chat requires string content, even for assistant tool calls.
+        if not str(kwargs.get('model')).startswith('cloudflare/@cf/'):
+            return
+        from litellm.litellm_core_utils.prompt_templates.common_utils import (
+            handle_messages_with_text_only_content_lists_as_str as text_messages,
+        )
+        messages = text_messages(kwargs['messages'])
+        return {**kwargs, 'messages': [
+            dict(m, content='') if m.get('role') == 'assistant' and m.get('tool_calls')
+            and m.get('content') is None else m for m in messages
+        ]}
+
+    def direct_quota(self, route, error):
+        # LiteLLM cools individual deployments. A billing rejection covers this key.
+        if not (isinstance(route, str) and route.startswith(DIRECT)
+                and getattr(error, 'status_code', None) == 429):
+            return
+        body = getattr(error, 'body', None)
+        if not isinstance(body, dict):
+            return
+        detail = body.get('error', body)
+        if not isinstance(detail, dict) or detail.get('code') not in {
+                'insufficient_quota', 'organization_spend_limit_exceeded',
+                'project_spend_limit_exceeded', 'api_key_spend_limit_exceeded'}:
+            return
+        from litellm.proxy.proxy_server import llm_router
+        from litellm.router_rust.core import retry_after_seconds
+        if llm_router is None:
+            return
+        cache = llm_router.health().cooldowns
+        ttl = retry_after_seconds(error)
+        # Late responses must not shorten a provider reset already in force.
+        keys = [DIRECT]  # Also covers aliases discovered during this cooldown.
+        for row in llm_router.registry().deployments('uif-tools', source='named') or ():
+            key = row['model_info']['id']
+            if key.startswith(DIRECT) and identity(row['litellm_params']) == key:
+                keys.append(key)
+        deadline = time.time() + (cache.default_cooldown_time if ttl is None else ttl)
+        active = dict(cache.get_active_cooldowns(keys, None))
+        for key in keys:
+            old = active.get(key)
+            if old and old['timestamp'] + old['cooldown_time'] >= deadline:
+                continue
+            cache.add_deployment_to_cooldown(key, error, 429, ttl)
+
+    async def async_post_call_failure_deployment_hook(self, request_data, exception, call_type, fallback_depth=None):
+        info = request_data.get('model_info') or {}
+        self.direct_quota(info.get('id'), exception)
+
+    async def async_post_call_failure_hook(self, request_data, original_exception, **kwargs):
+        error = original_exception
+        available = {route for route in self.selection.get() or ()
+                     if not (is_cloudflare(route) and workers_held())}
+        if (isinstance(error, RateLimitError) and error.llm_provider == 'cloudflare'
+                and error.status_code == 429 and daily_limit(error)):
+            workers_exhausted().touch(mode=0o600)
+            if all(is_cloudflare(route) for route in available):
+                return HTTPException(429, "Workers AI daily usage limit reached.",
+                                     headers={"x-should-retry": "false"})
+        if (all(isinstance(route, tuple) for route in available)
+                and isinstance(error, RateLimitError) and error.llm_provider == "openrouter"
+                and error.status_code == 429 and DAILY in str(error)):
+            return HTTPException(429, "Shared daily usage limit reached. " + DAILY,
+                                 headers={"x-should-retry": "false"})
+
+
+    async def eligible(self, check, url, key):
+        try:
+            async with httpx.AsyncClient(base_url=url, trust_env=False,
+                    headers={'Authorization': 'Bearer ' + (self.plan_key if check is subscription else self.api_key if check is direct else os.environ[key])}) as client:
+                return await check(client)
+        except (httpx.HTTPError, LookupError, ValueError, TypeError, AttributeError):
+            return False  # Unknown availability, distinct from a verified empty catalog.
+
+    async def current(self, check, url, key):
+        # Concurrent selections share only the in-flight account read.
+        task = self.pending.get(check)
+        if task is None or task.done():
+            task = asyncio.create_task(self.eligible(check, url, key))
+            self.pending[check] = task
+        return await asyncio.shield(task)
+
+    async def availability(self):
+        probes = []
+        if os.getenv('OPENROUTER_API_KEY'):
+            probes.append(self.current(openrouter, 'https://openrouter.ai/api/v1/', 'OPENROUTER_API_KEY'))
+        account = os.getenv('CLOUDFLARE_ACCOUNT_ID')
+        if account and os.getenv('CLOUDFLARE_API_KEY'):
+            probes.append(self.current(cloudflare,
+                f'https://api.cloudflare.com/client/v4/accounts/{account}/', 'CLOUDFLARE_API_KEY'))
+        url = os.getenv('UIF_PLAN_URL', '')
+        if re.fullmatch(r'http://127[.]0[.]0[.]1:[0-9]+/v1/', url) and self.plan_key:
+            probes.append(self.current(subscription, url, None))
+        if self.api_key and not await direct_cooling():
+            probes.append(self.current(direct, DIRECT_URL, None))
+        results = await asyncio.gather(*probes)
+        for result in results:
+            if isinstance(result, dict):
+                self.windows.update(result)
+        available = set().union(*(result for result in results if result))
+        if available:
+            await self.discover(available)
+        eligible = available & self.ready_routes()
+        if workers_held():
+            eligible = {route for route in eligible if not is_cloudflare(route)}
+        # Missing metadata and qualification backoff are not quota receipts.
+        if results and all(result is None for result in results):
+            detail = DAILY if os.getenv('OPENROUTER_API_KEY') and results[0] is None else 'Workers AI'
+            raise HTTPException(429, "Shared daily usage limit reached. " + detail,
+                                headers={"x-should-retry": "false"})
+        return eligible
+
+    async def async_pre_call_hook(self, user_api_key_dict, cache, data, call_type):
+        if data.get('model') == 'uif-tools':
+            self.selection.set(await self.availability())
+
+    async def async_filter_deployments(self, model, healthy_deployments, **kwargs):
+        eligible = self.selection.get()
+        if eligible is None:
+            eligible = await self.availability()
+        if workers_held():
+            eligible = {route for route in eligible if not is_cloudflare(route)}
+        if self.api_key and await direct_cooling():
+            eligible = {r for r in eligible if not (isinstance(r, str) and r.startswith(DIRECT))}
+        return [d for d in healthy_deployments if identity(d['litellm_params']) in eligible]
+
+
+allowance = SharedAllowance()
