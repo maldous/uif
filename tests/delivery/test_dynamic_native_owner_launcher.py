@@ -208,6 +208,10 @@ set -eu
 [ ! -e /work/.git ] || [ ! -s /work/.git ]
 [ ! -e /work/private-registry ]
 target=$(cat)
+if [ "$target" = "fail-partial" ]; then
+    printf 'partial\\n' > /work/docs/new.md
+    exit 42
+fi
 if [ "$target" = "read-only" ] || [ "$target" = "review-only" ]; then
     if (printf 'bad\\n' >/work/src/a.ts) 2>/dev/null; then exit 8; fi
     if [ "$target" = "review-only" ]; then
@@ -335,6 +339,16 @@ m=runpy.run_path(sys.argv[1]); m["check_candidate"](sys.argv[2],sys.argv[3])"""
                 (ework/"docs/unused.md").unlink()
                 (ework/"docs/other.md").write_text("unowned")
                 self.assertNotEqual(exact_candidate().returncode,0)
+                # A failed model leaves actual partial work for the existing
+                # native unknown-original reconciliation, not empty slots.
+                partialjob=self.fixture("12121212-1212-4212-8212-121212121212","UIF-2006",["docs/new.md","docs/unused.md"])
+                penv,pwork,*_=partialjob
+                self.make_native(partialjob,"docs/existing.md")
+                penv.update(ITERVOX_NATIVE_MODEL_HOST="1",ITERVOX_NATIVE_TRUSTED_INPUTS=json.dumps([str(p) for p in inputs]))
+                result=subprocess.run([str(self.script),"--daemon-model-turn","run","--format","json"],cwd=pwork,env=penv,input="fail-partial",text=True,capture_output=True,timeout=30)
+                self.assertEqual(result.returncode,42,result.stderr+result.stdout)
+                self.assertEqual((pwork/"docs/new.md").read_text(),"partial\n")
+                self.assertFalse((pwork/"docs/unused.md").exists())
                 # A missing tracked named file is not eligible for creation.
                 badjob=self.fixture("ffffffff-ffff-4fff-8fff-ffffffffffff","UIF-2005",["docs/new.md"])
                 benv,bwork,*_=badjob
