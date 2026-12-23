@@ -229,6 +229,7 @@ TRUSTED_LAUNCHER_SHA256 = frozenset((
     "a56dee811e373fecf833968a026ae6b8b0a37354f283a2462003dea100351366",
     "eb11c35581330106d055e47f642f19bc4907c7ec93e9add35bf432bffdb2b93f",
     "d0b02bf941184066d5fb16982ced4e1e7beee99a1888810e51df2a0b1c8fcd35",
+    "59c7e0e8fe551827ec9cb626cc3976eb1bcf8232b4514bff6daa842bf25b5bf5",
 ))
 
 
@@ -344,7 +345,7 @@ def evidence_semantic_stage(stage):
     if not stage:return stage,None
     parts=stage.split(":nonstart:")
     if len(parts)==1:return stage,None
-    if (not re.fullmatch(r"(?:evidence-correction:run-[a-f0-9]+|review:(?:cix|anqr)-reviewer(?::(?:evidence|evidence-requal):run-[a-f0-9]+)?)",parts[0])
+    if (not re.fullmatch(r"(?:evidence-correction:run-[a-f0-9]+|review:(?:cix|anqr)-reviewer(?::(?:evidence|evidence-requal|evidence-malformed):run-[a-f0-9]+)?)",parts[0])
             or any(not re.fullmatch(r"run-[a-f0-9]+",r) for r in parts[1:]) or len(set(parts[1:]))!=len(parts)-1):
         return stage,None
     return parts[0],parts[-1]
@@ -362,15 +363,20 @@ def native_launch_shape(value, stage=None):
         required|={"evidence_nonstart_run_id","evidence_nonstart_history_sha256"}
         require(value.get("evidence_nonstart_run_id")==failed and re.fullmatch(r"[a-f0-9]{64}",value.get("evidence_nonstart_history_sha256","")),
                 "invalid original evidence nonstart marker")
+    if semantic and re.fullmatch(r"review:(?:cix|anqr)-reviewer:evidence-malformed:run-[a-f0-9]+",semantic):
+        required|={"evidence_malformed_run_id","evidence_malformed_archive_sha256"}
+        require(value.get("evidence_malformed_run_id")==semantic.split(":")[-1]
+                and re.fullmatch(r"[a-f0-9]{64}",value.get("evidence_malformed_archive_sha256","")),
+                "invalid malformed report review marker")
     if type(value) is dict and transport & set(value):
-        require(semantic and re.fullmatch(r"(?:evidence-correction:run-[a-f0-9]+|review:(?:cix|anqr)-reviewer(?::(?:evidence|evidence-requal):run-[a-f0-9]+)?)",semantic)
+        require(semantic and re.fullmatch(r"(?:evidence-correction:run-[a-f0-9]+|review:(?:cix|anqr)-reviewer(?::(?:evidence|evidence-requal|evidence-malformed):run-[a-f0-9]+)?)",semantic)
                 and transport<=set(value) and type(value["transport_launcher"]) is str and Path(value["transport_launcher"]).is_absolute()
                 and str(Path(value["transport_launcher"]))==value["transport_launcher"]
                 and all(re.fullmatch(r"[a-f0-9]{64}",value.get(k,"")) for k in transport-{"transport_launcher"}),
                 "invalid evidence stage transport marker")
         required |= transport
 
-    if semantic and re.fullmatch(r"review:(?:cix|anqr)-reviewer(?::(?:evidence|evidence-requal):run-[a-f0-9]+)?",semantic) and evidence & set(value):
+    if semantic and re.fullmatch(r"review:(?:cix|anqr)-reviewer(?::(?:evidence|evidence-requal|evidence-malformed):run-[a-f0-9]+)?",semantic) and evidence & set(value):
         required |= evidence
         require(all(re.fullmatch(r"[a-f0-9]{64}",value.get(k,"")) for k in evidence),
                 "invalid native independent evidence binding")
@@ -1646,14 +1652,14 @@ def native_route_history(pinned, candidate, run, *, active_feedback=False):
                 "invalid native provider stage originals")
         for key,value in stages.items():
             native_launch_shape(value,key)
-            if value.get("transport_launcher") or value.get("evidence_nonstart_run_id"):
+            if value.get("transport_launcher") or value.get("evidence_nonstart_run_id") or value.get("evidence_malformed_run_id"):
                 semantic,_=evidence_semantic_stage(key)
                 role=pinned.get("route",{}).get("reviewer_profile","")
                 prefix="review:"+role
                 require(pinned.get("source_authority",{}).get("evidence_only") is True
                         and pinned.get("source_authority",{}).get("ordinary_source") is False
                         and role in ("cix-reviewer","anqr-reviewer")
-                        and (semantic==prefix or re.fullmatch(re.escape(prefix)+r":(?:evidence|evidence-requal):run-[a-f0-9]+",semantic)
+                        and (semantic==prefix or re.fullmatch(re.escape(prefix)+r":(?:evidence|evidence-requal|evidence-malformed):run-[a-f0-9]+",semantic)
                              or re.fullmatch(r"evidence-correction:run-[a-f0-9]+",semantic)),
                         "stage-only evidence transport outside enrolled report")
         if "native_launch" in snapshot:
@@ -2075,7 +2081,7 @@ def source_creation_scope(selected, run=None):
     return auth.get("ordinary_source") is True and (generation in (
            "68906d34474432bdb30e7cacfe04b69d46792a1035499088c0b9b1b5373ed479",
            "e46d2a485c20e851825810cd62ce833d5d6dbbe73835f2d482c20db5bdcb48f5",
-           "a56dee811e373fecf833968a026ae6b8b0a37354f283a2462003dea100351366","eb11c35581330106d055e47f642f19bc4907c7ec93e9add35bf432bffdb2b93f","d0b02bf941184066d5fb16982ced4e1e7beee99a1888810e51df2a0b1c8fcd35") or (
+           "a56dee811e373fecf833968a026ae6b8b0a37354f283a2462003dea100351366","eb11c35581330106d055e47f642f19bc4907c7ec93e9add35bf432bffdb2b93f","d0b02bf941184066d5fb16982ced4e1e7beee99a1888810e51df2a0b1c8fcd35","59c7e0e8fe551827ec9cb626cc3976eb1bcf8232b4514bff6daa842bf25b5bf5") or (
            generation=="fbc38366b87dc86f42ae111b586c9748c1d04dc51afe4371f6b3ee354892ea87" and bool(auth.get("roots"))))
 
 def exact_original_scope(selected):
@@ -2256,7 +2262,7 @@ def verify_report_transport(pinned,model):
     require(new.name==old.name and new.parent!=old.parent and new.parent not in old.parent.parents and old.parent not in new.parent.parents,
             "report stage successor companion layout differs")
     new_digest=sha(evidence_transport_file(new));new_config,new_policy=evidence_transport_config(new)
-    require(new_digest in ("a56dee811e373fecf833968a026ae6b8b0a37354f283a2462003dea100351366","eb11c35581330106d055e47f642f19bc4907c7ec93e9add35bf432bffdb2b93f","d0b02bf941184066d5fb16982ced4e1e7beee99a1888810e51df2a0b1c8fcd35")
+    require(new_digest in ("a56dee811e373fecf833968a026ae6b8b0a37354f283a2462003dea100351366","eb11c35581330106d055e47f642f19bc4907c7ec93e9add35bf432bffdb2b93f","d0b02bf941184066d5fb16982ced4e1e7beee99a1888810e51df2a0b1c8fcd35","59c7e0e8fe551827ec9cb626cc3976eb1bcf8232b4514bff6daa842bf25b5bf5")
             and new_digest==claim["transport_launcher_sha256"]==model.get("launcher_sha256")
             and new_config==claim["transport_config_sha256"]==model.get("config_sha256")
             and new_policy["asset_root"]==old_policy["asset_root"] and new_policy["routes"].get(key)==entry,
@@ -2306,7 +2312,7 @@ def report_review_chain(pinned,history,run,reg,uid_hash):
                     and all(type(old.get(k)) is int and old[k]==0 for k in ("TurnCount","TotalTokens","InputTokens","OutputTokens"))
                     and not any(old.get(k) for k in ("agentSessionID","nativeExitSessionID","PRURL","publicationPending","evidencePending","nativeResumed","nativeVerifiedUnsent","nativeSessionMismatch"))
                     and all(claim.get(k)==prior.get(k) for k in ("reviewed_evidence_sha","reviewed_evidence_input_sha","correction_author_run_id",
-                        "correction_base","correction_tree","correction_failure_sha256","correction_archive_ref"))
+                        "correction_base","correction_tree","correction_failure_sha256","correction_archive_ref","evidence_malformed_run_id","evidence_malformed_archive_sha256"))
                     and semantic not in used and old.get("FinishedAt","")<=history[i+1].get("StartedAt",""),
                     "report evidence nonstart history or obligations differ")
             native_route_history(pinned,old["repositoryRoute"],old,active_feedback=True)
@@ -2334,9 +2340,50 @@ def report_review_chain(pinned,history,run,reg,uid_hash):
                and reviewer.get("reviewedEvidenceInputSHA")==claim.get("reviewed_evidence_input_sha")==sha(raw)
                and re.fullmatch(r"[a-f0-9]{64}",reviewer.get("reviewedVerdictSHA","")))
         if reviewer.get("reviewVerdict")=="approve":
-            require(typed and i==len(history)-1 and author==run and set(stages)==used,
-                    "latest independently approved report chain differs")
-            return record,raw,reviewer,model_runs
+            if typed:
+                require(i==len(history)-1 and author==run and set(stages)==used,
+                        "latest independently approved report chain differs")
+                return record,raw,reviewer,model_runs
+            # A completed reviewer with malformed approval cannot settle or
+            # be relabelled as a block or as a pre-model nonstart. Only its
+            # exact typed archive may elect a fresh independent review.
+            require(i+1<len(history) and ":evidence-malformed:" not in expected
+                    and not reviewer.get("reviewNoSourceStage") and not any(reviewer.get(k) for k in
+                    ("reviewedHead","reviewedTree","reviewedEvidenceSHA","reviewedEvidenceInputSHA","reviewedVerdictSHA"))
+                    and reviewer.get("nativeExitSessionID")==reviewer["agentSessionID"] and reviewer.get("TurnCount")==1,
+                    "unqualified report approval remains held")
+            name="evidence-malformed-"+uid_hash+"-"+reviewer["runID"]+".json"
+            archive_raw=private_unsent_evidence(reg/name,limit=1024*1024)
+            history_raw=private_unsent_evidence(reg/(name+".history"),limit=1024*1024)
+            archive=json.loads(archive_raw);verdict=archive.get("verdict_json","").encode();v=json.loads(verdict)
+            reasons=[] if v.get("reasons") is None else v["reasons"]
+            fresh=base_stage+":evidence-malformed:"+reviewer["runID"];fresh_claim=stages.get(fresh,{})
+            require(archive==dict(issue_id=record["issue_id"],identifier=record["identifier"],author_run=author["runID"],
+                                review_run=reviewer["runID"],review_stage=expected,review_session=reviewer["agentSessionID"],
+                                base=record["base"],tree=record["tree"],report_sha256=record["handoff_sha256"],input_sha256=sha(raw),
+                                verdict_sha256=sha(verdict),verdict_json=verdict.decode(),qualified=False,
+                                history_sha256=sha(history_raw),model_sha256=archive.get("model_sha256"))
+                    and json.loads(history_raw)==reviewer and v.get("verdict")=="approve"
+                    and type(reasons) is list and all(type(x) is str for x in reasons) and (not reasons or any(not x.strip() for x in reasons))
+                    and not v.get("findings") and not v.get("comments")
+                    and fresh_claim.get("evidence_malformed_run_id")==reviewer["runID"]
+                    and fresh_claim.get("evidence_malformed_archive_sha256")==sha(archive_raw)
+                    and fresh_claim.get("reviewed_evidence_sha")==claim.get("reviewed_evidence_sha")==record["handoff_sha256"]
+                    and fresh_claim.get("reviewed_evidence_input_sha")==claim.get("reviewed_evidence_input_sha")==sha(raw),
+                    "malformed report historical approval archive differs")
+            models=[]
+            for file in reg.glob("model-turn-"+uid_hash+"-*.json"):
+                data=private_unsent_evidence(file);old_model=json.loads(data)
+                if old_model.get("run_id")==reviewer["runID"]:
+                    require(old_model.get("phase")=="finished" and old_model.get("exit")==0
+                            and old_model.get("role")=="review" and old_model.get("role_original_run")==reviewer["runID"]
+                            and old_model.get("stage")==expected and old_model.get("role_profile")==role and old_model.get("turn")==1
+                            and old_model.get("issue_id")==record["issue_id"] and not old_model.get("session")
+                            and re.fullmatch(r"[a-f0-9]{64}",old_model.get("stream_sha256","")),
+                            "malformed report completed original model differs")
+                    models.append(sha(data))
+            require(models==[archive["model_sha256"]],"malformed report original model archive differs")
+            expected=fresh;i+=1;continue
         require(reviewer.get("reviewVerdict")=="block" and i+1<len(history),"report lacks final independent approval")
         block_raw=private_unsent_evidence(reg/("evidence-block-"+uid_hash+"-"+reviewer["runID"]+".json"),limit=1024*1024)
         block=json.loads(block_raw);verdict=block.get("verdict_json","").encode()
