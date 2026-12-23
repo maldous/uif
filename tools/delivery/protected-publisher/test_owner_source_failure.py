@@ -69,6 +69,12 @@ class FailureReceipt(unittest.TestCase):
         self.assertEqual(p.stat().st_mode&0o777,0o600)
         with self.assertRaises((FileExistsError,SystemExit)):self.produce()
         self.assertEqual(json.loads(p.read_bytes()),r)
+    def test_committed_host_typecheck_retains_original_stage_and_host(self):
+        self.run.update(runID="run-fedcba",nativeCommittedStageRecovery=True,nativeCommittedStageEvidenceSHA256="e"*64)
+        r=self.produce()
+        self.assertEqual(r["run_id"],RUN);self.assertEqual(r["host_run_id"],"run-fedcba")
+        self.assertEqual(r["host_evidence_sha256"],"e"*64)
+        self.assertFalse(self.receiver.effects)
     def test_prior_or_uncertain_effect_refuses_receipt(self):
         for obj,field,changed in ((self.receiver,"prior","settled"),(self,"ref",b"existing-ref"),
                                  (self,"prs",[{"number":17}]),(self,"links",{"https://github.com/"+REPO+"/pull/17"})):

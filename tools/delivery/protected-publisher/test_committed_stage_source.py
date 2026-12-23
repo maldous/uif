@@ -51,6 +51,19 @@ class CommittedStage(unittest.TestCase):
         self.history=[self.host]
         self.assertEqual(self.verify(self.pinned,self.pinned,self.host)[0],self.source)
         self.assertEqual(self.m["native_stage_source_run"](self.host),S)
+    def test_host_marker_may_retain_exact_original_role_not_substitute(self):
+        self.old["native_launch"]["role_profile"]="p"
+        self.source["repositoryRoute"]=self.old
+        receipt=json.loads(self.receipt.read_text())
+        receipt.update(route_sha256=digest(self.file(self.stem+".route",self.old).read_bytes()),
+                       history_sha256=digest(self.file(self.stem+".history",self.source).read_bytes()))
+        self.receipt.write_bytes(encode(receipt))
+        claim=self.pinned["native_stages"]["committed-stage:"+S]
+        claim.update(role_profile="p",correction_failure_sha256=digest(self.receipt.read_bytes()))
+        self.host["nativeCommittedStageEvidenceSHA256"]=digest(self.receipt.read_bytes())
+        self.assertEqual(self.m["native_route_history"](self.pinned,self.pinned,self.host)[0],self.source)
+        claim["role_profile"]="wrong-reviewer-role"
+        with self.assertRaises(SystemExit):self.verify(self.pinned,self.pinned,self.host)
     def test_dashboard_host_session_is_not_a_model_session(self):
         self.source["AppSessionID"]="a"*32
         # Existing immutable source fixture has no dashboard ID; only host
@@ -72,6 +85,46 @@ class CommittedStage(unittest.TestCase):
     def test_reject_user_question_or_different_source(self):
         self.file(self.stem+".input",dict(self.q,Context="which source?"))
         with self.assertRaises(SystemExit):self.verify(self.pinned,self.pinned,self.host)
+    def test_exact_same_session_resume_retains_both_model_journals(self):
+        initial="run-1234";self.old["native_launch"]["run_id"]=initial
+        self.source.update(nativeOriginalRunID=initial,nativeResumed=True,TurnCount=2,TotalTokens=2,
+                           nativeExitSessionID="source-session",StartedAt="2026-12-23T02:00:00Z")
+        prior=dict(self.source,runID=initial,nativeOriginalRunID=initial,nativeResumed=False,TurnCount=1,TotalTokens=1,
+                   StartedAt="2026-12-23T01:00:00Z",FinishedAt="2026-12-23T01:59:00Z")
+        initial_model=dict(issue_id=UID,run_id=initial,role_original_run=initial,role="edit",stage="",session="",turn=1,role_profile="p",phase="finished",exit=0,stream_sha256="a"*64)
+        initial_file=self.file("model-turn-"+digest(UID.encode())+"-initial.json",initial_model)
+        model=json.loads(self.model.read_text());model.update(session="source-session",turn=1,role_profile="p")
+        self.model.write_bytes(encode(model))
+        receipt=json.loads(self.receipt.read_text());receipt.update(
+            route_sha256=digest(self.file(self.stem+".route",self.old).read_bytes()),
+            history_sha256=digest(self.file(self.stem+".history",self.source).read_bytes()),
+            model_sha256=digest(self.model.read_bytes()),
+            continuation=dict(original_run_id=initial,original_history_sha256=digest(self.file(self.stem+".prior-history",prior).read_bytes()),
+                              original_model_sha256=digest(initial_file.read_bytes()),session_sha256=digest(b"source-session")))
+        self.receipt.write_bytes(encode(receipt))
+        claim=self.pinned["native_stages"]["committed-stage:"+S]
+        claim.update(resumed_original_run_id=initial,resumed_session_sha256=digest(b"source-session"),correction_failure_sha256=digest(self.receipt.read_bytes()))
+        self.host["nativeCommittedStageEvidenceSHA256"]=digest(self.receipt.read_bytes())
+        self.history=[prior,self.source,self.host]
+        self.assertEqual(self.m["native_route_history"](self.pinned,self.pinned,self.host)[0],self.source)
+        initial_file.write_bytes(encode(dict(initial_model,exit=1)))
+        with self.assertRaises(SystemExit):self.verify(self.pinned,self.pinned,self.host)
+    def test_hosted_missing_review_retry_requires_exact_old_role_archive(self):
+        oldid="run-abc12";newid="run-abc34"
+        def role(run,stage,session,verdict):
+            claim=dict(stage=stage,run_id=run,profile="p",role_profile="cix-reviewer",backend="opencode",pool="pool",host="",command_sha256="a"*64,session=session)
+            self.pinned["native_stages"][stage]=claim
+            return dict(Identifier=K,Kind="reviewer",Status="succeeded",runID=run,nativeOriginalRunID=run,nativeProviderProfile="p",profileName="cix-reviewer",Backend="opencode",pool="pool",WorkerHost="",agentSessionID=session,branchName=self.old["branch_name"],repositoryRoute=self.pinned,nativeClaimStage=stage,reviewVerdict=verdict,reviewedHead=self.host["publicationPending"]["head"],reviewedTree=self.host["publicationPending"]["tree"])
+        missing=role(oldid,"review:cix-reviewer:committed:"+R,"review-missing","block")
+        missing.update(reviewArtifactMissing=True,reviewedVerdictSHA=digest(b"{}\n"))
+        retry=role(newid,"review:cix-reviewer:retry:"+oldid,"review-new","approve")
+        self.history.extend((missing,retry))
+        raw=self.reg/("review-missing-"+digest(UID.encode())+"-"+oldid+".json")
+        raw.write_bytes(b"{}\n");raw.chmod(0o600)
+        verify=self.m["validate_cix_reviewer"]
+        self.assertEqual(verify(self.pinned,self.source,retry,self.host["publicationPending"],verdict="approve",committed_host=R),retry)
+        raw.write_bytes(b'{"verdict":"block"}')
+        with self.assertRaises(SystemExit):verify(self.pinned,self.source,retry,self.host["publicationPending"],verdict="approve",committed_host=R)
     def test_reviewer_must_use_committed_host_role(self):
         claim=dict(stage="review:cix-reviewer:committed:"+R,run_id="run-deadbeef",profile="p",role_profile="cix-reviewer",backend="opencode",pool="pool",host="",command_sha256="a"*64,session="review-session")
         self.pinned["native_stages"][claim["stage"]]=claim

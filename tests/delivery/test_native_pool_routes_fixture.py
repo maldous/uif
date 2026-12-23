@@ -5,6 +5,7 @@ This only exercises temporary bare/native worktrees and a fake gateway, using
 a synthetic model executable by default or the exact reviewed OpenCode binary
 when UIF_OFFLINE_OPENCODE_BINARY is set. No external network, provider keys, production state or push.
 """
+import base64
 import concurrent.futures
 import hashlib
 import http.server
@@ -14,6 +15,7 @@ from pathlib import Path
 import shutil
 import socket
 import socketserver
+import secrets
 import subprocess
 import tempfile
 import threading
@@ -158,6 +160,53 @@ printf '%s\\n' '{"type":"step_start","sessionID":"ses_fixture"}' '{"type":"step_
             jobs.append((env, work, allowed, base_commit))
         policy = launcher.parent / "native-launcher-routes.json"
         policy.write_text(json.dumps(registry)); policy.chmod(0o600)
+        # The routed launcher must invoke its original typed daemon action,
+        # not directly start a model. This fixture broker grants exactly one
+        # synthetic host turn per original route; actual daemon authorization
+        # and replay refusal are independently tested by native Go fixtures.
+        original_actions = {}
+        consumed = set()
+        grant_lock = threading.Lock()
+        trusted_inputs = [assets / "opencode", assets / "SHA256SUMS.opencode",
+                          assets / "shared", assets / "empty", launcher.parent / "entry",
+                          launcher.parent / "create-only", launcher.parent / "local-provider.json",
+                          policy]
+        for env, work, allowed, _ in jobs:
+            action = "/api/v1/agent-actions/" + work.name + "/trusted-model-turn"
+            token = secrets.token_hex(32)
+            original_actions[action] = (token, dict(env), work, allowed)
+            env["ITERVOX_MODEL_TURN_TOKEN"] = token
+        class NativeAction(http.server.BaseHTTPRequestHandler):
+            def do_POST(self):
+                binding = original_actions.get(self.path)
+                if binding is None or self.headers.get("Authorization") != "Bearer " + binding[0]:
+                    self.send_error(403); return
+                body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                _, host_env, work, allowed = binding
+                if body != {"prompt": allowed + "\n", "session": ""}:
+                    self.send_error(403); return
+                with grant_lock:
+                    if self.path in consumed:
+                        self.send_error(403); return
+                    consumed.add(self.path)
+                host_env.update(ITERVOX_NATIVE_MODEL_HOST="1",
+                                ITERVOX_NATIVE_TRUSTED_INPUTS=json.dumps([str(p) for p in trusted_inputs]))
+                # The host executes the same reviewed launcher as the native
+                # action, including its real source sandbox. No outer token
+                # or endpoint is passed into the host/model environment.
+                result = subprocess.run([str(launcher), "--daemon-model-turn", "run", "--format", "json"],
+                    cwd=work, input=body["prompt"].encode(), env=host_env, capture_output=True, timeout=80)
+                self.send_response(200)
+                self.send_header("Content-Type", "application/x-ndjson")
+                self.end_headers()
+                for line in result.stdout.splitlines(keepends=True):
+                    frame = {"output":base64.b64encode(line).decode()}
+                    self.wfile.write((json.dumps(frame)+"\n").encode())
+                if result.returncode:
+                    print("synthetic native host failure:", result.stderr.decode(errors="replace"))
+                self.wfile.write((json.dumps({"exit":result.returncode,"failed":result.returncode!=0})+"\n").encode())
+            def log_message(self,*args): pass
+
         received = []
         barrier = threading.Barrier(2)
         class HTTP(http.server.BaseHTTPRequestHandler):
@@ -200,9 +249,14 @@ printf '%s\\n' '{"type":"step_start","sessionID":"ses_fixture"}' '{"type":"step_
                     self.send_response(200); self.end_headers(); self.wfile.write(b"{}")
             def log_message(self,*args): pass
         class Server(socketserver.ThreadingMixIn,socketserver.UnixStreamServer): pass
-        with Server(str(assets/"shared/pool.sock"), HTTP) as server:
+        with Server(str(assets/"shared/pool.sock"), HTTP) as server, \
+             http.server.ThreadingHTTPServer(("127.0.0.1", 0), NativeAction) as broker:
+            for env, work, _, _ in jobs:
+                env["ITERVOX_MODEL_TURN_URL"] = f"http://127.0.0.1:{broker.server_port}/api/v1/agent-actions/{work.name}/trusted-model-turn"
             worker = threading.Thread(target=server.serve_forever,daemon=True)
             worker.start()
+            receiver = threading.Thread(target=broker.serve_forever,daemon=True)
+            receiver.start()
             try:
                 def run(job):
                     env, work, allowed, base_commit=job
@@ -216,7 +270,9 @@ printf '%s\\n' '{"type":"step_start","sessionID":"ses_fixture"}' '{"type":"step_
                 with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
                     list(pool.map(run,jobs))
             finally:
+                broker.shutdown()
                 server.shutdown()
+        self.assertEqual(consumed, set(original_actions), "one original native action per route")
         self.assertEqual(sorted(received), [("/v1/chat/completions","uif-tools")]*(6 if real_binary else 2))
         for env, work, allowed, commit in jobs:
             rejected = {

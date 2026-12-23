@@ -32,6 +32,9 @@ PROJECT_REPOS = {
 }
 UUID = r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}"
 EDIT_ROOTS = ("docs", "src/uif", "tests")
+# Host-only reserved content for an explicitly enrolled absent path. The inner
+# sandbox binds the file, never grants its parent writable access.
+EXACT_NEW_PLACEHOLDER = b"UIF exact new source placeholder (replace with requested content)\n"
 
 
 def exact_path(value):
@@ -314,6 +317,82 @@ def expanded_owner_files(work):
     return sorted(allowed)
 
 
+def exact_owner_creation_target(work, name):
+    """An explicitly bound absent target, not an inferred directory scope."""
+    if (not ROUTE or not ROUTE.get("source_authority") or name not in editable_files()
+            or not ordinary_source_path(name)):
+        raise SystemExit("new ordinary source target is not exactly enrolled")
+    path = work / name
+    parent = path.parent
+    if (os.path.lexists(path) or not parent.is_dir() or parent.resolve() != parent
+            or parent.stat().st_uid != os.getuid()):
+        raise SystemExit("new ordinary source target or parent differs")
+    tracked = set(git("ls-files", "-z").split("\0"))
+    if name in tracked or not any((work / f).parent == parent or parent in (work / f).parents
+                                  for f in tracked if f):
+        raise SystemExit("new ordinary source requires an existing tracked parent, not a missing tracked file")
+    return path
+
+
+def reserve_exact_owner_file(path, locks):
+    """Materialize only the new independently bound file in this private worktree."""
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    with os.fdopen(fd, "wb") as out:
+        out.write(EXACT_NEW_PLACEHOLDER)
+        out.flush()
+        os.fchmod(out.fileno(), 0o644)
+        original = os.fstat(out.fileno())
+        os.fsync(out.fileno())
+
+    def remove_untouched():
+        # If the process died or the original became ambiguous, do not erase
+        # retained source. The existing native custody reconciliation holds it.
+        if not os.path.lexists(path):
+            raise SystemExit("new source placeholder disappeared")
+        info = path.lstat()
+        if ((info.st_dev, info.st_ino) != (original.st_dev, original.st_ino)
+                or not stat.S_ISREG(info.st_mode) or info.st_nlink != 1
+                or info.st_uid != os.getuid() or path.resolve() != path):
+            raise SystemExit("new source placeholder identity changed")
+        if path.read_bytes() == EXACT_NEW_PLACEHOLDER:
+            path.unlink()
+
+    locks.callback(remove_untouched)
+
+
+def root_source_mounts(work):
+    """Grant existing owned source directories only in this private worktree.
+
+    The pre-existing native source tree validator refuses symlinks, hardlinks
+    and mounts. Preserve every existing protected/untracked entry as readonly.
+    The trusted write tool permits new ordinary files in existing canonical
+    directories; host patch validation remains the sole publication boundary.
+    """
+    mounts = []
+    tracked = set()
+    for entry in git("ls-files", "--stage", "-z").split("\0"):
+        if not entry:
+            continue
+        meta, name = entry.split("\t", 1)
+        if meta.split()[0] in ("100644", "100755"):
+            tracked.add(name)
+    parents = {str(p) for name in tracked for p in Path(name).parents}
+    for root in owner_source_roots():
+        path = work / root
+        if not path.is_dir() or path.resolve() != path or root not in parents:
+            raise SystemExit("ordinary source root is not an existing tracked directory")
+        mounts.extend(["--bind", path, "/work/" + root])
+        def protect(directory):
+            for child in sorted(directory.iterdir()):
+                name = child.relative_to(work).as_posix()
+                if child.is_dir() and name in parents and ordinary_source_path(name):
+                    protect(child)
+                elif not ordinary_source_path(name) or name not in tracked:
+                    mounts.extend(["--ro-bind", child, "/work/" + name])
+        protect(path)
+    return mounts
+
+
 def checked_args(args):
     # Never pass --auto, arbitrary endpoints, model choices or shell text through.
     if args == ["--version"]:
@@ -403,8 +482,13 @@ def check_candidate(base, revision):
     for meta, name in zip(fields[:-1:2], fields[1::2], strict=True):
         check_path(name)
         old, new, _, _, kind = meta[1:].split()
-        if ROUTE and ROUTE.get("source_authority") and kind != "M":
-            raise SystemExit("ordinary owner scope permits existing source files only")
+        if ROUTE and ROUTE.get("source_authority"):
+            # Only exact owner-bound files or owner roots may add regular
+            # text. Old original launchers retain their original behavior.
+            added = kind == "A" and new == "100644" and (name in editable_files() or any(
+                name.startswith(root + "/") for root in owner_source_roots()))
+            if kind != "M" and not added:
+                raise SystemExit("ordinary owner source change kind differs")
         if not ((kind == "A" and new == "100644")
                 or (kind == "D" and old in {"100644", "100755"})
                 or (kind == "M" and old == new and new in {"100644", "100755"})):
@@ -416,6 +500,8 @@ def check_candidate(base, revision):
             if b"\0" in data:
                 raise SystemExit("binary file")
             data.decode("utf-8")
+            if kind == "A" and data == EXACT_NEW_PLACEHOLDER:
+                raise SystemExit("unwritten new source placeholder")
     git("diff", "--check", base, revision)
 
 
@@ -797,9 +883,9 @@ def main():
                 files = ", ".join(ROUTE["editable_files"])
                 roots = ", ".join(owner_source_roots())
                 config["agents"]["build"]["system"] += (
-                    " The native owner scoped this ordinary task to the following existing files: "
-                    + files + (". Existing ordinary tracked files within these source roots may also be edited: " + roots if roots else "") + ". Those are the only writable source files; all other files are read-only. "
-                    "Do not create, delete, rename or edit any other path, regardless of generic workflow examples.")
+                    " The native owner scoped this ordinary task to these exact filenames: "
+                    + files + (". Existing ordinary tracked files within these source roots may also be edited: " + roots if roots else "") + ". Other source is read-only. "
+                    + ("Create a new ordinary text source file only in an existing canonical directory within the named roots; do not delete, rename or edit any other path. " if roots else "Use write only where the trusted host has reserved an exactly named missing new source file; use edit on existing source. Do not create, delete, rename or edit any other path, regardless of generic workflow examples."))
             if role == "read":
                 config["permission"] = {"*":"deny", "read":"allow"}
                 config["agents"]["build"]["system"] = "Read the assigned source and return the requested report as final text. Do not write files, run commands or move the issue."
@@ -880,17 +966,30 @@ def main():
         sandbox.extend(["--bind", state, "/tmp/home/.local/share/opencode",
                         "--ro-bind" if scope else "--bind", work, "/work", "--chdir", "/work"])
         if scope and role == "edit":
+            if owner_source_roots():
+                sandbox.extend(root_source_mounts(work))
+                env["UIF_CREATE_SCOPE_ROOTS"] = json.dumps(owner_source_roots())
             for directory in editable_roots():
                 sandbox.extend(["--bind", work / directory, "/work/" + directory])
-            for name in expanded_owner_files(work):
-                # Existing issue-bound files only; no directory-wide edit
-                # exposure for sibling projects. Reject protected metadata
-                # using the same pre-existing path policy before mounting.
+            exact_pending = []
+            for name in editable_files():
+                # Exact file binding, including a genuinely new authorized
+                # path. Parent directory remains readonly in the model.
                 check_path(name)
                 path = work / name
+                if not os.path.lexists(path):
+                    path = exact_owner_creation_target(work, name)
+                    if not host_model:
+                        # Outer native wrapper invokes the authenticated host
+                        # turn. It must not create a placeholder itself.
+                        continue
+                    reserve_exact_owner_file(path, locks)
+                    exact_pending.append(name)
                 if not path.is_file() or path.resolve() != path:
                     raise SystemExit("enrolled source file missing or linked")
                 sandbox.extend(["--bind", path, "/work/" + name])
+            if exact_pending:
+                env["UIF_CREATE_SCOPE_EXACT_PENDING"] = json.dumps(exact_pending)
         for name in (".git", ".itervox"):
             path = work / name
             if path.is_symlink():

@@ -1,0 +1,73 @@
+{
+  "creation_plugin_sha256": "ed80b9aafa12f0ae16f46533de5077dcf92d9921a06bdb788b2a5b4c790207a5",
+  "gateway_manifest_sha256": "57e9ed722c5fe847172d5d4359166f1131f360094d2f47bc50263887f2151a3c",
+  "gateway_quota_source_sha256": "88365f95d51094ab8effd97e3e87fd25d0cfc5e12850161f9b9a569b3a2d6879",
+  "launcher_source_sha256": "68906d34474432bdb30e7cacfe04b69d46792a1035499088c0b9b1b5373ed479",
+  "native_build": {
+    "binary_filename": "itervox-linux-amd64",
+    "binary_sha256": "dc5169b41d7decc7c3d94fbf63a2b382406e2691cd5e6870e42a9288e98760e2",
+    "build_vcs_modified": false,
+    "flags": "go build -trimpath -o ../itervox-linux-amd64 ./cmd/itervox",
+    "go": "1.26.11"
+  },
+  "native_commit": "5e55378bdc31dc023e9ef50ad38aa2bbaf286274",
+  "native_predecessor_delta": {
+    "file": "native-broad-public-platform.patch",
+    "sha256": "d005f82be8cb413938680780c2d286762402d551c531526485457029772ce8a6"
+  },
+  "native_tree": "f86091b38dc95f1b768fd6deecab5644a2a0f7aa",
+  "preservation": {
+    "deferred": "same-number existing PR adoption, malformed reviewer artifact without typed evidence; no unknown source replay or OffMenu credential activation.",
+    "existing_routes": "Eight native routes; retained generation versioned exact paths only. No OffMenu/CircularQuay activation.",
+    "existing_write_reserve": "Observed actual provider headers, bounded singleflight viewer-only refill observation after conservative 2x deficit interval (min 30s), existing reserve retained, actual 429 waits unchanged, no estimated admission, malformed headers do not erase prior depletion",
+    "global_capacity": 64,
+    "one_scheduler": true,
+    "originals": "Existing pinned identities retained. Exact source proofs and independent reviews; no unknown source replay or external human merge."
+  },
+  "prior_native_commit": "7002e0666ff40aaeaab46a3d5996cae3866bae57",
+  "product": "Itervox",
+  "protected_develop_ancestor": "e29593d68d017518c91d35483f920c18593f01fe",
+  "protected_publisher_manifest_sha256": "b18441891b61e49678c85701534238c3a3e7485e8ee95b5b64c914a846d48988",
+  "protected_publisher_runtime_target_sha256": "4b25693c203d51422a0bddcf46201690fb1eb52744442e2902d49df0dc37e445",
+  "qualification": {
+    "combined-resumed-readback": "c10a1f34c236854645d8d18b39e4a14ea8ba632248d9d825ff93d198e2052c5c",
+    "hosted-missing-negatives": "b193929caa2f63ea4cdfc1874c8106c87dd1bc74c40cdc891238f65b9b726010",
+    "provider-leaky-test3": "2a30796498e8693bcb36a28d3eab53d921dcbcd61c369202b3a523a8f08b2390",
+    "provider-leaky-test4": "3da560178688688a7d445103c8aa984e2865d641995d2c9b00177d6a55ba6551",
+    "rate-final-exact-generation": "9ce784b7b55c37c3db06314c42418bd25780c82fe9e57226b47d94b2e7291b3d",
+    "rate-final-focused": "17050c10181405d62d7e0155ff2beddb618de529ac3a5bb1253c367833fb4044",
+    "rate-final-hosted-block": "9b9150ac6526f6b440529717869b046919e7493fe2a92d684dcdcce977fc57e5",
+    "rate-final-hosted-missing": "db9604539ce1efb8c8e3d179da31d050d9124c7ecfb69780d625c4d2fc99d6e9",
+    "rate-final-prestage-cix": "410f0e7aa4c52c2d103900ee93bc122f89746a8397f3ebb9b4accb3e9dc77530",
+    "rate-final-reviewed-rebase": "f9b056bf7ba38f682ad7c32187f3702ac252371d7918d4f3e31794d7fed24da3",
+    "rate-final-root-generation": "6cdf21697a1b1dbdad5a4471078a65f9e24cb9f1a7505113167eef65507ff67b",
+    "rate-final-tracker": "90c6fe8aac89dda296eefdf6a2f58aa53a899bbb29585df51672cb0ff859f01d",
+    "recorded-public-preview": "1b93ea5d77d70f29e48c02692a34048f21f07dc3bf5d9cb0d38699a1be14f07c",
+    "resumed-review-adversarial": "f614f2135b984180de2162280e0f7c7e5dd27775aa681a8cbf0c51858ca35f61",
+    "resumed-review-copied": "5d2b76a1757fc17e0ba8f30bbf7a1393747c9c19ce50f32f4312ea747309f7e1"
+  },
+  "qualification_full_fixture_log_sha256": {
+    "rate-final-hosted-block": "8c2764dc5134ce122cecc7dc99312a6419f766b587dc5d9cd3e8d3c13f72477a",
+    "rate-final-hosted-missing": "93a3df886164abba435cb9ccf16389a0826a6dc76303d3391721e10272f8449e",
+    "rate-final-prestage-cix": "c01f11844ebd9ae6006e51edcbc2b127750d8b160cd3e9cec83fa90b2e9068f1",
+    "rate-final-reviewed-rebase": "9c4c371384ed88ce570289016a0ca1399cdcb08d74917c3308b57aa85abddd57"
+  },
+  "qualification_manifest_sha256": "1e9cb9e6ba090d40ef47a5733e36f69bfdcabf1675743716a8a9d373cd01ea95",
+  "qualified_route_generation_delta_sha256": "08bda2b02598167281a66502f0a711f0682c5d9883fd3074c0dbb5583ba949e0",
+  "source_provenance": [
+    "008798c0add9c40103e8befc10cad2250aa878e3",
+    "0d576f73e5e1bb71860fda20250f842083dd73ae",
+    "32b2a015dd0951185ccbfe7cda65fb51b3b30017",
+    "a59c9f79c3e0839aab4ddc7983eaeb7e6626bc17",
+    "a28f593854ae1cb986e06fb8c45449fd5bbe5f99",
+    "19bdbc27d44e13ae060b81f942e9830d55d41e79",
+    "424252f62b51100fdaab691a7cb32e48cbd92899",
+    "7b10e4073d1dd72c6766e8b90b3c7b3ffd798c78",
+    "6e8cdbe753f7d2c9a6cfef2a45846f6a450c92e5",
+    "561935d68d031aad7a3e528d0901dd66f3f8792a",
+    "4b1005822f4d1ec2491aba02f0269f15c5eb8078"
+  ],
+  "status": "Source qualified; protected deployment and natural unattended refill acceptance pending.",
+  "upstream_commit": "507e19a30a17fbc6c0ec0dd24918bae424cda6ac",
+  "upstream_tag": "v0.3.3"
+}

@@ -29,11 +29,12 @@ inference assets root) and routes (map of native route keys to tuples):
   therefore remain separate even though their Linear project UUID is identical.
 
 Existing launcher source exclusions (including AGENTS.md, credentials,
-configuration and hidden files) continue to apply. No source changes are made
-for missing files; existing file mounts are narrowly writable. A sibling ticket
-which requires excluded paths, a new file, release, publication or an unclear
-scope must be handled by its existing authorized delivery path; this generic
-source launcher does not grant permission. No sibling project is activated by
+configuration and hidden files) continue to apply to this legacy exact
+cohort. No source changes are made for missing files under that legacy grant;
+existing file mounts are narrowly writable. A ticket requiring excluded paths,
+release, publication or an unclear scope must be handled by its existing
+authorized delivery path. The separately verified ordinary owner route below
+can authorize new source files. No sibling project is activated by
 installing this source. The operator must verify actual route identities,
 source scope and publication route before live activation.
 
@@ -80,9 +81,23 @@ originals do not acquire a source-owner grant.
 
 Exact path-bound originals keep their original file list. Explicit ordinary
 source-root authority enables existing tracked regular ordinary files in the
-approved roots, never writable directory mounts, protected control files,
-linked files or untracked files. New file creation/deletion remains a separate
-technical qualification, not a pilot enrollment requirement. All other source remains read-only; the
+approved roots. A newly reviewed root-capable launcher may mount the exact
+existing root directories in the private issue worktree for normal new source
+files. Existing protected/untracked paths remain read-only; the trusted write
+tool permits creation only at canonical, ordinary paths within those roots,
+with an existing parent directory. An exact owner-bound absent filename
+in an existing canonical tracked parent may also be created by the newest
+reviewed launcher without making its parent writable: the trusted host
+reserves only that regular file in the private original worktree. The normal
+write tool may replace the untouched reservation once; the host removes an
+unwritten reservation and refuses publication of its reserved marker. A
+missing tracked file is not a new file. Interrupted or ambiguous original
+effects remain under existing custody, not replayed. The native host's
+existing full-candidate validation accepts new regular UTF-8 mode-100644
+source within the bound root or exact path, never deletion, rename,
+hidden/sensitive source or linked files. Previously pinned path-bound
+originals and old launcher/manifest hashes remain unchanged. No public write
+is implied. All other source remains read-only; the
 existing reviewer/read-only role keeps its prior restriction. The native
 owner publisher must consume the same original scope and incumbent
 repository-specific qualification; this launcher alone does not activate

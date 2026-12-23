@@ -170,11 +170,11 @@ print(json.dumps(m["expanded_owner_files"](Path.cwd())))"""
         return subprocess.check_output(["/usr/bin/git",*args],cwd=cwd,
                  env={"PATH":"/usr/bin:/bin","HOME":str(home or self.root)},text=True).strip()
 
-    def make_native(self,job,allowed):
+    def make_native(self,job,allowed,extra=()):
         env,work,home,record,_=job
         src=self.root / ("source-"+record["identifier"])
         self.git(self.root,"init","-qb","develop",str(src))
-        for name in (allowed,"other.txt"):
+        for name in (allowed,"other.txt",*extra):
             path=src/name;path.parent.mkdir(parents=True,exist_ok=True);path.write_text("before\n")
         self.git(src,"config","user.name","Fixture")
         self.git(src,"config","user.email","fixture@example.invalid")
@@ -193,6 +193,8 @@ print(json.dumps(m["expanded_owner_files"](Path.cwd())))"""
         probe=subprocess.run(["bwrap","--unshare-all","--ro-bind","/usr","/usr","--symlink","usr/bin","/bin",
                               "--symlink","usr/lib","/lib","--symlink","usr/lib64","/lib64","/bin/true"],capture_output=True)
         if probe.returncode: self.skipTest("executor lacks user namespace")
+        self.route["source_paths"] += ["docs/new.md", "docs/unused.md"]
+        self.write_policy()
         sock=self.asset/"shared/pool.sock";sock.parent.mkdir(mode=0o700)
         (self.asset/"empty").mkdir()
         try:
@@ -206,6 +208,10 @@ set -eu
 [ ! -e /work/.git ] || [ ! -s /work/.git ]
 [ ! -e /work/private-registry ]
 target=$(cat)
+if [ "$target" = "fail-partial" ]; then
+    printf 'partial\\n' > /work/docs/new.md
+    exit 42
+fi
 if [ "$target" = "read-only" ] || [ "$target" = "review-only" ]; then
     if (printf 'bad\\n' >/work/src/a.ts) 2>/dev/null; then exit 8; fi
     if [ "$target" = "review-only" ]; then
@@ -215,7 +221,16 @@ if [ "$target" = "read-only" ] || [ "$target" = "review-only" ]; then
 else
     printf 'after\\n' > "/work/$target"
 fi
+if [ "$target" = "docs/new.md" ]; then
+    [ -n "${UIF_CREATE_SCOPE_EXACT_PENDING:-}" ]
+    if (printf 'bad\\n' >/work/docs/existing.md) 2>/dev/null; then exit 13; fi
+    if (printf 'bad\\n' >/work/docs/other.md) 2>/dev/null; then exit 14; fi
+fi
 if (printf 'bad\\n' >/work/other.txt) 2>/dev/null; then exit 9; fi
+if [ -e /work/src/AGENTS.md ]; then
+    if (printf 'bad\\n' >/work/src/AGENTS.md) 2>/dev/null; then exit 11; fi
+    if (printf 'bad\\n' >/work/src/.hidden) 2>/dev/null; then exit 12; fi
+fi
 /usr/bin/curl -fsS http://127.0.0.1:11434/health/liveliness >/dev/null
 printf '%s\\n' '{"type":"step_start","sessionID":"ses_fixture"}' '{"type":"step_finish","sessionID":"ses_fixture","part":{"reason":"stop"}}'
 ''')
@@ -266,6 +281,85 @@ printf '%s\\n' '{"type":"step_start","sessionID":"ses_fixture"}' '{"type":"step_
                 self.assertEqual(result.returncode,0,result.stderr+result.stdout)
                 self.assertEqual(json.loads(verdict.read_text()),{"verdict":"approved"})
                 self.assertEqual((work/"src/a.ts").read_text(),"after\n")
+                # A fresh typed root owner original (no path-list gate)
+                # can create a new text file in an existing source directory.
+                rootjob=self.fixture("dddddddd-dddd-4ddd-8ddd-dddddddddddd","UIF-2003",[])
+                renv,rwork,_,rrecord,rfile=rootjob
+                rrecord["source_authority"].pop("paths")
+                rrecord["source_authority"]["roots"]=["src"]
+                rfile.write_text(json.dumps(rrecord))
+                renv["ITERVOX_ROUTE_SOURCE_AUTHORITY"]=json.dumps(rrecord["source_authority"])
+                base=self.make_native(rootjob,"src/a.ts",extra=("src/AGENTS.md","src/.hidden"))
+                renv.update(ITERVOX_NATIVE_MODEL_HOST="1",ITERVOX_NATIVE_TRUSTED_INPUTS=json.dumps([str(p) for p in inputs]))
+                result=subprocess.run([str(self.script),"--daemon-model-turn","run","--format","json"],cwd=rwork,env=renv,input="src/new.ts",text=True,capture_output=True,timeout=30)
+                self.assertEqual(result.returncode,0,result.stderr+result.stdout)
+                self.assertEqual((rwork/"src/new.ts").read_text(),"after\n")
+                self.assertEqual((rwork/"src/AGENTS.md").read_text(),"before\n")
+                self.assertEqual((rwork/"src/.hidden").read_text(),"before\n")
+                # Independent commit-bound check accepts only the new regular
+                # text file, rejects attempted hidden, deletion and binary.
+                code = """import runpy,sys
+m=runpy.run_path(sys.argv[1]); m["check_candidate"](sys.argv[2],sys.argv[3])"""
+                def candidate():
+                    self.git(rwork,"add","-A")
+                    tree=self.git(rwork,"write-tree")
+                    return subprocess.run(["/usr/bin/python3","-I","-c",code,str(self.script),base,tree],cwd=rwork,env=renv,text=True,capture_output=True,timeout=10)
+                self.assertEqual(candidate().returncode,0)
+                for bad in ("src/.unsafe","src/new.pem","src/AGENTS.md"):
+                    target=rwork/bad; existed=target.exists(); old=target.read_bytes() if existed else None
+                    target.write_text("refused")
+                    self.assertNotEqual(candidate().returncode,0,bad)
+                    if existed:target.write_bytes(old)
+                    else:target.unlink()
+                (rwork/"src/a.ts").unlink()
+                self.assertNotEqual(candidate().returncode,0,"existing file deleted")
+                (rwork/"src/a.ts").write_text("before\n")
+                (rwork/"src/new.ts").write_bytes(b"binary\0bytes")
+                self.assertNotEqual(candidate().returncode,0,"binary added")
+                # A path-bound owner original creates only the exactly named
+                # file. Its directory, tracked neighbor and unspecified file
+                # remain readonly; unedited host reservation is not retained.
+                exactjob=self.fixture("eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee","UIF-2004",["docs/new.md","docs/unused.md"])
+                eenv,ework,_,_,_=exactjob
+                ebase=self.make_native(exactjob,"docs/existing.md")
+                eenv.update(ITERVOX_NATIVE_MODEL_HOST="1",ITERVOX_NATIVE_TRUSTED_INPUTS=json.dumps([str(p) for p in inputs]))
+                result=subprocess.run([str(self.script),"--daemon-model-turn","run","--format","json"],cwd=ework,env=eenv,input="docs/new.md",text=True,capture_output=True,timeout=30)
+                self.assertEqual(result.returncode,0,result.stderr+result.stdout)
+                self.assertEqual((ework/"docs/new.md").read_text(),"after\n")
+                self.assertEqual((ework/"docs/existing.md").read_text(),"before\n")
+                self.assertFalse((ework/"docs/unused.md").exists())
+                self.assertFalse((ework/"docs/other.md").exists())
+                def exact_candidate():
+                    self.git(ework,"add","-A")
+                    tree=self.git(ework,"write-tree")
+                    return subprocess.run(["/usr/bin/python3","-I","-c",code,str(self.script),ebase,tree],cwd=ework,env=eenv,text=True,capture_output=True,timeout=10)
+                self.assertEqual(exact_candidate().returncode,0)
+                (ework/"docs/unused.md").write_text("UIF exact new source placeholder (replace with requested content)\n")
+                self.assertNotEqual(exact_candidate().returncode,0)
+                (ework/"docs/unused.md").unlink()
+                (ework/"docs/other.md").write_text("unowned")
+                self.assertNotEqual(exact_candidate().returncode,0)
+                # A failed model leaves actual partial work for the existing
+                # native unknown-original reconciliation, not empty slots.
+                partialjob=self.fixture("12121212-1212-4212-8212-121212121212","UIF-2006",["docs/new.md","docs/unused.md"])
+                penv,pwork,*_=partialjob
+                self.make_native(partialjob,"docs/existing.md")
+                penv.update(ITERVOX_NATIVE_MODEL_HOST="1",ITERVOX_NATIVE_TRUSTED_INPUTS=json.dumps([str(p) for p in inputs]))
+                result=subprocess.run([str(self.script),"--daemon-model-turn","run","--format","json"],cwd=pwork,env=penv,input="fail-partial",text=True,capture_output=True,timeout=30)
+                self.assertEqual(result.returncode,42,result.stderr+result.stdout)
+                self.assertEqual((pwork/"docs/new.md").read_text(),"partial\n")
+                self.assertFalse((pwork/"docs/unused.md").exists())
+                # A missing tracked named file is not eligible for creation.
+                badjob=self.fixture("ffffffff-ffff-4fff-8fff-ffffffffffff","UIF-2005",["docs/new.md"])
+                benv,bwork,*_=badjob
+                self.make_native(badjob,"docs/new.md",extra=("docs/existing.md",))
+                (bwork/"docs/new.md").unlink()
+                benv.update(ITERVOX_NATIVE_MODEL_HOST="1",ITERVOX_NATIVE_TRUSTED_INPUTS=json.dumps([str(p) for p in inputs]))
+                before=len(seen)
+                result=subprocess.run([str(self.script),"--daemon-model-turn","run","--format","json"],cwd=bwork,env=benv,input="docs/new.md",text=True,capture_output=True,timeout=30)
+                self.assertNotEqual(result.returncode,0)
+                self.assertEqual(len(seen),before)
+                self.assertFalse((bwork/"docs/new.md").exists())
                 before=len(seen)
                 stale=dict(env,ITERVOX_ROUTE_SOURCE_AUTHORITY=json.dumps(
                            json.loads(env["ITERVOX_ROUTE_SOURCE_AUTHORITY"])|{"description_sha256":"0"*64}))

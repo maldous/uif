@@ -395,7 +395,8 @@ class SharedAllowance(CustomLogger):
             return
         detail = body.get('error', body)
         if not isinstance(detail, dict) or detail.get('code') not in {
-                'insufficient_quota', 'organization_spend_limit_exceeded',
+                'insufficient_quota', 'credit_balance_exhausted',
+                'organization_usage_limit_exceeded', 'organization_spend_limit_exceeded',
                 'project_spend_limit_exceeded', 'api_key_spend_limit_exceeded'}:
             return
         from litellm.proxy.proxy_server import llm_router

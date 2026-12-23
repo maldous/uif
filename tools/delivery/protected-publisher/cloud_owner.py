@@ -88,15 +88,14 @@ def check_scope(api, *, timeout=30):
     return viewer["id"]
 
 
-def qualification(git, base, head, *, paths_scope=None):
+def qualification(git, base, head, *, paths_scope=None,allow_added=False):
     """Use the project's existing checks against exact immutable Git source."""
     require(all(re.fullmatch(r"[a-f0-9]{40}", rev) for rev in (base, head)),
             "Cloud immutable revisions required")
     files = runpy.run_path(str(HERE / "verify-test"))["files"]
     old, new = files(git, base), files(git, head)
     changed = {name for name in old.keys() | new.keys() if old.get(name) != new.get(name)}
-    require((changed == PATHS if paths_scope is None else bool(changed) and changed <= frozenset(paths_scope)) and all(name in old and name in new
-            and old[name][0] == new[name][0] == "100644" for name in changed),
+    require((changed == PATHS if paths_scope is None else bool(changed) and changed <= frozenset(paths_scope)) and all(name in new and new[name][0]=="100644" and (old[name][0]=="100644" if name in old else allow_added) for name in changed),
             "Cloud approved export-confinement source scope changed")
     git("diff", "--check", base, head)
     with tempfile.TemporaryDirectory() as temp:
@@ -162,9 +161,9 @@ def qualification(git, base, head, *, paths_scope=None):
 def destination(api, phase, number, public, base, head, path, digest, *, timeout=30):
     return destination_bound(api,phase,number,public,base,head,path,digest,timeout=timeout,issue=ISSUE,paths_scope=PATHS)
 
-def destination_bound(api, phase, number, public, base, head, path, digest, *, timeout=30, issue, paths_scope):
+def destination_bound(api, phase, number, public, base, head, path, digest, *, timeout=30, issue, paths_scope,allow_added=False):
     """Reuse current source-only expected-head readback for exact bound issue."""
     module = runpy.run_path(str(HERE / "anqr_owner.py"))
     return module["scoped_destination"](api, phase, number, public, base, head, path, digest,
                   repo=REPO, issue=issue, paths_scope=paths_scope, check_scope=check_scope,
-                  timeout=timeout)
+                  timeout=timeout,allow_added=allow_added)
