@@ -5,6 +5,7 @@
 // native stage, immutable Controller binding, existing Controller/gateway
 // methods and freshly observed owner facts. This does not create a PR or claim,
 // replace the incumbent validation/review contract, or change policy.
+import {createHash} from 'node:crypto';
 const PROJECT = 'ce60c1ab-a732-4a71-8471-14c9dc393886';
 const REPO = 'maldous/offmenu';
 const OWNER = 'offmenu-policy-integration-worker';
@@ -19,6 +20,37 @@ const sha = (v,n=40) => typeof v === 'string' && new RegExp('^[0-9a-f]{'+n+'}$')
 const eq = (a,b) => JSON.stringify(a) === JSON.stringify(b);
 const sortedUnique = a => Array.isArray(a) && a.length && a.every(x=>typeof x==='string') &&
   eq(a,[...new Set(a)].sort());
+
+const ID_FIELDS=['issue_id','run_id','repository','branch','public_branch','base','head','tree','paths'];
+const AUTH_FIELDS=['owner_id','issue_id','team_id','project_id','repository','public','ordinary_source','description_sha256','paths'];
+const PROJECTION_FIELDS=[...ID_FIELDS,'version','identifier','handoff_sha256','source_authority','source_authority_sha256'];
+const exactFields=(value,fields)=>value!==null&&typeof value==='object'&&!Array.isArray(value)&&eq(Object.keys(value).sort(),[...fields].sort());
+const stable=value=>value===null||typeof value!=='object'?value:Array.isArray(value)?value.map(stable):
+  Object.fromEntries(Object.keys(value).sort().map(k=>[k,stable(value[k])]));
+const fingerprint=value=>createHash('sha256').update(JSON.stringify(stable(value)).replace(/[\u007f-\uffff]/g,c=>'\\u'+c.charCodeAt(0).toString(16).padStart(4,'0'))).digest('hex');
+const webPath=p=>typeof p==='string'&&/^(?:(?:apps\/web\/(?:src|server|assets)|tests\/web)\/[A-Za-z0-9_-]+(?:\/[A-Za-z0-9_-]+)*(?:\.[A-Za-z0-9_-]+)*\.(?:mjs|js|mts|html|css|json|svg|txt|md|webmanifest)|scripts\/(?:mobile|web)-[A-Za-z0-9_-]+\.(?:mjs|js))$/.test(p)&&
+  !p.toLowerCase().split('/').some(x=>['config','deployment','deploy','secrets','credentials','generated','dist','build','node_modules'].includes(x))&&
+  !['agents.md','claude.md','gemini.md','workflow.md','opencode.json','opencode.jsonc','id_rsa','id_ed25519','package.json','package-lock.json','wrangler.json','wrangler.jsonc','netlify.toml','credentials.json','secrets.json'].includes(p.toLowerCase().split('/').at(-1))&&
+  !p.toLowerCase().split('/').at(-1).includes('.config.')&&!p.toLowerCase().split('/').at(-1).includes('.env.');
+
+// The protected native owner creates this projection from independently
+// validated private original stage + current owner authority. It is not a
+// new approval, externally callable API or source authority from model text.
+function stageScope(stage) {
+  const p=stage?.owner_source_projection;
+  if(p===undefined)return ISSUES[stage?.issue_id];
+  if(!exactFields(p,PROJECTION_FIELDS)||p.version!=='offmenu-original-ordinary-source/v1'||
+      !ID_FIELDS.every(k=>eq(p[k],stage[k]))||p.identifier!==stage.identifier||p.handoff_sha256!==stage.handoff_sha256||
+      !/^UIF-[1-9][0-9]*$/.test(p.identifier)||!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(p.issue_id)||
+      !/^run-(?:[a-f0-9]{16}|[0-9]{19,20})$/.test(p.run_id)||!sha(p.handoff_sha256,64)) fail('owner-source-projection');
+  const a=p.source_authority;
+  if(!exactFields(a,AUTH_FIELDS)||a.owner_id!=='ba297b04-d7be-4b25-b9ae-27cecdf3d411'||
+      a.issue_id!==p.issue_id||a.team_id!=='53f584e7-70a1-4b1e-b982-b815210e47d4'||a.project_id!==PROJECT||
+      a.repository!=='https://github.com/'+REPO+'.git'||a.public!==true||a.ordinary_source!==true||
+      !sha(a.description_sha256,64)||!sortedUnique(a.paths)||!a.paths.every(webPath)||
+      p.source_authority_sha256!==fingerprint(a)||!sortedUnique(p.paths)||!p.paths.every(x=>a.paths.includes(x))) fail('owner-source-authority');
+  return {identifier:p.identifier,paths:a.paths};
+}
 
 // The incumbent owner may use the existing deterministic protected publisher
 // PR branch. It is separately retained, never a replacement of the native
@@ -36,7 +68,7 @@ export function offmenuPublicBranch(stage) {
 // independent reviews. Do not derive those receipts or full-issue acceptance
 // from a successful source run or a tracker state.
 export function verifyOffmenuOwnerBinding(stage,binding) {
-  const issue = ISSUES[stage?.issue_id];
+  const issue = stageScope(stage);
   if (!issue || stage.identifier !== issue.identifier || stage.route_key !== 'offmenu' ||
       stage.repository !== REPO || !sha(stage.head) || !sha(stage.base) || !sha(stage.tree) ||
       stage.head === stage.base || !sha(stage.handoff_sha256,64) ||

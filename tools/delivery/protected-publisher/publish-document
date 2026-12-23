@@ -207,6 +207,16 @@ def publish(stage, branch, base, head, path, digest, *, check_scope, run_identit
     key = re.fullmatch(r"feature/(uif-[1-9][0-9]*)(?:-[a-z0-9_-]+)?", branch.lower())
     stage_base, stage_head = base, head
     whole = path is None
+    owner = globals().get("PUBLIC_OWNER",globals().get("PUBLIC_SELECTOR"))
+    offmenu_preparation = owner=="offmenu" or REPO=="maldous/offmenu"
+    if offmenu_preparation:
+        # OffMenu's incumbent Controller owns merge, not this transport.
+        require(owner=="offmenu" and globals().get("PUBLIC_SELECTOR")=="offmenu"
+                and REPO=="maldous/offmenu" and prepare_only and whole
+                and ALLOW_REBASE is False and effect_receiver is not None
+                and isinstance(run_identity,str) and bool(run_identity) and wake_marker is None
+                and review_rebase is None and retained_pr is None and append_parent is None and linear_heads is None,
+                "OffMenu exact original PR-only owner transport required")
     require(key and (whole or re.fullmatch(r"(?:docs/(?:[a-zA-Z0-9_-]+/)*[a-zA-Z0-9_-]+[.]md|tests/(?:white_room|agents|delivery)/test_[a-zA-Z0-9_]+[.]py)", path))
             and all(re.fullmatch("[a-f0-9]{40}", s) for s in (base, head))
             and re.fullmatch("[a-f0-9]{40}" if whole else "[a-f0-9]{64}", digest), "invalid publication scope")
@@ -429,6 +439,26 @@ def publish(stage, branch, base, head, path, digest, *, check_scope, run_identit
                 require(all(saved[k]==retained_pr[k] for k in ("binding","node","owner","head","base","tree")),
                         "reviewed prepared numbered receipt differs")
         require(pr["head"]["sha"] == head, "unexpected pull request head")
+        if offmenu_preparation:
+            require(can_refresh and saved is not None and not saved.get("pending")
+                    and base==stage_base and head==stage_head
+                    and pr["state"]=="open" and not pr.get("merged_at") and pr["draft"] is False,
+                    "OffMenu must retain exact open original")
+            sidecar=RECEIPTS / ("merge-"+number+".json")
+            require(not sidecar.exists() and not sidecar.is_symlink(),
+                    "OffMenu original has an existing merge intent; reconcile without replay")
+            # This is PR staging, not qualification or merge. OffMenu's existing
+            # source validation/review and v4 Controller consume the canonical
+            # open PR later. Its policy forbids triggering Actions on publication.
+            # Human-merge ready lanes below still require their existing checks.
+            with egress():
+                check_publisher()
+                require(staged(),"OffMenu original stage changed")
+                confirm=destination_readback("before",number,public,base,head,path,digest)
+                require(confirm==dict(pr=int(number),base=base,head=head,tree=digest,
+                                     paths=paths,public_branch=public),
+                        "OffMenu original preparation readback changed")
+            return dict(confirm,branch=public,issue=issue,awaiting_offmenu_validation=True)
         if prepare_only:
             require(globals().get("PUBLIC_OWNER",globals().get("PUBLIC_SELECTOR")) in ("cix-public","anqr","cloud") and can_refresh and saved is not None
                     and base == stage_base and head == stage_head and not saved.get("pending"),

@@ -4,11 +4,47 @@ Compatible with Windmill 1.850.0 OpenAPI. An already approved scoped token is
 injected by the protected owner; the model and worker never see it.
 """
 import json
+import os
+import stat
+from pathlib import Path
 from urllib.request import Request, build_opener, ProxyHandler, HTTPRedirectHandler
 from offmenu_validation import WRAPPER, SCRIPT, INNER, MAX, require, uuid
+from offmenu_source_authority import verify_projection
 
 ORIGIN = "https://windmill.aldous.info/api/w/foo"
 SCOPES = ("jobs:run:scripts:"+WRAPPER, "jobs:read:"+WRAPPER)
+# Existing owner-only credential directory; never copy the historical broad
+# Windmill, root or connector token. The dedicated owner-issued token is stored
+# once by the authorized owner in this exact protected location, not an env var.
+OWNER_KEY_ROOT = Path("/home/user/.config/uif")
+OWNER_KEY_NAME = "offmenu-validator-delivery"
+
+
+def owner_token():
+    """Load only the exact dedicated owner file, without printing or exporting.
+
+    Issuer scope/workspace verification belongs to the approved owner setup;
+    absence never implies authorization to discover another credential.
+    """
+    root=OWNER_KEY_ROOT
+    info=root.lstat()
+    require(root.resolve()==root and stat.S_ISDIR(info.st_mode) and info.st_uid==os.geteuid()
+            and stat.S_IMODE(info.st_mode)==0o700,"owner credential directory")
+    dfd=os.open(root,os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW|os.O_CLOEXEC)
+    try:
+        fd=os.open(OWNER_KEY_NAME,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK|os.O_CLOEXEC,dir_fd=dfd)
+        with os.fdopen(fd,"rb") as file:
+            info=os.fstat(file.fileno())
+            require(stat.S_ISREG(info.st_mode) and info.st_uid==os.geteuid() and info.st_nlink==1
+                    and stat.S_IMODE(info.st_mode)==0o400 and 16<=info.st_size<=4097,"dedicated owner credential file")
+            raw=file.read(4098)
+            require(len(raw)==info.st_size,"dedicated owner credential changed")
+            token=raw.decode("ascii").removesuffix("\n")
+            require(16<=len(token)<=4096 and not any(c.isspace() or ord(c)<33 or ord(c)>126 for c in token),
+                    "dedicated owner credential shape")
+            return token
+    finally:os.close(dfd)
+
 
 
 class _NoRedirect(HTTPRedirectHandler):
@@ -17,6 +53,10 @@ class _NoRedirect(HTTPRedirectHandler):
 
 
 class Transport:
+    @classmethod
+    def from_owner_file(cls,*,script_hashes,opener=None):
+        return cls(owner_token(),script_hashes=script_hashes,opener=opener)
+
     def __init__(self, token, *, script_hashes, opener=None):
         require(isinstance(token,str) and 0<len(token)<=4096 and token.strip()==token
                 and not any(c.isspace() for c in token),"owner transport token unavailable")
@@ -44,8 +84,9 @@ class Transport:
 
     def run_script(self,path,args,*,job_id=None):
         require(path==WRAPPER and isinstance(args,dict)
-                and set(args)=={"action","original","operation_id"}
+                and set(args) in ({"action","original","operation_id"},{"action","original","operation_id","authority"})
                 and args["action"] in ("run","status"),"fixed wrapper submission")
+        if "authority" in args:verify_projection(args["original"],args["authority"])
         require((args["action"]=="run" and uuid(job_id)) or
                 (args["action"]=="status" and (job_id is None or uuid(job_id))),"fixed original job identity")
         suffix="?job_id="+job_id if job_id else ""

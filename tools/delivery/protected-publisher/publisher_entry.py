@@ -81,6 +81,15 @@ def enrolled_receiver(here, selected=None, *, recovery=False):
         # validate every installed owner module before any invocation.
         if owner.exists() or owner.is_symlink() or selected==issue:
             private_owned(owner,uid)
+    # OffMenu uses the same protected per-issue receiver; if installed,
+    # ensure all owner-specific source modules retain existing custody.
+    for filename in ("offmenu_enrollment.py","offmenu_owner.py","offmenu_owner_flow.py",
+                     "offmenu_source_authority.py","offmenu_review_receipt.py","offmenu_validation.py",
+                     "offmenu_windmill_transport.py","offmenu-owner-rpc.mjs",
+                     "offmenu-owner-runtime.mjs","offmenu-owner-integration.mjs"):
+        owner=installed/filename
+        if owner.exists() or owner.is_symlink():
+            private_owned(owner,uid)
     module = runpy.run_path(str(source))
     authority = module["Authority"](installed / "pr-receipts")
     receiver = module["EnrolledInvocationReceiver"](authority, actor, ttl_seconds=120)

@@ -1,6 +1,9 @@
 """Fixture for exact Windmill v1.850.0 REST shape, no network."""
 import json
 import unittest
+import tempfile
+from pathlib import Path
+from unittest.mock import patch
 from offmenu_windmill_transport import Transport, ORIGIN, SCOPES
 from offmenu_validation import WRAPPER, SCRIPT, INNER
 
@@ -22,6 +25,24 @@ class Opener:
         return Response(self.body,self.status)
 
 class TestTransport(unittest.TestCase):
+    def test_only_exact_dedicated_owner_file(self):
+        from offmenu_windmill_transport import OWNER_KEY_NAME
+        with tempfile.TemporaryDirectory() as temp:
+            root=Path(temp);root.chmod(0o700);target=root/OWNER_KEY_NAME
+            target.write_text("fixture-dedicated-not-real\n");target.chmod(0o400)
+            o=Opener(UID.encode(),201)
+            with patch("offmenu_windmill_transport.OWNER_KEY_ROOT",root):
+                t=Transport.from_owner_file(script_hashes=HASHES,opener=o)
+                self.assertEqual(t.run_script(WRAPPER,ARGS,job_id=UID),UID)
+                self.assertEqual(o.calls[0][0].get_header("Authorization"),"Bearer fixture-dedicated-not-real")
+                target.chmod(0o600)
+                with self.assertRaises(ValueError):Transport.from_owner_file(script_hashes=HASHES,opener=o)
+                target.unlink();(root/"other").write_text("fixture-foreign-not-real");(root/"other").chmod(0o400);target.symlink_to(root/"other")
+                with self.assertRaises(OSError):Transport.from_owner_file(script_hashes=HASHES,opener=o)
+                target.unlink()
+                with self.assertRaises(OSError):Transport.from_owner_file(script_hashes=HASHES,opener=o)
+                self.assertEqual(len(o.calls),1)
+
     def test_exact_submit(self):
         o=Opener(UID.encode(),201);t=Transport("fixture-not-real",script_hashes=HASHES,opener=o)
         self.assertEqual(t.run_script(WRAPPER,ARGS,job_id=UID),UID)

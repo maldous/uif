@@ -57,6 +57,31 @@ class ReviewTest(unittest.TestCase):
             self.assertIsNone(r["resolved_model"])
             self.assertEqual(r["findings"],[])
 
+    def test_generic_original_review_binds_private_source_authority(self):
+        from offmenu_source_authority import OWNER,URL,project_original
+        stage,v,history,pinned,verdict=self.setup_original(next(iter(SCOPE)))
+        uid="aaaabbbb-cccc-4ddd-8eee-ffffffffffff";key="UIF-9001"
+        stage.update(issue_id=uid,identifier=key,branch="feature/uif-9001-owned",
+                     public_branch="feature/uif-9001-"+stage["head"][:12],stage="/fixture/offmenu/outgoing.git")
+        authority=dict(owner_id=OWNER,issue_id=uid,team_id=TEAM,project_id=PROJECT,repository=URL,
+                       public=True,ordinary_source=True,description_sha256="a"*64,paths=stage["paths"])
+        pinned.update(issue_id=uid,identifier=key,branch_name=stage["branch"],source_authority=authority)
+        pinned["route"].update(source_owner_id=OWNER,owner_validation_root="/fixture/validation",staging_url=stage["stage"],
+                               source_paths=stage["paths"])
+        stage["owner_source_projection"]=project_original(stage,pinned,authority)
+        request=request_for(stage);v.update(operation_key=request["operation_key"],branch=stage["public_branch"])
+        visible=review_input(stage,v);claim=pinned["native_stages"]["review:offmenu-reviewer"]
+        claim.update(reviewed_validation_sha=visible["validation_receipt_sha256"],reviewed_validation_input_sha=fingerprint(visible))
+        history[0].update(Identifier=key,publicationPending=dict(stage,repository=REPO),repositoryRoute=copy.deepcopy(pinned))
+        history[1].update(Identifier=key,branchName=stage["branch"],reviewedValidationSHA=claim["reviewed_validation_sha"],
+                          reviewedValidationInputSHA=claim["reviewed_validation_input_sha"],repositoryRoute=copy.deepcopy(pinned))
+        self.assertNotIn("source_authority",json.dumps(visible))
+        receipt=review_receipt(stage,v,history,pinned,json.dumps(verdict).encode(),implementation_actors=[])
+        self.assertEqual(receipt["verdict"],"accept")
+        history[1]["repositoryRoute"]["source_authority"]["description_sha256"]="0"*64
+        with self.assertRaisesRegex(ValueError,"exact native original route"):
+            review_receipt(stage,v,history,pinned,json.dumps(verdict).encode(),implementation_actors=[])
+
     def test_reject_prevalidation_wrong_hash_actor_or_verdict(self):
         field_values=[("reviewedValidationSHA","0"*64),("reviewedValidationInputSHA","0"*64),
                       ("reviewedVerdictSHA","0"*64),("agentSessionID","author-session"),

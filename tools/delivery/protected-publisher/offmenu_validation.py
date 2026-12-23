@@ -15,6 +15,7 @@ import re
 import stat
 import subprocess
 from uuid import UUID, NAMESPACE_URL, uuid5
+from offmenu_source_authority import stage_projection, verify_projection
 
 REPO = "maldous/offmenu"
 PROJECT = "offmenu"
@@ -53,8 +54,9 @@ def uuid(value):
     except (ValueError,TypeError,AttributeError):return False
 
 
-def request_for(stage):
-    key,paths=SCOPE[stage["issue_id"]]
+def request_for(stage,*,retained_operation_id=None):
+    scoped=stage_projection(stage)
+    key,paths=scoped if scoped is not None else SCOPE[stage["issue_id"]]
     require(stage["identifier"]==key and stage["repository"]==REPO and stage["route_key"]=="offmenu"
             and all(hexsha(stage[k]) for k in ("head","base","tree"))
             and stage["head"]!=stage["base"] and isinstance(stage["run_id"],str) and stage["run_id"]
@@ -64,13 +66,32 @@ def request_for(stage):
     require(public=="feature/"+key.lower()+"-"+stage["head"][:12],"original public branch")
     identity={k:stage[k] for k in ("issue_id","run_id","repository","branch","public_branch","base","head","tree","paths")}
     operation_key=fingerprint(dict(identity,target="test"))
-    operation_id=key.lower()+"-"+stage["head"][:12]+"-"+operation_key[:12]+"-test"
+    # 35 characters, inside the incumbent documented 1–38 bound. Full
+    # operation hash and every original identity field remain unchanged.
+    # Legacy IDs may only come from exact existing immutable owner receipts.
+    operation_id="uif-"+operation_key[:26]+"-test"
+    if retained_operation_id is not None:
+        legacy=key.lower()+"-"+stage["head"][:12]+"-"+operation_key[:12]+"-test"
+        require(retained_operation_id in (operation_id,legacy),"retained operation identity differs")
+        operation_id=retained_operation_id
     run=dict(action="run",project=PROJECT,source_branch=public,expected_commit=stage["head"],
              target="test",operation_id=operation_id,install_locked=True)
-    return dict(identity=identity,operation_key=operation_key,operation_id=operation_id,
+    request=dict(identity=identity,operation_key=operation_key,operation_id=operation_id,
                 wrapper_job_id=str(uuid5(NAMESPACE_URL,"uif:offmenu-validation:run:"+operation_key)),
                 host_job_id="pc1-offmenu-"+operation_id,run=run,
                 status=dict(action="status",project=PROJECT,operation_id=operation_id))
+    # Native Go and incumbent v4 already bind the nine-field operation hash.
+    # Keep the source authority projection separately in the owner reservation.
+    if scoped is not None:request["authority"]=stage["owner_source_projection"]
+    return request
+
+
+def wrapper_args(request,action):
+    args=dict(action=action,original=request["identity"],operation_id=request["operation_id"])
+    if "authority" in request:
+        verify_projection(request["identity"],request["authority"])
+        args["authority"]=request["authority"]
+    return args
 
 
 def _record(path,value):
@@ -93,6 +114,17 @@ def _retained(path):
     return json.loads(path.read_bytes())
 
 
+def retained_request(stage,path):
+    """Choose a fresh bounded ID unless an exact prior immutable RUN exists."""
+    current=request_for(stage)
+    if path.exists() or path.is_symlink():
+        saved=_retained(path)
+        expected=request_for(stage,retained_operation_id=saved["operation_id"])
+        require(saved==expected,"original validation identity changed")
+        return expected
+    return current
+
+
 def launch_or_observe(stage, receipt_root, transport):
     """Use the current authorized Windmill API from trusted owner context only.
 
@@ -102,6 +134,7 @@ def launch_or_observe(stage, receipt_root, transport):
     """
     request=request_for(stage)
     path=Path(receipt_root)/("offmenu-validation-"+request["operation_key"]+".json")
+    request=retained_request(stage,path)
     def reconcile():
         require(_retained(path)==request,"original validation identity changed")
         # A 404 or lost reply is not evidence that RUN was unsent. Read the
@@ -109,7 +142,7 @@ def launch_or_observe(stage, receipt_root, transport):
         outer=transport.get_job(request["wrapper_job_id"],path=WRAPPER)
         if outer.get("status")=="pending":return None
         require(outer.get("status")=="success"
-                and outer["args"]==dict(action="run",original=request["identity"],operation_id=request["operation_id"]),
+                and outer["args"]==wrapper_args(request,"run"),
                 "original validation run readback differs")
         result=outer["result"]
         require(result.get("version")=="offmenu-native-validation/1"
@@ -119,11 +152,11 @@ def launch_or_observe(stage, receipt_root, transport):
         if child.get("status")=="pending":return None
         require(child.get("status")=="success" and child["args"]==request["run"],
                 "original project-checks run differs")
-        return transport.run_script(WRAPPER,dict(action="status",original=request["identity"],operation_id=request["operation_id"]))
+        return transport.run_script(WRAPPER,wrapper_args(request,"status"))
     if path.exists() or path.is_symlink():return reconcile()
     try:_record(path,request)
     except FileExistsError:return reconcile()
-    return transport.run_script(WRAPPER,dict(action="run",original=request["identity"],operation_id=request["operation_id"]),
+    return transport.run_script(WRAPPER,wrapper_args(request,"run"),
                                 job_id=request["wrapper_job_id"])
 
 
@@ -188,7 +221,7 @@ def terminal_readback_scoped(request, scoped_job, wrapper_job, inner_job):
     require(outer["path"]==WRAPPER and outer["status"]=="success" and uuid(outer["job_id"]),
             "wrong fixed validation wrapper")
     args=_object(outer["args"])
-    require(args==dict(action="status",original=request["identity"],operation_id=request["operation_id"]),
+    require(args==wrapper_args(request,"status"),
             "original fixed status wrapper required")
     mapping=_object(outer["result"])
     require(mapping==dict(version="offmenu-native-validation/1",operation_id=request["operation_id"],
@@ -204,7 +237,7 @@ def local_source_readback(request, terminal, *, unit_identity, root=ROOT, comman
     helper does not itself certify child cleanup or post-run clean source.
     """
     op=request["operation_id"]
-    require(bool(re.fullmatch(r"uif-[0-9]+-[a-f0-9]{12}-[a-f0-9]{12}-test",op)),"operation identity")
+    require(bool(re.fullmatch(r"uif-(?:[a-f0-9]{26}|[0-9]+-[a-f0-9]{12}-[a-f0-9]{12})-test",op)),"operation identity")
     root=Path(root)
     path=root/("offmenu-"+op)/"work/source"
     require(path.resolve()==path and path.is_dir(),"original isolated source unavailable")

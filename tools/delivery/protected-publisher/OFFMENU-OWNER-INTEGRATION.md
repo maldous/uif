@@ -150,8 +150,8 @@ admin token or resume the old OffMenu dispatcher/runner.
 
 Source proposal `tools/delivery/windmill/offmenu_native_validation.py` is a
 small fixed Windmill script, invoked by the existing native publisher
-on demand, not a second scheduler. It accepts only the exact approved
-two original public source issues, original native run/branch/base/head/tree
+on demand, not a second scheduler. It accepts historical exact source originals or a generic ordinary source
+original with the exact protected owner projection, original native run/branch/base/head/tree
 and paths, deterministic public branch and operation ID. It invokes the
 existing deployed project_checks script using the documented
 `wmill.run_script_by_path_async` inside the owner Windmill job, with no
@@ -301,3 +301,104 @@ issue acceptance. Unknown publication custody remains governed by the
 existing Controller. The offline seam fixture proves the original run/status
 sequence, lost acknowledgement behavior and absence of fabricated full issue
 acceptance; it does not constitute a production validator/reviewer result.
+
+### Original PR-only staging and independent cloud evidence
+
+The existing protected publication receiver can prepare the exact OffMenu
+source PR without becoming a merge owner. The owner-specific staging branch
+requires the OffMenu repository and selector, exact original receipt identity,
+current ownership, full tree, no rebase and no pending merge intent. It
+returns only a canonical **open, unmerged** PR with its base, head, tree and
+changed paths. Existing human-ready PR lanes retain their check waiting;
+OffMenu staging neither runs Actions nor claims source qualification. Its
+accepted policy prohibits Actions-triggering publication and the ordinary
+owner must retain that scope.
+
+For an independently reviewed Foo-independent candidate, the existing v4
+Controller still requires original independently executed validation, accepted
+policy/adoption, full exact source scope and independent review bound to the
+receipt. An executor can perform source checks against the frozen candidate
+before its PR is established; that evidence is not itself prepublication
+admission and cannot be consumed by legacy v2. Only after the protected owner
+has established and re-read the canonical existing PR with the identical
+original base/head/tree and paths may v4 consume the independently qualified
+evidence. The actual Controller/Gateway alone owns any later merge; normal
+GitHub protection and canonical merge/Linear acceptance stay unchanged.
+
+The source-only test `test_offmenu_pr_only.py` uses actual disposable Git
+objects and the existing custody receiver with synthetic GitHub/Linear APIs.
+It verifies exact original receipts, no merge effect, no rebase, no
+check/merge process during staging, and refusals for wrong custody, owner,
+repository, changed base or changed canonical paths. It neither qualifies
+real source scope/validation nor activates the dormant generic owner route.
+
+### UIF-1656: Generic existing owner authority qualification (not enrolled)
+
+The ordinary public OffMenu native tracker adapter already uses owner-authored
+current source scope and the tracked public develop inventory. The existing
+native validation-review proof (`offmenuIdentity` and `OffMenuValidationRoute`)
+also supports ordinary authority, not a list of issue IDs. The protected Python and JS owner adapters and proposed Windmill wrapper
+retain historical issue cohort maps for legacy originals. Ordinary new work
+now uses the same immutable native authority via the protected owner projection.
+
+`offmenu_source_authority.project_original` is a source-only proof of that
+bounded contract. Its inputs are **not** a new external API or new authority:
+the existing protected publisher must load the owner-only retained route
+record, independently verified native original stage, and current authoritative
+owner readback rather than issue prose, model output or caller-supplied JSON.
+The existing native owner coverage semantics permit a fresh path superset with
+unchanged description/owner identity, but the original exact paths still bound
+all effects. The projection records the exact original authority digest,
+original source identities, public branch, handoff and changed-path subset;
+it cannot be used by itself as an approval or a remote execution credential.
+
+Retain the original native `offmenuIdentity` operation hash exactly (the nine
+existing source identity fields and `target=test`). Keep the protected
+source-authority projection separately in the immutable owner reservation and
+bind it to that existing operation. The dedicated authenticated Windmill wrapper
+must receive the exact original projection from the protected caller, not a
+caller-chosen command, path, target, provider, project, repository, alternative
+executor or credential. The remote execution remains fixed to the existing
+`u/admin/project_checks` child and its fixed OffMenu npm locked install/test
+arguments, preserving exact original RUN UUID and bounded STATUS reconciliation.
+The wrapper receives no general project credential, and has no cancellation,
+release, root-script, mutation or alternate-target method. The existing v4
+controller and independent post-validation reviewer still require the exact
+published PR/base/head/tree, policy/adoption, cleanup, validation and full
+issue acceptance. Preserve the current bounded public reviewer projection; the
+private owner-authority metadata is not sent to a model.
+
+Source-only acceptance: ordinary non-pilot exact owner stage can be projected;
+foreign route/owner/repository, changed description, missing fresh proof,
+changed source, expanded path, evidence/read-only, configuration/deployment,
+private, arbitrary operation, and unknown original outcome all refuse. The
+current protected PR-only preparation seam is tested independently; it does not
+install or activate the owner route. The exact projection is now consumed by the protected Python/JS owner
+adapters and the standalone fixed Windmill wrapper. The existing native
+operation identity and bounded reviewer projection are unchanged. The
+`offmenu_owner_flow.begin_ordinary_validation` entrypoint is for the existing
+protected publisher: independently read the native original and fresh owner
+authority, prepare/re-read the canonical open PR, retain the original scope and
+advance one exact validation continuation under that original. It never merges,
+settles or fabricates approval. Once actual validation succeeds, existing
+native review and `settle_reviewed_original` consume the current exact original.
+Full ordinary delivery still requires connecting this entrypoint to the current
+protected publisher, an independently verified existing owner identity, exact
+restricted native caller authorization and installed wrapper/child code.
+There is no claim that those credentials or deployed wrapper exist. No new
+scheduler, control gate, owner scope, credential, or product effect is created.
+
+The protected transport now provides `Transport.from_owner_file`, loading only
+new dedicated `~/.config/uif/offmenu-validator-delivery` from the existing
+0700 owner directory and exact 0400 one-link regular file, with no symlink
+following, broad credential discovery, environment export or output. This
+source-only loader does not create a credential. The existing authenticated
+owner must issue the one approved token scoped to the wrapper path in Foo,
+with administrative rights off, and verify its own workspace/scope metadata.
+Use native issuer route introspection to verify exact RUN/READ allowed and
+all unrelated run, cancel, write, settings, credential and workspace routes
+denied without calling them. Descendant-only read is verified from actual
+original wrapper/child UUIDs and deployed script hashes. Owner-only setup
+records exact script hashes and custody; absence of the new file never
+selects another credential. Do not put raw token in chat, source, logs,
+worker environment or an operator's ordinary shell history.

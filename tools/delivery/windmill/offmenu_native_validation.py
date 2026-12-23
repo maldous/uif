@@ -1,9 +1,9 @@
 # requirements:
 # wmill==1.850.0
-"""Proposed fixed Windmill job wrapper for existing OffMenu source validation.
+"""Fixed Windmill job wrapper for existing OffMenu source validation.
 
-Source-only candidate, not installed. Requires the existing Foo owner job
-identity and a future explicitly approved tightly scoped native caller.
+Source-only candidate until protected owner deployment. Requires the existing Foo owner job
+identity and explicitly approved tightly scoped native caller.
 No arbitrary commands, path, project, target, secret or deployment argument.
 No scheduler. It only invokes the existing deployed project_checks script
 through the ephemeral Windmill job token; run IDs retain original custody.
@@ -27,13 +27,99 @@ def require(ok):
     if not ok:raise ValueError("OffMenu original validation request outside existing scope")
 
 
-def prepare(action, original, operation_id):
+# BEGIN identical protected owner projection verifier (standalone script)
+OWNER = "ba297b04-d7be-4b25-b9ae-27cecdf3d411"
+TEAM = "53f584e7-70a1-4b1e-b982-b815210e47d4"
+PROJECT = "ce60c1ab-a732-4a71-8471-14c9dc393886"
+REPO = "maldous/offmenu"
+URL = "https://github.com/" + REPO + ".git"
+AUTH = {"owner_id", "issue_id", "team_id", "project_id", "repository", "public",
+        "ordinary_source", "description_sha256", "paths"}
+# Same accepted public web/source inventory boundary as native OffMenu
+# offmenu_owner_prose.go (never infer authority from this pattern alone).
+WEB = re.compile(r"(?:(?:apps/web/(?:src|server|assets)|tests/web)/[A-Za-z0-9_-]+(?:/[A-Za-z0-9_-]+)*(?:\.[A-Za-z0-9_-]+)*\.(?:mjs|js|mts|html|css|json|svg|txt|md|webmanifest)|scripts/(?:mobile|web)-[A-Za-z0-9_-]+\.(?:mjs|js))")
+DENIED_PART = {"config", "deployment", "deploy", "secrets", "credentials", "generated", "dist", "build", "node_modules"}
+DENIED_FILE = {"agents.md", "claude.md", "gemini.md", "workflow.md", "opencode.json", "opencode.jsonc", "id_rsa", "id_ed25519", "package.json", "package-lock.json", "wrangler.json", "wrangler.jsonc", "netlify.toml", "credentials.json", "secrets.json"}
+UUID_PATTERN = re.compile(r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}")
+ISSUE = re.compile(r"UIF-[1-9][0-9]*")
+
+
+def require(ok):
+    if not ok:
+        raise ValueError("OffMenu original ordinary source authority differs")
+
+
+def fingerprint(value):
+    return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()).hexdigest()
+
+
+def hexsha(value, n=40):
+    return isinstance(value, str) and bool(re.fullmatch(r"[a-f0-9]{%d}" % n, value))
+
+
+def ordinary_web_path(path):
+    if not isinstance(path, str) or not WEB.fullmatch(path):
+        return False
+    parts = path.lower().split("/")
+    name = parts[-1]
+    return (not set(parts) & DENIED_PART and name not in DENIED_FILE
+            and ".config." not in name and ".env." not in name)
+
+
+def paths(value):
+    return (type(value) is list and bool(value) and all(ordinary_web_path(p) for p in value)
+            and value == sorted(set(value)))
+
+
+def authority_shape(value, uid):
+    require(type(value) is dict and set(value) == AUTH
+            and value["owner_id"] == OWNER and value["issue_id"] == uid
+            and value["team_id"] == TEAM and value["project_id"] == PROJECT
+            and value["repository"] == URL and value["public"] is True
+            and value["ordinary_source"] is True and hexsha(value["description_sha256"], 64)
+            and paths(value["paths"]))
+
+IDENTITY = ("issue_id", "run_id", "repository", "branch", "public_branch", "base", "head", "tree", "paths")
+PROJECTION_FIELDS = set(IDENTITY) | {"version", "identifier", "handoff_sha256", "source_authority", "source_authority_sha256"}
+
+def verify_projection(identity, projection):
+    """Recheck a protected owner projection at the private transport seam.
+
+    This is a structural and exact original binding check, not provenance from
+    untrusted input. Only the existing authenticated owner may supply it.
+    """
+    require(type(identity) is dict and set(IDENTITY) == set(identity)
+            and type(projection) is dict and set(projection) == PROJECTION_FIELDS
+            and projection["version"] == "offmenu-original-ordinary-source/v1"
+            and all(projection[k] == identity[k] for k in IDENTITY))
+    uid = identity["issue_id"]
+    key = projection["identifier"]
+    require(isinstance(uid,str) and UUID_PATTERN.fullmatch(uid) and isinstance(key,str) and ISSUE.fullmatch(key)
+            and isinstance(identity["run_id"],str) and re.fullmatch(r"run-(?:[a-f0-9]{16}|[0-9]{19,20})", identity["run_id"])
+            and identity["repository"] == REPO
+            and isinstance(identity["branch"],str) and re.fullmatch("feature/"+key.lower()+r"-[a-z0-9_-]+",identity["branch"])
+            and all(hexsha(identity[k]) for k in ("base","head","tree")) and identity["base"] != identity["head"]
+            and identity["public_branch"] == "feature/"+key.lower()+"-"+identity["head"][:12]
+            and hexsha(projection["handoff_sha256"],64) and paths(identity["paths"]))
+    authority = projection["source_authority"]
+    authority_shape(authority, uid)
+    require(projection["source_authority_sha256"] == fingerprint(authority)
+            and set(identity["paths"]) <= set(authority["paths"]))
+    return key, tuple(authority["paths"])
+# END identical protected owner projection verifier
+
+
+def prepare(action, original, operation_id, authority=None):
     require(action in ("run","status") and isinstance(original,dict) and set(original)==FIELDS)
-    require(original["issue_id"] in SCOPE and original["repository"]==REPO)
-    key,paths=SCOPE[original["issue_id"]]
+    require(original["repository"]==REPO)
+    if authority is None:
+        require(original["issue_id"] in SCOPE)
+        key,paths=SCOPE[original["issue_id"]]
+    else:
+        key,paths=verify_projection(original,authority)
     require(all(isinstance(original[k],str) and re.fullmatch("[a-f0-9]{40}",original[k])
                 for k in ("base","head","tree")) and original["head"]!=original["base"])
-    require(isinstance(original["run_id"],str) and re.fullmatch(r"run-[a-f0-9]{16}",original["run_id"]))
+    require(isinstance(original["run_id"],str) and re.fullmatch(r"run-(?:[a-f0-9]{16}|[0-9]{19,20})",original["run_id"]))
     require(isinstance(original["branch"],str) and re.fullmatch("feature/"+key.lower()+r"-[a-z0-9_-]+",original["branch"]))
     require(original["public_branch"]=="feature/"+key.lower()+"-"+original["head"][:12])
     p=original["paths"]
@@ -41,7 +127,11 @@ def prepare(action, original, operation_id):
             and p==sorted(set(p)) and set(p)<=set(paths))
     encoded=json.dumps(dict(original,target="test"),sort_keys=True,separators=(",",":"),allow_nan=False).encode()
     operation_key=hashlib.sha256(encoded).hexdigest()
-    require(operation_id==key.lower()+"-"+original["head"][:12]+"-"+operation_key[:12]+"-test")
+    current="uif-"+operation_key[:26]+"-test"
+    legacy=key.lower()+"-"+original["head"][:12]+"-"+operation_key[:12]+"-test"
+    # Never launch a historical long ID anew. Status is reserved solely for
+    # the actual owner-authenticated retained original operation.
+    require(operation_id==current or (action=="status" and operation_id==legacy))
     args=dict(action=action,project="offmenu",operation_id=operation_id)
     if action=="run":
         args.update(source_branch=original["public_branch"],expected_commit=original["head"],
@@ -49,13 +139,13 @@ def prepare(action, original, operation_id):
     return args
 
 
-def main(action: str, original: dict, operation_id: str):
+def main(action: str, original: dict, operation_id: str, authority: dict = None):
     # Existing deployed project_checks executes as the verified admin owner.
     # New script must be explicitly bound to this same owner identity; a
     # separate service token only triggers this narrowly scoped wrapper.
     require(os.environ.get("WM_WORKSPACE")=="foo" and os.environ.get("WM_USERNAME")=="admin"
             and bool(os.environ.get("WM_JOB_ID")))
-    args=prepare(action,original,operation_id)
+    args=prepare(action,original,operation_id,authority)
     # Existing stock Windmill API accepts a caller-reserved job UUID. Reject
     # a fresh UUID for the same RUN even if someone invokes this fixed token
     # again. Status is read-only reconciliation and may use a new job UUID.

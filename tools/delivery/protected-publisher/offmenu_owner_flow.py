@@ -9,14 +9,14 @@ from pathlib import Path
 from uuid import uuid5, NAMESPACE_URL
 from offmenu_validation import (request_for, require, WRAPPER, SCRIPT, INNER, uuid,
     _record,_retained,terminal_readback_scoped,validation_receipt,local_source_readback,
-    fingerprint,sha)
+    fingerprint,sha,wrapper_args,retained_request)
 from offmenu_review_receipt import review_input,review_receipt
-from offmenu_owner import original_observation,run_owner
+from offmenu_owner import original_observation,run_owner,prepare_original_pr
+from offmenu_source_authority import project_original, REPO as OFFMENU_REPO, URL as OFFMENU_URL, ISSUE, hexsha
 
 
 def _submitted(job, expected, action):
-    require(job["status"]=="success" and job["args"]==dict(action=action,original=expected["identity"],
-            operation_id=expected["operation_id"]),"exact original wrapper result")
+    require(job["status"]=="success" and job["args"]==wrapper_args(expected,action),"exact original wrapper result")
     result=job["result"]
     child=result.get("project_checks_job_id")
     require(result==dict(version="offmenu-native-validation/1",operation_id=expected["operation_id"],
@@ -64,6 +64,7 @@ def validation_step(stage,root,transport,*,policy_sha256,capacity_policy_sha256,
     request=request_for(stage);root=Path(root);key=request["operation_key"]
     terminal_path=root/f"offmenu-validation-{key}.receipt.json"
     original_path=root/f"offmenu-validation-{key}.json"
+    request=retained_request(stage,original_path)
     if terminal_path.exists():
         require(_retained(original_path)==request,"retained validator original differs")
         receipt=_retained(terminal_path)
@@ -73,7 +74,7 @@ def validation_step(stage,root,transport,*,policy_sha256,capacity_policy_sha256,
                 "retained original policy differs")
         return receipt
     if _reserve(original_path,request):
-        transport.run_script(WRAPPER,dict(action="run",original=request["identity"],operation_id=request["operation_id"]),
+        transport.run_script(WRAPPER,wrapper_args(request,"run"),
                              job_id=request["wrapper_job_id"])
         return None
     launch=transport.get_job(request["wrapper_job_id"],path=WRAPPER)
@@ -98,7 +99,7 @@ def validation_step(stage,root,transport,*,policy_sha256,capacity_policy_sha256,
             continue
         break
     if _reserve(path,record):
-        transport.run_script(WRAPPER,dict(action="status",original=request["identity"],operation_id=request["operation_id"]),
+        transport.run_script(WRAPPER,wrapper_args(request,"status"),
                              job_id=status_id)
         return None
     status=transport.get_job(status_id,path=WRAPPER)
@@ -123,12 +124,53 @@ def validation_step(stage,root,transport,*,policy_sha256,capacity_policy_sha256,
     # Other states (including not_found and unknown) cannot authorize any
     # repeat. Terminal qualification retains all original host checks.
     terminal=terminal_readback_scoped(request,status,middle,inner)
-    readback=source_readback(request,terminal,unit_identity=unit_identity)
+    identity=unit_identity(request,terminal) if callable(unit_identity) else unit_identity
+    readback=source_readback(request,terminal,unit_identity=identity)
     v=validation_receipt(request,terminal,readback,policy_sha256=policy_sha256,
                          capacity_policy_sha256=capacity_policy_sha256,
                          implementation_actors=implementation_actors)
     _reserve(terminal_path,v)
     return v
+
+
+def project_ordinary_stage(stage,original,fresh):
+    """Existing protected owner only: never trust a worker-authored projection."""
+    require("owner_source_projection" not in stage,"original source stage already carries authority")
+    require(stage.get("repository") in (OFFMENU_REPO,OFFMENU_URL)
+            and isinstance(stage.get("identifier"),str) and ISSUE.fullmatch(stage["identifier"])
+            and hexsha(stage.get("head")),"original native OffMenu identity")
+    public="feature/"+stage["identifier"].lower()+"-"+stage["head"][:12]
+    require(stage.get("public_branch",public)==public,"original public PR branch differs")
+    stage=dict(stage,repository=OFFMENU_REPO,public_branch=public)
+    return dict(stage,owner_source_projection=project_original(stage,original,fresh))
+
+
+def begin_ordinary_validation(stage,original,fresh,root,validator,publisher,*,check_scope,linear_read,receiver,
+                              policy_sha256,capacity_policy_sha256,implementation_actors,unit_identity,
+                              source_readback=local_source_readback):
+    """One existing publisher-owned pre-review continuation; no new scheduler.
+
+    The caller has independently observed the original native stage and fresh
+    existing owner authority; only this projection enters the private owner
+    reservation and fixed scoped validator. Existing Controller settlement is
+    separate after native independent review. No merge, Done or fake review.
+    """
+    authorized=project_ordinary_stage(stage,original,fresh)
+    root=Path(root)
+    require(str(root)==original["route"]["owner_validation_root"],"existing owner validation namespace")
+    # Existing protected publisher custody and exact canonical open PR readback
+    # must succeed before any original validation launch. Re-entry returns the
+    # same PR; an unknown GitHub effect is never replaced by another original.
+    pr=prepare_original_pr(authorized,publisher,check_scope=check_scope,linear_read=linear_read,receiver=receiver)
+    request=request_for(authorized)
+    retained=root/("offmenu-prepared-"+request["operation_key"]+".json")
+    _reserve(retained,dict(operation_key=request["operation_key"],original=request["identity"],
+                           authority=request["authority"],pr=pr))
+    receipt=validation_step(authorized,root,validator,policy_sha256=policy_sha256,
+        capacity_policy_sha256=capacity_policy_sha256,implementation_actors=implementation_actors,
+        unit_identity=unit_identity,source_readback=source_readback)
+    return dict(status="awaiting-independent-review" if receipt is not None else "validation-pending",
+                pr=pr,stage=authorized,validation=receipt)
 
 
 def review_stage_input(stage,validation):
@@ -139,7 +181,7 @@ def review_stage_input(stage,validation):
 
 
 def settle_reviewed_original(runtime,stage,owner_material,validation,history,pinned,verdict_raw,
-                            *,api,linear_read,complete_issue,receiver):
+                            *,api,linear_read,complete_issue,receiver,complete_issue_owns_custody=False):
     """Compose actual incumbent v4 owner qualification and existing Controller.
 
     owner_material is independently observed accepted policy/adoption and
@@ -156,5 +198,7 @@ def settle_reviewed_original(runtime,stage,owner_material,validation,history,pin
             "current original PR source changed")
     path=Path(runtime["claimRoot"])/("offmenu-reviewed-"+validation["operation_key"]+".json")
     _reserve(path,material)
-    return run_owner(runtime,stage,dict(path=str(path),sha256=sha(path.read_bytes())),
-                     api=api,linear_read=linear_read,complete_issue=complete_issue,receiver=receiver)
+    options=dict(api=api,linear_read=linear_read,complete_issue=complete_issue,receiver=receiver)
+    if complete_issue_owns_custody:
+        options["complete_issue_owns_custody"]=True
+    return run_owner(runtime,stage,dict(path=str(path),sha256=sha(path.read_bytes())),**options)
