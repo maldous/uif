@@ -1,5 +1,5 @@
 """Synthetic exact owner archive and Ready self-transition proof."""
-import gzip,json,os,tempfile,unittest,runpy
+import copy,gzip,json,os,tempfile,unittest,runpy
 from unittest.mock import patch
 from pathlib import Path
 from offmenu_review_terminal import canonical,digest
@@ -61,6 +61,27 @@ class Archive(unittest.TestCase):
         kw=self.inputs();kw['verdict_raw']=b'{"verdict":"approve"}\n'
         with self.assertRaises(ValueError):publish_archive(self.root,FAILED,**kw)
         self.assertFalse(archive_path(self.root,UID,RUN).exists())
+
+    def test_terminal_successor_shape_and_distinct_original(self):
+        from offmenu_review_terminal_archive import selected_terminal_review
+        old=dict(run_id=RUN,stage=STAGE,session=SESSION,role_profile='offmenu-reviewer',requested_model='fixture',
+                 reviewed_validation_sha=V,reviewed_validation_input_sha=I,
+                 reviewed_validation_host_run_id=HOST,reviewed_validation_host_evidence_sha256=E)
+        pin=dict(native_launch=dict(run_id=AUTHOR,session='ses_author'),native_stages={STAGE:old})
+        self.assertEqual(selected_terminal_review({}),STAGE)
+        self.assertEqual(selected_terminal_review(pin),STAGE)
+        alias=STAGE+':terminal:'+RUN
+        successor=dict(old,run_id='run-'+'4'*16,stage=alias,session='ses_new',
+                  reviewed_validation_terminal_run_id=RUN,reviewed_validation_terminal_receipt_sha256='f'*64)
+        pin['native_stages'][alias]=successor
+        self.assertEqual(selected_terminal_review(pin),alias)
+        for k,v in [('run_id',RUN),('session',SESSION),('reviewed_validation_terminal_run_id',HOST),
+                    ('reviewed_validation_sha','0'*64),('reviewed_validation_host_run_id',AUTHOR),
+                    ('reviewed_validation_terminal_receipt_sha256','bad'),('requested_model','different')]:
+            bad=copy.deepcopy(pin);bad['native_stages'][alias][k]=v
+            with self.subTest(k=k),self.assertRaises(ValueError):selected_terminal_review(bad)
+        bad=copy.deepcopy(pin);bad['native_stages'][STAGE+':terminal:'+HOST]=successor
+        with self.assertRaises(ValueError):selected_terminal_review(bad)
 
     def test_existing_auto_entrypoint_only_terminal_owner_lane(self):
         m=runpy.run_path(str(Path(__file__).parent/'finish-document'));g=m['automatic'].__globals__

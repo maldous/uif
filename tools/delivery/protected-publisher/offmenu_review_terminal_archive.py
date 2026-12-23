@@ -200,3 +200,100 @@ def publish_archive(registry,failed,*,route_raw,stage_raw,journal_raw,verdict_ra
     for suffix,raw in side.items():_exclusive(Path(str(archive)+'.'+suffix),raw)
     _exclusive(archive,canonical(receipt))
     return digest(canonical(receipt))
+
+def selected_terminal_review(pinned):
+    """Resolve only one immutable distinct successor of the original review."""
+    stages=pinned.get('native_stages',{});prefix=REVIEW+':terminal:'
+    aliases=[k for k in stages if k.startswith(prefix)]
+    if not aliases:return REVIEW
+    require(len(aliases)==1,"multiple OffMenu terminal review successors")
+    key=aliases[0];new=stages[key];old=stages[REVIEW];launch=pinned['native_launch']
+    require(key==prefix+old['run_id'] and new['stage']==key
+            and new.get('reviewed_validation_terminal_run_id')==old['run_id']
+            and re.fullmatch('[a-f0-9]{64}',new.get('reviewed_validation_terminal_receipt_sha256',''))
+            and new['run_id'] not in (old['run_id'],launch['run_id'])
+            and new.get('session') not in (old['session'],launch['session'])
+            and new['role_profile']==old['role_profile']=='offmenu-reviewer'
+            and not new.get('reviewed_validation_source_run_id') and not old.get('reviewed_validation_source_run_id')
+            and bool(old.get('reviewed_validation_host_run_id'))
+            and all(new.get(k)==old.get(k) for k in ('reviewed_validation_sha','reviewed_validation_input_sha',
+                    'reviewed_validation_host_run_id','reviewed_validation_host_evidence_sha256','requested_model')),
+            "OffMenu distinct terminal successor identity differs")
+    return key
+
+
+def verify_terminal_review_archive(registry,pinned,stage,validation,history):
+    """Independent protected consumer; the prior failure never qualifies a review."""
+    from offmenu_review_terminal_owner import prepared_identity
+    key=selected_terminal_review(pinned)
+    require(key!=REVIEW,"terminal successor not selected")
+    old=pinned['native_stages'][REVIEW];new=pinned['native_stages'][key]
+    path=archive_path(registry,pinned['issue_id'],old['run_id'])
+    raw=_read_private(path);receipt=json.loads(raw)
+    require(digest(raw)==new['reviewed_validation_terminal_receipt_sha256']
+            and receipt['version']==1 and receipt['phase']==PHASE
+            and receipt['issue_id']==pinned['issue_id'] and receipt['identifier']==pinned['identifier']
+            and receipt['failed_stage']==REVIEW and receipt['failed_run_id']==old['run_id']
+            and receipt['failed_session']==old['session'],"terminal archive identity differs")
+    names={'history':'history_sha256','route':'route_sha256','stage':'stage_sha256','journal':'journal_sha256',
+           'verdict':'verdict_sha256','branch-before':'branch_before_sha256','terminal':'terminal_sha256',
+           'working':'working_sha256','comments':'comments_sha256','prepared':'prepared_receipt_sha256',
+           'creation':'creation_receipt_sha256','numbered':'numbered_receipt_sha256','custody':'custody_observation_sha256'}
+    side={n:_read_private(Path(str(path)+'.'+n)) for n in names}
+    require(all(digest(side[n])==receipt[h] for n,h in names.items()),"terminal archive sidecar differs")
+    failed=json.loads(side['history']);archived=json.loads(side['route']);intent=json.loads(side['stage']);journal=json.loads(side['journal'])
+    rows=[r for r in history if r.get('Identifier')==pinned['identifier']]
+    require(len([r for r in rows if r==failed])==1 and failed['repositoryRoute']==archived
+            and failed['runID']==failed['nativeOriginalRunID']==old['run_id']
+            and failed['Kind']=='reviewer' and failed['Status']=='failed' and failed['nativeClaimStage']==REVIEW
+            and failed['agentSessionID']==failed['nativeExitSessionID']==old['session']
+            and failed['TurnCount']==1 and failed['TotalTokens']>0
+            and not any(failed.get(k) for k in ('reviewVerdict','reviewedHead','reviewedTree','reviewedVerdictSHA',
+                 'nativeResumed','nativeVerifiedUnsent','nativeSessionMismatch','publicationPending','PRURL','evidencePending'))
+            and archived==dict(pinned,native_stages={k:v for k,v in pinned['native_stages'].items() if k!=key}),
+            "terminal failed immutable history/route differs")
+    require(all(intent[k]==stage[k] for k in ('issue_id','identifier','branch','run_id','base','head','tree','handoff_sha256'))
+            and stage['run_id']==pinned['native_launch']['run_id'] and side['verdict']==b'{}\n'
+            and journal['phase']=='reserved' and journal['issue_id']==pinned['issue_id']
+            and journal['run_id']==journal['role_original_run']==old['run_id'] and journal['turn']==1
+            and journal['session']=='' and journal['role']=='review' and journal['role_profile']=='offmenu-reviewer'
+            and journal['stage']==REVIEW and 'exit' not in journal and 'stream_sha256' not in journal,
+            "terminal retained native source or old journal differs")
+    journal_key=digest((old['run_id']+'\0'+'1').encode());rh=digest(pinned['issue_id'].encode())
+    old_terminal=Path(registry)/('model-terminal-'+rh+'-'+journal_key+'.json')
+    require(not old_terminal.exists() and not old_terminal.is_symlink()
+            and _read_private(Path(registry)/('model-turn-'+rh+'-'+journal_key+'.json'))==side['journal']
+            and _read_private(Path(registry)/('stage-'+rh+'.json'))==side['stage'],
+            "terminal current private originals changed")
+    baseline=json.loads(side['branch-before'])
+    require(baseline['head']==stage['head'] and baseline['tree']==stage['tree']
+            and baseline['dirty']=={} and baseline['status_captured'] is True and baseline['reflog_captured'] is True
+            and bool(baseline['remote_refs']) and baseline['reflog_count']>0,"terminal old exact branch baseline differs")
+    require(ready_scope(dict(id=pinned['issue_id'],identifier=pinned['identifier'],state='Ready',comments_complete=True,
+                updated_at=receipt['issue_updated_at'],comments=json.loads(side['comments'])),failed,side['working'],
+                uid=pinned['issue_id'],identifier=pinned['identifier'])==(receipt['issue_updated_at'],side['comments']),
+            "terminal exact historical Ready owner evidence differs")
+    plan=prepared_identity(stage,validation,side['prepared'],side['creation'],side['numbered'],
+              host_run_id=old['reviewed_validation_host_run_id'],host_evidence_sha256=old['reviewed_validation_host_evidence_sha256'])
+    custody=json.loads(side['custody'])
+    require(all(custody.get(k)==v for k,v in plan.items())
+            and all(receipt.get(k)==plan[k] for k in ('source_run_id','host_run_id','host_evidence_sha256','validation_sha256',
+                     'validation_input_sha256','operation_key','prepared_receipt_sha256','creation_receipt_sha256',
+                     'numbered_receipt_sha256','pr_number','pr_node','pr_owner'))
+            and custody['phase']=='offmenu-review-terminal-owner-custody' and custody['version']==1
+            and custody['state']=='open' and custody['merged'] is False and custody['draft'] is False
+            and all(type(custody.get(k)) is int and custody[k]==0 for k in ('public_review_count','public_review_comment_count','merge_intent_count','unknown_effect_count'))
+            and all(re.fullmatch('[a-f0-9]{64}',custody.get(k,'')) for k in ('controller_observation_sha256','create_ref_receipt_sha256'))
+            and custody['live_base']==stage['base'] and custody['ref_head']==stage['head'],
+            "terminal old locked PR custody differs")
+    packet=json.loads(side['terminal'])
+    work=Path(pinned['route']['root'])/'issues'/rh/'worktrees'/pinned['identifier']
+    locator=session_locator(work,old)
+    require(packet['session_locator_sha256']==locator,"terminal historical session locator differs")
+    # Independently reproduce the exact real historical DB/WAL projection.
+    # Synthetic worker lifecycle labels cannot qualify a protected settlement.
+    reproduced=project_terminal_snapshot(Path(str(path)+'.db'),Path(str(path)+'.wal'),
+          session_id=old['session'],session_locator_sha256=locator,identifier=pinned['identifier'],
+          source_paths=stage['paths'],started_ms=stamp(failed['StartedAt'])[0]//10**6,finished_ms=stamp(failed['FinishedAt'])[0]//10**6)
+    require(reproduced==packet and canonical(packet)==side['terminal'],"terminal retained DB observation differs")
+    return key

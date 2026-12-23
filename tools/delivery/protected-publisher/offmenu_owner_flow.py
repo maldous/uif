@@ -368,7 +368,7 @@ def review_stage_input(stage,validation):
 
 
 def settle_reviewed_original(runtime,stage,owner_material,validation,history,pinned,verdict_raw,
-                            *,api,linear_read,complete_issue,receiver,complete_issue_owns_custody=False,continuation_run_id=None,host_source=None):
+                            *,api,linear_read,complete_issue,receiver,complete_issue_owns_custody=False,continuation_run_id=None,host_source=None,terminal_registry=None):
     """Compose actual incumbent v4 owner qualification and existing Controller.
 
     owner_material is independently observed accepted policy/adoption and
@@ -378,7 +378,7 @@ def settle_reviewed_original(runtime,stage,owner_material,validation,history,pin
     require("validation" not in owner_material and "review" not in owner_material,
             "do not overwrite prior owner material")
     review=review_receipt(stage,validation,history,pinned,verdict_raw,
-                          implementation_actors=owner_material["implementation_actors"],continuation_run_id=continuation_run_id,host_source=host_source)
+                          implementation_actors=owner_material["implementation_actors"],continuation_run_id=continuation_run_id,host_source=host_source,terminal_registry=terminal_registry)
     material=dict(owner_material,validation=validation,review=review)
     obs=original_observation(stage,material,api,linear_read)
     require(obs["github"]["head"]==stage["head"] and obs["github"]["base"]==stage["base"],

@@ -388,7 +388,7 @@ def native_launch_shape(value, stage=None):
                 and all(re.fullmatch(r"[a-f0-9]{40}",value.get(k,"")) for k in ("correction_base","correction_tree"))
                 and all(re.fullmatch(r"[a-f0-9]{64}",value.get(k,"")) for k in evidence|{"correction_failure_sha256","correction_archive_ref"}),
                 "invalid report correction stage")
-    if stage=="review:offmenu-reviewer":
+    if stage=="review:offmenu-reviewer" or (stage and re.fullmatch(r"review:offmenu-reviewer:terminal:run-[a-f0-9]+",stage)):
         required|={"reviewed_validation_sha","reviewed_validation_input_sha","requested_model"}
         require(value.get("role_profile")=="offmenu-reviewer"
                 and all(re.fullmatch(r"[a-f0-9]{64}",value.get(k,"")) for k in ("reviewed_validation_sha","reviewed_validation_input_sha"))
@@ -405,6 +405,13 @@ def native_launch_shape(value, stage=None):
                     and value["reviewed_validation_host_run_id"]!=value.get("run_id")
                     and re.fullmatch(r"[a-f0-9]{64}",value.get("reviewed_validation_host_evidence_sha256","")),
                     "invalid OffMenu host-bound reviewer original")
+        if stage.startswith("review:offmenu-reviewer:terminal:"):
+            required|={"reviewed_validation_terminal_run_id","reviewed_validation_terminal_receipt_sha256"}
+            require(value.get("reviewed_validation_terminal_run_id")==stage.split(":")[-1]
+                    and value.get("run_id")!=value["reviewed_validation_terminal_run_id"]
+                    and re.fullmatch(r"[a-f0-9]{64}",value.get("reviewed_validation_terminal_receipt_sha256",""))
+                    and host_fields<=set(value) and "reviewed_validation_source_run_id" not in value,
+                    "invalid OffMenu terminal reviewer successor")
     if stage and (re.fullmatch(r"source-(?:prepared-)?rebase:run-[a-f0-9]+",stage) or re.fullmatch(r"source-prepared-rebase:run-[a-f0-9]+:retry:run-[a-f0-9]+",stage)):
         required |= correction | {"correction_head","correction_failure_sha256"}
         if ":retry:" in stage:
@@ -2352,13 +2359,21 @@ def native_route_history(pinned, candidate, run, *, active_feedback=False):
                 marker=pinned.get("native_stages",{}).get("committed-stage:"+source_id,{})
                 path=state/"repository-routes"/("committed-stage-recovery-"+hashlib.sha256((uid+"\0"+source_id).encode()).hexdigest()+".json")
                 raw=private_unsent_evidence(path,limit=12*1024*1024);proof=json.loads(raw)
-                require(key=="review:offmenu-reviewer" and pinned.get("route",{}).get("key")=="offmenu"
+                require((key=="review:offmenu-reviewer" or key.startswith("review:offmenu-reviewer:terminal:")) and pinned.get("route",{}).get("key")=="offmenu"
                         and marker.get("run_id")==value["reviewed_validation_host_run_id"]!=source_id
                         and marker.get("correction_failure_sha256")==value["reviewed_validation_host_evidence_sha256"]==hashlib.sha256(raw).hexdigest()
                         and marker.get("correction_author_run_id")==source_id and not marker.get("session")
                         and proof.get("phase") in ("offmenu-committed-author-stage-authority-corrected","offmenu-committed-original-projected-after-develop-advance")
                         and proof.get("issue_id")==uid and proof.get("source_run_id")==source_id
                         and proof.get("host_run_id")==marker["run_id"],"OffMenu reviewer exact committed host marker differs")
+            if key.startswith("review:offmenu-reviewer:terminal:"):
+                sys.path.insert(0,str(here))
+                try:from offmenu_review_terminal_archive import selected_terminal_review,archive_path
+                finally:sys.path.pop(0)
+                require(selected_terminal_review(pinned)==key,"OffMenu exact terminal successor changed")
+                a=archive_path(state/"repository-routes",pinned["issue_id"],value["reviewed_validation_terminal_run_id"])
+                require(hashlib.sha256(private_unsent_evidence(a,limit=1024*1024)).hexdigest()==value["reviewed_validation_terminal_receipt_sha256"],
+                        "OffMenu terminal archive changed")
             if key.startswith("source-review-unqualified:") or key.startswith("review:cix-reviewer:source-unqualified:"):
                 require(pinned.get("route",{}).get("key") in ("cix-public","cix-public-general")
                         and pinned.get("route",{}).get("clone_url")=="https://github.com/cix-project/cix.git"
@@ -4239,6 +4254,7 @@ def continue_offmenu_original(item,run,*,receiver):
         from offmenu_owner_flow import project_ordinary_stage,settle_reviewed_original,_reserve,verify_toolchain_successor_receipt
         from offmenu_validation import request_for,_retained,fingerprint,retained_request
         from offmenu_review_receipt import review_input,review_receipt
+        from offmenu_review_terminal_archive import selected_terminal_review
         from offmenu_owner import original_observation
     finally:sys.path.pop(0)
     settlement=item["State"]=="Done"
@@ -4274,7 +4290,7 @@ def continue_offmenu_original(item,run,*,receiver):
             "OffMenu exact retained validator/PR original differs")
     history=read(svc/"logs/history.json")
     reviewers=[r for r in history if r.get("Identifier")==item["Identifier"] and r.get("Kind")=="reviewer"]
-    claim=pinned.get("native_stages",{}).get("review:offmenu-reviewer")
+    claim=pinned.get("native_stages",{}).get(selected_terminal_review(pinned))
     exact=[r for r in reviewers if claim and r.get("nativeOriginalRunID")==claim.get("run_id")]
     if not exact:
         require(not settlement,"OffMenu Done without independent review")
@@ -4287,7 +4303,7 @@ def continue_offmenu_original(item,run,*,receiver):
     verdict_path=Path(pinned["route"]["root"])/"issues"/hashlib.sha256(item["ID"].encode()).hexdigest()/"worktrees"/item["Identifier"]/".itervox/review"/item["Identifier"]/"offmenu-reviewer/verdict.json"
     require(verdict_path.resolve()==verdict_path,"OffMenu canonical reviewer verdict path")
     verdict=read_private(verdict_path)
-    review_receipt(stage,validation,history,pinned,verdict,implementation_actors=actors,continuation_run_id=continuation,host_source=host_source)
+    review_receipt(stage,validation,history,pinned,verdict,implementation_actors=actors,continuation_run_id=continuation,host_source=host_source,terminal_registry=state/"repository-routes")
     def git(*args):
         return pub["run"]("git","--no-replace-objects","--git-dir="+staged["stage"],*args,
                           env={"PATH":"/usr/bin:/bin","GIT_CONFIG_NOSYSTEM":"1","GIT_CONFIG_GLOBAL":"/dev/null","GIT_ALLOW_PROTOCOL":"file"},timeout=4)
@@ -4351,7 +4367,7 @@ def continue_offmenu_original(item,run,*,receiver):
         effect("state","Done",mark,lambda:current()["state"]=="Done" and url in current()["links"])
         return {"success":True}
     result=settle_reviewed_original(runtime,stage,material,validation,history,pinned,verdict,api=pub["api"],
-        linear_read=linear_read,complete_issue=complete_issue,receiver=receiver,complete_issue_owns_custody=True,continuation_run_id=continuation,host_source=host_source)
+        linear_read=linear_read,complete_issue=complete_issue,receiver=receiver,complete_issue_owns_custody=True,continuation_run_id=continuation,host_source=host_source,terminal_registry=state/"repository-routes")
     if result.get("status")=="accepted":
         require(current()["state"]=="Done","OffMenu accepted state not observed")
         # The Controller may have observed Done after a lost state response
