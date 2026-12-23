@@ -5,6 +5,7 @@ import json
 import subprocess
 import unittest
 from unittest.mock import patch
+from types import SimpleNamespace
 
 import test_publish as fixture
 
@@ -259,7 +260,8 @@ class TestNativeRebase(unittest.TestCase):
 
     def test_delayed_event_retries_only_the_read(self):
         self.fail = "delayed-event"
-        with patch("time.sleep") as delay:
+        delay=unittest.mock.Mock()
+        with patch.dict(fixture.scope,time=SimpleNamespace(sleep=delay)):
             self.test_rebase_same_pr_revalidates_new_head()
         delay.assert_called_once_with(1)
 
@@ -279,7 +281,8 @@ class TestNativeRebase(unittest.TestCase):
                 if len(reads) == 1:
                     return self.timeline(self.base, self.head, self.updated)
             return api(endpoint, *args)
-        with patch.dict(fixture.scope, api=delayed), patch("time.sleep") as delay:
+        delay=unittest.mock.Mock()
+        with patch.dict(fixture.scope, api=delayed,time=SimpleNamespace(sleep=delay)):
             self.test_rebase_same_pr_revalidates_new_head()
         delay.assert_called_once_with(1)
         self.assertEqual(reads, [self.updated, self.updated])
@@ -289,7 +292,8 @@ class TestNativeRebase(unittest.TestCase):
         saved = dict(node="PR_17", base=self.base, head=self.head, ack_head=self.head)
         prior = self.timeline(self.base, self.head, self.head)
         api = unittest.mock.Mock(return_value=prior)
-        with patch.dict(fixture.scope, api=api), patch("time.sleep") as delay:
+        delay=unittest.mock.Mock()
+        with patch.dict(fixture.scope,api=api,time=SimpleNamespace(sleep=delay)):
             with self.assertRaisesRegex(SystemExit, "original rebase event"):
                 fixture.scope["rebase_event"](saved, self.tip)
         self.assertEqual(api.call_count, 5)
@@ -307,7 +311,8 @@ class TestNativeRebase(unittest.TestCase):
             (saved, [prior, self.timeline(self.head, "b"*40, "b"*40)]),
         ):
             api = unittest.mock.Mock(side_effect=replies)
-            with patch.dict(fixture.scope, api=api), patch("time.sleep") as delay:
+            delay=unittest.mock.Mock()
+            with patch.dict(fixture.scope,api=api,time=SimpleNamespace(sleep=delay)):
                 with self.assertRaises(SystemExit):
                     fixture.scope["rebase_event"](original, self.tip)
             self.assertEqual(api.call_count, len(replies))

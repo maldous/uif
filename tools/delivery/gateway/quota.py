@@ -362,7 +362,24 @@ class SharedAllowance(CustomLogger):
         from litellm.litellm_core_utils.prompt_templates.common_utils import (
             handle_messages_with_text_only_content_lists_as_str as text_messages,
         )
-        messages = text_messages(kwargs['messages'])
+        # Mistral-style private reasoning chunks can occur in shared history.
+        # Workers' OpenAI-compatible chat rejects this foreign content variant.
+        # Keep visible text and tool-call identity; don't promote private thought
+        # into visible text or alter the original request for other providers.
+        messages = []
+        for message in kwargs['messages']:
+            content = message.get('content')
+            if (message.get('role') == 'assistant' and isinstance(content, list)
+                    and any(isinstance(part, dict) and part.get('type') == 'thinking'
+                            for part in content)
+                    and all(isinstance(part, dict) and (
+                        part.get('type') == 'thinking' or
+                        (part.get('type') == 'text' and isinstance(part.get('text'), str)))
+                            for part in content)):
+                message = dict(message, content='\n'.join(
+                    part['text'] for part in content if part.get('type') == 'text'))
+            messages.append(message)
+        messages = text_messages(messages)
         return {**kwargs, 'messages': [
             dict(m, content='') if m.get('role') == 'assistant' and m.get('tool_calls')
             and m.get('content') is None else m for m in messages
