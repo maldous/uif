@@ -332,6 +332,13 @@ def native_launch_shape(value, stage=None):
     required={"profile","backend","pool","host","command_sha256"}
     optional={"stage","role_profile","run_id","session"}
     correction={"correction_author_run_id","correction_base","correction_tree"}
+    if stage and re.fullmatch(r"owner-correction:run-[a-f0-9]+",stage):
+        required |= correction | {"correction_head","correction_failure_sha256","correction_archive_ref"}
+        require(type(value) is dict and re.fullmatch(r"run-[a-f0-9]+",value.get("correction_author_run_id",""))
+                and all(re.fullmatch(r"[a-f0-9]{40}",value.get(k,"")) for k in ("correction_base","correction_tree","correction_head"))
+                and re.fullmatch(r"[a-f0-9]{64}",value.get("correction_failure_sha256",""))
+                and value.get("correction_archive_ref")=="refs/itervox/failed/"+value["correction_author_run_id"],
+                "invalid native staged owner correction proof")
     if stage and re.fullmatch(r"correction:run-[a-f0-9]+",stage):
         required |= correction
         require(type(value) is dict and re.fullmatch(r"run-[a-f0-9]+",value.get("correction_author_run_id",""))
@@ -486,6 +493,75 @@ def verify_native_cix_correction(pinned, candidate, run):
     return True
 
 
+def verify_native_owner_correction(pinned,candidate,run):
+    """Only a fresh exact ANQR source correction of a retained failed stage."""
+    match=re.fullmatch(r"owner-correction:(run-[a-f0-9]+)",str(run.get("nativeClaimStage","")))
+    require(match is not None and pinned.get("route",{}).get("key") in ("anqr","anqr-next")
+            and pinned["route"].get("clone_url")=="https://github.com/maldous/anqr-v3.git"
+            and not run.get("Kind") and run.get("Status")=="succeeded",
+            "native owner correction outside approved ANQR source")
+    stage=run["nativeClaimStage"];claim=pinned.get("native_stages",{}).get(stage,{})
+    require(claim==candidate.get("native_stages",{}).get(stage)
+            and claim.get("correction_author_run_id")==match[1]
+            and match_native_role(claim,run,role=claim.get("role_profile"))
+            and type(run.get("publicationPending")) is dict
+            and run.get("branchName")==pinned.get("branch_name")
+            and len(pinned.get("native_stages",{}))==1,
+            "native owner correction stage/session differs")
+    history=[r for r in read(svc/"logs/history.json") if r.get("Identifier")==pinned["identifier"]]
+    require(len(history)==2 and history[-1]==run,"native owner correction history differs")
+    author=history[0]; old=author.get("publicationPending")
+    require(author.get("runID")==match[1] and not author.get("Kind") and author.get("Status")=="succeeded"
+            and not author.get("PRURL") and type(old) is dict
+            and author.get("agentSessionID")!=run.get("agentSessionID")
+            and run["publicationPending"].get("head")!=old.get("head")
+            and tuple(old.get(k) for k in ("base","head","tree"))==tuple(claim.get(k) for k in ("correction_base","correction_head","correction_tree")),
+            "native owner correction did not retain failed original")
+    native_route_history(pinned,author.get("repositoryRoute"),author)
+    return True
+
+
+def verify_owner_failure_archive(selected,item,run,pinned,git):
+    claim=pinned["native_stages"][run["nativeClaimStage"]]
+    prior=claim["correction_author_run_id"];uid=item["ID"];key=item["Identifier"]
+    archive=state/"repository-routes"/("stage-failed-"+hashlib.sha256(uid.encode()).hexdigest()+"-"+prior+".json")
+    raw=private_unsent_evidence(archive)
+    old=json.loads(raw)
+    history=[r for r in read(svc/"logs/history.json") if r.get("Identifier")==key]
+    require(len(history)==2 and history[-1]==run and history[0].get("publicationPending")==old,
+            "retained owner failure stage history changed")
+    require(old.get("issue_id")==uid and old.get("identifier")==key and old.get("run_id")==prior
+            and old.get("route_key")==pinned["route"]["key"] and old.get("branch")==pinned["branch_name"]
+            and old.get("repository")==pinned["route"]["clone_url"]
+            and old.get("stage")==pinned["route"]["staging_url"]
+            and tuple(old.get(k) for k in ("base","head","tree"))==tuple(claim[k] for k in ("correction_base","correction_head","correction_tree")),
+            "retained owner failure archived original differs")
+    head=claim["correction_head"]
+    require(git("rev-parse","--verify",claim["correction_archive_ref"]).decode().strip()==head
+            and git("rev-parse",head+"^{tree}").decode().strip()==claim["correction_tree"]
+            and git("show","-s","--format=%P",head).decode().strip()==claim["correction_base"],
+            "retained owner failure archived Git differs")
+    path=pub["RECEIPTS"]/"public/anqr"/("check-failed-"+head+".json")
+    evidence=private_unsent_evidence(path)
+    require(hashlib.sha256(evidence).hexdigest()==claim["correction_failure_sha256"],"owner failure receipt digest changed")
+    receipt=json.loads(evidence)
+    identity=hashlib.sha256(json.dumps([(key,prior,uid,item["Description"]),history[0]["Title"]]).encode()).hexdigest()
+    expected=dict(version=1,phase="owner-check-failed-before-publication",issue_id=uid,identifier=key,
+                  run_id=prior,run_identity=identity,repository="maldous/anqr-v3",route_key=old["route_key"],
+                  branch=old["branch"],base=old["base"],head=head,tree=old["tree"],
+                  stage_intent_sha256=hashlib.sha256(raw).hexdigest(),public_branch="feature/"+key.lower()+"-"+head[:12])
+    require(type(receipt) is dict and set(receipt)==set(expected)|{"check","exit_code","diagnostic_sha256","diagnostic_codes","diagnostic_paths"}
+            and all(receipt[k]==v for k,v in expected.items()) and receipt["check"]=="typecheck"
+            and type(receipt["exit_code"]) is int and receipt["exit_code"] in (1,2)
+            and re.fullmatch(r"[a-f0-9]{64}",receipt["diagnostic_sha256"])
+            and type(receipt["diagnostic_codes"]) is list and bool(receipt["diagnostic_codes"])
+            and all(re.fullmatch(r"TS[0-9]+",v) for v in receipt["diagnostic_codes"])
+            and type(receipt["diagnostic_paths"]) is list and bool(receipt["diagnostic_paths"])
+            and set(receipt["diagnostic_paths"])<=_PUBLIC_SOURCE_PATHS[selected],
+            "retained owner source failure receipt differs")
+    return True
+
+
 def native_route_history(pinned, candidate, run, *, active_feedback=False):
     core={"issue_id","identifier","branch_name","route"}
     optional={"native_launch","native_stages"}
@@ -523,6 +599,8 @@ def native_route_history(pinned, candidate, run, *, active_feedback=False):
         return
     # Original implementation remains the default. A CIX review correction
     # is a separately bound successor, never a substitution of the old run.
+    if str(run.get("nativeClaimStage","")).startswith("owner-correction:"):
+        return verify_native_owner_correction(pinned,candidate,run)
     if str(run.get("nativeClaimStage","")).startswith("correction:"):
         return verify_native_cix_correction(pinned, candidate, run)
     # Review and automation metadata never themselves confer publisher scope.
@@ -682,6 +760,7 @@ def public_transport(selected, *, create_receipts=False):
                     check_publisher=lambda:owner["check_scope"](globals_["api"]),
                     destination_readback=readback)
     if owner_key=="anqr":
+        globals_["SOURCE_CHECK_FAILURE"]=owner["SourceCheckFailure"]
         globals_["verify_tree"]=lambda git,base,head:owner["qualification"](git,base,head,issue=_SCOPED_PILOTS[selected][0])
     if owner_key in ("anqr","cloud"):
         globals_["wait_checks"]=lambda number:owner["check_scope"](globals_["api"])
@@ -932,6 +1011,95 @@ def reconcile(item, run, *, effect_receiver=None, observe_linear_original=None):
     return result
 
 
+def publication_scope(original,run,branch,key,selected,*,event,route=None):
+    data = linear("""query($id:String!){viewer{id} issue(id:$id){creator{id}
+      history(first:50){nodes{updatedDescription actorId}pageInfo{hasNextPage}}
+      id identifier title description branchName state{name}
+      team{id key} project{id slugId} archivedAt trashed assignee{id} delegate{id}
+      attachments(first:100){nodes{url}pageInfo{hasNextPage}}
+      children(first:100){nodes{state{type}}pageInfo{hasNextPage}}
+      inverseRelations(first:100){nodes{type issue{state{type}}}pageInfo{hasNextPage}}}}""",id=original["ID"])
+    issue = data["issue"]
+    if event:
+        history = issue["history"]
+        writer = next((x["actorId"] for x in history["nodes"] if x["updatedDescription"]),
+                      None if history["pageInfo"]["hasNextPage"] else issue["creator"]["id"])
+        require(writer==data["viewer"]["id"]==issue["creator"]["id"],"reconcile edit source")
+    require(issue["id"]==original["ID"] and issue["identifier"]==key and issue["team"]["key"]=="UIF"
+            and ((issue["project"]["slugId"]=="21558318e036") if selected is None else
+                 (issue["project"]["id"]==_SCOPED_PILOTS[selected][2] and issue["team"]["id"]==UIF_TEAM))
+            and not issue["archivedAt"] and not issue["trashed"]
+            and issue["title"]==run["Title"] and issue["description"]==original["Description"]
+            and issue["branchName"]==branch and public_assignee_ok(selected,issue,data["viewer"]["id"]) and not issue["delegate"]
+            and not issue["attachments"]["pageInfo"]["hasNextPage"]
+            and not issue["children"]["pageInfo"]["hasNextPage"]
+            and all(c["state"]["type"] in ("completed","canceled") for c in issue["children"]["nodes"])
+            and not issue["inverseRelations"]["pageInfo"]["hasNextPage"]
+            and all(r["type"]!="blocks" or r["issue"]["state"]["type"] in ("completed","canceled")
+                    for r in issue["inverseRelations"]["nodes"]), "reconcile current ownership or scope")
+    if route is not None:
+        require(issue["team"].get("id") == UIF_TEAM and issue["project"].get("id") == UIF_PROJECT,
+                "native tracker route changed")
+    return issue["state"]["name"], {a["url"] for a in issue["attachments"]["nodes"]}
+
+def failure_path(scoped,stage):
+    return scoped["RECEIPTS"]/("check-failed-"+stage["head"]+".json")
+
+
+def record_source_failure(selected,item,run,staged,scoped,effect_receiver,diagnostic):
+    """Retain deterministic owner check failure before any GitHub send."""
+    require(selected in ("anqr","anqr-1586","anqr-1527"),"unapproved owner correction")
+    key=item["Identifier"];uid=item["ID"];repo=_SCOPED_PILOTS[selected][3]
+    identity=hashlib.sha256(json.dumps([(key,run["runID"],uid,item["Description"]),run["Title"]]).encode()).hexdigest()
+    binding=[identity,staged["head"],staged["branch"]]
+    public="feature/"+key.lower()+"-"+staged["head"][:12]
+    ref="refs/heads/"+public
+    root=scoped["RECEIPTS"]
+    path=failure_path(scoped,staged)
+    source=state/"repository-routes"/("stage-"+hashlib.sha256(uid.encode()).hexdigest()+".json")
+    reentry=original_reentry_module()
+    # Systemd admits exactly one publisher invocation for this issue. Take
+    # receiver snapshots outside its non-reentrant effect lock, then bind
+    # the exact native source and local/remote absence again under the lock.
+    pending_keys=effect_receiver.pending_originals_snapshot()
+    require(not any((len(op)>3 and op[:3]==("github",repo,identity)) or
+                    (len(op)>2 and op[:3]==("linear-publication",uid,run["runID"])) for op in pending_keys)
+            and effect_receiver.inspect(("github",repo,identity,staged["head"],staged["branch"],"create-ref",ref,staged["head"])) is None,
+            "owner failure has prior or uncertain original effect")
+    with effect_receiver.egress():
+        fresh,=[v for v in read(state/"tracker_store.json")["Issues"].values() if v["ID"]==uid]
+        live=operator("state")
+        require(fresh.get("State")==item.get("State")=="In Review" and fresh.get("Description")==item.get("Description") and latest()[key]==run and not pending(fresh)
+                and not live.get("dispatchPaused") and key not in live["paused"]
+                and not any(row["identifier"]==key for group in ("running","retrying") for row in live[group])
+                and verify_public_stage(selected,fresh,run)==staged,"owner check original changed")
+        status,links=publication_scope(item,run,staged["branch"],key,selected,event=True)
+        require(status=="In Review" and not any(link.startswith("https://github.com/"+repo+"/pull/") for link in links),
+                "owner failure has existing tracker publication link")
+        require(not (root/("create-"+staged["head"]+".json")).exists()
+                and not (root/("create-"+staged["head"]+".json")).is_symlink()
+                and reentry["read_wake"](root,key) is None,"owner failure has existing original receipt")
+        for other in root.glob("*.json"):
+            if re.fullmatch(r"(?:merge-)?[1-9][0-9]*[.]json",other.name):
+                require(reentry["private_receipt"](other).get("binding")!=binding,
+                        "owner failure has existing numbered original")
+        scoped["check_publisher"]()
+        require(scoped["run"]("git","ls-remote",scoped["URL"],ref)==b"",
+                "owner failure original public ref exists")
+        prs=scoped["api"]("repos/"+repo+"/pulls","-X","GET","-f","state=all",
+                          "-f","head="+repo.split("/")[0]+":"+public,"-F","per_page=2")
+        require(prs==[],"owner failure has original public PR")
+        raw=private_unsent_evidence(source)
+        require(json.loads(raw)==run["publicationPending"],"owner failure stage intent changed")
+        payload=dict(version=1,phase="owner-check-failed-before-publication",issue_id=uid,
+                     identifier=key,run_id=run["runID"],run_identity=identity,repository=repo,
+                     route_key=staged["route_key"],branch=staged["branch"],base=staged["base"],
+                     head=staged["head"],tree=staged["tree"],stage_intent_sha256=hashlib.sha256(raw).hexdigest(),
+                     public_branch=public,**diagnostic)
+        scoped["record"](path,payload,exclusive=True)
+    return payload
+
+
 def reconcile_public(selected,item, run, *, effect_receiver=None, observe_linear_original=None):
     require(effect_receiver is not None and public_selected(selected,item),"public enrolled original required")
     staged=verify_public_stage(selected,item,run)
@@ -947,8 +1115,14 @@ def reconcile_public(selected,item, run, *, effect_receiver=None, observe_linear
     if tip!=staged["base"]:
         comparison=scoped["api"]("repos/"+repository+"/compare/"+staged["base"]+"..."+tip+"?per_page=1")
         require(comparison["merge_base_commit"]["sha"]==staged["base"],"unknown public parent")
-    require(scoped["verify_tree"](git,staged["base"],staged["head"])==staged["tree"],
-            "public checked tree differs")
+    failure=failure_path(scoped,staged)
+    require(not failure.exists() and not failure.is_symlink(),"owner failure retained; fresh correction awaits native custody")
+    try:
+        require(scoped["verify_tree"](git,staged["base"],staged["head"])==staged["tree"],
+                "public checked tree differs")
+    except scoped.get("SOURCE_CHECK_FAILURE",()) as failure:
+        record_source_failure(selected,item,run,staged,scoped,effect_receiver,failure.diagnostic)
+        raise SystemExit("owner source typecheck failure retained") from None
     reentry=original_reentry_module()
     queued=reentry["read_wake"](scoped["RECEIPTS"],item["Identifier"])
     marker=queued["binding"] if queued else None
@@ -1035,35 +1209,7 @@ def finish(branch, base, head, path, digest, correction=None, *, event=None,
     if original_stage is not None:
         require(not correction and (branch,base,head,digest)==tuple(original_stage[k] for k in ("branch","base","head","tree")), "native publication candidate changed")
     def current():
-        data = linear("""query($id:String!){viewer{id} issue(id:$id){creator{id}
-          history(first:50){nodes{updatedDescription actorId}pageInfo{hasNextPage}}
-          id identifier title description branchName state{name}
-          team{id key} project{id slugId} archivedAt trashed assignee{id} delegate{id}
-          attachments(first:100){nodes{url}pageInfo{hasNextPage}}
-          children(first:100){nodes{state{type}}pageInfo{hasNextPage}}
-          inverseRelations(first:100){nodes{type issue{state{type}}}pageInfo{hasNextPage}}}}""",id=original["ID"])
-        issue = data["issue"]
-        if event:
-            history = issue["history"]
-            writer = next((x["actorId"] for x in history["nodes"] if x["updatedDescription"]),
-                          None if history["pageInfo"]["hasNextPage"] else issue["creator"]["id"])
-            require(writer==data["viewer"]["id"]==issue["creator"]["id"],"reconcile edit source")
-        require(issue["id"]==original["ID"] and issue["identifier"]==key and issue["team"]["key"]=="UIF"
-                and ((issue["project"]["slugId"]=="21558318e036") if scoped_owner is None else
-                     (issue["project"]["id"]==_SCOPED_PILOTS[selected][2] and issue["team"]["id"]==UIF_TEAM))
-                and not issue["archivedAt"] and not issue["trashed"]
-                and issue["title"]==run["Title"] and issue["description"]==original["Description"]
-                and issue["branchName"]==branch and public_assignee_ok(selected,issue,data["viewer"]["id"]) and not issue["delegate"]
-                and not issue["attachments"]["pageInfo"]["hasNextPage"]
-                and not issue["children"]["pageInfo"]["hasNextPage"]
-                and all(c["state"]["type"] in ("completed","canceled") for c in issue["children"]["nodes"])
-                and not issue["inverseRelations"]["pageInfo"]["hasNextPage"]
-                and all(r["type"]!="blocks" or r["issue"]["state"]["type"] in ("completed","canceled")
-                        for r in issue["inverseRelations"]["nodes"]), "reconcile current ownership or scope")
-        if route is not None:
-            require(issue["team"].get("id") == UIF_TEAM and issue["project"].get("id") == UIF_PROJECT,
-                    "native tracker route changed")
-        return issue["state"]["name"], {a["url"] for a in issue["attachments"]["nodes"]}
+        return publication_scope(original,run,branch,key,selected,event=event,route=route)
     def idle():
         live = operator("state")
         require(not pending(original) and not live.get("dispatchPaused") and
@@ -1514,6 +1660,9 @@ def verify_public_stage(selected, item, run):
     identity = git("show", "-s", "--format=%an <%ae>%n%cn <%ce>", staged["head"])
     require(hashlib.sha256(identity).hexdigest() == "f39dd8b3caa9c2f42b717d046c323e37ca928a78c1cd1ec5282272fb030924a9",
             "unknown public identity")
+    if str(run.get("nativeClaimStage","")).startswith("owner-correction:"):
+        require(selected in ("anqr","anqr-1586","anqr-1527"),"owner correction route differs")
+        verify_owner_failure_archive(selected,item,run,original,git)
     if str(run.get("nativeClaimStage","")).startswith("correction:"):
         claim=original["native_stages"][run["nativeClaimStage"]]
         require(selected=="cix-public" and claim["correction_base"]==staged["base"]
