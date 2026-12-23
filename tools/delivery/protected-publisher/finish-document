@@ -446,9 +446,15 @@ def match_native_role(claim, run, *, role):
 
 def verify_native_cix_correction(pinned, candidate, run, *, historical=False, parked_stage=None,lineage=None):
     """Check the native correction lineage; existing independent review follows."""
-    require(pinned.get("identifier")=="UIF-1647"
-            and pinned.get("issue_id")=="0e5dd4f5-5779-402e-a5e3-f93adb963cd7"
-            and pinned.get("route",{}).get("key")=="cix-public"
+    route=pinned.get("route",{});authority=pinned.get("source_authority",{})
+    static=(pinned.get("identifier")=="UIF-1647" and pinned.get("issue_id")=="0e5dd4f5-5779-402e-a5e3-f93adb963cd7"
+            and route.get("key")=="cix-public")
+    generic=(route.get("key") in ("cix-public-general","cix-public") and route.get("issue_ids",[])==[] and route.get("source_explicit_repository") is True
+            and authority.get("owner_id")==_GENERIC_OWNER_ID and authority.get("issue_id")==pinned.get("issue_id")
+            and authority.get("project_id")==route.get("project_id")=="9015ca89-b012-4b29-98f9-dbc17c9b8eb6"
+            and authority.get("repository")==route.get("clone_url")=="https://github.com/cix-project/cix.git"
+            and authority.get("public") is True and authority.get("ordinary_source") is True)
+    require((static or generic)
             and pinned["route"].get("reviewer_profile")=="cix-reviewer"
             and not run.get("Kind") and run.get("Status")==("stage_approval_pending" if parked_stage else "succeeded"),
             "native correction is not approved CIX source")
@@ -517,9 +523,10 @@ def verify_native_review_correction(pinned,candidate,run):
     require(len(ids)==len(set(ids)) and run["runID"] in ids and claim["correction_author_run_id"] in ids and match[1] in ids,
             "native review correction history missing")
     a,b,c=(ids.index(x) for x in (claim["correction_author_run_id"],match[1],run["runID"]))
-    require(b==a+1 and c==b+1 and history[c]==run and not any(not r.get("Kind") for r in history[c+1:]),
+    retry_block=str(history[b].get("nativeClaimStage","")).startswith("review:cix-reviewer:retry:")
+    require(b==a+(2 if retry_block else 1) and c==b+1 and history[c]==run and not any(not r.get("Kind") for r in history[c+1:]),
             "native review correction history not consecutive")
-    old,review=history[a:b+1]; stage=old.get("publicationPending")
+    old,review=history[a],history[b]; stage=old.get("publicationPending")
     old_claim=old.get("nativeClaimStage","")
     require(not old.get("Kind") and old.get("Status")=="succeeded" and type(stage) is dict
             and not old.get("PRURL") and not review.get("publicationPending") and not review.get("PRURL")
@@ -2113,7 +2120,7 @@ def verify_public_stage(selected, item, run):
         verify_owner_failure_archive(selected,item,run,original,git)
     if str(run.get("nativeClaimStage","")).startswith("correction:"):
         claim=original["native_stages"][run["nativeClaimStage"]]
-        require(selected=="cix-public" and claim["correction_base"]==staged["base"]
+        require(_PUBLIC_TRANSPORTS.get(selected)=="cix-public" and claim["correction_base"]==staged["base"]
                 and claim["correction_tree"]==git("rev-parse",staged["base"]+"^{tree}").decode().strip(),
                 "native correction base tree changed")
     changes = git("diff-tree", "-r", "-z", "--no-renames", "--name-only", staged["base"], staged["head"])
@@ -2242,16 +2249,36 @@ def cix_reviewer(item,run,*,verdict="approve"):
     source=verify_native_stage_recovery(pinned,run["repositoryRoute"],run) if run.get("nativeStageRecovery") else run
     return validate_cix_reviewer(pinned,source,reviewer,staged,verdict=verdict)
 
-def validate_cix_reviewer(pinned,run,reviewer,staged,*,verdict):
+def validate_cix_reviewer(pinned,run,reviewer,staged,*,verdict,missing_retry=False):
     native_route_history(pinned,reviewer.get("repositoryRoute"),reviewer,active_feedback=True)
     stage=reviewer.get("nativeClaimStage","")
     expected_stage=("review:cix-reviewer:"+run["runID"] if
                     bool(run.get("nativeClaimStage")) else "review:cix-reviewer")
     claim=pinned.get("native_stages",{}).get(stage,{})
+    retry=re.fullmatch(r"review:cix-reviewer:retry:(run-[a-f0-9]+)",stage)
+    if retry:
+        require(not missing_retry,"nested missing-artifact retry not authorized")
+        history=[r for r in read(svc/"logs/history.json") if r.get("Identifier")==pinned["identifier"]]
+        author_pos=[i for i,r in enumerate(history) if r.get("runID")==run.get("runID")]
+        old_pos=[i for i,r in enumerate(history) if r.get("runID")==retry[1]]
+        retry_pos=[i for i,r in enumerate(history) if r.get("runID")==reviewer.get("runID")]
+        require(len(author_pos)==len(old_pos)==len(retry_pos)==1
+                and author_pos[0]<old_pos[0] and retry_pos[0]==old_pos[0]+1
+                and history[retry_pos[0]]==reviewer,"missing review retry history differs")
+        old=history[old_pos[0]]
+        require(old.get("reviewArtifactMissing") is True and old.get("nativeClaimStage")==expected_stage
+                and old.get("reviewedVerdictSHA")==hashlib.sha256(b"{}\n").hexdigest()
+                and len({run.get("agentSessionID"),old.get("agentSessionID"),reviewer.get("agentSessionID")})==3,
+                "missing reviewer does not bind exact original source")
+        validate_cix_reviewer(pinned,run,old,staged,verdict="block",missing_retry=True)
+        archive=state/"repository-routes"/("review-missing-"+hashlib.sha256(pinned["issue_id"].encode()).hexdigest()+"-"+retry[1]+".json")
+        require(private_unsent_evidence(archive)==b"{}\n","missing reviewer placeholder archive differs")
+        expected_stage=stage
     require(pinned.get("route",{}).get("reviewer_profile")=="cix-reviewer"
             and stage==expected_stage and claim.get("role_profile")=="cix-reviewer"
             and reviewer.get("Status")=="succeeded"
             and reviewer.get("reviewVerdict")==verdict and not reviewer.get("nativeSessionMismatch")
+            and bool(reviewer.get("reviewArtifactMissing")) is missing_retry
             and reviewer.get("reviewedHead")==staged["head"] and reviewer.get("reviewedTree")==staged["tree"]
             and reviewer.get("nativeOriginalRunID")==claim.get("run_id")
             and reviewer.get("nativeProviderProfile")==claim.get("profile")
