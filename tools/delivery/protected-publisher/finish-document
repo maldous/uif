@@ -3359,12 +3359,32 @@ def record_reviewed_base_advance(selected,item,run,staged,scoped,effect_receiver
                      reviewed_head=staged["head"],reviewed_tree=staged["tree"],old_base=staged["base"],new_base=tip,
                      review_run_id=review["runID"],review_stage=review["nativeClaimStage"],review_session=review["agentSessionID"],
                      reviewed_verdict_sha256=vsha,public_branch=public)
-        proof=reviewed_rebase_unsent(receipt,identity)
-        if side.exists() or side.is_symlink():
-            require(json.loads(private_unsent_evidence(side))==proof,"reviewed rebase previously retained no-effect proof differs")
-        else:scoped["record"](side,proof,exclusive=True)
+        # Existing immutable owner no-effect evidence pins B1 even if
+        # develop has advanced to B2. Re-observe original absence above and
+        # independently prove disjoint B1 ancestry, never retarget the old
+        # receipt or issue a second original. Side-only interruption can
+        # complete the same receipt; receipt-without-side remains unknown.
+        existing_side=side.exists() or side.is_symlink()
+        existing_receipt=path.exists() or path.is_symlink()
+        require(not existing_receipt or existing_side,
+                "reviewed rebase retained no-effect evidence missing")
+        if existing_side:
+            retained=json.loads(private_unsent_evidence(side))
+            require(type(retained) is dict and re.fullmatch(r"[a-f0-9]{40}",retained.get("new_base",""))
+                    and retained["new_base"]!=staged["base"],
+                    "reviewed rebase retained target differs")
+            receipt["new_base"]=retained["new_base"]
+            require(retained==reviewed_rebase_unsent(receipt,identity),
+                    "reviewed rebase previously retained no-effect proof differs")
+            if receipt["new_base"]!=tip:
+                ancestry=scoped["api"]("repos/"+repo+"/compare/"+staged["base"]+"..."+receipt["new_base"]+"?per_page=1")
+                require(ancestry["merge_base_commit"]["sha"]==staged["base"],"reviewed rebase retained parent differs")
+                paths=scoped["run"]("git","--no-replace-objects","--git-dir="+staged["stage"],"diff-tree","-r","--no-renames","--name-only","-z",staged["base"],staged["head"]).decode("utf-8").strip("\0").split("\0")
+                prepared_develop_proof(scoped,staged,receipt["new_base"],tip,paths)
+        else:
+            scoped["record"](side,reviewed_rebase_unsent(receipt,identity),exclusive=True)
         receipt["unsent_evidence_sha256"]=hashlib.sha256(private_unsent_evidence(side)).hexdigest()
-        if path.exists() or path.is_symlink():
+        if existing_receipt:
             require(json.loads(private_unsent_evidence(path))==receipt,"reviewed rebase previously retained request differs")
         else:scoped["record"](path,receipt,exclusive=True)
     return True
