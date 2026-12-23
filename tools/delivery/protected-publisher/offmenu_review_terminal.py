@@ -60,7 +60,7 @@ def _json(raw):
 def _read_private(path, *, optional_empty=False):
     path = Path(path)
     require(path.is_absolute() and path.resolve() == path, "terminal snapshot path changed")
-    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
     try:
         before = os.fstat(fd)
         require(stat.S_ISREG(before.st_mode) and before.st_uid == os.geteuid() and before.st_nlink == 1
