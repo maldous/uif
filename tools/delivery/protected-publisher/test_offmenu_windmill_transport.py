@@ -4,7 +4,7 @@ import unittest
 import tempfile
 from pathlib import Path
 from unittest.mock import patch
-from offmenu_windmill_transport import Transport, ORIGIN, SCOPES
+from offmenu_windmill_transport import Transport, ORIGIN, SCOPES, USER_AGENT, _NoRedirect
 from offmenu_validation import WRAPPER, SCRIPT, INNER
 
 UID="aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
@@ -50,15 +50,41 @@ class TestTransport(unittest.TestCase):
         self.assertEqual(req.full_url,ORIGIN+"/jobs/run/p/"+WRAPPER+"?job_id="+UID)
         self.assertEqual(req.method,"POST");self.assertEqual(json.loads(req.data),ARGS)
         self.assertEqual(req.get_header("Authorization"),"Bearer fixture-not-real")
+        self.assertEqual(req.get_header("User-agent"),"UIF-OffMenu-Owner-Validator/1.0")
+        self.assertEqual(USER_AGENT,"UIF-OffMenu-Owner-Validator/1.0")
         self.assertEqual(SCOPES,("jobs:run:scripts:"+WRAPPER,"jobs:read:"+WRAPPER))
         for path,args,id in [(SCRIPT,ARGS,UID),(WRAPPER,ARGS,None),(WRAPPER,dict(ARGS,action="status"),"bad")]:
             with self.assertRaises(ValueError):t.run_script(path,args,job_id=id)
         self.assertEqual(len(o.calls),1)
 
     def test_duplicate_denial_not_retry(self):
-        o=Opener(b"untrusted server error",400);t=Transport("fixture-not-real",script_hashes=HASHES,opener=o)
-        with self.assertRaisesRegex(RuntimeError,"reconcile only"):t.run_script(WRAPPER,ARGS,job_id=UID)
+        for status in (400,403,302):
+            with self.subTest(status=status):
+                o=Opener(b"untrusted server error",status);t=Transport("fixture-not-real",script_hashes=HASHES,opener=o)
+                with self.assertRaisesRegex(RuntimeError,"reconcile only"):t.run_script(WRAPPER,ARGS,job_id=UID)
+                self.assertEqual(len(o.calls),1)
+                req=o.calls[0][0]
+                self.assertEqual(req.get_header("User-agent"),USER_AGENT)
+                self.assertEqual(req.full_url,ORIGIN+"/jobs/run/p/"+WRAPPER+"?job_id="+UID)
+                with self.assertRaisesRegex(RuntimeError,"reconcile only"):t.get_job(UID,path=WRAPPER)
+                self.assertEqual(len(o.calls),2)
+                get=o.calls[1][0]
+                self.assertEqual(get.get_header("User-agent"),USER_AGENT)
+                self.assertEqual(get.full_url,ORIGIN+"/jobs_u/get/"+UID+"?no_logs=true&no_code=true")
+                self.assertEqual(get.method,"GET")
+
+    def test_default_transport_retains_proxy_redirect_protection(self):
+        o=Opener(UID.encode(),201)
+        with patch("offmenu_windmill_transport.build_opener",return_value=o) as factory:
+            t=Transport("fixture-not-real",script_hashes=HASHES)
+        proxies,redirect=factory.call_args.args
+        self.assertEqual(proxies.proxies,{})
+        self.assertIsInstance(redirect,_NoRedirect)
+        self.assertEqual(t.run_script(WRAPPER,ARGS,job_id=UID),UID)
+        req=o.calls[0][0]
+        self.assertIsNone(redirect.redirect_request(req,None,302,"redirect",{},"https://other.invalid/"))
         self.assertEqual(len(o.calls),1)
+        self.assertEqual(req.get_header("User-agent"),USER_AGENT)
 
     def test_exact_descendant_readback(self):
         root_id="cccccccc-cccc-4ccc-8ccc-cccccccccccc"
@@ -82,6 +108,8 @@ class TestTransport(unittest.TestCase):
         self.assertEqual(t.get_job(root_id,path=INNER,parent=CHILD)["result"],{"fixture":3})
         self.assertEqual(len(o.calls),1)
         self.assertEqual(o.calls[0][0].full_url,ORIGIN+"/jobs_u/get/"+UID+"?no_logs=true&no_code=true")
+        self.assertEqual(o.calls[0][0].get_header("User-agent"),USER_AGENT)
+        self.assertEqual(o.calls[0][0].get_header("Authorization"),"Bearer fixture-not-real")
         for k,v in [("id",UID),("script_path",WRAPPER),("parent_job",None),("script_hash","foreign-version"),
                     ("permissioned_as","u/other"),("success",False),("is_skipped",True),("result","WINDMILL_TOO_BIG")]:
             forged=dict(body,result=dict(result,observed=[dict(middle,**{k:v}),inner]))
