@@ -1,0 +1,85 @@
+{
+  "compatible_publisher_target_sha256": "f4cc91e4b3b85eab51e35861e5d50da82936ceda9d81d97e308dc5db9a57f385",
+  "existing_write_reserve_preserved": true,
+  "external_human_merge_unchanged": true,
+  "native_base": "7fa426f2d1d33c5f900765356673537cf6dea9c1",
+  "native_build": {
+    "binary_sha256": "68c3c6fa81783c01d2328b03e18056e5d448b231cca848461ba5a8c7e66e9850",
+    "command": "go build -o ../combined-candidate ./cmd/itervox (go1.26.11, offline)"
+  },
+  "native_commit": "3c7c82b31da360822bc25b40467414a69c89ac02",
+  "native_source_patch_sha256": "0bf31806610168f9667c3a32b38e82fddb601ee915ddcc47feca057fb6fc7560",
+  "native_tree": "c668f3b8b4d8a70a34a4f0415146be03cac06a84",
+  "publisher_source_manifest_sha256": "3a288fc97dbb5825d53c44ccd21f1b323a1c5a8217b7475483c071ffb12f3e1b",
+  "qualification": {
+    "fixtures": {
+      "evidence": {
+        "history_file": "final-evidence-history.json",
+        "history_sha256": "4e7b115eba59a392257a1ea300818314032091fc7ddeaceef90e92103c210c1d",
+        "log_file": "final-evidence.log",
+        "log_sha256": "4d603b0e32d00f6095d931bc2adf091f5db4e2ac6542d3e14d470a6b81580d74",
+        "passed": true,
+        "report_sha256": "21474d2f51b80a9469e6172d593aa85dcd736eefde035186675db4572b2d3d0f",
+        "synthetic_only": true
+      },
+      "focused": {
+        "environment_regression_file": "final-evidence-environment.log",
+        "environment_regression_sha256": "f49bf8eb122d1806913eeb70d2b7dc319abd9380de03f11a8c6dca04f7fcebb7",
+        "independent_full_suites_file": "final-full-isolated.log",
+        "independent_full_suites_sha256": "dd478e8cc5ae76fe4ca5524c84a7f2670c6b81576c4f03e691c7afaee707fa2d",
+        "log_file": "final-focused.log",
+        "log_sha256": "a75c95bbda1cce3e52981f4f84148199514363e06ad4df16d7e18c921b2447fa",
+        "passed": true,
+        "synthetic_only": true
+      },
+      "mixed": {
+        "history_file": "final-mixed-history.json",
+        "history_sha256": "3876984ce854ac53f7f26ab0aae5f1bafd2f09d9c413150c6043c94e9bf3b6c5",
+        "log_file": "final-mixed.log",
+        "log_sha256": "f59e1625d3321d6d0a4e8c4a9eaa5ab0048a949cd44ffbdc07fc7f41d8b3dd2d",
+        "passed": true,
+        "synthetic_only": true
+      },
+      "nonstart": {
+        "history_file": "final-nonstart-history.json",
+        "history_sha256": "747479b8131293085db4173f439c06ff2503b723110b58eb52dfc03fcf54d99a",
+        "log_file": "final-nonstart.log",
+        "log_sha256": "38b18a11b4a260e61a4380962b495c9a76e425a55baaa619c6230863bbbf68ee",
+        "passed": true,
+        "synthetic_only": true
+      },
+      "optional": {
+        "history_file": "final-optional-history.json",
+        "history_sha256": "7826ef530964c720846b1ce519ae02eb48d45a8447249a8d20beb83fbe81753f",
+        "log_file": "final-optional.log",
+        "log_sha256": "86a59dfda78cc8c12d13732e81d966a93fad76159ce2e45f9b69396fba9889df",
+        "passed": true,
+        "synthetic_only": true
+      },
+      "prepared_cas": {
+        "history_file": "independent-prepared-cas-history.json",
+        "history_sha256": "53e1ba3fa433eb015e83d8377371bf2469a3d49302b6f9f1f5c473f44128ae3a",
+        "log_file": "independent-prepared-cas.log",
+        "log_sha256": "2c4b2f7d2435e556fb64cb0aea74464f514e26d3bae1a007f7ea997e146c2ad7",
+        "passed": true,
+        "synthetic_only": true
+      },
+      "prepared_normal": {
+        "history_file": "independent-prepared-normal-history.json",
+        "history_sha256": "19b494b5eb3e72fe2ff2c017a67ace794f8c9c85db24e205814a348165c67f0c",
+        "log_file": "independent-prepared-normal.log",
+        "log_sha256": "91433d29f468a4e61cc8bd79ffaa4e12f5c87543bd02ebe880c8aee4191501ce",
+        "passed": true,
+        "synthetic_only": true
+      },
+      "publisher_cross": {
+        "log_file": "final-publisher-cross.log",
+        "log_sha256": "a8569a4918ceca186e8a5c02758d267af8697404a3c27a5b15457b79f095fbe2",
+        "passed": true,
+        "synthetic_only": true
+      }
+    },
+    "live_changes": false
+  },
+  "qualification_manifest_sha256": "00e3aea9551c700e3fff8ee53baac12873f341cc6703346ee4889847d28745a8"
+}
