@@ -170,11 +170,11 @@ print(json.dumps(m["expanded_owner_files"](Path.cwd())))"""
         return subprocess.check_output(["/usr/bin/git",*args],cwd=cwd,
                  env={"PATH":"/usr/bin:/bin","HOME":str(home or self.root)},text=True).strip()
 
-    def make_native(self,job,allowed):
+    def make_native(self,job,allowed,extra=()):
         env,work,home,record,_=job
         src=self.root / ("source-"+record["identifier"])
         self.git(self.root,"init","-qb","develop",str(src))
-        for name in (allowed,"other.txt"):
+        for name in (allowed,"other.txt",*extra):
             path=src/name;path.parent.mkdir(parents=True,exist_ok=True);path.write_text("before\n")
         self.git(src,"config","user.name","Fixture")
         self.git(src,"config","user.email","fixture@example.invalid")
@@ -216,6 +216,10 @@ else
     printf 'after\\n' > "/work/$target"
 fi
 if (printf 'bad\\n' >/work/other.txt) 2>/dev/null; then exit 9; fi
+if [ -e /work/src/AGENTS.md ]; then
+    if (printf 'bad\\n' >/work/src/AGENTS.md) 2>/dev/null; then exit 11; fi
+    if (printf 'bad\\n' >/work/src/.hidden) 2>/dev/null; then exit 12; fi
+fi
 /usr/bin/curl -fsS http://127.0.0.1:11434/health/liveliness >/dev/null
 printf '%s\\n' '{"type":"step_start","sessionID":"ses_fixture"}' '{"type":"step_finish","sessionID":"ses_fixture","part":{"reason":"stop"}}'
 ''')
@@ -266,6 +270,41 @@ printf '%s\\n' '{"type":"step_start","sessionID":"ses_fixture"}' '{"type":"step_
                 self.assertEqual(result.returncode,0,result.stderr+result.stdout)
                 self.assertEqual(json.loads(verdict.read_text()),{"verdict":"approved"})
                 self.assertEqual((work/"src/a.ts").read_text(),"after\n")
+                # A fresh typed root owner original (no path-list gate)
+                # can create a new text file in an existing source directory.
+                rootjob=self.fixture("dddddddd-dddd-4ddd-8ddd-dddddddddddd","UIF-2003",[])
+                renv,rwork,_,rrecord,rfile=rootjob
+                rrecord["source_authority"].pop("paths")
+                rrecord["source_authority"]["roots"]=["src"]
+                rfile.write_text(json.dumps(rrecord))
+                renv["ITERVOX_ROUTE_SOURCE_AUTHORITY"]=json.dumps(rrecord["source_authority"])
+                base=self.make_native(rootjob,"src/a.ts",extra=("src/AGENTS.md","src/.hidden"))
+                renv.update(ITERVOX_NATIVE_MODEL_HOST="1",ITERVOX_NATIVE_TRUSTED_INPUTS=json.dumps([str(p) for p in inputs]))
+                result=subprocess.run([str(self.script),"--daemon-model-turn","run","--format","json"],cwd=rwork,env=renv,input="src/new.ts",text=True,capture_output=True,timeout=30)
+                self.assertEqual(result.returncode,0,result.stderr+result.stdout)
+                self.assertEqual((rwork/"src/new.ts").read_text(),"after\n")
+                self.assertEqual((rwork/"src/AGENTS.md").read_text(),"before\n")
+                self.assertEqual((rwork/"src/.hidden").read_text(),"before\n")
+                # Independent commit-bound check accepts only the new regular
+                # text file, rejects attempted hidden, deletion and binary.
+                code = """import runpy,sys
+m=runpy.run_path(sys.argv[1]); m["check_candidate"](sys.argv[2],sys.argv[3])"""
+                def candidate():
+                    self.git(rwork,"add","-A")
+                    tree=self.git(rwork,"write-tree")
+                    return subprocess.run(["/usr/bin/python3","-I","-c",code,str(self.script),base,tree],cwd=rwork,env=renv,text=True,capture_output=True,timeout=10)
+                self.assertEqual(candidate().returncode,0)
+                for bad in ("src/.unsafe","src/new.pem","src/AGENTS.md"):
+                    target=rwork/bad; existed=target.exists(); old=target.read_bytes() if existed else None
+                    target.write_text("refused")
+                    self.assertNotEqual(candidate().returncode,0,bad)
+                    if existed:target.write_bytes(old)
+                    else:target.unlink()
+                (rwork/"src/a.ts").unlink()
+                self.assertNotEqual(candidate().returncode,0,"existing file deleted")
+                (rwork/"src/a.ts").write_text("before\n")
+                (rwork/"src/new.ts").write_bytes(b"binary\0bytes")
+                self.assertNotEqual(candidate().returncode,0,"binary added")
                 before=len(seen)
                 stale=dict(env,ITERVOX_ROUTE_SOURCE_AUTHORITY=json.dumps(
                            json.loads(env["ITERVOX_ROUTE_SOURCE_AUTHORITY"])|{"description_sha256":"0"*64}))

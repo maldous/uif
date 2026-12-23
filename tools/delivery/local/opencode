@@ -314,6 +314,39 @@ def expanded_owner_files(work):
     return sorted(allowed)
 
 
+def root_source_mounts(work):
+    """Grant existing owned source directories only in this private worktree.
+
+    The pre-existing native source tree validator refuses symlinks, hardlinks
+    and mounts. Preserve every existing protected/untracked entry as readonly.
+    The trusted write tool permits new ordinary files in existing canonical
+    directories; host patch validation remains the sole publication boundary.
+    """
+    mounts = []
+    tracked = set()
+    for entry in git("ls-files", "--stage", "-z").split("\0"):
+        if not entry:
+            continue
+        meta, name = entry.split("\t", 1)
+        if meta.split()[0] in ("100644", "100755"):
+            tracked.add(name)
+    parents = {str(p) for name in tracked for p in Path(name).parents}
+    for root in owner_source_roots():
+        path = work / root
+        if not path.is_dir() or path.resolve() != path or root not in parents:
+            raise SystemExit("ordinary source root is not an existing tracked directory")
+        mounts.extend(["--bind", path, "/work/" + root])
+        def protect(directory):
+            for child in sorted(directory.iterdir()):
+                name = child.relative_to(work).as_posix()
+                if child.is_dir() and name in parents and ordinary_source_path(name):
+                    protect(child)
+                elif not ordinary_source_path(name) or name not in tracked:
+                    mounts.extend(["--ro-bind", child, "/work/" + name])
+        protect(path)
+    return mounts
+
+
 def checked_args(args):
     # Never pass --auto, arbitrary endpoints, model choices or shell text through.
     if args == ["--version"]:
@@ -403,8 +436,14 @@ def check_candidate(base, revision):
     for meta, name in zip(fields[:-1:2], fields[1::2], strict=True):
         check_path(name)
         old, new, _, _, kind = meta[1:].split()
-        if ROUTE and ROUTE.get("source_authority") and kind != "M":
-            raise SystemExit("ordinary owner scope permits existing source files only")
+        if ROUTE and ROUTE.get("source_authority"):
+            # Existing path-bound originals remain modified-only. Root-bound
+            # owner source can add a new regular text file, never remove or
+            # rename existing source and never alter executable/other modes.
+            added = kind == "A" and new == "100644" and any(
+                name.startswith(root + "/") for root in owner_source_roots())
+            if kind != "M" and not added:
+                raise SystemExit("ordinary owner source change kind differs")
         if not ((kind == "A" and new == "100644")
                 or (kind == "D" and old in {"100644", "100755"})
                 or (kind == "M" and old == new and new in {"100644", "100755"})):
@@ -798,8 +837,8 @@ def main():
                 roots = ", ".join(owner_source_roots())
                 config["agents"]["build"]["system"] += (
                     " The native owner scoped this ordinary task to the following existing files: "
-                    + files + (". Existing ordinary tracked files within these source roots may also be edited: " + roots if roots else "") + ". Those are the only writable source files; all other files are read-only. "
-                    "Do not create, delete, rename or edit any other path, regardless of generic workflow examples.")
+                    + files + (". Existing ordinary tracked files within these source roots may also be edited: " + roots if roots else "") + ". Other source is read-only. "
+                    + ("Create a new ordinary text source file only in an existing canonical directory within the named roots; do not delete, rename or edit any other path. " if roots else "Do not create, delete, rename or edit any other path, regardless of generic workflow examples."))
             if role == "read":
                 config["permission"] = {"*":"deny", "read":"allow"}
                 config["agents"]["build"]["system"] = "Read the assigned source and return the requested report as final text. Do not write files, run commands or move the issue."
@@ -880,9 +919,12 @@ def main():
         sandbox.extend(["--bind", state, "/tmp/home/.local/share/opencode",
                         "--ro-bind" if scope else "--bind", work, "/work", "--chdir", "/work"])
         if scope and role == "edit":
+            if owner_source_roots():
+                sandbox.extend(root_source_mounts(work))
+                env["UIF_CREATE_SCOPE_ROOTS"] = json.dumps(owner_source_roots())
             for directory in editable_roots():
                 sandbox.extend(["--bind", work / directory, "/work/" + directory])
-            for name in expanded_owner_files(work):
+            for name in editable_files():
                 # Existing issue-bound files only; no directory-wide edit
                 # exposure for sibling projects. Reject protected metadata
                 # using the same pre-existing path policy before mounting.

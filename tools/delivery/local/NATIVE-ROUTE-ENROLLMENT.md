@@ -80,9 +80,14 @@ originals do not acquire a source-owner grant.
 
 Exact path-bound originals keep their original file list. Explicit ordinary
 source-root authority enables existing tracked regular ordinary files in the
-approved roots, never writable directory mounts, protected control files,
-linked files or untracked files. New file creation/deletion remains a separate
-technical qualification, not a pilot enrollment requirement. All other source remains read-only; the
+approved roots. A newly reviewed root-capable launcher may mount the exact
+existing root directories in the private issue worktree for normal new source
+files. Existing protected/untracked paths remain read-only; the trusted write
+tool permits creation only at canonical, ordinary paths within those roots,
+with an existing parent directory. The native host's existing full-candidate
+validation accepts new regular UTF-8 mode-100644 source, never deletion,
+rename, hidden/sensitive source or linked files. Path-bound originals and old
+launcher/manifest hashes remain unchanged. No public write is implied. All other source remains read-only; the
 existing reviewer/read-only role keeps its prior restriction. The native
 owner publisher must consume the same original scope and incumbent
 repository-specific qualification; this launcher alone does not activate
