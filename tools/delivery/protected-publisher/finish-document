@@ -341,6 +341,11 @@ def native_launch_shape(value, stage=None):
     required={"profile","backend","pool","host","command_sha256"}
     optional={"stage","role_profile","run_id","session"}
     correction={"correction_author_run_id","correction_base","correction_tree"}
+    evidence={"reviewed_evidence_sha","reviewed_evidence_input_sha"}
+    if stage=="review:cix-reviewer" and evidence & set(value):
+        required |= evidence
+        require(all(re.fullmatch(r"[a-f0-9]{64}",value.get(k,"")) for k in evidence),
+                "invalid native independent evidence binding")
     if stage and re.fullmatch(r"source-(?:prepared-)?rebase:run-[a-f0-9]+",stage):
         required |= correction | {"correction_head","correction_failure_sha256"}
         require(type(value) is dict and value.get("correction_author_run_id")==stage.split(":",1)[1]
@@ -1715,6 +1720,262 @@ def anqr_selected(item):
 def cix_selected(item):
     return public_selected("cix-public",item)
 
+def report_route_binding(pinned,item):
+    """The existing public CIX report scope, never a source/PR permission."""
+    uid=item["ID"];key=item["Identifier"];route=pinned["route"];authority=pinned["source_authority"]
+    root=svc/"home/.local/share/uif/local-inference/project-routes"/"cix-public-general"
+    require(route.get("key")=="cix-public-general" and route.get("team_id")==UIF_TEAM
+            and route.get("project_id")=="9015ca89-b012-4b29-98f9-dbc17c9b8eb6"
+            and route.get("clone_url")=="https://github.com/cix-project/cix.git"
+            and route.get("base_branch")=="develop" and route.get("reviewer_profile")=="cix-reviewer"
+            and route.get("source_owner_id")==_GENERIC_OWNER_ID and route.get("source_explicit_repository") is True
+            and route.get("root")==str(root/"workspaces") and route.get("staging_url")==str(root/"outgoing.git")
+            and not route.get("issue_ids") and not route.get("existing_labels")
+            and authority.get("owner_id")==_GENERIC_OWNER_ID
+            and item.get("TeamKey")=="UIF" and item.get("TeamID")==UIF_TEAM
+            and (item.get("ProjectID")==route["project_id"] or item.get("ProjectID")=="" and item.get("ProjectSlug")=="36ab0f59f007")
+            and item.get("RouteIdentityKnown") is True,"original report route is not enrolled")
+    return route,authority
+
+
+def verify_report_original(item,run,*,retained=None):
+    """Verify immutable report, separate reviewer and unchanged public checkout."""
+    uid=item["ID"];key=item["Identifier"];reg=state/"repository-routes"
+    require(re.fullmatch(r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}",uid) and re.fullmatch(r"UIF-[1-9][0-9]*",key)
+            and reg.resolve()==reg and reg.is_dir() and reg.stat().st_uid==os.geteuid() and not reg.stat().st_mode&0o077,
+            "report original registry unavailable")
+    sha=lambda b:hashlib.sha256(b).hexdigest()
+    uid_hash=sha(uid.encode())
+    pinned=private_original(reg/("route-"+uid_hash+".json"),limit=1024*1024)
+    route,authority=report_route_binding(pinned,item)
+    require(pinned["issue_id"]==uid and pinned["identifier"]==key and pinned["branch_name"]==run.get("branchName")
+            and re.fullmatch("feature/"+key.lower()+r"-[a-z0-9_-]+",pinned["branch_name"])
+            and set(authority)=={"owner_id","issue_id","team_id","project_id","repository","public","ordinary_source","evidence_only","description_sha256"}
+            and authority["issue_id"]==uid and authority["team_id"]==route["team_id"] and authority["project_id"]==route["project_id"]
+            and authority["repository"]==route["clone_url"] and authority["public"] is True
+            and authority["ordinary_source"] is False and authority["evidence_only"] is True
+            and authority["description_sha256"]==sha(item["Description"].encode())
+            and run.get("Identifier")==key and run.get("Title")==item["Title"] and run.get("Status")=="succeeded" and not run.get("Kind")
+            and not any(run.get(k) for k in ("PRURL","publicationPending","nativeResumed","nativeVerifiedUnsent","nativeClaimStage","nativeSessionMismatch")),
+            "original evidence authority differs")
+    native_route_history(pinned,run.get("repositoryRoute"),run)
+    raw=private_unsent_evidence(reg/("evidence-"+uid_hash+".json"),limit=512*1024);record=json.loads(raw)
+    fields={"issue_id","identifier","route_key","repository","branch","run_id","base","tree","description_sha256","handoff_sha256","contents"}
+    require(set(record)==fields and {k:v for k,v in record.items() if k!="contents"}==run.get("evidencePending")
+            and record["issue_id"]==uid and record["identifier"]==key and record["route_key"]==route["key"]
+            and record["repository"]==route["clone_url"] and record["branch"]==pinned["branch_name"]
+            and record["run_id"]==run["runID"] and record["description_sha256"]==authority["description_sha256"]
+            and all(re.fullmatch(r"[a-f0-9]{40}",record[k]) for k in ("base","tree"))
+            and type(record["contents"]) is str and bool(record["contents"].strip())
+            and len(record["contents"].encode())<=256*1024 and sha(record["contents"].encode())==record["handoff_sha256"],
+            "retained report contents or identity differs")
+    history=[r for r in read(svc/"logs/history.json") if r.get("Identifier")==key]
+    if retained is not None:
+        archive=[retained["author"],retained["reviewer"]]
+        require(all(r in archive for r in history) and [r for r in archive if r in history]==history,
+                "retained report history changed")
+        history=archive
+    require(len(history)==2 and history[0]==run and history[1].get("Kind")=="reviewer","exact independent report history unavailable")
+    reviewer=history[1];stage="review:cix-reviewer";claim=pinned.get("native_stages",{}).get(stage,{})
+    require(set(pinned.get("native_stages",{}))=={stage}
+            and reviewer.get("reviewNoSourceStage") is True
+            and not any(reviewer.get(k) for k in ("publicationPending","PRURL","reviewArtifactMissing","nativeSessionMismatch","nativeResumed","nativeVerifiedUnsent"))
+            and reviewer.get("Title")==run["Title"] and reviewer.get("nativeClaimStage")==stage
+            and reviewer.get("nativeOriginalRunID")==reviewer.get("runID")==claim.get("run_id")
+            and reviewer.get("reviewedEvidenceSHA")==claim.get("reviewed_evidence_sha")==record["handoff_sha256"]
+            and reviewer.get("reviewedEvidenceInputSHA")==claim.get("reviewed_evidence_input_sha")==sha(raw)
+            and reviewer.get("agentSessionID")!=run.get("agentSessionID")
+            and match_native_role(claim,reviewer,role="cix-reviewer")
+            and run.get("FinishedAt","")<=reviewer.get("StartedAt",""),
+            "independent report review identity differs")
+    validate_cix_reviewer(pinned,run,reviewer,dict(head=record["base"],tree=record["tree"],branch=record["branch"]),verdict="approve")
+    model_runs={run["runID"]:("read","evidence",run["profileName"]),reviewer["runID"]:("review",stage,"cix-reviewer")}
+    seen=set()
+    for f in reg.glob("model-turn-"+uid_hash+"-*.json"):
+        model=json.loads(private_unsent_evidence(f))
+        mid=model.get("run_id")
+        require(mid in model_runs and mid not in seen and model.get("issue_id")==uid and model.get("role_original_run")==mid
+                and (model.get("role"),model.get("stage"),model.get("role_profile"))==model_runs[mid]
+                and model.get("phase")=="finished" and type(model.get("exit")) is int and model["exit"]==0
+                and model.get("turn")==1 and not model.get("session")
+                and re.fullmatch(r"[a-f0-9]{64}",model.get("stream_sha256","")),"report trusted model turn differs")
+        seen.add(mid)
+    require(seen==set(model_runs),"report original trusted model receipts missing")
+    work=Path(route["root"])/"issues"/uid_hash/"worktrees"/key
+    if retained is not None and not os.path.lexists(work):
+        verdict=base64.b64decode(retained["verdict"],validate=True)
+    else:
+        require(work.resolve()==work and work.is_dir() and work.stat().st_uid==os.geteuid(),"report checkout differs")
+        verdict=private_unsent_evidence(work/".itervox/review"/key/"cix-reviewer/verdict.json",limit=1024*1024)
+    result=json.loads(verdict)
+    require(sha(verdict)==reviewer.get("reviewedVerdictSHA") and result.get("verdict")=="approve"
+            and type(result.get("reasons")) is list and bool(result["reasons"])
+            and all(type(r) is str and bool(r.strip()) for r in result["reasons"])
+            and not result.get("findings") and not result.get("comments"),"original report approval evidence differs")
+    require(not os.path.lexists(reg/("stage-"+uid_hash+".json")),"report unexpectedly has source stage")
+    env={"PATH":"/usr/bin:/bin","GIT_CONFIG_NOSYSTEM":"1","GIT_CONFIG_GLOBAL":"/dev/null","GIT_ALLOW_PROTOCOL":"file","GIT_OPTIONAL_LOCKS":"0"}
+    def git(*a):return pub["run"]("git","--no-replace-objects","-C",str(work),*a,env=env,timeout=4)
+    def line(*a):return git(*a).decode().strip()
+    if retained is None or os.path.lexists(work):
+        require(line("symbolic-ref","--short","HEAD")==record["branch"]
+            and line("rev-parse","HEAD")==line("rev-parse","refs/remotes/origin/develop")==record["base"]
+                and line("rev-parse","HEAD^{tree}")==record["tree"],"report source revision differs")
+        status=git("status","--porcelain","-z","--untracked-files=all","--ignored").decode("utf-8").split("\0")
+        require(all(not x or x[:3] in ("?? ","!! ") and x[3:].startswith((".itervox/handoff/",".itervox/review/",".itervox/evidence/")) for x in status),"report has unretained source changes")
+    stage_path=Path(route["staging_url"])
+    require(stage_path.resolve()==stage_path and stage_path.is_dir() and stage_path.stat().st_uid==os.geteuid() and not stage_path.stat().st_mode&0o077,
+            "report original stage store differs")
+    absent=subprocess.run(["git","--no-replace-objects","--git-dir="+str(stage_path),"show-ref","--verify","--quiet","refs/heads/"+record["branch"]],
+                          env=env,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=4)
+    require(absent.returncode==1 and (retained is not None and not os.path.lexists(work) or line("rev-parse","HEAD")==record["base"]),"report source stage exists or unavailable")
+    proof=dict(record,owner=authority["owner_id"],project=route["project_id"],review_run=reviewer["runID"],review_digest=sha(verdict),receipt_digest=sha(raw))
+    if retained is not None:
+        require(retained==dict(version=1,proof=proof,author=run,reviewer=reviewer,verdict=base64.b64encode(verdict).decode()),
+                "retained owner report acceptance differs")
+    return proof
+
+
+def report_acceptance_path(uid):
+    root=pub["RECEIPTS"]/"reports"
+    if os.path.lexists(root):
+        require(root.resolve()==root and root.is_dir() and root.stat().st_uid==os.geteuid() and not root.stat().st_mode&0o077,
+                "report owner receipts not private")
+    return root/(hashlib.sha256(uid.encode()).hexdigest()+".json")
+
+
+def retain_report_acceptance(item,run,proof):
+    # Before any egress, retain the already qualified source-free acceptance.
+    # The optional native worktree may later be garbage-collected after Done.
+    path=report_acceptance_path(item["ID"])
+    pinned=private_original(state/"repository-routes"/("route-"+hashlib.sha256(item["ID"].encode()).hexdigest()+".json"),limit=1024*1024)
+    work=Path(pinned["route"]["root"])/"issues"/hashlib.sha256(item["ID"].encode()).hexdigest()/"worktrees"/item["Identifier"]
+    verdict=private_unsent_evidence(work/".itervox/review"/item["Identifier"]/"cix-reviewer/verdict.json",limit=1024*1024)
+    reviewer,=[r for r in read(svc/"logs/history.json") if r.get("runID")==proof["review_run"]]
+    accepted=dict(version=1,proof=proof,author=run,reviewer=reviewer,verdict=base64.b64encode(verdict).decode())
+    require(verify_report_original(item,run,retained=accepted)==proof,"report acceptance changed")
+    if os.path.lexists(path):
+        require(private_original(path,limit=12*1024*1024)==accepted,"report owner acceptance changed")
+    else:pub["record"](path,accepted,exclusive=True)
+    return accepted
+
+
+def report_scope(item,run,proof):
+    """Same incumbent issue authority/dependency rule, no GitHub destination."""
+    data=linear("""query($id:String!){viewer{id} issue(id:$id){creator{id}
+      history(first:50){nodes{updatedDescription actorId}pageInfo{hasNextPage}}
+      id identifier title description branchName state{name} team{id key} project{id}
+      archivedAt trashed assignee{id} delegate{id}
+      attachments(first:100){nodes{url}pageInfo{hasNextPage}}
+      children(first:100){nodes{state{type}}pageInfo{hasNextPage}}
+      inverseRelations(first:100){nodes{type issue{state{type}}}pageInfo{hasNextPage}}}}""",id=item["ID"])
+    issue=data["issue"];history=issue["history"]
+    writer=next((r["actorId"] for r in history["nodes"] if r["updatedDescription"]),
+                None if history["pageInfo"]["hasNextPage"] else issue["creator"]["id"])
+    require(writer==data["viewer"]["id"]==issue["creator"]["id"]==proof["owner"]
+            and issue["id"]==item["ID"] and issue["identifier"]==item["Identifier"]
+            and issue["team"]==dict(id=UIF_TEAM,key="UIF") and issue["project"]["id"]==proof["project"]
+            and issue["description"]==item["Description"] and hashlib.sha256(issue["description"].encode()).hexdigest()==proof["description_sha256"]
+            and issue["title"]==run["Title"] and issue["branchName"]==proof["branch"]
+            and not issue["archivedAt"] and not issue["trashed"] and not issue["delegate"]
+            and (not issue["assignee"] or issue["assignee"]["id"]==proof["owner"])
+            and not issue["attachments"]["pageInfo"]["hasNextPage"]
+            and not issue["children"]["pageInfo"]["hasNextPage"]
+            and all(c["state"]["type"] in ("completed","canceled") for c in issue["children"]["nodes"])
+            and not issue["inverseRelations"]["pageInfo"]["hasNextPage"]
+            and all(r["type"]!="blocks" or r["issue"]["state"]["type"] in ("completed","canceled") for r in issue["inverseRelations"]["nodes"]),
+            "report current ownership or scope differs")
+    return issue["state"]["name"],{a["url"] for a in issue["attachments"]["nodes"]}
+
+
+def report_operation(proof,action):
+    import uuid
+    identity=(proof["issue_id"],proof["run_id"],proof["branch"],proof["base"],proof["handoff_sha256"],proof["receipt_digest"],proof["review_run"],proof["review_digest"])
+    key=str(uuid.UUID(bytes=hashlib.sha256(("linear-report\0"+"\0".join(identity)).encode()).digest()[:16],version=4))
+    return ("linear-report",*identity,action,key if action=="comment" else "Done")
+
+
+def report_comment(proof,key):
+    data=linear("""query($key:ID!){comments(filter:{id:{eq:$key}},first:1,includeArchived:true){
+      nodes{id body user{id} issue{id}}}}""",key=key)
+    nodes=data["comments"]["nodes"]
+    require(type(nodes) is list and len(nodes)<=1,"report comment readback ambiguous")
+    if not nodes:return False
+    require(nodes[0]==dict(id=key,body=proof["contents"],user=dict(id=proof["owner"]),issue=dict(id=proof["issue_id"])),
+            "report keyed comment identity differs")
+    return True
+
+
+def settle_report(item,run,*,effect_receiver):
+    require(effect_receiver is not None,"protected report owner receiver unavailable")
+    accepted=private_original(report_acceptance_path(item["ID"]),missing=True,limit=12*1024*1024)
+    if accepted is not None and report_scope(item,run,accepted["proof"])[0]=="Done":
+        proof=verify_report_original(item,run,retained=accepted)
+    else:proof=verify_report_original(item,run)
+    comment=report_operation(proof,"comment");done=report_operation(proof,"state")
+    def current():
+        fresh,=[i for i in read(state/"tracker_store.json")["Issues"].values() if i["ID"]==item["ID"]]
+        status=report_scope(fresh,run,proof)
+        latest_run=latest().get(item["Identifier"])
+        if status[0]=="Done" and accepted is not None:
+            require(verify_report_original(fresh,latest_run or run,retained=accepted)==proof,"report retained original changed")
+        else:
+            require(verify_report_original(fresh,latest_run)==proof,"report original changed")
+        return status
+    def idle():
+        live=operator("state");key=item["Identifier"]
+        require(not pending(item) and not live.get("dispatchPaused") and key not in live["paused"]
+                and not any(r["identifier"]==key for group in ("running","retrying") for r in live[group]),"report active original")
+    def authorize():
+        idle();fresh=current();require(fresh[0]=="In Review","report not in review")
+        return fresh
+    with effect_receiver.egress():
+        original_state,links=current()
+    def observed_comment(op):
+        return (op,"observed") if op==comment and report_comment(proof,comment[-1]) else None
+    def observed_done(op):
+        return (op,"observed") if op==done and current()==("Done",links) and report_comment(proof,comment[-1]) else None
+    if original_state=="Done":
+        require(report_comment(proof,comment[-1]),"Done report lacks original keyed evidence")
+        for op,verify in ((comment,observed_comment),(done,observed_done)):
+            require(effect_receiver.inspect(op) in ("sending","settled") and effect_receiver.reconcile(op,verify)==op,
+                    "Done report lacks protected original custody")
+        return dict(issue=item["Identifier"],state="Done",action="no replay",comment_id=comment[-1])
+    require(original_state=="In Review","report not in review")
+    with effect_receiver.egress(authorize=authorize):
+        accepted=retain_report_acceptance(item,run,proof)
+    phase=effect_receiver.inspect(comment)
+    if phase in (None,"unsent"):
+        require(not report_comment(proof,comment[-1]),"unowned existing keyed report comment")
+    def send_comment():
+        reply=linear("""mutation($id:String!,$issueId:String!,$body:String!){commentCreate(input:{id:$id,issueId:$issueId,body:$body}){
+            success comment{id body user{id} issue{id}}}}""",id=comment[-1],issueId=proof["issue_id"],body=proof["contents"])
+        require(reply["commentCreate"]["success"] is True and reply["commentCreate"]["comment"]==dict(id=comment[-1],body=proof["contents"],user=dict(id=proof["owner"]),issue=dict(id=proof["issue_id"])),
+                "report keyed comment unconfirmed")
+    require(effect_receiver.perform(comment,send_comment,verify=observed_comment,authorize=authorize)==comment
+            and report_comment(proof,comment[-1]),"report original delivery unconfirmed")
+    def authorize_done():
+        require(authorize()==("In Review",links) and report_comment(proof,comment[-1]),"report delivery changed before settlement")
+    require(effect_receiver.perform(done,lambda:operator("issues/"+item["Identifier"]+"/state",data={"state":"Done"},method="PATCH"),
+             verify=observed_done,authorize=authorize_done)==done and observed_done(done),"report settlement unconfirmed")
+    return dict(issue=item["Identifier"],state="Done",comment_id=comment[-1])
+
+
+def observe_original_report(op):
+    uid=op[1];item,=[i for i in read(state/"tracker_store.json")["Issues"].values() if i["ID"]==uid]
+    run=latest().get(item["Identifier"])
+    accepted=private_original(report_acceptance_path(uid),missing=True,limit=12*1024*1024)
+    require(accepted is not None,"original report owner receipt unavailable")
+    run=run or accepted["author"]
+    status,_=report_scope(item,run,accepted["proof"])
+    proof=verify_report_original(item,run,retained=accepted if status=="Done" else None)
+    require(proof==accepted["proof"],"original report owner receipt differs")
+    action=op[-2]
+    require(op==report_operation(proof,action),"report recovery original identity differs")
+    status,_=report_scope(item,run,proof)
+    if not report_comment(proof,report_operation(proof,"comment")[-1]):return None
+    return op if action=="comment" and status in ("In Review","Done") or action=="state" and status=="Done" else None
+
+
 def automatic(selected=None, *, effect_receiver=None, observe_linear_original=None):
     runs = latest()
     for item in read(state/"tracker_store.json")["Issues"].values():
@@ -1724,6 +1985,17 @@ def automatic(selected=None, *, effect_receiver=None, observe_linear_original=No
         run = runs.get(key)
         if (item["State"]!="In Review" or not run or run["Status"]!="succeeded"
                 or not re.fullmatch(r"UIF-[1-9][0-9]*",key) or pending(item)):
+            continue
+        if run.get("evidencePending") is not None:
+            try:
+                verify_report_original(item,run)
+                if selected:
+                    print(json.dumps(settle_report(item,run,effect_receiver=effect_receiver)),flush=True)
+                else:
+                    subprocess.run(["systemctl","--user","start","--no-block","uif-publish@"+key+".service"],check=True)
+            except (Exception,SystemExit) as error:
+                print(json.dumps({"issue":key,"run":run["runID"],"held":str(error) if isinstance(error,SystemExit) else type(error).__name__}),flush=True)
+                if selected:raise SystemExit(1) from None
             continue
         sibling=public_selector(item)
         if not sibling and (item.get("ProjectSlug") != UIF_PROJECT_SLUG or item.get("TeamKey") != "UIF"):
@@ -2512,6 +2784,14 @@ def recovery_route(original):
     if not isinstance(original, tuple) or not all(type(x) is str for x in original):
         return None
     sha = lambda x: re.fullmatch("[a-f0-9]{40}", x) is not None
+    if len(original)==11 and original[0]=="linear-report":
+        _,uid,run_id,branch,base,report_sha,receipt_sha,review_run,review_sha,action,target=original
+        if (re.fullmatch(r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}",uid)
+                and all(re.fullmatch(r"run-[a-f0-9]+",x) for x in (run_id,review_run)) and run_id!=review_run
+                and re.fullmatch(r"feature/uif-[1-9][0-9]*-[a-z0-9_-]+",branch) and sha(base)
+                and all(re.fullmatch(r"[a-f0-9]{64}",x) for x in (report_sha,receipt_sha,review_sha))
+                and ((action=="comment" and re.fullmatch(r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}",target)) or (action=="state" and target=="Done"))):
+            return "linear_report"
     if len(original) == 8 and original[0] == "linear-publication":
         _, uid, run_id, branch, head, merge, action, target = original
         selected=next((k for k in _PUBLIC_TRANSPORTS if uid==_SCOPED_PILOTS[k][1]),None)
@@ -2624,7 +2904,7 @@ def recover_originals(receiver, *, observe_linear_original=None, observe_github_
                       recover_merge_sidecars=None, snapshot_merge_sidecars=None):
     """Reconcile only durable sending intents. No scheduler, publish or send."""
     hydrate_public_originals()
-    observers = {"linear": observe_linear_original or observe_original_linear,
+    observers = {"linear": observe_linear_original or observe_original_linear, "linear_report":observe_original_report,
                  "github_ref": observe_github_ref or observe_original_ref,
                  **{k+"_linear":observe_original_linear for k in _PUBLIC_TRANSPORTS},
                  **{k+"_ref":observe_original_ref for k in _PUBLIC_TRANSPORTS}}
