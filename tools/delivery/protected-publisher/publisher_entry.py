@@ -75,6 +75,10 @@ def enrolled_receiver(here, selected=None, *, recovery=False):
     private_owned(installed / "verify-test", uid)
     private_owned(installed / "finish-document", uid)
     private_owned(installed / "publish-document", uid)
+    if selected == "UIF-1646" or recovery:
+        owner = installed / "anqr_owner.py"
+        if owner.exists() or owner.is_symlink() or selected == "UIF-1646":
+            private_owned(owner, uid)
     module = runpy.run_path(str(source))
     authority = module["Authority"](installed / "pr-receipts")
     receiver = module["EnrolledInvocationReceiver"](authority, actor, ttl_seconds=120)

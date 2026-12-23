@@ -244,3 +244,28 @@ merge a pull request, or advance a Linear issue. It must not be used as
 evidence of source qualification or completed delivery. Cloud and CircularQuay
 retain their incumbent source owner and existing protected bootstrap scopes,
 rather than accepting ordinary source stages through this route.
+
+### ANQR existing owner route
+
+The fixed UIF-1646 original (ANQR project, public maldous/anqr-v3 develop)
+uses the same enrolled publisher and shared effect custody; its numbered PR,
+merge and wake receipts are isolated under `pr-receipts/public/anqr` so PR
+numbers cannot collide with UIF. No alternate credential, process or
+scheduler is used. The incumbent ANQR qualification is Node 24.16.0, npm
+11.13.0, offline lockfile dependency installation with scripts disabled,
+typecheck, test and test:conformance. The deployment owner's existing verified
+toolchain and dependency cache are installed privately at
+`project-checks/anqr/toolchain` and `project-checks/anqr/npm-cache` beside
+`publish-next`; the latter needs only npm's cached package data. No credentials,
+npm user configuration or logs are required. Qualification materializes the
+exact Git tree without candidate checkout hooks and runs tests in an isolated
+read-only tree with no network or credential mounts. Existing GitHub rules are
+checked normally; changed protection is not bypassed by the source owner.
+
+Only an exact merged original can advance the exact enrolled Linear issue,
+and uncertain GitHub/Linear effects use the same shared custody receiver.
+Recovery rotates sibling sidecars separately, reads exact remote originals
+and can wake an exact reserved merge or verified merge awaiting Linear
+settlement. It cannot replace an unknown send or re-run source implementation.
+The ordinary CIX and OffMenu source-stage readbacks remain diagnostic; their
+incumbent review and integration paths are not silently replaced.
