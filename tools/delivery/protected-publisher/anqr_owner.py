@@ -79,15 +79,14 @@ def typecheck_failure(result, changed):
                 diagnostic_paths=sorted(paths))
 
 
-def qualification(git, base, head, *, assets=None, issue=ISSUE, paths_scope=None):
+def qualification(git, base, head, *, assets=None, issue=ISSUE, paths_scope=None,allow_added=False):
     """Run the existing pinned owner checks in disposable networkless isolation."""
     require(issue in SOURCE_SCOPES or paths_scope is not None,"unknown ANQR public source issue")
     scope=SOURCE_SCOPES[issue] if paths_scope is None else frozenset(paths_scope)
     files = runpy.run_path(str(HERE/"verify-test"))["files"]
     old,new = files(git,base),files(git,head)
     changed = {n for n in old.keys() | new.keys() if old.get(n) != new.get(n)}
-    require(bool(changed) and changed <= scope and all(n in old and n in new
-            and old[n][0] == new[n][0] == "100644" for n in changed), "ANQR source scope changed")
+    require(bool(changed) and changed <= scope and all(n in new and new[n][0]=="100644" and (old[n][0]=="100644" if n in old else allow_added) for n in changed), "ANQR source scope changed")
     git("diff","--check",base,head)
     assets = assets or HERE.parent / "project-checks/anqr"
     toolchain = assets / "toolchain"
@@ -150,10 +149,10 @@ def destination(api, phase, number, public, base, head, path, digest, *, timeout
     require(derived in SOURCE_SCOPES,"invalid ANQR destination scope")
     return destination_bound(api,phase,number,public,base,head,path,digest,issue=derived,paths_scope=SOURCE_SCOPES[derived],timeout=timeout)
 
-def destination_bound(api,phase,number,public,base,head,path,digest,*,issue,paths_scope,timeout=30):
-    return scoped_destination(api,phase,number,public,base,head,path,digest,repo=REPO,issue=issue,paths_scope=frozenset(paths_scope),check_scope=check_scope,timeout=timeout)
+def destination_bound(api,phase,number,public,base,head,path,digest,*,issue,paths_scope,timeout=30,allow_added=False):
+    return scoped_destination(api,phase,number,public,base,head,path,digest,repo=REPO,issue=issue,paths_scope=frozenset(paths_scope),check_scope=check_scope,timeout=timeout,allow_added=allow_added)
 
-def scoped_destination(api,phase,number,public,base,head,path,digest,*,repo,issue,paths_scope,check_scope,timeout=30):
+def scoped_destination(api,phase,number,public,base,head,path,digest,*,repo,issue,paths_scope,check_scope,timeout=30,allow_added=False):
     require(phase in ("before","after") and path=="-" and
             re.fullmatch(r"[1-9][0-9]*",str(number)) and re.fullmatch(r"feature/"+issue.lower()+r"-[a-f0-9]{12}",public) and
             all(re.fullmatch(r"[a-f0-9]{40}",v) for v in (base,head,digest)),
@@ -176,7 +175,7 @@ def scoped_destination(api,phase,number,public,base,head,path,digest,*,repo,issu
     files=api(endpoint+"/pulls/"+str(number)+"/files?per_page=100",timeout=timeout)
     paths=sorted(f["filename"] for f in files)
     require(bool(paths) and len(paths)==len(set(paths)) and set(paths)<=paths_scope
-            and pr["changed_files"]==len(paths) and all(f["status"]=="modified" for f in files),
+            and pr["changed_files"]==len(paths) and all(f["status"] in (("modified","added") if allow_added else ("modified",)) for f in files),
             "ANQR remote source scope mismatch")
     receipt=dict(pr=int(number),base=base,head=head,tree=digest,paths=paths)
     if phase=="before":

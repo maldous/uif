@@ -89,14 +89,45 @@ class GenericForge(fixture.ScopedForge):
     locals().update({name:None for name in vars(fixture.ScopedForge) if name.startswith("test_")})
     issue,uid,source=ISSUE,UID,SOURCE
     authority_root=None
+    creation_generation=None
+    exact_addition=False
+    extra_file=None
+    extra_kind="regular"
     def setUp(self):
         self.enterContext(patch.dict(fixture.__dict__,ISSUE=self.issue,UID=self.uid,SOURCE=self.source,BRANCH="feature/"+self.issue.lower()+"-delivery"))
         super().setUp()
+        if self.extra_file:
+            target=self.repo/self.extra_file;target.parent.mkdir(parents=True,exist_ok=True)
+            if self.extra_kind=="symlink":target.symlink_to("/etc/passwd")
+            elif self.extra_kind=="binary":target.write_bytes(b"\0private binary")
+            elif self.extra_kind=="rename":self.work("mv",self.source,self.extra_file)
+            elif self.extra_kind=="sentinel":target.write_text("UIF exact new source placeholder (replace with requested content)\n")
+            else:target.write_text("export const added=1;\n")
+            if self.extra_kind!="rename":self.work("add",self.extra_file)
+            self.work("commit","--amend","--no-edit")
+            self.head=self.work("rev-parse","HEAD");self.tree=self.work("rev-parse","HEAD^{tree}")
+            self.git("--git-dir="+str(self.stage),"fetch",str(self.repo),"+"+fixture.BRANCH+":refs/heads/"+fixture.BRANCH)
+            self.public="feature/"+self.issue.lower()+"-"+self.head[:12]
+    def api(self,endpoint,*args,**kw):
+        if self.extra_file and endpoint.endswith("/files?per_page=100"):
+            return [{"filename":self.source,"status":"modified"},{"filename":self.extra_file,"status":"added"}]
+        result=super().api(endpoint,*args,**kw)
+        if self.extra_file and endpoint=="repos/"+REPO+"/pulls" and "POST" in args:
+            self.pr["changed_files"]=2;result["changed_files"]=2
+        return result
     def make_transport(self,pub):
         self.svc=self.temp/"service";self.state=self.svc/"state"
         (self.state/"repository-routes").mkdir(parents=True,mode=0o700)
         self.enterContext(patch.dict(pub.__globals__,svc=self.svc,state=self.state,pub={**pub.__globals__["pub"],"run":runpy.run_path(str(HERE/"publish-document"))["run"]}))
         self.path,self.original=record(self.svc,self.state,self.uid,self.issue,self.source,authority_root=self.authority_root)
+        if self.creation_generation:
+            if self.exact_addition:
+                self.original["source_authority"]["paths"]=sorted([self.source,self.extra_file])
+            self.original["native_launch"]=dict(run_id="run-abc",profile="fixture",backend="opencode",pool="fixture",host="",command_sha256="e"*64,session="ses-abc")
+            self.path.write_text(json.dumps(self.original))
+            j=self.state/"repository-routes"/("model-turn-"+hashlib.sha256(self.uid.encode()).hexdigest()+"-source.json")
+            j.write_text(json.dumps(dict(issue_id=self.uid,run_id="run-abc",role_original_run="run-abc",role="edit",role_profile="fixture",stage="",phase="finished",exit=0,stream_sha256="f"*64,launcher_sha256=self.creation_generation)))
+            j.chmod(0o600)
         self.selected=self.module["register_public_original"](self.path)
         return self.module["public_transport"](self.selected,create_receipts=True)
     def test_real_disposable_stage_and_normal_owner_forge_settlement(self):
@@ -117,6 +148,8 @@ class GenericForge(fixture.ScopedForge):
                   TeamID=TEAM,TeamKey="UIF",RouteIdentityKnown=True,State="In Review",Title="Exact")
         run=dict(Identifier=self.issue,Title=item["Title"],runID="run-abc",Status="succeeded",Kind="",
                  branchName=fixture.BRANCH,repositoryRoute=self.original,publicationPending=intent)
+        if self.creation_generation:
+            run.update(nativeOriginalRunID="run-abc",nativeProviderProfile="fixture",profileName="fixture",Backend="opencode",pool="fixture",WorkerHost="",agentSessionID="ses-abc")
         sha=hashlib.sha256
         def signer(data=b""):
             if data==b"Test <test@example.invalid>\nTest <test@example.invalid>\n":
@@ -127,7 +160,7 @@ class GenericForge(fixture.ScopedForge):
         verify=self.module["verify_public_stage"]
         with patch.object(hashlib,"sha256",signer):
             stage=verify(self.selected,item,run)
-            self.assertEqual(stage["paths"],[self.source])
+            self.assertEqual(stage["paths"],sorted([self.source]+([self.extra_file] if self.extra_file else [])))
             self.assertEqual(stage["source_authority"],self.original["source_authority"])
             self.assertEqual(stage["head"],self.head)
             with self.assertRaises(SystemExit):verify(self.selected,dict(item,Description="wrong"),run)
@@ -164,6 +197,70 @@ class RootGenericForge(GenericForge):
 class RootGenericForgeSecond(GenericForge):
     issue,uid,source="UIF-1982","00000000-0000-4000-8000-000000001982","tests/conformance/owner-root.ts"
     authority_root="tests"
+
+class RootNewSourceForge(GenericForge):
+    issue,uid,source="UIF-1983","00000000-0000-4000-8000-000000001983","src/capabilities/analysis/root-existing.ts"
+    authority_root="src"
+    creation_generation="fbc38366b87dc86f42ae111b586c9748c1d04dc51afe4371f6b3ee354892ea87"
+    extra_file="src/capabilities/analysis/new-root-test.ts"
+
+class UnsafeRootNewSourceForge(RootNewSourceForge):
+    issue,uid,source="UIF-1984","00000000-0000-4000-8000-000000001984","src/capabilities/analysis/root-existing.ts"
+    extra_file="src/.hidden/new-test.ts"
+    expected_error="public source file scope mismatch"
+    def test_real_disposable_stage_and_normal_owner_forge_settlement(self):
+        with self.assertRaisesRegex(SystemExit,self.expected_error):
+            super().test_real_disposable_stage_and_normal_owner_forge_settlement()
+        self.assertEqual(self.effects,[])
+
+class UnsafeRootSymlink(UnsafeRootNewSourceForge):
+    issue,uid="UIF-1985","00000000-0000-4000-8000-000000001985"
+    extra_file="src/capabilities/analysis/new-test.ts"
+    extra_kind="symlink"
+    expected_error="unexpected public source file mode"
+
+class UnsafeRootBinary(UnsafeRootNewSourceForge):
+    issue,uid="UIF-1986","00000000-0000-4000-8000-000000001986"
+    extra_file="src/capabilities/analysis/new-test.ts"
+    extra_kind="binary"
+    expected_error="non-text public source candidate"
+
+class UnsafeRootRename(UnsafeRootNewSourceForge):
+    issue,uid="UIF-1987","00000000-0000-4000-8000-000000001987"
+    extra_file="src/capabilities/analysis/renamed.ts"
+    extra_kind="rename"
+    expected_error="unexpected public source file mode"
+
+class UnsafeRootCredential(UnsafeRootNewSourceForge):
+    issue,uid="UIF-1988","00000000-0000-4000-8000-000000001988"
+    extra_file="src/credentials.json"
+
+class ExactNewSourceForge(RootNewSourceForge):
+    issue,uid="UIF-1989","00000000-0000-4000-8000-000000001989"
+    authority_root=None
+    exact_addition=True
+    creation_generation="68906d34474432bdb30e7cacfe04b69d46792a1035499088c0b9b1b5373ed479"
+
+class OldLauncherNewFileRefused(UnsafeRootNewSourceForge):
+    issue,uid="UIF-1990","00000000-0000-4000-8000-000000001990"
+    extra_file="src/capabilities/analysis/new-root-test.ts"
+    creation_generation="fab60a7b149076447b316890ba39ee133a2e48ba46f5d0f85b0f4a051288e225"
+    expected_error="unexpected public source file mode"
+
+class ExactOldRootLauncherRefused(OldLauncherNewFileRefused):
+    issue,uid="UIF-1991","00000000-0000-4000-8000-000000001991"
+    authority_root=None
+    exact_addition=True
+    creation_generation="fbc38366b87dc86f42ae111b586c9748c1d04dc51afe4371f6b3ee354892ea87"
+
+class ExactSourcePlaceholderRefused(UnsafeRootNewSourceForge):
+    issue,uid="UIF-1992","00000000-0000-4000-8000-000000001992"
+    authority_root=None
+    exact_addition=True
+    extra_file="src/capabilities/analysis/new-root-test.ts"
+    extra_kind="sentinel"
+    creation_generation="68906d34474432bdb30e7cacfe04b69d46792a1035499088c0b9b1b5373ed479"
+    expected_error="unreplaced exact source placeholder"
 
 class RootAuthorityRefill(AuthorityRefill):
     test_refill_two_unlisted_authorities_same_owner_namespace=None

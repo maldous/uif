@@ -76,11 +76,11 @@ def check_required(api,number,head,phase, *, timeout=30):
             for r in sorted(selected,key=lambda r:r["name"])]
 
 
-def qualification(git,base,head,*,paths_scope=None):
+def qualification(git,base,head,*,paths_scope=None,allow_added=False):
     files=runpy.run_path(str(HERE/"verify-test"))["files"]
     old,new=files(git,base),files(git,head)
     changed={n for n in old.keys()|new.keys() if old.get(n)!=new.get(n)}
-    require((changed==PATHS if paths_scope is None else bool(changed) and changed<=frozenset(paths_scope)) and all(n in old and n in new and old[n][0]==new[n][0]=="100644" for n in changed),
+    require((changed==PATHS if paths_scope is None else bool(changed) and changed<=frozenset(paths_scope)) and all(n in new and new[n][0]=="100644" and (old[n][0]=="100644" if n in old else allow_added) for n in changed),
             "CIX approved native Makefile scope changed")
     git("diff","--check",base,head)
     # Exact ordinary CIX owner source remains subject to independent review
@@ -121,9 +121,9 @@ def qualification(git,base,head,*,paths_scope=None):
 def destination(api,phase,number,public,base,head,path,digest,*,timeout=30):
     return destination_bound(api,phase,number,public,base,head,path,digest,timeout=timeout,issue=ISSUE,paths_scope=PATHS)
 
-def destination_bound(api,phase,number,public,base,head,path,digest,*,timeout=30,issue,paths_scope):
+def destination_bound(api,phase,number,public,base,head,path,digest,*,timeout=30,issue,paths_scope,allow_added=False):
     module=runpy.run_path(str(HERE/"anqr_owner.py"))
     result=module["scoped_destination"](api,phase,number,public,base,head,path,digest,
-                    repo=REPO,issue=issue,paths_scope=paths_scope,check_scope=check_scope,timeout=timeout)
+                    repo=REPO,issue=issue,paths_scope=paths_scope,check_scope=check_scope,timeout=timeout,allow_added=allow_added)
     result["checks"]=check_required(api,number,head,phase,timeout=timeout)
     return result
