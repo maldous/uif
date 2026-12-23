@@ -69,3 +69,41 @@ labels must never be treated as current free pricing, account scope, health,
 or admission. Unsupported and remote models remain discovery only. The
 current native gateway still independently qualifies each exact account and
 model; missing/invalid/older catalogue reports never disable or enroll routes.
+
+### Optional independent xKiro and Requesty free accounts (source-only)
+
+The existing stock `uif-tools` pool supports dormant independent account
+bindings. No account is enrolled by the signed discovery catalogue or merely
+by a credential file appearing on disk. The existing owner-controlled
+service configuration must bind the respective reviewed account using
+`UIF_XKIRO_KEY_FILE` or `UIF_REQUESTY_KEY_FILE` to its exact existing
+owner directory `/home/user/.config/uif/{xkiro,requesty}-delivery`.
+Only the daemon reads owner-owned regular mode0400 single-link files in its
+existing private mode0700 directory. The manual `owner_key_entry.py` reads
+hidden input directly from the Foo owner's terminal, never through a tool,
+command argument, shell history, site, or chat. It refuses overwriting and
+does not activate a provider. The operator must already have established
+the correct owner, zero-charge entitlement and public-source/data scope.
+
+* [xKiro usage](https://docs.xkiro.com/api/usage/) and
+  [pricing](https://docs.xkiro.com/guides/pricing/): current metadata must
+  confirm no paid plan, no spendable wallet and a positive daily free
+  allowance. Exact live tool-capable zero-price free chat models qualify
+  through the existing streamed tool continuation. Typed daily exhaustion
+  holds just the account until UTC midnight. Missing evidence excludes
+  only this account from fresh work.
+* [Requesty free models](https://docs.requesty.ai/features/free-models):
+  before binding, the owner must establish a no-payment, zero-balance,
+  no-BYOK account and use the existing approved-models allowlist to
+  exclude non-free routes. Standard inference key only; no additional
+  admin credential. Live catalog price and no-training declarations must
+  match exact named tool-capable models, never `policy/` or automatic
+  routes. [Streaming qualification](https://docs.requesty.ai/features/cost-tracking)
+  requires explicit zero request cost on both linked tool calls.
+  Account-shared HTTP429 honors Retry-After or conservative retry cooldown.
+
+Both remain within the existing stock router and current native shared pool;
+no external fallback policy, automatic account signup, paid trial, premium
+catalogue or model ranking. These source fixtures provide no live account
+or delivery evidence. The existing original effect/custody behavior is
+unchanged; provider errors are not evidence that an original was unsent.

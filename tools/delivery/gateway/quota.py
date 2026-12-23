@@ -15,6 +15,7 @@ from urllib3.exceptions import InvalidHeader
 import httpx
 from litellm.integrations.custom_logger import CustomLogger
 from owner_quota_receipt import OwnerQuotaReceipt, CAP
+import external_free as external
 
 
 DAILY = "Rate limit exceeded: free-models-per-day-high-balance."
@@ -43,6 +44,9 @@ DIRECT = 'direct:openai/responses/'
 
 def identity(params):
     model = params['model']
+    external_route = external.identity(params)
+    if external_route is not None:
+        return external_route
     if model.startswith('openrouter/'):
         tag, = params['extra_body']['provider']['only']
         return model, tag
@@ -211,6 +215,9 @@ class SharedAllowance(CustomLogger):
                 self.api_key = Path(os.environ['UIF_RESPONSES_KEY_FILE']).read_text().strip()
             except OSError:
                 pass
+        self.external_keys = {provider: key for provider in external.BASES
+                              if (key := external.load_key(provider))}
+        self.external_holds = {}
         self.pending = {}
         self.windows = {}
         self.selection = ContextVar('uif_selection', default=None)
@@ -226,24 +233,32 @@ class SharedAllowance(CustomLogger):
         workers = is_cloudflare(route)
         plan = isinstance(route, str) and route.startswith('openai/responses/')
         api = isinstance(route, str) and route.startswith(DIRECT)
-        if api:
+        ext = external.split(route)
+        if ext:
+            tag, name = ext
+            model = 'openai/' + name
+        elif api:
             model, tag = route.removeprefix('direct:'), 'direct-api'
         elif workers or plan:
             model, tag = route, 'workers-ai' if workers else 'subscription'
         else:
             model, tag = route
-        name = model.removeprefix('openrouter/')
+        name = model.removeprefix('openrouter/') if not ext else ext[1]
         provider = dict(only=[tag], allow_fallbacks=False, require_parameters=True,
                         max_price=dict(prompt=0, completion=0, request=0, image=0))
         headers = {}
         admitted = False
         status = None
         try:
-            if workers or plan or api:
+            if workers or plan or api or ext:
                 # Use the same stock client and actual streamed tool continuation as the worker.
                 from litellm import acompletion, stream_chunk_builder
                 test = json.loads(Path(__file__).with_name('tool.json').read_text())
-                if api:
+                if ext:
+                    if not self.external_keys.get(tag) or self.external_held(route):
+                        return
+                    binding = dict(api_base=external.BASES[tag], api_key=self.external_keys[tag])
+                elif api:
                     if not self.api_key:
                         return
                     binding = dict(api_base=DIRECT_URL, api_key=self.api_key, store=False)
@@ -255,14 +270,21 @@ class SharedAllowance(CustomLogger):
                 test['model'] = model
                 test['stream'] = True
                 test['num_retries'] = 0
+                if ext and tag == 'requesty':
+                    test['stream_options'] = {'include_usage': True}
                 for color in ('blue', 'red'):
-                    if (workers and workers_held()) or (api and await direct_cooling()):
+                    if (workers and workers_held()) or (api and await direct_cooling()) or (ext and self.external_held(route)):
                         return
                     stream = await acompletion(**test)
-                    reply = stream_chunk_builder(chunks=[part async for part in stream])
+                    chunks = [part async for part in stream]
+                    if ext and tag == 'requesty':
+                        usage = [part.usage for part in chunks if getattr(part, 'usage', None) is not None]
+                        if not usage or not external.zero(getattr(usage[-1], 'cost', None)):
+                            return
+                    reply = stream_chunk_builder(chunks=chunks)
                     choice = reply.choices[0]
                     call, = choice.message.tool_calls
-                    if (not call.id or reply.model not in (model, model.removeprefix('cloudflare/').removeprefix('openai/responses/'))
+                    if (not call.id or reply.model not in (model, name if ext else model.removeprefix('cloudflare/').removeprefix('openai/responses/'))
                             or choice.finish_reason != 'tool_calls' or call.function.name != 'record_color'
                             or json.loads(call.function.arguments) != {'color': color}):
                         return
@@ -270,7 +292,7 @@ class SharedAllowance(CustomLogger):
                         dict(role='assistant', content='', tool_calls=[call.model_dump()]),
                         dict(role='tool', tool_call_id=call.id, content='Done'),
                         dict(role='user', content='Now call record_color once with red.')])
-                if (workers and workers_held()) or (api and await direct_cooling()):
+                if (workers and workers_held()) or (api and await direct_cooling()) or (ext and self.external_held(route)):
                     return
                 params = LiteLLM_Params(model=model, **binding)
                 deployment = Deployment(model_name='uif-tools', litellm_params=params,
@@ -299,12 +321,13 @@ class SharedAllowance(CustomLogger):
                 params = LiteLLM_Params(model=model, api_key=key, extra_body={'provider': provider})
                 deployment = Deployment(model_name='uif-tools', litellm_params=params,
                     model_info={'id': f'{name}@{tag}', 'supports_function_calling': True})
-            await router.aapply(ChangeSet(upsert=[deployment], refresh_model_info=not (workers or plan or api)))
+            await router.aapply(ChangeSet(upsert=[deployment], refresh_model_info=not (workers or plan or api or ext)))
             admitted = True
             self.backoff.pop(route, None)
             print('UIF tool check passed', name, tag, result.get('id'), file=sys.stderr, flush=True)
         except Exception as error:
             self.direct_quota(route, error)
+            self.external_quota(route, error)
             if workers and daily_limit(error):
                 workers_exhausted().touch(mode=0o600)
             status = getattr(error, 'status_code', status)
@@ -419,6 +442,40 @@ class SharedAllowance(CustomLogger):
                 continue
             cache.add_deployment_to_cooldown(key, error, 429, ttl)
 
+    def external_held(self, route):
+        ext = external.split(route)
+        return bool(ext and self.external_holds.get(ext[0], 0) > time.monotonic())
+
+    def external_quota(self, route, error):
+        ext = external.split(route)
+        if not ext:
+            return
+        delay = external.cooldown_seconds(ext[0], error)
+        if delay is not None:
+            self.external_holds[ext[0]] = max(self.external_holds.get(ext[0], 0),
+                                               time.monotonic() + delay)
+
+    async def external_eligible(self, provider):
+        if self.external_held(f'external:{provider}/fixture/model'):
+            return None
+        try:
+            async with httpx.AsyncClient(base_url=external.BASES[provider], trust_env=False,
+                    headers={'Authorization': 'Bearer ' + self.external_keys[provider]}) as client:
+                if provider == 'xkiro':
+                    eligible = external.xkiro_entitlement(await read(client, 'usage'))
+                    if eligible is not True:
+                        return eligible
+                return external.catalog_routes(provider, await read(client, 'models'))
+        except (httpx.HTTPError, LookupError, ValueError, TypeError, AttributeError):
+            return False
+
+    async def external_current(self, provider):
+        task = self.pending.get(provider)
+        if task is None or task.done():
+            task = asyncio.create_task(self.external_eligible(provider))
+            self.pending[provider] = task
+        return await asyncio.shield(task)
+
     async def async_post_call_failure_deployment_hook(self, request_data, exception, call_type, fallback_depth=None):
         info = request_data.get('model_info') or {}
         self.direct_quota(info.get('id'), exception)
@@ -431,6 +488,8 @@ class SharedAllowance(CustomLogger):
             for row in llm_router.registry().deployments('uif-tools', source='named') or ():
                 params = row['litellm_params']
                 key = row['model_info']['id']
+                if key == info['id'] and key == identity(params) and external.split(key):
+                    self.external_quota(key, exception)
                 if key == info['id'] and key == identity(params) and key.startswith('openai/responses/'):
                     base = (params.get('api_base') or '').rstrip('/') + '/'
                     exact_subscription = bool(self.plan_key and base == os.getenv('UIF_PLAN_URL'))
@@ -488,6 +547,8 @@ class SharedAllowance(CustomLogger):
             probes.append(self.current(subscription, url, None))
         if self.api_key and not await direct_cooling():
             probes.append(self.current(direct, DIRECT_URL, None))
+        existing_probe_count = len(probes)
+        probes.extend(self.external_current(provider) for provider in self.external_keys)
         results = await asyncio.gather(*probes)
         for result in results:
             if isinstance(result, dict):
@@ -495,12 +556,13 @@ class SharedAllowance(CustomLogger):
         available = set().union(*(result for result in results if result))
         if available:
             await self.discover(available)
-        eligible = available & self.ready_routes()
+        eligible = {route for route in available & self.ready_routes() if not self.external_held(route)}
         if workers_held():
             eligible = {route for route in eligible if not is_cloudflare(route)}
         # Missing metadata and qualification backoff are not quota receipts.
         if results and all(result is None for result in results):
-            detail = DAILY if os.getenv('OPENROUTER_API_KEY') and results[0] is None else 'Workers AI'
+            detail = (DAILY if os.getenv('OPENROUTER_API_KEY') and results[0] is None else
+                      'Workers AI' if existing_probe_count else 'External free account')
             raise HTTPException(429, "Shared daily usage limit reached. " + detail,
                                 headers={"x-should-retry": "false"})
         return eligible
@@ -518,7 +580,8 @@ class SharedAllowance(CustomLogger):
             eligible = {route for route in eligible if not is_cloudflare(route)}
         if self.api_key and await direct_cooling():
             eligible = {r for r in eligible if not (isinstance(r, str) and r.startswith(DIRECT))}
-        return [d for d in healthy_deployments if identity(d['litellm_params']) in eligible]
+        return [d for d in healthy_deployments if identity(d['litellm_params']) in eligible
+                and not self.external_held(identity(d['litellm_params']))]
 
 
 allowance = SharedAllowance()
