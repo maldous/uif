@@ -70,7 +70,7 @@ add four manifest fields:
 The native host supplies `ITERVOX_ROUTE_SOURCE_AUTHORITY` as the typed
 immutable original record (owner/issue/team/project/repository, true public
 and ordinary-source flags, exact current owner description SHA-256, sorted
-exact paths). The outer wrapper handles only the original native model action;
+exact paths or existing approved source roots). The outer wrapper handles only the original native model action;
 the direct trusted host independently reads the exact owned, private
 `route-<sha256(issue UUID)>.json` and compares its original source authority,
 branch and route tuple before model I/O. Neither the worker model nor its
@@ -78,8 +78,11 @@ child receives this metadata or private registry. Missing or stale original
 evidence is not an alternative route. Legacy static route manifests and
 originals do not acquire a source-owner grant.
 
-Only the exact existing files are writable, even when their owner-approved
-bounds permit many possible files. All other source remains read-only; the
+Exact path-bound originals keep their original file list. Explicit ordinary
+source-root authority enables existing tracked regular ordinary files in the
+approved roots, never writable directory mounts, protected control files,
+linked files or untracked files. New file creation/deletion remains a separate
+technical qualification, not a pilot enrollment requirement. All other source remains read-only; the
 existing reviewer/read-only role keeps its prior restriction. The native
 owner publisher must consume the same original scope and incumbent
 repository-specific qualification; this launcher alone does not activate
