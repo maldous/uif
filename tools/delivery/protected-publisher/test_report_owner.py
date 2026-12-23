@@ -73,6 +73,20 @@ class ReportOwner(unittest.TestCase):
         if self.fail=="state":self.fail=None;raise TimeoutError("lost response")
         return dict(success=True)
     def settle(self):return self.m["settle_report"](self.item,self.run,effect_receiver=self.receiver)
+    def test_structured_review_completion_marker_is_host_only_and_cannot_infer_block(self):
+        stage="evidence-review-completion:"+self.reviewer["runID"]
+        pinned=json.loads(self.routepath.read_text());old=pinned["native_stages"][self.reviewer["nativeClaimStage"]]
+        marker={k:old[k] for k in ("role_profile","profile","backend","pool","host","command_sha256","reviewed_evidence_sha","reviewed_evidence_input_sha")}
+        marker.update(stage=stage,run_id="run-c3",correction_author_run_id=self.reviewer["runID"],
+                      correction_base=self.record["base"],correction_head=self.record["base"],correction_tree=self.record["tree"],
+                      correction_failure_sha256="c"*64)
+        self.m["native_launch_shape"](marker,stage)
+        for altered in (dict(session="unexpected-model"),dict(correction_author_run_id="run-dead"),dict(correction_head="f"*40)):
+            with self.assertRaises(SystemExit):self.m["native_launch_shape"](dict(marker,**altered),stage)
+        self.reviewer["Status"]="input_required"
+        self.write(self.history,[self.run,self.reviewer])
+        with self.assertRaisesRegex(SystemExit,"host history missing"):
+            self.m["verify_report_original"](self.item,self.run)
     def test_malformed_approval_needs_fresh_independent_structured_review(self):
         pinned=json.loads(self.routepath.read_text());old=self.reviewer
         stage=old["nativeClaimStage"];prior=old["runID"]
