@@ -1,0 +1,81 @@
+"""Synthetic exact owner archive and Ready self-transition proof."""
+import gzip,json,os,tempfile,unittest,runpy
+from unittest.mock import patch
+from pathlib import Path
+from offmenu_review_terminal import canonical,digest
+from offmenu_review_terminal_archive import archive_path,publish_archive,ready_scope,working_line
+
+UID='aaaabbbb-cccc-4ddd-8eee-ffffffffffff'; ID='UIF-9001'; RUN='run-'+'2'*16; AUTHOR='run-'+'1'*16; HOST='run-'+'3'*16
+STAGE='review:offmenu-reviewer'; SESSION='ses_fixture1'; E='e'*64; V='a'*64; I='b'*64
+START='2026-12-23T18:13:21.584Z'; END='2026-12-23T18:15:49.374Z'; UP='2026-12-23T18:13:22.351Z'
+LINE=(f'time=2026-12-24T05:13:22.512+11:00 level=INFO msg="orchestrator: issue transitioned" issue_id={UID} issue_identifier={ID} from="In Review" to=Ready').encode()
+FAILED=dict(runID=RUN,Identifier=ID,StartedAt=START,FinishedAt=END,Kind='reviewer',Status='failed',nativeOriginalRunID=RUN,nativeClaimStage=STAGE,agentSessionID=SESSION,nativeExitSessionID=SESSION,TurnCount=1,TotalTokens=8)
+
+class Archive(unittest.TestCase):
+    def setUp(self):
+        t=tempfile.TemporaryDirectory();self.addCleanup(t.cleanup);self.root=Path(t.name)
+    def fresh(self):
+        return dict(id=UID,identifier=ID,state='Ready',comments_complete=True,updated_at=UP,
+                    comments=[dict(id='fixture-comment',at='2026-12-23T18:12:00.100Z',body_sha256='c'*64,author_sha256='d'*64)])
+    def test_exact_ready_metadata_and_later_edit_refusal(self):
+        updated,raw=ready_scope(self.fresh(),FAILED,LINE,uid=UID,identifier=ID)
+        self.assertEqual(updated,UP);self.assertIn(b'18:12:00.1Z',raw)
+        for field,value in (('updated_at','2026-12-23T18:13:22.513Z'),('comments_complete',False),('state','In Review')):
+            f=self.fresh();f[field]=value
+            with self.subTest(field=field),self.assertRaises(ValueError):ready_scope(f,FAILED,LINE,uid=UID,identifier=ID)
+        f=self.fresh();f['comments'][0]['at']='2026-12-23T18:13:22.352Z'
+        with self.assertRaises(ValueError):ready_scope(f,FAILED,LINE,uid=UID,identifier=ID)
+    def test_rotated_unique_line_and_duplicate_held(self):
+        a=self.root/'itervox-2026-12-23T18-20-00.000.log.gz';a.write_bytes(gzip.compress(LINE+b'\n'));a.chmod(0o600)
+        b=self.root/'itervox.log';b.write_bytes(b'other complete line\n');b.chmod(0o600)
+        self.assertEqual(working_line(self.root,UID,ID,FAILED),LINE)
+        b.write_bytes(LINE+b'\n')
+        with self.assertRaises(ValueError):working_line(self.root,UID,ID,FAILED)
+    def inputs(self):
+        route=dict(issue_id=UID,identifier=ID,native_launch={'run_id':AUTHOR},native_stages={STAGE:dict(run_id=RUN,session=SESSION,
+                   reviewed_validation_sha=V,reviewed_validation_input_sha=I,reviewed_validation_host_run_id=HOST,reviewed_validation_host_evidence_sha256=E)})
+        stage=dict(issue_id=UID,identifier=ID,run_id=AUTHOR,head='a'*40,base='b'*40,tree='c'*40,branch='feature/uif-9001-owner')
+        journal=dict(issue_id=UID,run_id=RUN,role_original_run=RUN,phase='reserved',role='review',role_profile='offmenu-reviewer',stage=STAGE,turn=1,session='')
+        db,wal=b'synthetic DB actual projector tested separately',b'synthetic WAL'
+        packet=dict(session_id=SESSION,error_type='provider.rate-limit',error_status=429,db_sha256=digest(db),wal_sha256=digest(wal))
+        p,c,n=b'prepared',b'creation',b'numbered'
+        custody=dict(version=1,phase='offmenu-review-terminal-owner-custody',issue_id=UID,identifier=ID,source_run_id=AUTHOR,host_run_id=HOST,host_evidence_sha256=E,
+                     operation_key='f'*64,pr_number=363,pr_node='PR_fixture',pr_owner=123,validation_sha256=V,validation_input_sha256=I,
+                     head=stage['head'],base=stage['base'],tree=stage['tree'],branch=stage['branch'],live_base=stage['base'],ref_head=stage['head'],
+                     state='open',merged=False,draft=False,public_review_count=0,public_review_comment_count=0,merge_intent_count=0,unknown_effect_count=0,
+                     controller_observation_sha256='d'*64,create_ref_receipt_sha256='c'*64,prepared_receipt_sha256=digest(p),creation_receipt_sha256=digest(c),numbered_receipt_sha256=digest(n))
+        updated,comments=ready_scope(self.fresh(),FAILED,LINE,uid=UID,identifier=ID)
+        return dict(route_raw=canonical(route),stage_raw=canonical(stage),journal_raw=canonical(journal),verdict_raw=b'{}\n',branch_before_raw=b'baseline',packet=packet,snapshots=[db,wal],working_raw=LINE,comments_raw=comments,issue_updated_at=updated,prepared_raw=p,creation_raw=c,numbered_raw=n,custody=custody)
+    def test_archive_final_exclusive_private_sidecars_idempotent(self):
+        kw=self.inputs();sha=publish_archive(self.root,FAILED,**kw);p=archive_path(self.root,UID,RUN)
+        self.assertEqual(digest(p.read_bytes()),sha);self.assertEqual(p.stat().st_mode&0o777,0o600)
+        receipt=json.loads(p.read_bytes());self.assertEqual(receipt['working_sha256'],digest(LINE))
+        self.assertEqual(publish_archive(self.root,FAILED,**kw),sha)
+        kw['branch_before_raw']=b'changed baseline'
+        with self.assertRaises(ValueError):publish_archive(self.root,FAILED,**kw)
+        self.assertEqual(digest(p.read_bytes()),sha)
+    def test_failed_or_merged_prior_holds_without_archive(self):
+        kw=self.inputs();kw['custody']['merged']=True
+        with self.assertRaises(ValueError):publish_archive(self.root,FAILED,**kw)
+        self.assertFalse(archive_path(self.root,UID,RUN).exists())
+        kw=self.inputs();kw['verdict_raw']=b'{"verdict":"approve"}\n'
+        with self.assertRaises(ValueError):publish_archive(self.root,FAILED,**kw)
+        self.assertFalse(archive_path(self.root,UID,RUN).exists())
+
+    def test_existing_auto_entrypoint_only_terminal_owner_lane(self):
+        m=runpy.run_path(str(Path(__file__).parent/'finish-document'));g=m['automatic'].__globals__
+        item={'ID':UID,'Identifier':ID,'State':'Ready'};run={'runID':HOST,'Status':'succeeded'};rc=object();calls=[]
+        with patch.dict(g,latest=lambda:{ID:run},read=lambda *a:{'Issues':{UID:item}},pending=lambda *a:False,
+                        offmenu_ordinary_selected=lambda *a:True,offmenu_terminal_candidate=lambda *a:(FAILED,{},b'route'),
+                        produce_offmenu_terminal_archive=lambda i,r,receiver:calls.append((i,r,receiver)) or {'status':'failed-review-owner-archive-retained'},
+                        continue_offmenu_original=lambda *a,**k:self.fail('normal PR/validator/settlement reentered'),
+                        public_selector=lambda *a:self.fail('other publisher selected')):
+            m['automatic'](ID,effect_receiver=rc)
+            self.assertEqual(calls,[(item,run,rc)])
+        with patch.dict(g,latest=lambda:{ID:run},read=lambda *a:{'Issues':{UID:item}},pending=lambda *a:False,
+                        offmenu_ordinary_selected=lambda *a:True,offmenu_terminal_candidate=lambda *a:None,
+                        produce_offmenu_terminal_archive=lambda *a,**k:self.fail('no typed terminal candidate'),
+                        continue_offmenu_original=lambda *a,**k:self.fail('Ready broad normal publication')):
+            m['automatic'](ID,effect_receiver=rc)
+
+if __name__=='__main__':unittest.main()

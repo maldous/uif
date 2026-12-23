@@ -3560,6 +3560,14 @@ def automatic(selected=None, *, effect_receiver=None, observe_linear_original=No
                 or not re.fullmatch(r"UIF-[1-9][0-9]*",key) or pending(item)):
             continue
         if offmenu_ordinary_selected(item,run):
+            if item["State"]=="Ready" and offmenu_terminal_candidate(item,run) is not None:
+                try:
+                    if selected:print(json.dumps(produce_offmenu_terminal_archive(item,run,receiver=effect_receiver)),flush=True)
+                    else:subprocess.run(["systemctl","--user","start","--no-block","uif-publish@"+key+".service"],check=True)
+                except (Exception,SystemExit) as error:
+                    print(json.dumps({"issue":key,"run":run["runID"],"held":str(error) if isinstance(error,SystemExit) else type(error).__name__}),flush=True)
+                    if selected:raise SystemExit(1) from None
+                continue
             if item["State"] not in ("In Review","Done") or (item["State"]=="Done" and not offmenu_unsettled(item,run)):
                 continue
             try:
@@ -3887,10 +3895,17 @@ def offmenu_owner_stage(item,run,*,settlement=False):
     This is not a route enrollment or an automatic dispatcher entrypoint.
     The existing native independent reviewer/Controller remain separate.
     """
+    require(item["State"] in (("In Review","Done") if settlement else ("In Review",)),
+            "OffMenu original native issue unavailable")
+    return _offmenu_owner_stage_source(item,run)
+
+
+def _offmenu_owner_stage_source(item,run):
+    """Shared immutable source proof; callers independently establish tracker custody."""
     uid=item["ID"];key=item["Identifier"]
     require(re.fullmatch(r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}",uid)
             and re.fullmatch(r"UIF-[1-9][0-9]*",key)
-            and item["State"] in (("In Review","Done") if settlement else ("In Review",)) and not pending(item)
+            and not pending(item)
             and not run.get("Kind") and run.get("Status")=="succeeded"
             and run.get("Identifier")==key and run.get("Title")==item["Title"],
             "OffMenu original native issue unavailable")
@@ -4058,6 +4073,145 @@ def offmenu_ordinary_selected(item,run):
             and r.get("team_id")==UIF_TEAM and r.get("reviewer_profile")=="offmenu-reviewer"
             and item.get("ProjectID") in ("",r.get("project_id")) and item.get("TeamID")==UIF_TEAM
             and item.get("RouteIdentityKnown") is True)
+
+
+def offmenu_terminal_candidate(item,run):
+    """Only the existing distinct committed-host OffMenu failed review lane.
+
+    Cheap owner-local eligibility; no external authority or verdict inference.
+    The selected enrolled publisher performs the full recovery proof.
+    """
+    if item.get("State")!="Ready" or not offmenu_ordinary_selected(item,run) or run.get("nativeCommittedStageRecovery") is not True or run.get("Status")!="succeeded" or pending(item):return None
+    uid=item["ID"];identifier=item["Identifier"]
+    registry=state/"repository-routes"
+    try:
+        raw=private_unsent_evidence(registry/("route-"+hashlib.sha256(uid.encode()).hexdigest()+".json"),limit=1024*1024)
+        route=json.loads(raw);claim=route["native_stages"]["review:offmenu-reviewer"]
+        rows=[r for r in read(svc/"logs/history.json") if r.get("Identifier")==identifier]
+        old=rows[-1]
+        require(len(rows)>=3 and len({r["runID"] for r in rows})==len(rows) and rows[-2]==run
+                and old.get("runID")==claim["run_id"]==old.get("nativeOriginalRunID")
+                and old.get("Kind")=="reviewer" and old.get("Status")=="failed" and old.get("nativeClaimStage")=="review:offmenu-reviewer"
+                and old.get("agentSessionID")==claim.get("session")==old.get("nativeExitSessionID") and bool(claim.get("session"))
+                and old.get("TurnCount")==1 and old.get("TotalTokens",0)>0 and old.get("branchName")==route["branch_name"]
+                and claim.get("reviewed_validation_host_run_id")==run["runID"]
+                and claim.get("reviewed_validation_host_evidence_sha256")==run.get("nativeCommittedStageEvidenceSHA256")
+                and not any(old.get(k) for k in ("reviewVerdict","reviewedHead","reviewedTree","reviewedVerdictSHA","nativeResumed","nativeVerifiedUnsent","nativeSessionMismatch","publicationPending","PRURL","evidencePending"))
+                and set(route["native_stages"])==set(old["repositoryRoute"]["native_stages"])
+                and old["repositoryRoute"]==route,"OffMenu exact failed terminal candidate differs")
+        archive=registry/("offmenu-review-terminal-"+hashlib.sha256(uid.encode()).hexdigest()+"-"+old["runID"]+".json")
+        if archive.exists() or archive.is_symlink():return None # Native owns already archived successor.
+        return old,route,raw
+    except (Exception,SystemExit):return None
+
+
+def offmenu_terminal_fresh(item,run,original,failed,working):
+    """One current complete owner scope plus exact self-transition/comment evidence.
+
+    No Ready acceptance on the normal publisher path. This special proof is
+    called only for the selected failed reviewer with retained positive checks.
+    """
+    sys.path.insert(0,str(here))
+    try:from offmenu_review_terminal_archive import ready_scope
+    finally:sys.path.pop(0)
+    data=linear("""query($id:String!){viewer{id} issue(id:$id){creator{id}
+      history(first:50){nodes{updatedDescription actorId}pageInfo{hasNextPage}}
+      id identifier title description branchName state{name} updatedAt
+      team{id key} project{id} archivedAt trashed assignee{id} delegate{id}
+      children(first:100){nodes{state{type}}pageInfo{hasNextPage}}
+      inverseRelations(first:100){nodes{type issue{state{type}}}pageInfo{hasNextPage}}
+      comments(first:50,orderBy:createdAt){nodes{id body createdAt user{id}}pageInfo{hasNextPage}}}}""",id=item["ID"])
+    issue=data["issue"];auth=original["source_authority"];history=issue["history"]
+    writer=next((x["actorId"] for x in history["nodes"] if x["updatedDescription"]),None if history["pageInfo"]["hasNextPage"] else issue["creator"]["id"])
+    require(writer==data["viewer"]["id"]==issue["creator"]["id"]==auth["owner_id"]==_GENERIC_OWNER_ID
+            and issue["id"]==item["ID"] and issue["identifier"]==item["Identifier"] and issue["team"]=={"id":UIF_TEAM,"key":"UIF"}
+            and issue["project"]["id"]==original["route"]["project_id"] and issue["state"]["name"]=="Ready" and not issue["archivedAt"] and not issue["trashed"]
+            and issue["title"]==item["Title"]==run["Title"]==failed["Title"] and issue["description"]==item["Description"]
+            and hashlib.sha256(issue["description"].encode()).hexdigest()==auth["description_sha256"]
+            and issue["branchName"]==original["branch_name"] and not issue["delegate"] and (not issue["assignee"] or issue["assignee"]["id"]==auth["owner_id"])
+            and not issue["children"]["pageInfo"]["hasNextPage"] and all(c["state"]["type"] in ("completed","canceled") for c in issue["children"]["nodes"])
+            and not issue["inverseRelations"]["pageInfo"]["hasNextPage"] and all(x["type"]!="blocks" or x["issue"]["state"]["type"] in ("completed","canceled") for x in issue["inverseRelations"]["nodes"])
+            and issue["comments"]["pageInfo"]["hasNextPage"] is False,"OffMenu terminal current owner/complete issue differs")
+    meta=[]
+    for c in issue["comments"]["nodes"]:
+        require(type(c.get("body")) is str and c.get("user") and c["user"].get("id"),"OffMenu terminal comment identity unavailable")
+        meta.append(dict(id=c["id"],at=c["createdAt"],body_sha256=hashlib.sha256(c["body"].encode()).hexdigest(),author_sha256=hashlib.sha256(c["user"]["id"].encode()).hexdigest()))
+    return dict(auth),ready_scope(dict(id=issue["id"],identifier=issue["identifier"],state="Ready",updated_at=issue["updatedAt"],comments_complete=True,comments=meta),failed,working,uid=item["ID"],identifier=item["Identifier"])
+
+
+def produce_offmenu_terminal_archive(item,run,*,receiver):
+    """Existing enrolled owner only: preserve one failed review; no model/PR retry."""
+    candidate=offmenu_terminal_candidate(item,run)
+    require(receiver is not None and candidate is not None,"OffMenu terminal original unavailable")
+    failed,pinned,route_raw=candidate;uid=item["ID"];identifier=item["Identifier"]
+    sys.path.insert(0,str(here))
+    try:
+        from offmenu_enrollment import load_enrollment,actor_for,read_private
+        from offmenu_owner_flow import project_ordinary_stage,verify_toolchain_successor_receipt
+        from offmenu_validation import request_for,_retained
+        from offmenu_review_terminal_archive import working_line,stable_terminal_capture,publish_archive
+        from offmenu_review_terminal_owner import locked_owner_observation
+    finally:sys.path.pop(0)
+    staged,original=_offmenu_owner_stage_source(item,run)
+    require(original==pinned,"OffMenu terminal pinned source changed")
+    native_route_history(pinned,failed["repositoryRoute"],failed,active_feedback=True)
+    host_source,_=verify_native_committed_stage(pinned,run["repositoryRoute"],run)
+    root=Path(pinned["route"]["owner_validation_root"]);d=load_enrollment(state)
+    require(root==Path(d["validation_root"]),"OffMenu terminal owner namespace differs")
+    stage=project_ordinary_stage(staged,pinned,pinned["source_authority"]);actors=actor_for(stage,pinned,run,host_source=host_source)
+    request=request_for(stage);key=request["operation_key"]
+    validation=_retained(root/("offmenu-validation-"+key+".receipt.json"))
+    verify_toolchain_successor_receipt(stage,root,validation,policy_sha256=d["policy_sha256"],capacity_policy_sha256=d["capacity_policy_sha256"],implementation_actors=actors)
+    prepared_raw=read_private(root/("offmenu-prepared-"+key+".json"));prepared=json.loads(prepared_raw)
+    receipts=pub["RECEIPTS"]/"public/offmenu"
+    creation_raw=read_private(receipts/("create-"+stage["head"]+".json"));numbered_raw=read_private(receipts/(str(prepared["pr"]["pr"])+".json"))
+    registry=state/"repository-routes";rh=hashlib.sha256(uid.encode()).hexdigest();work=Path(pinned["route"]["root"])/"issues"/rh/"worktrees"/identifier
+    stage_path=registry/("stage-"+rh+".json");journal_key=hashlib.sha256((failed["runID"]+"\0"+"1").encode()).hexdigest()
+    jpath=registry/("model-turn-"+rh+"-"+journal_key+".json");terminal_path=registry/("model-terminal-"+rh+"-"+journal_key+".json")
+    role_dir=work/".itervox/review"/identifier/"offmenu-reviewer"
+    claim=pinned["native_stages"]["review:offmenu-reviewer"]
+    scoped=runpy.run_path(str(here/"publish-document"))["publish"].__globals__
+    scoped.update(REPO="maldous/offmenu",URL="https://github.com/maldous/offmenu.git",PUBLIC_SELECTOR="offmenu",PUBLIC_OWNER="offmenu",ALLOW_REBASE=False,RECEIPTS=receipts)
+    prior={}
+    def no_active():
+        live=operator("state")
+        require(not live.get("dispatchPaused") and identifier not in live["paused"]
+                and not any(row["identifier"]==identifier for group in ("running","retrying") for row in live[group]),"OffMenu terminal original active work")
+    def fresh():
+        actual,=[i for i in read(state/"tracker_store.json")["Issues"].values() if i["ID"]==uid]
+        require(offmenu_terminal_candidate(actual,run)==candidate and _offmenu_owner_stage_source(actual,run)==(staged,pinned),"OffMenu terminal native original changed")
+        no_active();working=working_line(svc/"logs",uid,identifier,failed)
+        auth,(updated,comments)=offmenu_terminal_fresh(actual,run,pinned,failed,working)
+        observed=dict(working=working,updated=updated,comments=comments)
+        require(not prior or prior==observed,"OffMenu terminal fresh owner observation changed")
+        prior.update(observed);return auth
+    def finalize(custody):
+        stage_raw=read_private(stage_path);journal_raw=read_private(jpath);journal=json.loads(journal_raw)
+        require(not terminal_path.exists() and not terminal_path.is_symlink(),"OffMenu terminal native stream already has receipt")
+        launcher=Path(pinned["route"]["trusted_launcher"]);config,_=evidence_transport_config(launcher)
+        require(hashlib.sha256(evidence_transport_file(launcher)).hexdigest()==journal.get("launcher_sha256") in TRUSTED_LAUNCHER_SHA256
+                and config==journal.get("config_sha256"),"OffMenu terminal reviewed launcher/config differs")
+        verdict=read_private(role_dir/"verdict.json");baseline_raw=read_private(role_dir/"branch-before.json");baseline=json.loads(baseline_raw)
+        def git(*args):return pub["run"]("git","--no-replace-objects","-C",str(work),*args,env={"PATH":"/usr/bin:/bin","GIT_CONFIG_NOSYSTEM":"1","GIT_CONFIG_GLOBAL":"/dev/null","GIT_OPTIONAL_LOCKS":"0","GIT_ALLOW_PROTOCOL":"file"},timeout=4)
+        require(git("rev-parse","HEAD").decode().strip()==stage["head"] and git("rev-parse","HEAD^{tree}").decode().strip()==stage["tree"]
+                and git("branch","--show-current").decode().strip()==stage["branch"] and baseline["head"]==stage["head"] and baseline["tree"]==stage["tree"]
+                and baseline["status_captured"] is True and baseline["reflog_captured"] is True and baseline["dirty"]=={} and bool(baseline["remote_refs"])
+                and baseline["reflog_count"]==len(git("reflog","show","--format=%H","HEAD").split()),"OffMenu terminal retained source baseline changed")
+        for entry in git("status","--porcelain","-z","--untracked-files=all","--ignored").split(b"\0"):
+            require(not entry or entry[:3] in (b"?? ",b"!! ") and entry[3:].startswith((b".itervox/handoff/",b".itervox/review/",b".itervox/evidence/")),"OffMenu terminal source changed")
+        packet,snapshots=stable_terminal_capture(work,claim,failed,stage["paths"])
+        no_active()
+        actual,=[i for i in read(state/"tracker_store.json")["Issues"].values() if i["ID"]==uid]
+        require(offmenu_terminal_candidate(actual,run)==candidate,"OffMenu terminal failed reviewer history changed during observation")
+        require(read_private(registry/("route-"+rh+".json"))==route_raw and read_private(stage_path)==stage_raw
+                and read_private(jpath)==journal_raw and read_private(role_dir/"verdict.json")==verdict and read_private(role_dir/"branch-before.json")==baseline_raw,
+                "OffMenu terminal original changed during snapshot")
+        sha=publish_archive(registry,failed,route_raw=route_raw,stage_raw=stage_raw,journal_raw=journal_raw,verdict_raw=verdict,
+                branch_before_raw=baseline_raw,packet=packet,snapshots=snapshots,working_raw=prior["working"],comments_raw=prior["comments"],issue_updated_at=prior["updated"],
+                prepared_raw=prepared_raw,creation_raw=creation_raw,numbered_raw=numbered_raw,custody=custody)
+        return dict(issue=identifier,status="failed-review-owner-archive-retained",receipt_sha256=sha)
+    return locked_owner_observation(stage,validation,prepared_raw,creation_raw,numbered_raw,host_run_id=run["runID"],host_evidence_sha256=run["nativeCommittedStageEvidenceSHA256"],
+           state=state,publisher_root=pub["RECEIPTS"],receiver=receiver,api=scoped["api"],verify_fresh_authority=fresh,finalize=finalize)
 
 
 def offmenu_unsettled(item,run):

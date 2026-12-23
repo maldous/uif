@@ -51,7 +51,7 @@ class TerminalSnapshot(unittest.TestCase):
         for i, (row, kind) in enumerate(zip(rows, ("user", "assistant", "assistant", "assistant", "assistant", "idle"))):
             start=1101+i*105 if i<5 else 1650
             c.execute("INSERT INTO session_message VALUES (?,?,?,?,?,?,?)",
-                      ("part-"+str(i), SESSION, kind, i+4, start, start+1, canonical(row).decode()))
+                      ("part-"+str(i), SESSION, kind, [4,5,13,27,35,57][i], start, start+1, canonical(row).decode()))
         mutate(c); c.commit()
         # One stable copied pair while writer is deliberately frozen; no live
         # provider state, no shared external session or SQLite replay.

@@ -174,7 +174,7 @@ def project_terminal_snapshot(db_path, wal_path, *, session_id, session_locator_
             rows = c.execute("SELECT id,session_id,type,seq,time_created,time_updated,data FROM session_message "
                              "WHERE session_id=? ORDER BY seq", (session_id,)).fetchall()
             require(len(rows) == 6 and [r["type"] for r in rows] == ["user", "assistant", "assistant", "assistant", "assistant", "idle"]
-                    and len({r["id"] for r in rows}) == 6 and all(type(r["seq"]) is int for r in rows)
+                    and len({r["id"] for r in rows}) == 6 and [r["seq"] for r in rows] == [4,5,13,27,35,57]
                     and all(rows[i]["seq"] < rows[i+1]["seq"] for i in range(5))
                     and all(type(r["time_created"]) is int and type(r["time_updated"]) is int
                             and s["time_busy"] <= r["time_created"] <= r["time_updated"] <= finished_ms for r in rows)

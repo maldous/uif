@@ -212,7 +212,7 @@ def observe_original_pr(plan, stage, api):
 
 
 def locked_owner_observation(stage,validation,prepared_raw,creation_raw,numbered_raw,*,host_run_id,host_evidence_sha256,
-                             state,publisher_root,receiver,api,verify_fresh_authority):
+                             state,publisher_root,receiver,api,verify_fresh_authority,finalize=None):
     """Only existing authenticated owner invocation. No receipt or remote effect writes.
 
     The existing receiver takes/releases its normal owner lease; no new effect intent.
@@ -260,5 +260,8 @@ def locked_owner_observation(stage,validation,prepared_raw,creation_raw,numbered
             require(controller_no_review_effect(root,plan,owner,functions)==ctrl
                     and receiver_no_review_effect(receiver.authority.db_path,plan)==create,
                     "terminal prior custody changed during observation")
-            return dict(version=1,phase=PHASE,**plan,**remote,controller_observation_sha256=ctrl,
+            observation=dict(version=1,phase=PHASE,**plan,**remote,controller_observation_sha256=ctrl,
                         create_ref_receipt_sha256=create,merge_intent_count=0,unknown_effect_count=0)
+            # Archive finalization, if explicitly supplied by the existing
+            # authenticated owner, occurs before releasing either lock.
+            return finalize(observation) if finalize is not None else observation
