@@ -227,3 +227,20 @@ The result is diagnostic readback only: it establishes neither write authority,
 registration, worker eligibility, claims, readiness to merge, permission to
 add checks, nor permission to release. It does not open a journal or receiver,
 enroll a route, run dispatch, or send any mutation.
+
+### Public owner route original-stage readback
+
+`finish-document --verify-scoped-project cix-public` checks the public
+CIX repository identity, not the private operations repository; the
+authenticated publisher is still the existing account. CIX's required checks
+are reported rather than bypassed. The same scoped metadata readback remains
+available for ANQR, OffMenu, Cloud and CircularQuay.
+
+`finish-document --verify-public-stage <cix-public|anqr|offmenu>` verifies an
+exact successful pilot's original scheduler route, staged commit, handoff bytes,
+signer, and owner-approved tracked file scope before incumbent owner review.
+This command is read-only and does not enroll another publisher, attach or
+merge a pull request, or advance a Linear issue. It must not be used as
+evidence of source qualification or completed delivery. Cloud and CircularQuay
+retain their incumbent source owner and existing protected bootstrap scopes,
+rather than accepting ordinary source stages through this route.

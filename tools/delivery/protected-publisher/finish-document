@@ -994,6 +994,8 @@ _SCOPE_TEAM = "53f584e7-70a1-4b1e-b982-b815210e47d4"
 _SCOPED_PILOTS = {
     "uif": ("UIF-1648", "01ad5e63-66a2-4ccb-a884-ea210fd38faa",
             "ffb6c7d9-4eff-46eb-a805-99f0cc2edfa0", "maldous/uif", 1447590493),
+    "cix-public": ("UIF-1647", "0e5dd4f5-5779-402e-a5e3-f93adb963cd7",
+                   "9015ca89-b012-4b29-98f9-dbc17c9b8eb6", "cix-project/cix", 1404986815),
     "anqr": ("UIF-1646", "5f8ec101-755a-41ae-b9ec-162d1a099c19",
              "e780fce4-7412-4060-90bc-68b1fc000502", "maldous/anqr-v3", 1355302295),
     "cloud": ("UIF-1562", "4300b780-561f-4916-925a-0b34f74f9e7e",
@@ -1011,7 +1013,7 @@ _SCOPE_RULE_TYPES = frozenset(("deletion", "non_fast_forward", "pull_request",
                                "required_status_checks", "code_scanning"))
 _SCOPE_CHECKS = frozenset(("GitGuardian Security Checks", "Source assurance gate",
                            "Linux synthetic tests", "Windows synthetic tests",
-                           "macOS synthetic tests", "Go security toolchain",
+                           "macOS synthetic tests", "Go security toolchain", "Repository checks", "Gitflow policy", "Dependency review",
                            "CodeQL Go security and quality", "Hosted ephemeral SonarQube gate",
                            "SDK qualification"))
 
@@ -1054,7 +1056,8 @@ def verify_scoped_project(selected, *, linear_reader=None, github_reader=None):
         endpoint = f"repos/{repository}"
         repo = github_reader(endpoint, "-X", "GET", timeout=4)
         require(repo["full_name"] == repository and repo["id"] == repository_id
-                and repo["owner"]["login"] == login,
+                and repo["owner"]["login"] == repository.split("/")[0]
+                and (selected == "uif" or repo.get("private") is False),
                 "verification GitHub repository mismatch")
         branch = github_reader(endpoint + "/branches/develop", "-X", "GET", timeout=4)
         head = branch["commit"]["sha"]
@@ -1095,10 +1098,92 @@ def verify_scoped_project(selected, *, linear_reader=None, github_reader=None):
     return result
 
 
+
+# Explicit source owner pilot scopes. No authorization is inferred from a
+# work description, generic repo permission, or a different pilot receipt.
+_PUBLIC_SOURCE_PATHS = {
+    "cix-public": frozenset(("rust/cix-native/Makefile",)),
+    "anqr": frozenset(("src/capabilities/distribution/mcpdelivery.ts",
+                       "tests/conformance/distribution/mcpdelivery.conformance.test.ts")),
+    "offmenu": frozenset(("scripts/mobile-preflight.mjs", "tests/web/mobile-preflight.test.mjs")),
+}
+_PUBLIC_OWNER_ROUTES = {
+    "cix-public": "CIX independent source review and protected checks",
+    "anqr": "ANQR pinned source qualification and existing source owner",
+    "offmenu": "OffMenu incumbent authenticated connector owner/Controller",
+    "cloud": "Cloud source owner; separate scoped issue",
+    "cq": "CircularQuay existing protected bootstrap only",
+}
+
+
+def verify_public_stage(selected, item, run):
+    """Validate the original scoped candidate, never acquire publication custody.
+
+    Incumbent project source qualification and effect receivers must consume
+    this original, not a recomputed or substituted patch. Cloud and CQ cannot
+    enter the ordinary implementation route from their metadata-only pilots.
+    """
+    require(selected in _PUBLIC_SOURCE_PATHS, "not an ordinary public source pilot")
+    key, uid, project, repository, _ = _SCOPED_PILOTS[selected]
+    require(item.get("ID") == uid and item.get("Identifier") == key == run.get("Identifier")
+            and item.get("TeamID") == UIF_TEAM and item.get("TeamKey") == "UIF"
+            and item.get("ProjectID") == project and item.get("RouteIdentityKnown") is True
+            and run.get("Status") == "succeeded" and not run.get("Kind"),
+            "public source pilot identity mismatch")
+    registry = state / "repository-routes"
+    info = registry.lstat()
+    require(stat.S_ISDIR(info.st_mode) and info.st_uid == os.geteuid()
+            and not (info.st_mode & 0o077), "native route registry not private")
+    original = private_original(registry / ("route-" + hashlib.sha256(uid.encode()).hexdigest() + ".json"))
+    native_route_history(original, run.get("repositoryRoute"), run)
+    route = original["route"]
+    root = svc / "home/.local/share/uif/local-inference/project-routes" / selected
+    require(original["issue_id"] == uid and original["identifier"] == key
+            and original["branch_name"] == run.get("branchName")
+            and re.fullmatch("feature/" + key.lower() + r"-[a-z0-9_-]+", original["branch_name"])
+            and route["key"] == selected and route["team_id"] == UIF_TEAM
+            and route["project_id"] == project and route["clone_url"] == "https://github.com/" + repository + ".git"
+            and route["base_branch"] == "develop"
+            and route["root"] == str(root / "workspaces")
+            and route["staging_url"] == str(root / "outgoing.git")
+            and uid in route.get("issue_ids", []) and route.get("existing_labels", []) == [],
+            "public source route mismatch")
+    staged = native_uif_stage(item, run, original)
+    def git(*args):
+        return pub["run"]("git", "--no-replace-objects", "--git-dir=" + staged["stage"], *args,
+                          env={"PATH":"/usr/bin:/bin", "GIT_CONFIG_NOSYSTEM":"1",
+                               "GIT_CONFIG_GLOBAL":"/dev/null", "GIT_ALLOW_PROTOCOL":"file"}, timeout=4)
+    identity = git("show", "-s", "--format=%an <%ae>%n%cn <%ce>", staged["head"])
+    require(hashlib.sha256(identity).hexdigest() == "f39dd8b3caa9c2f42b717d046c323e37ca928a78c1cd1ec5282272fb030924a9",
+            "unknown public identity")
+    changes = git("diff-tree", "-r", "-z", "--no-renames", "--name-only", staged["base"], staged["head"])
+    paths = frozenset(p.decode("utf-8") for p in changes.split(b"\0") if p)
+    require(bool(paths) and paths <= _PUBLIC_SOURCE_PATHS[selected], "public source file scope mismatch")
+    for path in paths:
+        require(all(git("ls-tree", ref, "--", path).startswith(b"100644 blob ")
+                    for ref in (staged["base"], staged["head"])), "unexpected public source file mode")
+        candidate = git("cat-file", "blob", staged["head"] + ":" + path)
+        require(b"\0" not in candidate, "non-text public source candidate")
+        candidate.decode("utf-8")
+    git("diff", "--check", staged["base"], staged["head"])
+    return dict(staged, paths=sorted(paths), incumbent_owner=_PUBLIC_OWNER_ROUTES[selected])
+
+
 def cli(argv, *, enroll_issue=None, enroll_recovery=None, observe_linear_original=None,
         reenter_reserved=None):
     if len(argv)==2 and argv[0]=="--verify-scoped-project":
         print(json.dumps(verify_scoped_project(argv[1])),flush=True)
+    elif len(argv)==2 and argv[0]=="--verify-public-stage":
+        selector = argv[1]
+        require(selector in _PUBLIC_SOURCE_PATHS, "not an ordinary public source pilot")
+        key, uid, _, _, _ = _SCOPED_PILOTS[selector]
+        item, = [i for i in read(state/"tracker_store.json")["Issues"].values() if i["ID"] == uid]
+        result = verify_public_stage(selector, item, latest()[key])
+        # Verify the same exact live project and repository metadata; no effect.
+        metadata = verify_scoped_project(selector)
+        require(metadata["linear_status"] == "In Review" and metadata["github_push_advertised"],
+                "public source original not eligible for owner review")
+        print(json.dumps(dict(result, readback_only=True, registration_verified=False)),flush=True)
     elif argv==["--required-feedback"]:
         required_feedback()
     elif argv==["--feedback"]:
