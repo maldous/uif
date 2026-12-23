@@ -370,15 +370,21 @@ def native_launch_shape(value, stage=None):
         require(value.get("evidence_malformed_run_id")==semantic.split(":")[-1]
                 and re.fullmatch(r"[a-f0-9]{64}",value.get("evidence_malformed_archive_sha256","")),
                 "invalid malformed report review marker")
+    if semantic and re.fullmatch(r"review:(?:cix|anqr|cloud)-reviewer:evidence-false-input:run-[a-f0-9]+",semantic):
+        required|={"evidence_false_input_run_id","evidence_false_input_archive_sha256"}|evidence
+        require(not failed and value.get("evidence_false_input_run_id")==semantic.split(":")[-1]
+                and re.fullmatch(r"[a-f0-9]{64}",value.get("evidence_false_input_archive_sha256",""))
+                and all(re.fullmatch(r"[a-f0-9]{64}",value.get(k,"")) for k in evidence),
+                "invalid exact false-input report reviewer marker")
     if type(value) is dict and transport & set(value):
-        require(semantic and re.fullmatch(r"(?:evidence-(?:correction|author-terminal):run-[a-f0-9]+|review:(?:cix|anqr|cloud)-reviewer(?::(?:evidence|evidence-requal|evidence-malformed):run-[a-f0-9]+)?)",semantic)
+        require(semantic and re.fullmatch(r"(?:evidence-(?:correction|author-terminal):run-[a-f0-9]+|review:(?:cix|anqr|cloud)-reviewer(?::(?:evidence|evidence-requal|evidence-malformed|evidence-false-input):run-[a-f0-9]+)?)",semantic)
                 and transport<=set(value) and type(value["transport_launcher"]) is str and Path(value["transport_launcher"]).is_absolute()
                 and str(Path(value["transport_launcher"]))==value["transport_launcher"]
                 and all(re.fullmatch(r"[a-f0-9]{64}",value.get(k,"")) for k in transport-{"transport_launcher"}),
                 "invalid evidence stage transport marker")
         required |= transport
 
-    if semantic and re.fullmatch(r"review:(?:cix|anqr|cloud)-reviewer(?::(?:evidence|evidence-requal|evidence-malformed):run-[a-f0-9]+)?",semantic) and evidence & set(value):
+    if semantic and re.fullmatch(r"review:(?:cix|anqr|cloud)-reviewer(?::(?:evidence|evidence-requal|evidence-malformed|evidence-false-input):run-[a-f0-9]+)?",semantic) and evidence & set(value):
         required |= evidence
         require(all(re.fullmatch(r"[a-f0-9]{64}",value.get(k,"")) for k in evidence),
                 "invalid native independent evidence binding")
@@ -2398,7 +2404,7 @@ def native_route_history(pinned, candidate, run, *, active_feedback=False):
                         and pinned["route"].get("key") in ("cix-public-general","anqr-report","cloud-report")
                         and value.get("correction_author_run_id")==pinned.get("native_launch",{}).get("run_id"),
                         "report terminal author outside original source-free route")
-            if value.get("transport_launcher") or value.get("evidence_nonstart_run_id") or value.get("evidence_malformed_run_id"):
+            if value.get("transport_launcher") or value.get("evidence_nonstart_run_id") or value.get("evidence_malformed_run_id") or value.get("evidence_false_input_run_id"):
                 semantic,_=evidence_semantic_stage(key)
                 role=pinned.get("route",{}).get("reviewer_profile","")
                 prefix="review:"+role
@@ -2406,7 +2412,7 @@ def native_route_history(pinned, candidate, run, *, active_feedback=False):
                         and pinned.get("source_authority",{}).get("ordinary_source") is False
                         and role in ("cix-reviewer","anqr-reviewer","cloud-reviewer")
                         and (role!="cloud-reviewer" or pinned["route"].get("key")=="cloud-report")
-                        and (semantic==prefix or re.fullmatch(re.escape(prefix)+r":(?:evidence|evidence-requal|evidence-malformed):run-[a-f0-9]+",semantic)
+                        and (semantic==prefix or re.fullmatch(re.escape(prefix)+r":(?:evidence|evidence-requal|evidence-malformed|evidence-false-input):run-[a-f0-9]+",semantic)
                              or re.fullmatch(r"evidence-(?:correction|author-terminal):run-[a-f0-9]+",semantic)),
                         "stage-only evidence transport outside enrolled report")
         if "native_launch" in snapshot:
@@ -3048,12 +3054,17 @@ def verify_report_transport(pinned,model):
     # Ordinary/current-generation report receipts retain their previous
     # verification; only a typed transport bridge binds both old and new
     # operator artifacts and exact journal generation.
+    false_input=bool(re.fullmatch(r"review:(?:cix|anqr|cloud)-reviewer:evidence-false-input:run-[a-f0-9]+",model.get("stage") or ""))
+    if false_input:
+        c=stages.get(model["stage"],{})
+        require(c.get("transport_launcher") and c.get("transport_launcher_sha256")=="364978f9c8247e6851abfc42d636080b0031e1fa953f7b78cff0eb03e607d803",
+                "exact reviewed false-input reviewer transport missing")
     if not any(c.get("transport_launcher") for c in stages.values()):return
     require(pinned["source_authority"].get("evidence_only") is True and pinned["source_authority"].get("ordinary_source") is False,
             "report transport cannot authorize ordinary source")
     old=Path(route.get("trusted_launcher",""));sha=lambda b:hashlib.sha256(b).hexdigest()
     old_digest=sha(evidence_transport_file(old));old_config,old_policy=evidence_transport_config(old)
-    require(old_digest in TRUSTED_LAUNCHER_SHA256 or old_digest=="fb0a4fe815aa1b57ab9991a6e87184bd411c906eeb29c3abfd834ed4f6aa9d53",
+    require(old_digest in TRUSTED_LAUNCHER_SHA256 or old_digest in ("fb0a4fe815aa1b57ab9991a6e87184bd411c906eeb29c3abfd834ed4f6aa9d53","364978f9c8247e6851abfc42d636080b0031e1fa953f7b78cff0eb03e607d803"),
             "original report launcher is not reviewed source")
     key=route["key"];entry=old_policy["routes"].get(key,{})
     expected=dict(team=route["team_id"],project=route["project_id"],repository=route["clone_url"],base=route["base_branch"],
@@ -3072,7 +3083,7 @@ def verify_report_transport(pinned,model):
     require(new.name==old.name and new.parent!=old.parent and new.parent not in old.parent.parents and old.parent not in new.parent.parents,
             "report stage successor companion layout differs")
     new_digest=sha(evidence_transport_file(new));new_config,new_policy=evidence_transport_config(new)
-    require(new_digest in ("a56dee811e373fecf833968a026ae6b8b0a37354f283a2462003dea100351366","eb11c35581330106d055e47f642f19bc4907c7ec93e9add35bf432bffdb2b93f","d0b02bf941184066d5fb16982ced4e1e7beee99a1888810e51df2a0b1c8fcd35","59c7e0e8fe551827ec9cb626cc3976eb1bcf8232b4514bff6daa842bf25b5bf5","f6ab68079869fbc748ae3d0cf0a3b7ca2518620828c893107a656796e0b8c79d","f09fa8db9f35255b6be315311eb2245ba1122aebd66dee83bc313a096d67a6a8","fb0a4fe815aa1b57ab9991a6e87184bd411c906eeb29c3abfd834ed4f6aa9d53")
+    require((new_digest in ("a56dee811e373fecf833968a026ae6b8b0a37354f283a2462003dea100351366","eb11c35581330106d055e47f642f19bc4907c7ec93e9add35bf432bffdb2b93f","d0b02bf941184066d5fb16982ced4e1e7beee99a1888810e51df2a0b1c8fcd35","59c7e0e8fe551827ec9cb626cc3976eb1bcf8232b4514bff6daa842bf25b5bf5","f6ab68079869fbc748ae3d0cf0a3b7ca2518620828c893107a656796e0b8c79d","f09fa8db9f35255b6be315311eb2245ba1122aebd66dee83bc313a096d67a6a8","fb0a4fe815aa1b57ab9991a6e87184bd411c906eeb29c3abfd834ed4f6aa9d53","364978f9c8247e6851abfc42d636080b0031e1fa953f7b78cff0eb03e607d803"))
             and new_digest==claim["transport_launcher_sha256"]==model.get("launcher_sha256")
             and new_config==claim["transport_config_sha256"]==model.get("config_sha256")
             and new_policy["asset_root"]==old_policy["asset_root"] and new_policy["routes"].get(key)==entry,
@@ -3264,7 +3275,7 @@ def report_review_chain(pinned,history,run,reg,uid_hash):
         # reviewer/reader transport and old authority still pinned.
         launcher=Path(pinned["route"]["trusted_launcher"]);config,_=evidence_transport_config(launcher)
         require(sha(evidence_transport_file(launcher))==old_model["launcher_sha256"]
-                and (old_model["launcher_sha256"] in TRUSTED_LAUNCHER_SHA256 or old_model["launcher_sha256"]=="fb0a4fe815aa1b57ab9991a6e87184bd411c906eeb29c3abfd834ed4f6aa9d53")
+                and (old_model["launcher_sha256"] in TRUSTED_LAUNCHER_SHA256 or old_model["launcher_sha256"] in ("fb0a4fe815aa1b57ab9991a6e87184bd411c906eeb29c3abfd834ed4f6aa9d53","364978f9c8247e6851abfc42d636080b0031e1fa953f7b78cff0eb03e607d803"))
                 and config==old_model["config_sha256"],"report terminal original transport changed")
         author=history[1];common(author,None);stage,claim=terminal_successor_claim(pinned,marker,author)
         require(author.get("nativeClaimStage")==stage and match_native_role(claim,author,role=author["profileName"])
@@ -3296,6 +3307,14 @@ def report_review_chain(pinned,history,run,reg,uid_hash):
                and reviewer.get("reviewedEvidenceInputSHA")==claim.get("reviewed_evidence_input_sha")==sha(raw)
                and re.fullmatch(r"[a-f0-9]{64}",reviewer.get("reviewedVerdictSHA","")))
         completion_digest=None
+        if completed_host and base_stage+":evidence-false-input:"+reviewer["runID"] in stages:
+            require(i+1<len(history) and not typed,"false-input report requires later distinct independent reviewer")
+            sys.path.insert(0,str(here))
+            try:from report_false_input import verify_archive
+            finally:sys.path.pop(0)
+            expected=verify_archive(pinned,author,reviewer,record,raw,reg,expected,role,
+                read_private=private_unsent_evidence,verify_transport=verify_report_transport)
+            i+=1;continue  # Archived unqualified false question; never a semantic block or approval.
         if completed_host:
             require(i+1<len(history),"structured review completion host history missing")
             marker_key,completion_digest=verify_structured_review_completion(pinned,reviewer,history[i+1],record,raw,reg,uid_hash,expected,role)
@@ -3632,7 +3651,18 @@ def automatic(selected=None, *, effect_receiver=None, observe_linear_original=No
                     if selected:print(json.dumps(produce_offmenu_terminal_archive(item,run,receiver=effect_receiver)),flush=True)
                     else:subprocess.run(["systemctl","--user","start","--no-block","uif-publish@"+key+".service"],check=True)
                 except (Exception,SystemExit) as error:
-                    print(json.dumps({"issue":key,"run":run["runID"],"held":str(error) if isinstance(error,SystemExit) else type(error).__name__}),flush=True)
+                    diagnostic={}
+                    if selected and type(error) in (ValueError,json.JSONDecodeError):
+                        # Existing hold and exit are unchanged. Only finite
+                        # source-defined labels may leave this owner path.
+                        try:
+                            sys.path.insert(0,str(here))
+                            try:from offmenu_review_terminal_owner import terminal_owner_diagnostics
+                            finally:sys.path.pop(0)
+                            diagnostic=terminal_owner_diagnostics(error)
+                        except Exception:
+                            diagnostic={"owner_stage":"unclassified","owner_check":"unclassified"}
+                    print(json.dumps({"issue":key,"run":run["runID"],"held":str(error) if isinstance(error,SystemExit) else type(error).__name__,**diagnostic}),flush=True)
                     if selected:raise SystemExit(1) from None
                 continue
             if item["State"] not in ("In Review","Done") or (item["State"]=="Done" and not offmenu_unsettled(item,run)):

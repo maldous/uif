@@ -205,7 +205,7 @@ class ReportOwner(unittest.TestCase):
         # Actual mixed old e46/new a56 journals are separately native-qualified.
         pinned=json.loads(self.routepath.read_text());route=pinned["route"]
         rootdir=Path(self.temp.name);old=rootdir/"old";new=rootdir/"new"
-        wrapper=(H.parent/"local/opencode").read_bytes()
+        wrapper=subprocess.check_output(["git","--no-replace-objects","-C",str(H.resolve().parents[2]),"show","4d3dc286fc87a1d92e19b889ce919fcbaf89b6d9:tools/delivery/local/opencode"],timeout=5)
         self.assertEqual(sha(wrapper),"fb0a4fe815aa1b57ab9991a6e87184bd411c906eeb29c3abfd834ed4f6aa9d53")
         policy={"asset_root":str(rootdir),"routes":{route["key"]:dict(team=route["team_id"],project=route["project_id"],repository=route["clone_url"],
                 base=route["base_branch"],root=route["root"],staging=route["staging_url"],source_owner_id=route["source_owner_id"],
@@ -234,8 +234,21 @@ class ReportOwner(unittest.TestCase):
         (new/"entry").write_bytes(b"altered operator configuration")
         with self.assertRaises(SystemExit):verify(pinned,model)
         (new/"entry").write_bytes(b"fixture entry")
+        # New source supports incumbent read-only report stages and the exact false-input alias; not ordinary source.
+        newest=(H.parent/"local/opencode").read_bytes()
+        self.assertEqual(sha(newest),"364978f9c8247e6851abfc42d636080b0031e1fa953f7b78cff0eb03e607d803")
+        (new/"opencode").write_bytes(newest)
+        new_config,_=self.m["evidence_transport_config"](new/"opencode")
+        claim.update(transport_launcher_sha256=sha(newest),transport_config_sha256=new_config)
+        verify(pinned,dict(model,launcher_sha256=sha(newest),config_sha256=new_config))
+        alias="review:cix-reviewer:evidence-false-input:"+claim["run_id"]
+        fresh=dict(claim,stage=alias,run_id="run-ca",evidence_false_input_run_id=claim["run_id"],evidence_false_input_archive_sha256="d"*64)
+        pinned["native_stages"][alias]=fresh
+        self.m["native_launch_shape"](fresh,alias)
+        new_model=dict(model,run_id=fresh["run_id"],stage=alias,launcher_sha256=sha(newest),config_sha256=new_config)
+        verify(pinned,new_model)
         pinned["source_authority"].update(evidence_only=False,ordinary_source=True)
-        with self.assertRaises(SystemExit):verify(pinned,model)
+        with self.assertRaises(SystemExit):verify(pinned,new_model)
 
     def test_anqr_report_route_is_distinct_and_not_ordinary_source(self):
         route,authority=self.m["report_route_binding"](json.loads(self.routepath.read_text()),self.item)

@@ -99,4 +99,39 @@ class Archive(unittest.TestCase):
                         continue_offmenu_original=lambda *a,**k:self.fail('Ready broad normal publication')):
             m['automatic'](ID,effect_receiver=rc)
 
+    def test_terminal_owner_diagnostics_static_only_and_same_exit(self):
+        import contextlib,io
+        from offmenu_review_terminal_owner import terminal_owner_diagnostics,prepared_identity
+        # Exact allowlist only: no arbitrary message, substring, path or data.
+        known=ValueError("terminal original source or develop advanced")
+        self.assertEqual(terminal_owner_diagnostics(known)["owner_check"],"pr-source-or-base")
+        self.assertEqual(terminal_owner_diagnostics(ValueError("OffMenu validator held: owner enrollment schema"))["owner_check"],"owner-enrollment-schema")
+        self.assertEqual(terminal_owner_diagnostics(FileNotFoundError("private path")), {})
+        secret="private payload terminal original source or develop advanced"
+        self.assertEqual(terminal_owner_diagnostics(ValueError(secret))["owner_check"],"unclassified")
+        # A real static check derives its stage from the fixed trusted frame.
+        try:
+            prepared_identity({}, {}, b"", b"", b"", host_run_id="run-1",host_evidence_sha256="a"*64)
+        except ValueError as e:
+            self.assertEqual(terminal_owner_diagnostics(e),dict(owner_stage="prepared-original",owner_check="prepared-extent"))
+        else:self.fail("expected existing exact refusal")
+        m=runpy.run_path(str(Path(__file__).parent/'finish-document'));g=m['automatic'].__globals__
+        item={'ID':UID,'Identifier':ID,'State':'Ready'};run={'runID':HOST,'Status':'succeeded'};rc=object();calls=[]
+        for error,code in ((known,"pr-source-or-base"),(ValueError(secret),"unclassified")):
+            def refuse(i,r,receiver):
+                calls.append((i,r,receiver))
+                raise error
+            capture=io.StringIO()
+            with patch.dict(g,latest=lambda:{ID:run},read=lambda *a:{'Issues':{UID:item}},pending=lambda *a:False,
+                            offmenu_ordinary_selected=lambda *a:True,offmenu_terminal_candidate=lambda *a:(FAILED,{},b'route'),
+                            produce_offmenu_terminal_archive=refuse,
+                            continue_offmenu_original=lambda *a,**k:self.fail('normal publication reentered')):
+                with contextlib.redirect_stdout(capture),self.assertRaises(SystemExit) as exit:
+                    m['automatic'](ID,effect_receiver=rc)
+            self.assertEqual(exit.exception.code,1)
+            obj=json.loads(capture.getvalue())
+            self.assertEqual(obj,dict(issue=ID,run=HOST,held="ValueError",owner_stage="unclassified",owner_check=code))
+            self.assertNotIn(secret,capture.getvalue())
+        self.assertEqual(calls,[(item,run,rc),(item,run,rc)])
+
 if __name__=='__main__':unittest.main()

@@ -955,6 +955,56 @@ def evidence_malformed_author(route, original, semantic, selected, role_profile)
     return author
 
 
+def evidence_false_input_author(route,original,stage,selected,role):
+    """Distinct fresh same-report reviewer with native owner-retained raw archive.
+    The old raw block remains unqualified; this guard grants no source writes.
+    """
+    sha=lambda b:hashlib.sha256(b).hexdigest()
+    root=exact_path(route["source_registry_root"]);uid=original["issue_id"]
+    prior=stage.split(":")[-1];prefix="review:"+role+":evidence-false-input:"
+    stages=original.get("native_stages",{})
+    if (stage!=prefix+prior or selected.get("stage")!=stage or selected.get("evidence_false_input_run_id")!=prior
+            or selected.get("run_id")==prior or not re.fullmatch(r"run-[a-f0-9]+",prior)):
+        raise SystemExit("original false-input reviewer differs")
+    name="evidence-false-input-"+sha((uid+"\0"+prior).encode());raw=evidence_private_bytes(root,name+".json");r=unique_json(raw)
+    side={n:evidence_private_bytes(root,name+"."+n) for n in ("history","input","route","baseline","verdict","detector","comments")}
+    old=unique_json(side["history"]);q=unique_json(side["input"]);v=unique_json(side["verdict"])
+    previous=stages.get(r.get("source_stage"),{});author_id=r.get("author_run_id")
+    author=[x for k,x in stages.items() if k.startswith("evidence-author-terminal:") and x.get("run_id")==author_id]
+    if len(author)!=1:raise SystemExit("original false-input report author differs")
+    author=author[0];evidence_terminal_author(route,original,author["stage"],author)
+    rh=sha(uid.encode());report_raw=evidence_private_bytes(root,"evidence-revision-"+rh+"-"+author_id+".json");report=unique_json(report_raw)
+    expected=dict(version=1,phase="unqualified-report-review-false-input",issue_id=uid,identifier=original["identifier"],
+                  source_run_id=prior,source_stage="review:"+role+":evidence:"+author_id,source_session=previous.get("session"),
+                  host_run_id="",author_run_id=author_id,base=author.get("correction_base"),tree=author.get("correction_tree"),
+                  report_sha256=report.get("handoff_sha256"),report_input_sha256=sha(report_raw),model_sha256=r.get("model_sha256"),
+                  question_key=q.get("QuestionCommentKey"),**{n+"_sha256":sha(b) for n,b in side.items()})
+    if (r!=expected or sha(raw)!=selected.get("evidence_false_input_archive_sha256")
+            or old.get("runID")!=prior or old.get("nativeOriginalRunID")!=prior or old.get("Status")!="input_required" or old.get("Kind")!="reviewer"
+            or old.get("nativeClaimStage")!=r["source_stage"] or old.get("agentSessionID")!=r["source_session"] or old.get("nativeExitSessionID")!=r["source_session"]
+            or old.get("Identifier")!=original["identifier"] or old.get("branchName")!=original["branch_name"] or old.get("TurnCount")!=1
+            or any(old.get(k) for k in ("reviewVerdict","reviewNoSourceStage","reviewArtifactMissing","reviewedHead","reviewedTree","reviewedEvidenceSHA","reviewedEvidenceInputSHA","reviewedVerdictSHA","publicationPending","evidencePending","PRURL","nativeResumed","nativeSessionMismatch","CommentCount"))
+            or unique_json(side["route"])!=old.get("repositoryRoute")
+            or old.get("repositoryRoute",{}).get("native_stages",{}).get(r["source_stage"])!=previous
+            or any(old.get("repositoryRoute",{}).get(k)!=original.get(k) for k in ("route","native_launch","source_authority","issue_id","identifier","branch_name"))
+            or previous.get("run_id")!=prior or previous.get("role_profile")!=role or not previous.get("session")
+            or selected.get("run_id")==author_id or not author.get("session") or author["session"]==previous["session"]
+            or selected.get("reviewed_evidence_sha")!=previous.get("reviewed_evidence_sha") or selected.get("reviewed_evidence_sha")!=r["report_sha256"]
+            or selected.get("reviewed_evidence_input_sha")!=previous.get("reviewed_evidence_input_sha") or selected.get("reviewed_evidence_input_sha")!=r["report_input_sha256"]
+            or report.get("issue_id")!=uid or report.get("run_id")!=author_id or report.get("base")!=r["base"] or report.get("tree")!=r["tree"]
+            or sha(report.get("contents","").encode())!=r["report_sha256"]
+            or q.get("IssueID")!=uid or q.get("Identifier")!=original["identifier"] or q.get("SessionID")!=r["source_session"]
+            or q.get("Reviewer") is not True or not r["question_key"] or v.get("verdict")!="block" or not v.get("reasons") or not v.get("comments")):
+        raise SystemExit("original false-input report archive differs")
+    journal=evidence_private_bytes(root,"model-turn-"+rh+"-"+sha((prior+"\0"+"1").encode())+".json");model=unique_json(journal)
+    if (sha(journal)!=r["model_sha256"] or model.get("issue_id")!=uid or model.get("run_id")!=prior or model.get("role_original_run")!=prior
+            or model.get("phase")!="finished" or model.get("exit")!=0 or model.get("role")!="review" or model.get("stage")!=r["source_stage"]
+            or model.get("role_profile")!=role or model.get("turn")!=1 or model.get("session")
+            or not re.fullmatch(r"[a-f0-9]{64}",model.get("stream_sha256",""))):
+        raise SystemExit("original false-input reviewer model differs")
+    return author
+
+
 def evidence_terminal_author(route,original,stage,selected):
     """Distinct source-free reader after exact owner archived terminal failure.
 
@@ -1038,10 +1088,12 @@ def verify_model_role(route, role, stage, original_role_run, owner_original=None
         correction = role == "read" and re.fullmatch(r"evidence-correction:run-[a-f0-9]+", semantic)
         author = role == "read" and stage == "evidence"
         terminal_author = role == "read" and re.fullmatch(r"evidence-author-terminal:run-[a-f0-9]+",stage)
-        reviewer = role == "review" and re.fullmatch(r"review:[A-Za-z0-9][A-Za-z0-9._-]*(?::evidence(?:-requal|-malformed)?:run-[a-f0-9]+)?", semantic)
+        reviewer = role == "review" and re.fullmatch(r"review:[A-Za-z0-9][A-Za-z0-9._-]*(?::evidence(?:-requal|-malformed|-false-input)?:run-[a-f0-9]+)?", semantic)
         if (not (author or terminal_author or correction or reviewer) or route.get("editable_files") or route.get("editable_roots")
                 or original_role_run != os.environ.get("ITERVOX_ROUTE_RUN_ID")):
             raise SystemExit("original evidence authority is read-only")
+        if ":evidence-false-input:" in semantic and (aliases or (owner_original is None and not os.environ.get("ITERVOX_MODEL_TURN_TOKEN"))):
+            raise SystemExit("exact false-input reviewer binding required")
         if owner_original is not None:
             launch = owner_original.get("native_launch") or {}
             stages = owner_original.get("native_stages", {})
@@ -1077,6 +1129,8 @@ def verify_model_role(route, role, stage, original_role_run, owner_original=None
                         raise SystemExit("original unqualified reviewer differs")
                 if ":evidence-malformed:" in semantic:
                     author_claim=evidence_malformed_author(route,owner_original,semantic,stages.get(semantic) or {},role_profile)
+                if ":evidence-false-input:" in semantic:
+                    author_claim=evidence_false_input_author(route,owner_original,semantic,selected,role_profile)
                 if (selected.get("run_id") != original_role_run or selected.get("stage") != stage
                         or selected.get("role_profile") != role_profile
                         or owner_original.get("route", {}).get("reviewer_profile") != role_profile
@@ -1084,7 +1138,7 @@ def verify_model_role(route, role, stage, original_role_run, owner_original=None
                         or not re.fullmatch(r"[a-f0-9]{64}", selected.get("reviewed_evidence_sha", ""))
                         or not re.fullmatch(r"[a-f0-9]{64}", selected.get("reviewed_evidence_input_sha", ""))):
                     raise SystemExit("original independent evidence reviewer differs")
-    elif stage == "evidence" or stage.startswith(("evidence-correction:","evidence-author-terminal:")) or ":evidence:" in stage or ":evidence-requal:" in stage or ":evidence-malformed:" in stage or ":nonstart:" in stage:
+    elif stage == "evidence" or stage.startswith(("evidence-correction:","evidence-author-terminal:")) or ":evidence:" in stage or ":evidence-requal:" in stage or ":evidence-malformed:" in stage or ":evidence-false-input:" in stage or ":nonstart:" in stage:
         raise SystemExit("original evidence authority unavailable")
 
 
