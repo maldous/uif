@@ -31,7 +31,7 @@ class ReportOwner(unittest.TestCase):
         auth=dict(owner_id=OWNER,issue_id=UID,team_id=TEAM,project_id=PROJECT,repository=route["clone_url"],public=True,ordinary_source=False,evidence_only=True,description_sha256=sha(DESCRIPTION.encode()))
         launch=dict(run_id="run-a1",profile="shared",backend="opencode",pool="free",host="",command_sha256="a"*64,session="author-session")
         self.record=dict(issue_id=UID,identifier=KEY,route_key=route["key"],repository=route["clone_url"],branch=BRANCH,run_id="run-a1",base=base,tree=tree,description_sha256=auth["description_sha256"],handoff_sha256=sha(BODY.encode()),contents=BODY)
-        self.evidence=self.reg/("evidence-"+key+".json");self.write(self.evidence,self.record);raw=self.evidence.read_bytes()
+        self.evidence=self.reg/("evidence-"+key+".json");self.evidence.write_text(json.dumps(self.record,separators=(",",":")));self.evidence.chmod(0o600);raw=self.evidence.read_bytes()
         claim=dict(launch,stage="review:cix-reviewer",role_profile="cix-reviewer",run_id="run-b2",session="review-session",reviewed_evidence_sha=self.record["handoff_sha256"],reviewed_evidence_input_sha=sha(raw))
         original=dict(issue_id=UID,identifier=KEY,branch_name=BRANCH,route=route,source_authority=auth,native_launch=launch)
         pinned=dict(original,native_stages={"review:cix-reviewer":claim})
@@ -104,6 +104,10 @@ class ReportOwner(unittest.TestCase):
         shutil.rmtree(self.work)
         self.assertEqual(self.settle()["action"],"no replay")
         self.assertEqual(self.effects,["comment","state"])
+    def test_noncanonical_review_input_refused(self):
+        self.write(self.evidence,self.record)
+        with self.assertRaisesRegex(SystemExit,"canonical native review input differs"):self.settle()
+        self.assertEqual(self.effects,[])
     def test_edited_report_or_reviewer_denied(self):
         self.write(self.evidence,dict(self.record,contents="different"))
         with self.assertRaises(SystemExit):self.settle()

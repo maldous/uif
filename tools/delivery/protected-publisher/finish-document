@@ -353,7 +353,7 @@ def native_launch_shape(value, stage=None):
                 and all(re.fullmatch(r"[a-f0-9]{40}",value.get(k,"")) for k in ("correction_base","correction_tree","correction_head"))
                 and re.fullmatch(r"[a-f0-9]{64}",value.get("correction_failure_sha256","")),
                 "invalid reviewed-rebase host original")
-    if stage and re.fullmatch(r"committed-stage:run-[a-f0-9]+",stage):
+    if stage and re.fullmatch(r"committed-stage(?:-retry)?:run-[a-f0-9]+",stage):
         required |= correction | {"correction_head","correction_failure_sha256"}
         resumed={"resumed_original_run_id","resumed_session_sha256"}
         if resumed & set(value):
@@ -871,6 +871,49 @@ def native_stage_source_run(run):
     return run.get("nativeStageSourceRunID") if run.get("nativeStageRecovery") else run.get("runID")
 
 
+def optional_committed_question(source,question,detector,receipt):
+    """Exact incumbent historical weak detector, never a real approval/input."""
+    import datetime
+    text=question["Context"];parts=[p.strip() for p in text.replace("\r\n","\n").split("\n\n") if p.strip()]
+    last={"would you like to proceed with any additional checks or actions?","would you like me to perform any additional checks?",
+          "would you like me to run any additional checks?","would you like any additional checks or actions?"}
+    blocking=("what would you like","how would you like","what should i do","should i ","do you want me to","would you like me to",
+              "please confirm","can you confirm","could you confirm","awaiting confirmation","i need approval","please approve",
+              "need your input","need your decision","need your confirmation","need your approval","need your permission","i need permission",
+              "waiting for your","blocked on your","go-ahead to continue","go-ahead to proceed","reply to continue","reply to proceed",
+              "respond to continue","respond to proceed","blocked","cannot continue","can't continue","cannot proceed","can't proceed",
+              "not completed","not complete","failed","failure","missing","need permission","need approval","must confirm","requires confirmation","requires approval")
+    imperative=("pick one","choose one","select one","select an option","reply with","respond with","type '",'type "',"send the word","approve this")
+    prior="\n\n".join(parts[:-1]).lower().replace("\r","\n")
+    def sentence_start(cue):
+        for m in re.finditer(re.escape(cue),prior):
+            before=prior[:m.start()].rstrip(" \t*_>`\"'(-")
+            if not before or before[-1] in ".!?:;\n":return True
+        return False
+    fenced=False;sentinel=False
+    for line in text.replace("\r\n","\n").split("\n"):
+        line=line.strip()
+        if line.startswith(("```","~~~")):fenced=not fenced;continue
+        if not fenced and line=="<!-- itervox:needs-input -->":sentinel=True
+    require(len(parts)>=2 and parts[-1].lower().replace("\r","\n") in last and not sentinel and "?" not in prior
+            and not any(cue in prior for cue in blocking) and not any(sentence_start(cue) for cue in imperative)
+            and source.get("TurnCount")==1 and not source.get("nativeResumed") and not receipt.get("continuation"),
+            "committed optional completion is not an exact nonblocking final question")
+    prefix,sep,rest=detector.decode("utf-8").partition(' level=INFO msg="worker: fallback detector queued issue for user input" ')
+    reasons=('mentions continuing or proceeding; includes reply options; ends with a direct human-facing question',
+             'mentions continuing or proceeding; ends with a direct human-facing question')
+    require(bool(sep) and prefix.startswith("time=") and rest in tuple("issue_id="+question["IssueID"]+" issue_identifier="+question["Identifier"]+' reason="'+r+'"' for r in reasons),
+            "committed optional question detector event differs")
+    event=datetime.datetime.fromisoformat(prefix.removeprefix("time="))
+    start=datetime.datetime.fromisoformat(source["StartedAt"]);finish=datetime.datetime.fromisoformat(source["FinishedAt"])
+    queued=datetime.datetime.fromisoformat(question["QueuedAt"]);second=datetime.timedelta(seconds=1)
+    require(start<=event<=finish+second and queued-second<=event<=queued+second,"committed optional question detector event time differs")
+    handoff=("Daemon-synthesized original handoff (completed model, optional completion question misclassified).\nOriginal author run: "+source["runID"]+
+             "\nThe following is the retained model summary/question; no verification results are inferred.\n\n"+text+"\n").encode()
+    require(len(handoff)<=8192 and hashlib.sha256(handoff).hexdigest()==receipt["proof"]["handoff_sha256"],"committed optional handoff differs")
+    return handoff
+
+
 def verify_native_committed_stage(pinned,candidate,run,*,historical=False):
     """Recover a committed original from the exact host-generated authority hold."""
     uid=pinned["issue_id"];key=pinned["identifier"];source_id=native_stage_source_run(run)
@@ -884,17 +927,58 @@ def verify_native_committed_stage(pinned,candidate,run,*,historical=False):
     def readproof(ext): return private_unsent_evidence(reg/(stem+ext),limit=12*1024*1024)
     def sha(raw): return hashlib.sha256(raw).hexdigest()
     raw=readproof(".json");receipt=json.loads(raw)
-    known=dict(version=1,phase="committed-author-stage-authority-corrected",issue_id=uid,identifier=key,
-               source_run_id=source_id,host_run_id=run["runID"])
+    effective_raw=raw;prior_held=None
+    original_slot="committed-stage:"+source_id;retry_slot="committed-stage-retry:"+source_id
+    retry_marker=pinned.get("native_stages",{}).get(retry_slot)
+    if retry_marker and retry_marker.get("run_id")==run["runID"]:
+        retry_stem="committed-stage-retry-"+stem.removeprefix("committed-stage-recovery-")
+        def readretry(ext):return private_unsent_evidence(reg/(retry_stem+ext),limit=12*1024*1024)
+        effective_raw=readretry(".json");retry=json.loads(effective_raw)
+        heldraw=readretry(".held-history");prior_held=json.loads(heldraw)
+        route_raw=readretry(".route");retry_route=json.loads(route_raw)
+        prior_marker=pinned["native_stages"].get(original_slot,{})
+        require(retry==dict(receipt,phase="committed-author-stage-reservation-retry",host_run_id=run["runID"],
+                prior_host_run_id=receipt["host_run_id"],prior_receipt_sha256=sha(raw),
+                prior_held_history_sha256=sha(heldraw),retry_route_sha256=sha(route_raw))
+                and prior_held.get("repositoryRoute")==retry_route and retry_route.get("native_stages",{}).get(original_slot)==prior_marker
+                and retry_slot not in retry_route.get("native_stages",{})
+                and retry_marker==dict(prior_marker,stage=retry_slot,run_id=run["runID"],correction_failure_sha256=sha(effective_raw))
+                and prior_held.get("runID")==receipt["host_run_id"]==prior_marker.get("run_id")
+                and prior_marker.get("correction_failure_sha256")==sha(raw)
+                and prior_held.get("nativeCommittedStageEvidenceSHA256")==sha(raw)
+                and prior_held.get("nativeCommittedStageRecovery") is True and prior_held.get("Status")=="stage_recovery_held"
+                and prior_held.get("Identifier")==key and prior_held.get("nativeOriginalRunID")==prior_held.get("nativeCommittedStageSourceRunID")==source_id
+                and prior_held.get("branchName")==run.get("branchName") and not prior_held.get("Kind")
+                and not any(prior_held.get(k) for k in ("nativeClaimStage","agentSessionID","nativeExitSessionID","nativeResumed","nativeVerifiedUnsent","nativeSessionMismatch","publicationPending","PRURL"))
+                and all(type(prior_held.get(k)) is int and prior_held[k]==0 for k in ("TurnCount","TotalTokens","InputTokens","OutputTokens"))
+                and all(prior_held.get(k,"")==run.get(k,"") for k in ("profileName","nativeProviderProfile","Backend","pool","WorkerHost"))
+                and prior_held.get("FinishedAt","")<=run.get("StartedAt",""),
+                "committed-stage reservation retry original not proven")
+        native_route_history(pinned,retry_route,prior_held,active_feedback=True)
+    else:
+        require(not retry_marker or historical,"committed-stage retry marker differs")
+    phase=receipt.get("phase")
+    require(phase in ("committed-author-stage-authority-corrected","committed-author-optional-question-corrected"),"committed-stage receipt phase differs")
+    known=dict(version=1,phase=phase,issue_id=uid,identifier=key,
+               source_run_id=source_id,host_run_id=prior_held["runID"] if prior_held else run["runID"])
     continuation=receipt.get("continuation")
     optional={"continuation"} if continuation is not None else set()
+    if phase=="committed-author-optional-question-corrected":optional.add("detector_sha256")
     require(type(receipt) is dict and set(receipt)==set(known)|{"source_stage","source_session","route_sha256","model_sha256","history_sha256","input_sha256","question_key","proof"}|optional
-            and all(receipt[k]==v for k,v in known.items()) and sha(raw)==run.get("nativeCommittedStageEvidenceSHA256"),
+            and all(receipt[k]==v for k,v in known.items()) and sha(effective_raw)==run.get("nativeCommittedStageEvidenceSHA256"),
             "committed-stage receipt identity differs")
     hr,ir,rr=(readproof(ext) for ext in (".history",".input",".route"))
     require((sha(hr),sha(ir),sha(rr))==(receipt["history_sha256"],receipt["input_sha256"],receipt["route_sha256"]),
             "committed-stage archived proof differs")
     source=json.loads(hr);question=json.loads(ir);old=json.loads(rr)
+    if prior_held is not None:
+        before=dict(retry_route)
+        before["native_stages"]=dict(before.get("native_stages",{}))
+        before["native_stages"].pop(original_slot)
+        if not before["native_stages"] and "native_stages" not in old:before.pop("native_stages")
+        require(before==old and source.get("FinishedAt","") and prior_held.get("StartedAt","") and prior_held.get("FinishedAt","")
+                and source["FinishedAt"]<=prior_held["StartedAt"]<=prior_held["FinishedAt"]<=run.get("StartedAt",""),
+                "committed-stage reservation predecessor route or time differs")
     proof=receipt["proof"];stage=run.get("publicationPending")
     require(type(proof) is dict and set(proof)=={"head","base","tree","patch_sha256","handoff_sha256"}
             and all(re.fullmatch(r"[a-f0-9]{40}",proof[k]) for k in ("head","base","tree"))
@@ -913,25 +997,38 @@ def verify_native_committed_stage(pinned,candidate,run,*,historical=False):
     require(question.get("IssueID")==uid and question.get("Identifier")==key and question.get("SessionID")==receipt["source_session"]
             and question.get("BranchName")==pinned["branch_name"] and question.get("Reviewer") is False
             and question.get("QuestionCommentKey")==receipt["question_key"] and bool(receipt["question_key"])
-            and question.get("Context")=="Patches only (push: daemon): Itervox did not push this run's branch.\n- original source authority unavailable; preserve original custody\n\nFix the cause (or ask the agent to), then reply to resume; Itervox runs its checks again and pushes when the run ends."
             and not any(question.get(k) for k in ("GuardrailApprovalID","NativeStageWaitRunID","NativeStageWaitSHA")),
-            "committed-stage was not exact host authority refusal")
+            "committed-stage original input differs")
+    if phase=="committed-author-optional-question-corrected":
+        detector=readproof(".detector")
+        require(sha(detector)==receipt["detector_sha256"],"committed optional detector digest differs")
+        handoff=optional_committed_question(source,question,detector,receipt)
+        hraw=private_unsent_evidence(reg/("handoff-"+sha((uid+"\0"+source_id).encode())+".json"),limit=65536);h=json.loads(hraw)
+        require(h.get("issue_id")==uid and h.get("run_id")==source_id and h.get("sha256")==proof["handoff_sha256"]
+                and base64.b64decode(h["contents"],validate=True)==handoff,"committed optional original handoff archive changed")
+    else:
+        require(question.get("Context")=="Patches only (push: daemon): Itervox did not push this run's branch.\n- original source authority unavailable; preserve original custody\n\nFix the cause (or ask the agent to), then reply to resume; Itervox runs its checks again and pushes when the run ends.",
+                "committed-stage was not exact host authority refusal")
     app=run.get("AppSessionID","")
     require(not app or (re.fullmatch(r"[a-f0-9]{32}",app) and app!=source.get("AppSessionID")),
             "committed-stage dashboard identity is not fresh")
     history=[r for r in read(svc/"logs/history.json") if r.get("Identifier")==key]
     matches=[(i,r) for i,r in enumerate(history) if r.get("runID")==run["runID"]]
     original=[(i,r) for i,r in enumerate(history) if r.get("runID")==source_id]
+    hold_matches=[(i,r) for i,r in enumerate(history) if prior_held and r.get("runID")==prior_held["runID"]]
     require(len(matches)==1 and matches[0][1]==run and len(original)<=1
-            and (not original or original[0][1]==source and matches[0][0]==original[0][0]+1)
+            and (prior_held is None or len(hold_matches)==1 and hold_matches[0][1]==prior_held and hold_matches[0][0]+1==matches[0][0]
+                 or not hold_matches and not original)
+            and (not original or original[0][1]==source and matches[0][0]==original[0][0]+(2 if prior_held else 1))
             and (historical or not any(not r.get("Kind") for r in history[matches[0][0]+1:])),
             "committed-stage host history differs")
     native_route_history(pinned,old,source,active_feedback=True)
     oldclaim=old.get("native_stages",{}).get(receipt["source_stage"]) if receipt["source_stage"] else old["native_launch"]
-    claim=pinned.get("native_stages",{}).get("committed-stage:"+source_id,{})
-    require(claim==candidate.get("native_stages",{}).get("committed-stage:"+source_id)
+    slot=retry_slot if prior_held else original_slot
+    claim=pinned.get("native_stages",{}).get(slot,{})
+    require(claim==candidate.get("native_stages",{}).get(slot)
             and claim.get("run_id")==run["runID"] and claim.get("correction_author_run_id")==source_id
-            and claim.get("correction_failure_sha256")==sha(raw) and not claim.get("session")
+            and claim.get("correction_failure_sha256")==sha(effective_raw) and not claim.get("session")
             and all(claim.get("correction_"+k)==proof[k] for k in ("base","head","tree"))
             and all(claim.get(k,"")==oldclaim.get(k,"") for k in ("profile","backend","pool","host","command_sha256","role_profile"))
             and all(run.get(a,"")==source.get(a,"")==oldclaim.get(b,"") for a,b in (("nativeProviderProfile","profile"),("Backend","backend"),("pool","pool"),("WorkerHost","host"))),
@@ -969,7 +1066,7 @@ def verify_native_committed_stage(pinned,candidate,run,*,historical=False):
     models=[];previous_models=[]
     for file in reg.glob("model-turn-"+hashlib.sha256(uid.encode()).hexdigest()+"-*.json"):
         mraw=private_unsent_evidence(file);m=json.loads(mraw)
-        require(m.get("run_id")!=run["runID"],"committed-stage host model journal unexpectedly exists")
+        require(m.get("run_id")!=run["runID"] and (prior_held is None or m.get("run_id")!=prior_held["runID"]),"committed-stage host model journal unexpectedly exists")
         if previous is not None and m.get("run_id")==previous["runID"]:
             require(m.get("issue_id")==uid and m.get("role_original_run")==previous["runID"] and m.get("role")=="edit"
                     and m.get("stage")=="" and m.get("session")=="" and m.get("turn")==1
@@ -1760,7 +1857,15 @@ def verify_report_original(item,run,*,retained=None):
             "original evidence authority differs")
     native_route_history(pinned,run.get("repositoryRoute"),run)
     raw=private_unsent_evidence(reg/("evidence-"+uid_hash+".json"),limit=512*1024);record=json.loads(raw)
-    fields={"issue_id","identifier","route_key","repository","branch","run_id","base","tree","description_sha256","handoff_sha256","contents"}
+    field_order=("issue_id","identifier","route_key","repository","branch","run_id","base","tree","description_sha256","handoff_sha256","contents")
+    fields=set(field_order)
+    require(set(record)==fields and all(type(record[k]) is str for k in fields),"retained report wire fields differ")
+    # Go's canonical struct JSON escapes HTML and JS line separators. Verify
+    # the exact native review input, not an independently reserialized claim.
+    wire=json.dumps({k:record[k] for k in field_order},ensure_ascii=False,separators=(",",":"))
+    for char,escape in (("&",r"\u0026"),("<",r"\u003c"),(">",r"\u003e"),("\u2028",r"\u2028"),("\u2029",r"\u2029")):
+        wire=wire.replace(char,escape)
+    require(wire.encode()==raw,"retained report canonical native review input differs")
     require(set(record)==fields and {k:v for k,v in record.items() if k!="contents"}==run.get("evidencePending")
             and record["issue_id"]==uid and record["identifier"]==key and record["route_key"]==route["key"]
             and record["repository"]==route["clone_url"] and record["branch"]==pinned["branch_name"]

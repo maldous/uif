@@ -135,3 +135,57 @@ class CommittedStage(unittest.TestCase):
         with self.assertRaises(SystemExit):verify(self.pinned,self.source,reviewer,self.host["publicationPending"],verdict="approve")
         reviewer["agentSessionID"]="source-session"
         with self.assertRaises(SystemExit):verify(self.pinned,self.source,reviewer,self.host["publicationPending"],verdict="approve",committed_host=R)
+
+    def make_optional(self):
+        import base64
+        self.source.update(TurnCount=1,StartedAt="2026-12-23T01:00:00Z",FinishedAt="2026-12-23T01:01:00Z")
+        self.q.update(QueuedAt="2026-12-23T01:00:59Z",Context="Regression source prepared.\n\nWould you like to proceed with any additional checks or actions?")
+        line=('time=2026-12-23T01:00:59Z level=INFO msg="worker: fallback detector queued issue for user input" issue_id='+UID+' issue_identifier='+K+' reason="mentions continuing or proceeding; ends with a direct human-facing question"').encode()
+        detector=self.reg/(self.stem+".detector");detector.write_bytes(line);detector.chmod(0o600)
+        handoff=("Daemon-synthesized original handoff (completed model, optional completion question misclassified).\nOriginal author run: "+S+
+            "\nThe following is the retained model summary/question; no verification results are inferred.\n\n"+self.q["Context"]+"\n").encode()
+        self.file("handoff-"+digest((UID+"\0"+S).encode())+".json",dict(issue_id=UID,run_id=S,sha256=digest(handoff),contents=base64.b64encode(handoff).decode()))
+        receipt=json.loads(self.receipt.read_text());receipt.update(phase="committed-author-optional-question-corrected",detector_sha256=digest(line),
+            history_sha256=digest(self.file(self.stem+".history",self.source).read_bytes()),input_sha256=digest(self.file(self.stem+".input",self.q).read_bytes()))
+        receipt["proof"]["handoff_sha256"]=digest(handoff);self.receipt.write_bytes(encode(receipt))
+        self.pinned["native_stages"]["committed-stage:"+S]["correction_failure_sha256"]=digest(self.receipt.read_bytes())
+        self.host["publicationPending"]["handoff_sha256"]=digest(handoff)
+        self.host["nativeCommittedStageEvidenceSHA256"]=digest(self.receipt.read_bytes())
+        return detector
+    def make_retry(self):
+        if not self.source.get("FinishedAt"):
+            self.source["FinishedAt"]="2026-12-23T01:01:00Z"
+            r=json.loads(self.receipt.read_text());r["history_sha256"]=digest(self.file(self.stem+".history",self.source).read_bytes());self.receipt.write_bytes(encode(r))
+            self.pinned["native_stages"]["committed-stage:"+S]["correction_failure_sha256"]=digest(self.receipt.read_bytes())
+            self.host["nativeCommittedStageEvidenceSHA256"]=digest(self.receipt.read_bytes())
+        slot="committed-stage:"+S;retry_slot="committed-stage-retry:"+S
+        prior_route=deepcopy(self.pinned);held=deepcopy(self.host);held.update(Status="stage_recovery_held",StartedAt="2026-12-23T01:02:00Z",FinishedAt="2026-12-23T01:02:01Z",repositoryRoute=prior_route)
+        held.pop("publicationPending")
+        retryid="run-aa55";stem=self.stem.replace("committed-stage-recovery-","committed-stage-retry-")
+        retry=dict(json.loads(self.receipt.read_text()),phase="committed-author-stage-reservation-retry",host_run_id=retryid,prior_host_run_id=R,
+                   prior_receipt_sha256=digest(self.receipt.read_bytes()),prior_held_history_sha256=digest(self.file(stem+".held-history",held).read_bytes()),retry_route_sha256=digest(self.file(stem+".route",prior_route).read_bytes()))
+        raw=self.file(stem+".json",retry).read_bytes()
+        self.pinned["native_stages"][retry_slot]=dict(self.pinned["native_stages"][slot],stage=retry_slot,run_id=retryid,correction_failure_sha256=digest(raw))
+        self.host.update(runID=retryid,StartedAt="2026-12-23T01:02:03Z",nativeCommittedStageEvidenceSHA256=digest(raw),repositoryRoute=self.pinned)
+        self.history=[self.source,held,self.host]
+        return held,stem
+    def test_historical_optional_detector_exact_handoff(self):
+        detector=self.make_optional()
+        self.assertEqual(self.verify(self.pinned,self.pinned,self.host)[0],self.source)
+        detector.write_bytes(detector.read_bytes()+b" altered")
+        with self.assertRaises(SystemExit):self.verify(self.pinned,self.pinned,self.host)
+    def test_optional_question_cannot_demote_explicit_approval(self):
+        self.make_optional()
+        proof=json.loads(self.receipt.read_text())
+        self.q["Context"]="Please approve.\n\nWould you like to proceed with any additional checks or actions?"
+        with self.assertRaises(SystemExit):self.m["optional_committed_question"](self.source,self.q,(self.reg/(self.stem+".detector")).read_bytes(),proof)
+    def test_reservation_retry_exact_held_history_no_model(self):
+        held,stem=self.make_retry()
+        self.assertEqual(self.m["native_route_history"](self.pinned,self.pinned,self.host)[0],self.source)
+        self.file("model-turn-"+digest(UID.encode())+"-held.json",dict(issue_id=UID,run_id=held["runID"]))
+        with self.assertRaises(SystemExit):self.verify(self.pinned,self.pinned,self.host)
+    def test_optional_then_reservation_retry_retains_both_originals(self):
+        self.make_optional();held,stem=self.make_retry()
+        self.assertEqual(self.m["native_route_history"](self.pinned,self.pinned,self.host)[0],self.source)
+        self.file(stem+".held-history",dict(held,Status="succeeded"))
+        with self.assertRaises(SystemExit):self.verify(self.pinned,self.pinned,self.host)
