@@ -23,3 +23,13 @@ change accompanies source custody. UIF-1633 acceptance additionally requires
 an authenticated exact-account failure and original-attempt disposition
 contract at the native runner boundary; recording the baseline does not
 establish that end state.
+
+## Boundary correction (not standalone rollout)
+
+The successor filters narrowly recognized pre-observable subscription
+terminal SSE into HTTP 429; after observable/unknown data the original SSE
+is kept without a second request. Existing account eligibility exclusion
+remains unchanged. `tests/delivery/gateway/test_plan_boundary.mjs` uses
+only a synthetic loopback server and the exact SDK dependency;
+`test_router_filter.py` uses synthetic metadata and a mocked catalog under
+LiteLLM 1.114.2. These tests do not certify native runner failover.

@@ -38,8 +38,10 @@ export function endpoint(client, key, file=fileURLToPath(new URL('./sharing-limi
          return;
        }
        if(!reply.body || (type && type!=='text/event-stream')) throw Error('invalid_stream');
+       const stream=await limit.openStream(reply,stop);
+       if(stream.limited) return limit.replyLimit(res);
        res.writeHead(200,{'content-type':'text/event-stream'});
-       await pipeline(limit.events(reply,stop),res);
+       await pipeline(stream.body,res);
      },stop.signal);
    } catch (e) {
      console.error(JSON.stringify({failure:e.name,code:e.code,status:e.status}));

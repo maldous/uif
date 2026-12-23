@@ -19,24 +19,61 @@ export function planLimit(file) {
    renameSync(next,file);
    console.warn(JSON.stringify({code,until,usage:'https://chatgpt.com/settings/usage'}));
  }
+ function replyLimit(res,record=current()){
+   if(record?.until!=null)
+     res.setHeader('retry-after',String(Math.max(0,Math.ceil((record.until-Date.now())/1000))));
+   res.writeHead(429,{'content-type':'application/json','x-should-retry':'false'})
+      .end(JSON.stringify({error:{code:limit,message:limit}}));
+ }
  function held(res) {
    const record=current();
    if(record===undefined) return false;
    if(record.until!==null && record.until<=Date.now()){unlinkSync(file);return false;}
-   if(record.until!==null)res.setHeader('retry-after',String(Math.ceil((record.until-Date.now())/1000)));
-   res.writeHead(429,{'content-type':'application/json','x-should-retry':'false'})
-      .end(JSON.stringify({error:{code:limit,message:limit}}));
+   replyLimit(res,record);
    return true;
  }
- async function* events(reply,stop){
-   for await(const message of _iterSSEMessages(reply,stop)){
-     if(message.data.includes(limit)){
-       const event=JSON.parse(message.data);
-       if(event.type==='response.failed'||event.type==='error')
-         observe(event.response?.error?.code??event.error?.code??event.code,reply.headers.get('retry-after'));
-     }
-     yield message.raw.join('\n')+'\n\n';
+ async function openStream(reply,stop){
+   const iterator=_iterSSEMessages(reply,stop);
+   const prelude=new Map();
+   const retry=reply.headers.get('retry-after');
+   const raw=message=>message.raw.join('\n')+'\n\n';
+   const code=event=>(event?.type==='response.failed'||event?.type==='error')
+     ? event.response?.error?.code??event.error?.code??event.code : undefined;
+   function parse(message){
+     try {return JSON.parse(message.data);}
+     catch {return null;}
    }
+   async function* body(first){
+     try {
+       yield* prelude.values();
+       if(first) yield raw(first);
+       for await(const message of iterator){
+         if(message.data.includes(limit)) observe(code(parse(message)),retry);
+         yield raw(message);
+       }
+     } finally {await iterator.return();}
+   }
+   try {
+     for(;;){
+       const next=await iterator.next();
+       if(next.done) return {body:body()};
+       const message=next.value,event=parse(message);
+       const failure=code(event);
+       if(failure===limit){
+         observe(failure,retry);
+         await iterator.return();
+         return {limited:true};
+       }
+       const type=event?.type;
+       const marker=(type==='response.created'||type==='response.in_progress')
+         && Array.isArray(event.response?.output)&&event.response.output.length===0
+         && event.response.usage===null && !prelude.has(type);
+       // Anything beyond the two empty lifecycle events is observable
+       // output. Preserve the stream and never convert or replay a late effect.
+       if(!marker) return {body:body(message)};
+       prelude.set(type,raw(message));
+     }
+   } catch(e){await iterator.return();throw e;}
  }
- return {observe,held,events};
+ return {observe,held,replyLimit,openStream};
 }
