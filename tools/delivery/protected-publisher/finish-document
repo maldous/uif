@@ -1483,6 +1483,7 @@ def verify_retained_projection_comments(pinned,source,question,observations,proo
 # self-referential hardcoded hash of this verifier. Old generations retain
 # only these exact immutable hook/script pairs.
 _RETAINED_HOOK_PAIRS={
+ ('60a6d4a8ecddae5839de744f1629ff71f798e634475cc4c7b07fedb18ea17cf3','0859b7ae83ba19451862265fb07e7f6095c2ef119990c7a5fdb62c7797d69a6b'),
  ('e6e944ddfe8bd4b3b5f440239d69019a54a433a741ed30847fdfb65b64821839','47a06f13d290a9f8c4353aa308b7b10eb7c17bb97e7a2d67a178742b0fa8eb08'),
  ('9824aca199c7156d384c065b028ada01421b0d5b5dcf43ef83866ce2577df718','755925ce08ba89f45525f07e57a63e890ab4ab78940aa7878d3d3126242be730'),
  ('081960ed9be8f506f82269891b8abde0a6e2661d4e31cedeb8798b02aaca3195','df1ea518c2b53b1fc755ddbcc16618dd4a7f9f6e866064c5cc25c737b355f9aa'),
@@ -1546,16 +1547,62 @@ def verify_retained_projection_hook(pinned,run,receipt,effective_raw,candidate_r
     require(intent==exact and ir==json.dumps(exact,separators=(',',':')).encode() and type(intent.get('version')) is int and result==expected_result and rr==json.dumps(expected_result,separators=(',',':')).encode() and type(result.get('version')) is int and type(result.get('exit_code')) is int and sha(rr)==run.get('nativeRetainedProjectionHookSHA256') and when(run['StartedAt'])<=when(intent['started_at'])<=when(result['finished_at'])<=when(run['FinishedAt']),'retained required hook terminal exact intent/result differs')
 
 
+def verify_offmenu_original_projection_reflog(witness,plan,reflog,source,pinned):
+    """Legacy journal lacks initial-source fields; only actual three-row
+    original reflog with the exact sole source parent can establish this
+    specific OffMenu original. Never reinterpret an ordinary CIX journal.
+    """
+    import datetime
+    require(type(witness) is dict and set(witness)=={"original_run_id","reflog_sha256","old_base","old_base_tree","original_head"}
+            and witness["original_run_id"]==source["runID"]==pinned["native_launch"]["run_id"]
+            and witness["reflog_sha256"]==hashlib.sha256(reflog).hexdigest()
+            and witness["old_base"]==plan["old_base"] and witness["old_base_tree"]==plan["old_base_tree"]
+            and witness["original_head"]==plan["original_author_head"]==plan["retained_head"]
+            and plan["shape"]=="old-single-parent" and plan["retained_base"]==plan["old_base"]!=plan["new_base"],
+            "OffMenu original source reflog witness differs")
+    rows=reflog.decode().removesuffix("\n").split("\n")
+    require(len(rows)==3,"OffMenu original source reflog row count differs")
+    actual_start=datetime.datetime.fromisoformat(source["StartedAt"].replace("Z","+00:00"))
+    actual_end=datetime.datetime.fromisoformat(source["FinishedAt"].replace("Z","+00:00"))
+    require(actual_start.tzinfo is not None and actual_end.tzinfo is not None and actual_start<actual_end,"OffMenu original source time differs")
+    start=actual_start.replace(microsecond=0);end=actual_end.replace(microsecond=0)
+    heads=[witness["original_head"],witness["old_base"],witness["old_base"]]
+    messages=["commit: "+pinned["identifier"]+" Update related files","reset: moving to HEAD",""]
+    previous=None
+    for row,head,message in zip(rows,heads,messages):
+        fields=row.split("\t")
+        require(len(fields)==3 and fields[0]==head and fields[2]==message,"OffMenu original source reflog action differs")
+        match=re.fullmatch(r"HEAD@\{(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:Z|[+-]\d{2}:\d{2}))\}",fields[1])
+        require(match is not None,"OffMenu original source reflog timestamp differs")
+        at=datetime.datetime.fromisoformat(match[1].replace("Z","+00:00"))
+        require(start<=at<=end and (previous is None or at<=previous),"OffMenu original source reflog not in original run")
+        previous=at
+
+
 def verify_retained_author_projection(pinned,candidate,run,raw,receipt,readproof,*,historical):
     """Only host-generated projection of one finished ordinary original.
     The archived original is never relabelled as a completed author turn."""
     import datetime
     sha=lambda b:hashlib.sha256(b).hexdigest()
-    uid=pinned['issue_id'];key=pinned['identifier'];source_id=receipt['source_run_id'];plan=receipt['projection'];proof=receipt['proof'];phase='committed-author-source-projected-after-develop-advance'
+    uid=pinned['issue_id'];key=pinned['identifier'];source_id=receipt['source_run_id'];plan=receipt['projection'];proof=receipt['proof'];phase=receipt['phase']
+    offmenu=phase=='offmenu-committed-original-projected-after-develop-advance'
+    require(phase in ('committed-author-source-projected-after-develop-advance','offmenu-committed-original-projected-after-develop-advance')
+            and offmenu==(pinned['route'].get('key')=='offmenu'),'retained projection phase outside exact admitted route')
+    if offmenu:
+        route=pinned['route']
+        require(route.get('clone_url')=='https://github.com/maldous/offmenu.git'
+                and route.get('project_id')=='ce60c1ab-a732-4a71-8471-14c9dc393886'
+                and route.get('team_id')==UIF_TEAM and route.get('reviewer_profile')=='offmenu-reviewer'
+                and plan['shape']=='old-single-parent' and receipt['source_stage']==''
+                and source_id==pinned['native_launch']['run_id'] and run.get('SessionID')==run['runID']
+                and type(receipt.get('projection_hook')) is dict
+                and 'committed-stage-retry:'+source_id not in pinned.get('native_stages',{}),
+                'OffMenu original retained projection outside exact qualified source')
     reg=state/'repository-routes';scope=readproof('.scope');patch=readproof('.patch');diagnostic=readproof('.diagnostic');comments=readproof('.comments');hr=readproof('.history');ir=readproof('.input');rr=readproof('.route')
     source=json.loads(hr);question=json.loads(ir);old=json.loads(rr);observations=json.loads(comments);dirty=plan['shape']=='native-staged-fast-forward'
     fields={'version','phase','issue_id','identifier','source_run_id','source_stage','source_session','host_run_id','route_sha256','model_sha256','history_sha256','input_sha256','question_key','proof','projection','projection_diagnostic_sha256','projection_comments_sha256'}
-    require((set(receipt)==fields or set(receipt)==fields|{'projection_hook'} and type(receipt['projection_hook']) is dict) and receipt['version']==1 and receipt['phase']==phase and receipt['issue_id']==uid and receipt['identifier']==key and receipt['source_stage']=='' and source_id==native_stage_source_run(run),'retained projection receipt identity differs')
+    if offmenu:fields|={'offmenu_original_projection','projection_hook'}
+    require((set(receipt)==fields or not offmenu and set(receipt)==fields|{'projection_hook'} and type(receipt['projection_hook']) is dict) and receipt['version']==1 and receipt['phase']==phase and receipt['issue_id']==uid and receipt['identifier']==key and receipt['source_stage']=='' and source_id==native_stage_source_run(run),'retained projection receipt identity differs')
     require((sha(hr),sha(ir),sha(rr),sha(scope),sha(patch),sha(diagnostic),sha(comments))==(receipt['history_sha256'],receipt['input_sha256'],receipt['route_sha256'],plan['scope_sha256'],plan['patch_sha256'],receipt['projection_diagnostic_sha256'],receipt['projection_comments_sha256']),'retained projection immutable archive digest differs')
     require(old.get('native_stages',{})=={} and source.get('repositoryRoute')==old and source.get('runID')==source.get('nativeOriginalRunID')==source_id and source.get('Identifier')==key and source.get('branchName')==run.get('branchName')==pinned['branch_name'] and source.get('Status')==('failed' if dirty else 'input_required') and source.get('TurnCount')==(1 if dirty else 2) and source.get('TotalTokens',0)>0 and source.get('agentSessionID')==source.get('nativeExitSessionID')==receipt['source_session'] and bool(receipt['source_session']) and not any(source.get(k) for k in ('Kind','nativeClaimStage','nativeResumed','nativeVerifiedUnsent','nativeSessionMismatch','publicationPending','PRURL','evidencePending')),'retained projection original history differs')
     oldclaim=old['native_launch'];require(oldclaim['run_id']==source_id and oldclaim.get('session')==receipt['source_session'] and source.get('profileName')==oldclaim.get('profile') and all(source.get(k,'')==oldclaim.get(v,'')==run.get(k,'') for k,v in (('nativeProviderProfile','profile'),('Backend','backend'),('pool','pool'),('WorkerHost','host'))),'retained projection original model binding differs')
@@ -1563,6 +1610,10 @@ def verify_retained_author_projection(pinned,candidate,run,raw,receipt,readproof
     def when(text):
         m=re.fullmatch(r'(.{19})(?:[.]([0-9]{1,9}))?(Z|[+-][0-9]{2}:[0-9]{2})',text or '');require(m is not None,'retained projection timestamp differs')
         return datetime.datetime.fromisoformat(m[1]+m[3].replace('Z','+00:00')),int((m[2] or '').ljust(9,'0'))
+    if offmenu:
+        verify_offmenu_original_projection_reflog(receipt['offmenu_original_projection'],plan,readproof('.reflog'),source,pinned)
+        launcher=Path(pinned['route']['trusted_launcher']);launcher_digest=sha(evidence_transport_file(launcher));config_digest,_=evidence_transport_config(launcher)
+        require(launcher_digest in TRUSTED_LAUNCHER_SHA256,'OffMenu retained original launcher is not independently reviewed')
     start=when(source['StartedAt']);end=when(source['FinishedAt']);prefix,sep,rest=diagnostic.decode().partition(' level=WARN msg=')
     require(sep and prefix.startswith('time=') and start<=when(prefix[5:])<=(end[0]+datetime.timedelta(seconds=1),end[1]),'retained projection diagnostic outside original run')
     if dirty:
@@ -1594,13 +1645,27 @@ def verify_retained_author_projection(pinned,candidate,run,raw,receipt,readproof
     for file in reg.glob('model-turn-'+sha(uid.encode())+'-*.json'):
         mraw=private_unsent_evidence(file);m=json.loads(mraw);require(m.get('run_id') not in {run['runID'],candidate_run} ,'retained projection host has model activity')
         if m.get('run_id')==source_id:
-            require(m.get('issue_id')==uid and m.get('role_original_run')==source_id and m.get('role')=='edit' and m.get('role_profile')==source['profileName'] and m.get('stage')==m.get('session')=='' and m.get('turn')==1 and m.get('phase')=='finished' and type(m.get('exit')) is int and m['exit']==0 and re.fullmatch(r'[a-f0-9]{64}',m.get('stream_sha256','')) and (m.get('initial_source_base'),m.get('initial_source_tree'),m.get('initial_source_scope_sha256'))==(plan['old_base'],plan['old_base_tree'],plan['scope_sha256']),'retained projection finished original model differs');models.append(sha(mraw))
+            require(m.get('issue_id')==uid and m.get('role_original_run')==source_id and m.get('role')=='edit' and m.get('role_profile')==source['profileName'] and m.get('stage')==m.get('session')=='' and m.get('turn')==1 and m.get('phase')=='finished' and type(m.get('exit')) is int and m['exit']==0 and re.fullmatch(r'[a-f0-9]{64}',m.get('stream_sha256','')),'retained projection finished original model differs')
+            initial=('initial_source_base','initial_source_tree','initial_source_scope_sha256')
+            expected_initial=(plan['old_base'],plan['old_base_tree'],plan['scope_sha256'])
+            if offmenu:
+                require(m.get('launcher_sha256')==launcher_digest and m.get('config_sha256')==config_digest
+                        and (not any(k in m for k in initial) or tuple(m.get(k) for k in initial)==expected_initial),
+                        'OffMenu original model transport or initial witness differs')
+            else:
+                require(tuple(m.get(k) for k in initial)==expected_initial,'retained projection finished original model initial source differs')
+            models.append(sha(mraw))
         elif not historical:
             require(m.get('role')=='review','retained projection has unexpected author model activity')
     require(models==[receipt['model_sha256']],'retained projection exact model journal differs')
     require(set(proof)=={'head','base','tree','patch_sha256','handoff_sha256'} and all(re.fullmatch(r'[a-f0-9]{40}',proof[k]) for k in ('head','base','tree')) and all(re.fullmatch(r'[a-f0-9]{64}',proof[k]) for k in ('patch_sha256','handoff_sha256')) and run.get('publicationPending')==dict(issue_id=uid,identifier=key,route_key=pinned['route']['key'],repository=pinned['route']['clone_url'],stage=pinned['route']['staging_url'],branch=pinned['branch_name'],run_id=source_id,**{k:proof[k] for k in ('head','base','tree','handoff_sha256')}),'retained projection exact publication intent differs')
     verify_retained_projection_git(pinned,run,source_id,plan,proof,patch,readproof('.index') if dirty else None,candidate_run=candidate_run)
     verify_retained_projection_hook(pinned,run,receipt,effective,candidate_run,when,reg)
+    if offmenu:
+        handoff=json.loads(private_unsent_evidence(reg/('handoff-'+sha((uid+'\0'+source_id).encode())+'.json'),limit=12*1024*1024))
+        require(set(handoff)=={'issue_id','run_id','sha256','contents'} and handoff['issue_id']==uid
+                and handoff['run_id']==source_id and sha(base64.b64decode(handoff['contents'],validate=True))==handoff['sha256']==proof['handoff_sha256'],
+                'OffMenu original retained handoff differs')
     if dirty:
         handoff=json.loads(private_unsent_evidence(reg/('handoff-'+sha((uid+'\0'+source_id).encode())+'.json'),limit=65536));text=('Native host retained the original finished author source. Exact scoped patch SHA256: '+plan['patch_sha256']+'. Original model run: '+source_id+'. Independent review and normal checks remain required.\n').encode();require(handoff==dict(issue_id=uid,run_id=source_id,sha256=sha(text),contents=base64.b64encode(text).decode()) and sha(text)==proof['handoff_sha256'],'retained projection neutral original handoff differs')
     return source,proof
@@ -1619,8 +1684,9 @@ def verify_native_committed_stage(pinned,candidate,run,*,historical=False):
     def readproof(ext): return private_unsent_evidence(reg/(stem+ext),limit=12*1024*1024)
     def sha(raw): return hashlib.sha256(raw).hexdigest()
     raw=readproof(".json");receipt=json.loads(raw)
-    if receipt.get("phase")=="committed-author-source-projected-after-develop-advance":
-        require(pinned["route"].get("key")!="offmenu","OffMenu committed projection not qualified")
+    if receipt.get("phase") in ("committed-author-source-projected-after-develop-advance","offmenu-committed-original-projected-after-develop-advance"):
+        require((receipt["phase"]=="offmenu-committed-original-projected-after-develop-advance")==
+                (pinned["route"].get("key")=="offmenu"),"retained projection phase outside exact admitted route")
         return verify_retained_author_projection(pinned,candidate,run,raw,receipt,readproof,historical=historical)
     effective_raw=raw;prior_held=None
     original_slot="committed-stage:"+source_id;retry_slot="committed-stage-retry:"+source_id
@@ -2289,7 +2355,7 @@ def native_route_history(pinned, candidate, run, *, active_feedback=False):
                         and marker.get("run_id")==value["reviewed_validation_host_run_id"]!=source_id
                         and marker.get("correction_failure_sha256")==value["reviewed_validation_host_evidence_sha256"]==hashlib.sha256(raw).hexdigest()
                         and marker.get("correction_author_run_id")==source_id and not marker.get("session")
-                        and proof.get("phase")=="offmenu-committed-author-stage-authority-corrected"
+                        and proof.get("phase") in ("offmenu-committed-author-stage-authority-corrected","offmenu-committed-original-projected-after-develop-advance")
                         and proof.get("issue_id")==uid and proof.get("source_run_id")==source_id
                         and proof.get("host_run_id")==marker["run_id"],"OffMenu reviewer exact committed host marker differs")
             if key.startswith("source-review-unqualified:") or key.startswith("review:cix-reviewer:source-unqualified:"):

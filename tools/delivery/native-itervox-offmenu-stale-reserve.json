@@ -1,0 +1,120 @@
+{
+  "compatible_publisher_target_sha256": "79984de18bc0e8434bb9a6dc40a8d58cb95828c4a424889ccb5f06fbfe70deda",
+  "complete_tracker_view_coalescing": true,
+  "critical_writes_unchanged": true,
+  "exact_stale_original_projection": true,
+  "existing_due_incremental_sync_order": true,
+  "existing_owner_positive_never_replaced": true,
+  "existing_write_reserve_preserved": true,
+  "external_human_merge_unchanged": true,
+  "generation_unchanged_by_native": true,
+  "native_base": "ece8a7112f5b8b4ba69a7711bbd9556e13a475f4",
+  "native_build": {
+    "binary_sha256": "1573e0f306c963a95fed8ccd75d122c4c3927baf9f31f49c61bbb306a696a59b",
+    "command": "Go 1.26.11; normal untagged go build -p 2 -o candidate ./cmd/itervox; exact committed source and unchanged prior web assets"
+  },
+  "native_commit": "31c04002f3e8186261261bab4b04f1df7d0edea7",
+  "native_source_patch_sha256": "bf5e84a6fb79a6f5c153796419c241ef44206d0b7d196b32d76be22c21970df2",
+  "native_tree": "e3cad6c5cb9e5bade037681aad317f4128a08a17",
+  "negative_prefilter_only_existing_necessary_predicate": true,
+  "no_replay_of_original": true,
+  "offmenu_committed_source_only": true,
+  "offmenu_independent_owner_validation_and_review_preserved": true,
+  "offmenu_owner_enrollment_unchanged": true,
+  "prior_qualification": {
+    "native_commit": "ece8a7112f5b8b4ba69a7711bbd9556e13a475f4",
+    "protected_source": "58a445366fad408d6edc4179440fa2d9baa26f4b",
+    "qualification_manifest_sha256": "ebd596b678327f2fd5e9349db7ae28c19de2ca16523d0d9eb23b1f7738827890"
+  },
+  "publisher_refreshed_base": "58a445366fad408d6edc4179440fa2d9baa26f4b",
+  "publisher_source_commit": "0bb0463990d498b2bf7d6691e61c61b0274d52e1",
+  "publisher_source_delta_sha256": "395afc6253014b17aaa2fe1740e1357336adb5e331dfcabf8a000ded6d996f9d",
+  "publisher_source_manifest_sha256": "49ca5e9fa1511768201e0da5315c9b3375da7dc3d306dc4de5d706d489ea4a18",
+  "publisher_source_tree": "461389abcc09973191d57ecaa7de51f821a3bace",
+  "qualification": {
+    "fixtures": {
+      "actual-offmenu-stale-projected-validation-review": {
+        "clean_release_binary": true,
+        "log_file": "qualification-evidence/actual-offmenu-stale-projected-validation-review.log",
+        "log_sha256": "764a22de588f02b5e8e5bb41f973a9f9853a214b3926a0d3e125ad09381c5697",
+        "passed": true,
+        "synthetic_history_sha256": "c62dba4e994857a53c8b5e7a49ec39d311e2c6f06b0d077b67256827f6d4b6c3",
+        "synthetic_only": true,
+        "tested_source_commit": "31c04002f3e8186261261bab4b04f1df7d0edea7"
+      },
+      "full-isolated": {
+        "log_file": "qualification-evidence/full-isolated.log",
+        "log_sha256": "cbc0722e14667775e4fa54f50fff571d4bff1a8cedb16cb6afb69fc7dcff48bb",
+        "passed": true,
+        "synthetic_only": true,
+        "tested_source_commit": "31c04002f3e8186261261bab4b04f1df7d0edea7"
+      },
+      "hook-history-focused": {
+        "log_file": "qualification-evidence/hook-history-focused.log",
+        "log_sha256": "4f2d707d5820c02395c39983acb7bda1c7cd57d0ec8546f01eadee22fcaed71f",
+        "passed": true,
+        "synthetic_only": true,
+        "tested_source_commit": "31c04002f3e8186261261bab4b04f1df7d0edea7"
+      },
+      "installer-sterile": {
+        "log_file": "qualification-evidence/installer-sterile.log",
+        "log_sha256": "6ca638ae0f395c6b47b06e4bea81eb37c109c0256eba76624abf31d514b3be03",
+        "passed": true,
+        "synthetic_only": true,
+        "tested_source_commit": "31c04002f3e8186261261bab4b04f1df7d0edea7"
+      },
+      "provider-final-affected": {
+        "log_file": "qualification-evidence/provider-final-affected.log",
+        "log_sha256": "39bbd013adf5e7a936f989d3744d287a6c86bb6be590170dfee46837a198a527",
+        "passed": true,
+        "synthetic_only": true,
+        "tested_source_commit": "3672b4fbd86675b06922ea44e9e223df25bcb172"
+      },
+      "publisher-final-actual-cross": {
+        "log_file": "qualification-evidence/publisher-final-actual-cross.log",
+        "log_sha256": "9fb0809e35fe4139d5968f17f750e0e0aaacef3aca53868654c77d27971eb0fe",
+        "passed": true,
+        "synthetic_only": true,
+        "tested_source_commit": "0bb0463990d498b2bf7d6691e61c61b0274d52e1"
+      },
+      "publisher-full": {
+        "log_file": "qualification-evidence/publisher-full.log",
+        "log_sha256": "091c0489b5d2555b36e15d30c9ea7a3265141499e2a76c2c5104a5667629897f",
+        "passed": true,
+        "synthetic_only": true,
+        "tested_source_commit": "0bb0463990d498b2bf7d6691e61c61b0274d52e1"
+      },
+      "publisher-prior-actual-regression": {
+        "log_file": "qualification-evidence/publisher-prior-actual-regression.log",
+        "log_sha256": "290a757918b246d455dde8a8c56b96eb88318540f2cb8d3da55503aaef814c30",
+        "passed": true,
+        "synthetic_only": true,
+        "tested_source_commit": "0bb0463990d498b2bf7d6691e61c61b0274d52e1"
+      },
+      "publisher-sterile": {
+        "log_file": "qualification-evidence/publisher-sterile.log",
+        "log_sha256": "208f64341f46ed6c001a37b4712b4c4163b4cc8278c13edcddcf999230c70e7e",
+        "passed": true,
+        "synthetic_only": true,
+        "tested_source_commit": "0bb0463990d498b2bf7d6691e61c61b0274d52e1"
+      },
+      "tracker-copied-equivalence": {
+        "log_file": "qualification-evidence/tracker-copied-equivalence.log",
+        "log_sha256": "8258526726e64b14008177592584083df52e95c3da84a9bb424c1ebe26b68aab",
+        "passed": true,
+        "synthetic_only": true,
+        "tested_source_commit": "31c04002f3e8186261261bab4b04f1df7d0edea7"
+      }
+    },
+    "runtime_source_equality": "Exact old OffMenu finished model and pristine dated reflog with immutable original handoff and owner authority refusal, fresh complete no later reply, deterministic disjoint source projection and exact original patch, existing required hook actual terminal digest bound to zero-token host event, original model actor retained, required owner validation and distinct exact independent reviewer. Equivalent complete tracker views coalesced; existing authoritative owner positive never replaced by negative observation; write reserve and full current owner checks remain unchanged. No current source scope or enrollment changes.",
+    "superseded_fixture_diagnostics": {
+      "legacy_directory_fixture_reflog_held": "e7f9c73a2635c15aea04f7a13116fe06ac3f43661b5887f7a408eea4641bb084",
+      "missing_host_history_hook_digest_cross": "05738d104d05f7feabd9b590ae3c8cfa304cfad77ef160fa46458b61d6e25c0a"
+    }
+  },
+  "qualification_manifest_sha256": "549d5e93296bd3a1f044a18700375870108f5742b49367d5f6bdb991218a7337",
+  "route_count": 11,
+  "shared_capacity": 64,
+  "source_authority_checks_unchanged": true,
+  "unknown_original_effect_held": true
+}
