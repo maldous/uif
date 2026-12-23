@@ -346,3 +346,22 @@ native stage must preserve the exact binary diff on the original (or a
 disjoint advanced) develop base, with no intermediate candidate path
 touches. Normal owner source checks and exact publication remain unchanged;
 no model is replayed and no failed historical run is reclassified.
+
+### Current-owner ordinary public source
+
+New ordinary ANQR, CIX-public and Cloud claims can supply the native private
+immutable `source_authority` with exact owner-authored tracked paths, current
+project/team/public repository and description digest. The publisher verifies
+that retained authority against the original route, approved owner and current
+live tracker, then applies only the original Git delta within those paths.
+Legacy exact pilots retain their immutable bindings and receipt namespaces.
+No worker-generated scope, repo inference, public/private switching, main,
+release or deployment is admitted. Existing pinned ANQR and Cloud checks and
+CIX independent review plus strict hosted checks remain in force; specialized
+owner probes apply only to their relevant source files. OffMenu Controller
+and CQ bootstrap remain independent owner transports, not generic merge.
+
+Periodic recovery reads the existing repo owner receipt namespace rather
+than the issue selector name, and uses the existing durable cursor across
+registered original selectors so one held issue does not starve later ones.
+Only exact original custody observations may be reconciled.

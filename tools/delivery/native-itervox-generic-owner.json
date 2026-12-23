@@ -1,0 +1,54 @@
+{
+  "config_delta_sha256": "cb9cedb9c13801fa4bf1f5271e696fc52a15211ad184bb443817d417abc9ebfb",
+  "config_installer_sha256": "b327ca4963b5035832c14da43db7d0c4712410fcaab084d0c7dc5ebc67efefb4",
+  "global_auto_review": false,
+  "global_capacity": 64,
+  "launcher_commit": "beb1f9dfea2900e5401afa4f94da6d1e07e7040e",
+  "launcher_sha256": "fab60a7b149076447b316890ba39ee133a2e48ba46f5d0f85b0f4a051288e225",
+  "native_build": {
+    "binary_filename": "itervox-linux-amd64",
+    "binary_sha256": "78571a491fae0e1a9d525fa3d1e74a9c1d88c0b1df4893db6d68dd5468717b42",
+    "build_vcs_modified": false,
+    "flags": "go build -trimpath ./cmd/itervox; exact prior embedded frontend",
+    "go": "1.26.11"
+  },
+  "native_commit": "292f7b72ba41e905071840ae60b7aa00b9c2c6dd",
+  "native_cumulative_patch": {
+    "file": "native-general-owner-root.cumulative.patch",
+    "sha256": "3f90e193c73991a555863013242c7657fbfb5cd77013ee1ec6276e36eb4813c8"
+  },
+  "native_predecessor_delta": {
+    "file": "native-general-owner-root.delta.patch",
+    "sha256": "27b6304c121ea2ed25f91cd83d4b2b9e94bde4eabfc2c014276b1c55e38bb456"
+  },
+  "native_tree": "4dbbd430e8bed4793dabdbb286b84e105e839c92",
+  "pending": "Actual protected publication, one scheduler deployment, first naturally eligible work. Native new-file creation technical limitation outstanding; OffMenu and CQ separate incumbent owners.",
+  "preservation": {
+    "existing_route_bindings": "all five unchanged; add three generic owner routes; UIF existing ordinary remains unfiltered",
+    "one_scheduler": true,
+    "originals": "exact old launchers/stage/effect receipts unchanged; no unknown replay; separate verified historical missing reviewer enhancement later",
+    "private_stage": "approved private source staging only, CIX independent review and public human merge lane retained",
+    "scope": "existing tracked ordinary files only; no private CIX, deploy/release/main"
+  },
+  "prior_native_commit": "8a2ac489a1ea4e1962033696a9c15c251d84bfab",
+  "product": "Itervox",
+  "protected_develop_ancestor": "7574a677cb8f35f96d09184f391b5a7f229778b0",
+  "protected_publisher_commit": "832ea4df10f24a8f2b0e1856d7a1e87008b494b1",
+  "protected_publisher_manifest_sha256": "0c23ed150175108975c1369137281e49854a342741eb571e3ba8a4fe7b3a3bee",
+  "qualification": {
+    "general_root_refill": "dcc76aaa478f3de81f1f1f773b8577c375904de24d735332bb7f415bafe86033",
+    "native_regressions": {
+      "anqr": "7e7396ebbcaf5696eb4fa40f87874a68ba49df2d87c694816ed2f1cd7531e3b5",
+      "durable": "f1d578ae3b66f2097e37de3a2bc04976409206e7146619e562d3a61947592b2c",
+      "postmodel": "5c6cfd5957bf283090c1cc34d99045df1fc5f1d76e8549f2cb5ba65d748926d2",
+      "private": "35671f13e44287b8919a699a86bbebbcf746f0aae70abdaa0a00e8ade551f73f",
+      "staged": "8f57b5b9df0e35058f362dd32ef94bae4557b60f628643d68f47148d385474ec"
+    },
+    "preview": "Current owner Ready connector read-only: 21 CIX public explicit source-preparation variants (excludes policy source .github), ANQR1498 exact existing decoder+test contract. Fresh native full owner current editor/readback and original exclusivity remain authoritative; preview is not dispatch or guarantee.",
+    "publisher": "219 full tests on exact owner root source, actual unlisted root and path forge fixtures; source-only",
+    "targeted": "e16d0e597f21ffe5f96dbcab3010c15facbfda7f2078eed2375bf7acbb5eaa87"
+  },
+  "status": "exact combined generic owner source and native root scope qualified locally; not installed",
+  "upstream_commit": "507e19a30a17fbc6c0ec0dd24918bae424cda6ac",
+  "upstream_tag": "v0.3.3"
+}
