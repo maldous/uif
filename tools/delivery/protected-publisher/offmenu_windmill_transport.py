@@ -4,11 +4,47 @@ Compatible with Windmill 1.850.0 OpenAPI. An already approved scoped token is
 injected by the protected owner; the model and worker never see it.
 """
 import json
+import os
+import stat
+from pathlib import Path
 from urllib.request import Request, build_opener, ProxyHandler, HTTPRedirectHandler
 from offmenu_validation import WRAPPER, SCRIPT, INNER, MAX, require, uuid
+from offmenu_source_authority import verify_projection
 
 ORIGIN = "https://windmill.aldous.info/api/w/foo"
 SCOPES = ("jobs:run:scripts:"+WRAPPER, "jobs:read:"+WRAPPER)
+# Existing owner-only credential directory; never copy the historical broad
+# Windmill, root or connector token. The dedicated owner-issued token is stored
+# once by the authorized owner in this exact protected location, not an env var.
+OWNER_KEY_ROOT = Path("/home/user/.config/uif")
+OWNER_KEY_NAME = "offmenu-validator-delivery"
+
+
+def owner_token():
+    """Load only the exact dedicated owner file, without printing or exporting.
+
+    Issuer scope/workspace verification belongs to the approved owner setup;
+    absence never implies authorization to discover another credential.
+    """
+    root=OWNER_KEY_ROOT
+    info=root.lstat()
+    require(root.resolve()==root and stat.S_ISDIR(info.st_mode) and info.st_uid==os.geteuid()
+            and stat.S_IMODE(info.st_mode)==0o700,"owner credential directory")
+    dfd=os.open(root,os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW|os.O_CLOEXEC)
+    try:
+        fd=os.open(OWNER_KEY_NAME,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK|os.O_CLOEXEC,dir_fd=dfd)
+        with os.fdopen(fd,"rb") as file:
+            info=os.fstat(file.fileno())
+            require(stat.S_ISREG(info.st_mode) and info.st_uid==os.geteuid() and info.st_nlink==1
+                    and stat.S_IMODE(info.st_mode)==0o400 and 16<=info.st_size<=4097,"dedicated owner credential file")
+            raw=file.read(4098)
+            require(len(raw)==info.st_size,"dedicated owner credential changed")
+            token=raw.decode("ascii").removesuffix("\n")
+            require(16<=len(token)<=4096 and not any(c.isspace() or ord(c)<33 or ord(c)>126 for c in token),
+                    "dedicated owner credential shape")
+            return token
+    finally:os.close(dfd)
+
 
 
 class _NoRedirect(HTTPRedirectHandler):
@@ -17,6 +53,10 @@ class _NoRedirect(HTTPRedirectHandler):
 
 
 class Transport:
+    @classmethod
+    def from_owner_file(cls,*,script_hashes,opener=None):
+        return cls(owner_token(),script_hashes=script_hashes,opener=opener)
+
     def __init__(self, token, *, script_hashes, opener=None):
         require(isinstance(token,str) and 0<len(token)<=4096 and token.strip()==token
                 and not any(c.isspace() for c in token),"owner transport token unavailable")
@@ -24,6 +64,7 @@ class Transport:
                 and all(isinstance(v,str) and v for v in script_hashes.values()),"approved owner script revisions")
         self._hashes=dict(script_hashes)
         self._token=token
+        self._observed={}
         self._opener=opener if opener is not None else build_opener(ProxyHandler({}),_NoRedirect())
 
     def _request(self, method, path, *, args=None, expected=200):
@@ -44,8 +85,9 @@ class Transport:
 
     def run_script(self,path,args,*,job_id=None):
         require(path==WRAPPER and isinstance(args,dict)
-                and set(args)=={"action","original","operation_id"}
+                and set(args) in ({"action","original","operation_id"},{"action","original","operation_id","authority"})
                 and args["action"] in ("run","status"),"fixed wrapper submission")
+        if "authority" in args:verify_projection(args["original"],args["authority"])
         require((args["action"]=="run" and uuid(job_id)) or
                 (args["action"]=="status" and (job_id is None or uuid(job_id))),"fixed original job identity")
         suffix="?job_id="+job_id if job_id else ""
@@ -54,11 +96,7 @@ class Transport:
         require(uuid(result) and (job_id is None or result==job_id),"Windmill original job UUID changed")
         return result
 
-    def get_job(self,job_id,*,path,parent=None):
-        require(uuid(job_id) and path in (WRAPPER,SCRIPT,INNER) and
-                (parent is None or uuid(parent)),"exact original readback identity")
-        raw=self._request("GET","/jobs_u/get/"+job_id+"?no_logs=true&no_code=true")
-        body=json.loads(raw)
+    def _qualify(self,body,job_id,path,parent):
         require(isinstance(body,dict) and body["id"]==job_id and body["script_path"]==path
                 and body.get("script_hash")==self._hashes[path]
                 and body["job_kind"]=="script" and body.get("parent_job")==parent
@@ -72,3 +110,38 @@ class Transport:
                 and isinstance(body.get("args"),dict) and isinstance(body.get("result"),dict),
                 "original completed owner job failed, absent or truncated")
         return dict(job_id=job_id,path=path,status="success",args=body["args"],result=body["result"])
+
+    def get_job(self,job_id,*,path,parent=None):
+        require(uuid(job_id) and path in (WRAPPER,SCRIPT,INNER) and
+                (parent is None or uuid(parent)),"exact original readback identity")
+        if path!=WRAPPER:
+            # No external read beyond the dedicated token's exact scope.
+            # Only bounded observations returned by the verified wrapper
+            # parent in this continuation are available.
+            require((job_id,path,parent) in self._observed,"owner-internal child observation absent")
+            return self._observed[(job_id,path,parent)]
+        require(parent is None,"unexpected wrapper parent")
+        raw=self._request("GET","/jobs_u/get/"+job_id+"?no_logs=true&no_code=true")
+        body=json.loads(raw)
+        outer=self._qualify(body,job_id,path,parent)
+        if outer["status"]=="pending":return outer
+        result=dict(outer["result"])
+        observed=result.pop("observed",None)
+        action=result.get("action")
+        require(action in ("run","status") and type(observed) is list and len(observed)==(1 if action=="run" else 2),
+                "fixed owner-internal child observation missing")
+        middle_id=result.get("project_checks_job_id")
+        require(uuid(middle_id),"owner-internal child identity")
+        middle=self._qualify(observed[0],middle_id,SCRIPT,job_id)
+        require(middle["status"]=="success","owner internal pending child cannot certify completion")
+        additions={(middle_id,SCRIPT,job_id):middle}
+        if action=="status":
+            inner_id=middle["result"].get("windmill_job_id")
+            require(uuid(inner_id),"owner-internal root child identity")
+            inner=self._qualify(observed[1],inner_id,INNER,middle_id)
+            require(inner["status"]=="success","owner internal root child pending")
+            additions[(inner_id,INNER,middle_id)]=inner
+        for key,value in additions.items():
+            require(key not in self._observed or self._observed[key]==value,"owner-internal child observation changed")
+        self._observed.update(additions)
+        return dict(outer,result=result)

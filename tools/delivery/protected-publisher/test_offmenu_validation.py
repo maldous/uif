@@ -16,6 +16,9 @@ class Fixture(unittest.TestCase):
         self.receipts=self.tmp/"owner";self.receipts.mkdir(mode=0o700)
         self.root=self.tmp/"checks";self.root.mkdir()
         self.uid=next(iter(SCOPE));key,paths=SCOPE[self.uid]
+        if getattr(self,"generic",False):
+            self.uid="aaaabbbb-cccc-4ddd-8eee-ffffffffffff";key="UIF-9001"
+            paths=("apps/web/src/fixture.js","tests/web/fixture.test.mjs")
         self.work=self.tmp/"source";self.work.mkdir()
         self.git("init","-qb","develop")
         (self.work/"package-lock.json").write_text("{}\n")
@@ -30,6 +33,17 @@ class Fixture(unittest.TestCase):
         self.stage=dict(issue_id=self.uid,identifier=key,repository=REPO,route_key="offmenu",run_id="fixture-original",
                         branch="feature/"+key.lower()+"-delivery",public_branch="feature/"+key.lower()+"-"+head[:12],
                         base=base,head=head,tree=tree,paths=list(paths))
+        if getattr(self,"generic",False):
+            from offmenu_source_authority import OWNER,TEAM,PROJECT,URL,project_original
+            self.stage.update(run_id="run-"+"c"*16,handoff_sha256="d"*64,stage="/fixture/offmenu/outgoing.git")
+            authority=dict(owner_id=OWNER,issue_id=self.uid,team_id=TEAM,project_id=PROJECT,repository=URL,
+                           public=True,ordinary_source=True,description_sha256="a"*64,paths=list(paths))
+            original=dict(issue_id=self.uid,identifier=key,branch_name=self.stage["branch"],
+                route=dict(key="offmenu",team_id=TEAM,project_id=PROJECT,source_owner_id=OWNER,clone_url=URL,
+                     base_branch="develop",reviewer_profile="offmenu-reviewer",source_roots=["apps/web/src","tests/web"],
+                     owner_validation_root="/fixture/private/validation",staging_url=self.stage["stage"]),
+                source_authority=authority,native_launch={"run_id":self.stage["run_id"]})
+            self.stage["owner_source_projection"]=project_original(self.stage,original,authority)
         self.request=request_for(self.stage);op=self.request["operation_id"]
         target=self.root/("offmenu-"+op)/"work/source";target.parent.mkdir(parents=True)
         self.work.rename(target);self.work=target

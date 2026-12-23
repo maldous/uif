@@ -25,7 +25,7 @@ const targets=[
 const canonical = x=>x===null || typeof x!=='object' ? x : Array.isArray(x)?x.map(canonical):
   Object.fromEntries(Object.keys(x).sort().map(k=>[k,canonical(x[k])]));
 const hash = x=>createHash('sha256').update(typeof x==='string'?x:JSON.stringify(canonical(x))).digest('hex');
-function fixture(label,target,cloud=false) {
+function fixture(label,target,cloud=false,generic=false) {
   const [identifier,issue_id,paths]=target;
   const dir=join(ROOT,label); mkdirSync(dir,{mode:0o700});
   const work=join(dir,'git'); mkdirSync(work);
@@ -45,8 +45,18 @@ function fixture(label,target,cloud=false) {
   git('checkout','-q','develop');
   const stage={issue_id,identifier,route_key:'offmenu',repository:repo,branch,run_id:'synthetic-original',
     head,base,tree,handoff_sha256:hash('synthetic-handoff'),paths};
+  if(generic){
+    stage.run_id='run-'+'c'.repeat(16);stage.public_branch='feature/'+identifier.toLowerCase()+'-'+head.slice(0,12);
+    const authority={owner_id:'ba297b04-d7be-4b25-b9ae-27cecdf3d411',issue_id,team_id:'53f584e7-70a1-4b1e-b982-b815210e47d4',
+      project_id:project,repository:'https://github.com/'+repo+'.git',public:true,ordinary_source:true,
+      description_sha256:hash('fixture-owner-description'),paths};
+    stage.owner_source_projection={version:'offmenu-original-ordinary-source/v1',issue_id,identifier,run_id:stage.run_id,
+      repository:repo,branch,public_branch:stage.public_branch,base,head,tree,paths,handoff_sha256:stage.handoff_sha256,
+      source_authority_sha256:hash(authority),source_authority:authority};
+  }
+  const publicBranch=stage.public_branch??branch;
   const b={version:4,repository:repo,pr_number:217,issue_id,owner,project_id:project,
-    head_branch:branch,head,base,tree,policy_sha256:hash(policy),capacity_policy_sha256:hash(capacity),
+    head_branch:publicBranch,head,base,tree,policy_sha256:hash(policy),capacity_policy_sha256:hash(capacity),
     validation_operation_key:hash(label),outputs:Object.fromEntries(paths.map(p=>[p,hash(git('show',head+':'+p)+'\n')]))};
   const actors=['fixture-author','fixture-provenance-owner'];
   const adoption={kind:'integration-policy-adoption-v1',decision:'adopted',owner,policy_sha256:b.policy_sha256,
@@ -57,7 +67,7 @@ function fixture(label,target,cloud=false) {
     source_paths:paths,independent:true,reviewer:'fixture-scope-reviewer',provider:'fixture-provider',
     requested_model:'fixture-model',resolution_status:'unknown',resolved_model:null,verdict:'accept',
     findings:[],evidence_id:'synthetic-scope',rationale:'Pure fixture source'};
-  const receipt={operation_key:b.validation_operation_key,status:'succeeded',head,base,tree,branch,repository:repo,
+  const receipt={operation_key:b.validation_operation_key,status:'succeeded',head,base,tree,branch:publicBranch,repository:repo,
     source_paths:paths,outputs:b.outputs,policy_sha256:b.policy_sha256,capacity_policy_sha256:b.capacity_policy_sha256,
     route:cloud?'independent-cloud':'windmill',child_tree_gone:true,reconcile_required:false,
     validator_revision:base,independent:true,executor_actor:'fixture-validator',evidence_id:'synthetic-validation',
@@ -71,7 +81,7 @@ function fixture(label,target,cloud=false) {
     evidence_id:'synthetic-full-issue'};
   b.full_issue_acceptance_sha256=hash(acceptance);
   const snapshot={publisher_owner:owner,policy_sha256:b.policy_sha256,capacity_policy_sha256:b.capacity_policy_sha256,
-    github:{repository:repo,number:b.pr_number,merged:false,state:'open',draft:false,head,base,head_branch:branch,
+    github:{repository:repo,number:b.pr_number,merged:false,state:'open',draft:false,head,base,head_branch:publicBranch,
       base_branch:'develop',mergeable:true},integration_policy:policy,policy_adoption:adoption,
     accepted_policy_at_base_sha256:b.policy_sha256,changed_paths:paths,implementation_actors:actors,
     validation:receipt,review:{head,base,independent:true,reviewer:'fixture-semantic-reviewer',provider:'fixture-provider',
@@ -94,7 +104,7 @@ function fixture(label,target,cloud=false) {
   },outcome:async(kind,outcome)=>pythonCall('api-outcome','--kind',kind,'--outcome',outcome)};
   const counts={merge:0,linear:0}; let uncertain=false;
   const github={getPullRequest:async()=>({merged:snapshot.github.merged,head_sha:head,base_sha:base,
-    base:'develop',head:branch,draft:false,mergeable:true}),mergePullRequest:async(request)=>{
+    base:'develop',head:publicBranch,draft:false,mergeable:true}),mergePullRequest:async(request)=>{
       counts.merge++;
       assert.deepEqual(request,{repository_full_name:repo,pr_number:217,expected_head_sha:head,merge_method:'merge'});
       if(uncertain)throw Error('synthetic lost response before observed effect');
@@ -125,6 +135,18 @@ try {
     assert.deepEqual(f.counts,{merge:1,linear:1});
     console.log(target[0],'actual controller + gateway + local Git merge + tracker readback passed');
   }
+  const g=fixture('generic-authority',['UIF-9001','aaaabbbb-cccc-4ddd-8eee-ffffffffffff',
+    ['apps/web/src/fixture.js','tests/web/fixture.test.mjs']],false,true);
+  assert.throws(()=>verifyOffmenuOwnerBinding({...g.stage,owner_source_projection:{...g.stage.owner_source_projection,
+      source_authority_sha256:'0'.repeat(64)}},g.binding),/owner-source-authority/);
+  assert.throws(()=>verifyOffmenuOwnerBinding({...g.stage,owner_source_projection:undefined},g.binding),/native-stage/);
+  assert.deepEqual(g.counts,{merge:0,linear:0});
+  assert.equal((await advanceVerifiedOffmenu(g)).status,'accepted');
+  assert.deepEqual(g.counts,{merge:1,linear:1});
+  assert.equal(g.git('rev-parse','HEAD^{tree}'),g.stage.tree);
+  assert.equal((await advanceVerifiedOffmenu(g)).status,'accepted');
+  assert.deepEqual(g.counts,{merge:1,linear:1});
+  console.log('generic immutable owner original actual existing v4 controller/merge/readback passed');
   const u=fixture('uncertain',targets[0]);u.makeUncertain();
   const initial=await advanceVerifiedOffmenu(u);
   assert.equal(initial.status,'reconciliation-required');

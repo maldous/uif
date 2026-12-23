@@ -10,7 +10,7 @@ from test_offmenu_validation import Fixture
 
 class FlowTest(unittest.TestCase):
     def setUp(self):
-        self.fixture=Fixture();self.fixture.setUp();self.addCleanup(self.fixture.doCleanups)
+        self.fixture=Fixture();self.fixture.generic=getattr(self,"generic",False);self.fixture.setUp();self.addCleanup(self.fixture.doCleanups)
         f=self.fixture
         self.stage=f.stage;self.root=f.receipts;self.req=f.request
         self.calls=[];self.running=True
@@ -63,6 +63,23 @@ class FlowTest(unittest.TestCase):
         visible=review_stage_input(self.stage,v)
         self.assertEqual(visible["validation_receipt_sha256"],visible["validation_input"]["validation_receipt_sha256"])
 
+    def test_retained_legacy_operation_status_only(self):
+        from offmenu_validation import request_for,_record,wrapper_args
+        fresh=self.req
+        op=self.stage["identifier"].lower()+"-"+self.stage["head"][:12]+"-"+fresh["operation_key"][:12]+"-test"
+        self.req=request_for(self.stage,retained_operation_id=op)
+        self.assertGreater(len(op),38)
+        self.assertEqual(self.req["operation_key"],fresh["operation_key"])
+        self.original_result.update(operation_id=op,host_job_id=self.req["host_job_id"])
+        _record(self.root/f"offmenu-validation-{fresh['operation_key']}.json",self.req)
+        self.jobs[self.req["wrapper_job_id"]]=dict(job_id=self.req["wrapper_job_id"],status="success",
+            args=wrapper_args(self.req,"run"),result=dict(version="offmenu-native-validation/1",
+                 operation_id=op,project_checks_job_id=self.original_middle,action="run"))
+        self.assertIsNone(self.run_once())
+        self.assertEqual(self.calls,[(WRAPPER,"status",_status_id(fresh["operation_key"],0))])
+        from offmenu_validation import _retained
+        self.assertEqual(_retained(self.root/f"offmenu-validation-{fresh['operation_key']}.json"),self.req)
+
     def test_lost_run_never_reissued(self):
         self.lose=True
         with self.assertRaises(TimeoutError):self.run_once()
@@ -77,6 +94,54 @@ class FlowTest(unittest.TestCase):
         for _ in range(2):
             with self.assertRaises(KeyError):self.run_once()
         self.assertEqual(len(self.calls),2)
+
+class GenericFlowTest(FlowTest):
+    generic=True
+
+    def test_existing_pre_review_entrypoint_exact_pr_then_validator(self):
+        from offmenu_owner_flow import begin_ordinary_validation
+        from offmenu_source_authority import OWNER,TEAM,PROJECT,URL
+        stage=copy.deepcopy(self.stage);stage.pop("owner_source_projection")
+        stage["repository"]=URL;stage.pop("public_branch")
+        authority=self.stage["owner_source_projection"]["source_authority"]
+        original=dict(issue_id=stage["issue_id"],identifier=stage["identifier"],branch_name=stage["branch"],
+              route=dict(key="offmenu",team_id=TEAM,project_id=PROJECT,source_owner_id=OWNER,clone_url=URL,
+                   base_branch="develop",reviewer_profile="offmenu-reviewer",source_roots=["apps/web/src","tests/web"],
+                   owner_validation_root=str(self.root),staging_url=stage["stage"]),source_authority=authority,
+              native_launch={"run_id":stage["run_id"]})
+        pr={"pr":17,"base":stage["base"],"head":stage["head"],"tree":stage["tree"],"paths":stage["paths"],
+            "public_branch":self.stage["public_branch"],"awaiting_offmenu_validation":True,"branch":self.stage["public_branch"],"issue":stage["identifier"]}
+        with patch("offmenu_owner_flow.prepare_original_pr",return_value=pr) as prepare:
+            def step():return begin_ordinary_validation(stage,original,authority,self.root,self.transport,{},
+                        check_scope=None,linear_read=None,receiver=None,**self.kw)
+            self.assertEqual(step()["status"],"validation-pending")
+            self.assertEqual(step()["status"],"validation-pending")
+            self.running=False
+            result=step();self.assertEqual(result["status"],"awaiting-independent-review")
+            self.assertEqual(result["stage"],self.stage)
+            self.assertEqual(result["validation"]["status"],"succeeded")
+            self.assertEqual(prepare.call_count,3)
+            self.assertEqual(len(self.calls),2)
+            saved=json.loads((self.root/("offmenu-prepared-"+self.req["operation_key"]+".json")).read_bytes())
+            self.assertEqual(saved["pr"],pr);self.assertEqual(saved["authority"],self.req["authority"])
+            with self.assertRaises(ValueError):begin_ordinary_validation(stage,original,authority,self.root/"foreign",self.transport,{},
+                           check_scope=None,linear_read=None,receiver=None,**self.kw)
+            self.assertEqual(prepare.call_count,3)
+
+    def test_generic_original_projection_retained_but_not_exposed_to_model(self):
+        from offmenu_source_authority import IDENTITY,fingerprint
+        self.assertEqual(set(self.req["identity"]),set(IDENTITY))
+        self.assertEqual(self.req["operation_key"],fingerprint(dict(self.req["identity"],target="test")))
+        self.run_once();self.run_once();self.running=False
+        receipt=self.run_once();self.assertEqual(receipt["status"],"succeeded")
+        visible=review_stage_input(self.stage,receipt)["validation_input"]
+        self.assertEqual(visible["original"],self.req["identity"])
+        self.assertNotIn("source_authority",json.dumps(visible))
+        self.assertEqual(self.jobs[self.req["wrapper_job_id"]]["args"]["authority"],self.stage["owner_source_projection"])
+        reservation=json.loads((self.root/("offmenu-validation-"+self.req["operation_key"]+".json")).read_bytes())
+        self.assertEqual(reservation["authority"],self.stage["owner_source_projection"])
+        altered=copy.deepcopy(self.stage);altered["owner_source_projection"]["source_authority_sha256"]="0"*64
+        with self.assertRaises(ValueError):validation_step(altered,self.root,self.transport,**self.kw)
 
 if __name__=="__main__":unittest.main()
 
