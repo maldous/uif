@@ -7,6 +7,7 @@ attempts, authentication, access, health and deployment selection.
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 import re
+from datetime import datetime, timezone
 from owner_quota_receipt import binding
 
 CURRENT = ContextVar("uif_groq_overflow_request", default=None)
@@ -61,12 +62,16 @@ class Request:
     retry_bound: bool = False
     selected_routes: set = field(default_factory=set)
     second_provider_started: bool = False
+    ambiguous: bool = False
+    free_proofs: dict = field(default_factory=dict)
+    prior_retry: bool = False
+    disconnect_observer: object = None
 
 def exact_binding(original, data):
     return original is not None and binding(data) == (original.call_id, original.run_id,
         original.native_session_id, original.issue_id)
 
-def pre(original, data):
+def pre(original, data, previous=None):
     s = CURRENT.get()
     if s is None:
         return None
@@ -78,14 +83,45 @@ def pre(original, data):
         data["num_retries"] = 0
         data["max_fallbacks"] = 0
         return s.eligible
+    if s.original is not None:
+        s.ambiguous = True
     s.original = original
+    if previous is not None and original is not None and previous.original.call_id != original.call_id:
+        s.prior_retry = True
     return None
+
+def verified_free(routes, expires):
+    """Private evidence derived solely from an existing authenticated read."""
+    s = CURRENT.get()
+    if s is not None and not s.second and routes:
+        for route in routes:
+            s.free_proofs[route] = expires
+
+def currently_free(s, route):
+    if route not in s.free_proofs:
+        return False
+    expiry = s.free_proofs[route]
+    return expiry is None or (isinstance(expiry, datetime) and
+                              expiry > datetime.now(timezone.utc))
+
+def reserve_invocation(route):
+    s = CURRENT.get()
+    if s is None or not s.second:
+        return True
+    if (not s.retry_bound or not s.alternate_selected or s.second_provider_started
+            or route not in s.selected_routes or not currently_free(s,route)
+            or (s.disconnect_observer is not None and s.disconnect_observer.done())):
+        return False
+    # Reserve before the first possible physical provider call. A stock hook
+    # re-entry, including a bridge, must not authorize a second invocation.
+    s.second_provider_started = True
+    return True
 
 def available(eligible,account_for):
     s = CURRENT.get()
     if s is not None and not s.second:
         s.eligible = frozenset(eligible)
-        s.eligible_accounts = frozenset(account for route in eligible if (account:=account_for(route)) not in (None,"groq","direct-openai","subscription"))
+        s.eligible_accounts = frozenset(account for route in eligible if currently_free(s,route) and (account:=account_for(route)) not in (None,"groq","direct-openai","subscription"))
 
 def failure(original,data,error,account,deployment):
     s = CURRENT.get()
@@ -96,15 +132,17 @@ def failure(original,data,error,account,deployment):
     if s.second:
         s.second_provider_started = True
         return
-    s.last = (error, deployment) if (exact_binding(original,data)
-        and s.original == original and account == "groq"
-        and exact_overflow(error,deployment)) else None
+    exact = (exact_binding(original,data) and s.original == original
+             and account == "groq" and exact_overflow(error,deployment))
+    if not exact or (s.last is not None and s.last != (error,deployment)):
+        s.ambiguous = True
+    s.last = (error,deployment) if exact else None
 
 def finish(original,data,error):
     s = CURRENT.get()
     if s is None or s.second:
         return
-    s.armed = bool(s.last and s.original == original and exact_binding(original,data)
+    s.armed = bool(not s.ambiguous and not s.prior_retry and s.last and s.original == original and exact_binding(original,data)
         and s.last[0] is error and exact_overflow(error,s.last[1]))
 
 def select_alternative(rows, account_for, route_for, stock_fit):
@@ -115,7 +153,7 @@ def select_alternative(rows, account_for, route_for, stock_fit):
     if not s.retry_bound or s.alternate_selected or s.second_provider_started:
         return []
     free = [r for r in rows if (account := account_for(r)) not in
-            (None,"groq","direct-openai","subscription") and account not in s.attempted]
+            (None,"groq","direct-openai","subscription") and account not in s.attempted and currently_free(s,route_for(r))]
     if not free:
         return []
     try:
@@ -196,6 +234,22 @@ class OneGroqOversizeFallback:
             # downstream output. Second pass reauthenticates the same exact
             # request through stock app; no alternative is called until
             # stock filter proves a distinct currently eligible Free route.
+            # Check for an already available disconnect without waiting for
+            # future client data. A cancellation/exception never starts retry.
+            import asyncio
+            next_event = asyncio.create_task(receive())
+            state.disconnect_observer = next_event
+            await asyncio.sleep(0)
+            if next_event.done():
+                try:
+                    event = next_event.result()
+                except Exception:
+                    event = {"type":"http.disconnect"}
+                if event.get("type") == "http.disconnect":
+                    return
+                # Unexpected additional ingress means exact replay isn't proven.
+                for msg in deferred: await send(msg)
+                return
             state.second=True
             sent_body=False
             passed=False
@@ -204,18 +258,27 @@ class OneGroqOversizeFallback:
                 if not sent_body:
                     sent_body=True
                     return {"type":"http.request","body":bytes(captured),"more_body":False}
-                return await receive()
+                return await next_event
             async def second_send(msg):
                 nonlocal passed
                 if msg["type"]=="http.response.start":
-                    passed=200<=msg.get("status",0)<300 and state.alternate_selected
+                    passed=200<=msg.get("status",0)<300 and state.alternate_selected and state.second_provider_started
                 if passed: await send(msg)
             try:
                 await self.app(original_scope,replay_receive,second_send)
             except Exception:
                 if passed: raise
+            finally:
+                if not next_event.done():
+                    next_event.cancel()
+                try:
+                    await next_event
+                except (asyncio.CancelledError,Exception):
+                    pass
             if not passed:
                 for event in deferred: await send(event)
         finally:
+            if state.disconnect_observer is not None and not state.disconnect_observer.done():
+                state.disconnect_observer.cancel()
             captured.clear()
             CURRENT.reset(token)

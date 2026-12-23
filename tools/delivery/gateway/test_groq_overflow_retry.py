@@ -1,9 +1,9 @@
 """In-process deterministic ASGI tests, no stock provider or network call."""
 import asyncio, unittest
-from groq_overflow_retry import CURRENT, Request, OneGroqOversizeFallback, select_alternative
+from groq_overflow_retry import CURRENT, Request, OneGroqOversizeFallback, select_alternative, reserve_invocation
 
 class OverflowASGI(unittest.IsolatedAsyncioTestCase):
-    async def scenario(self, *, status=429, armed=True, different=True, fit=True, streaming=False):
+    async def scenario(self, *, status=429, armed=True, different=True, fit=True, streaming=False, disconnect=False, expired=False, second_failure=False):
         calls=[]; sent=[]
         body=b'{"model":"uif-tools","messages":[]}'
         headers=[(b'x-litellm-call-id',b'fixture')]
@@ -17,6 +17,8 @@ class OverflowASGI(unittest.IsolatedAsyncioTestCase):
                 s.armed=armed
                 s.eligible_accounts=frozenset({"openrouter"}) if different else frozenset()
                 s.attempted={"groq"}
+                from datetime import datetime,timezone
+                s.free_proofs={"openrouter":datetime(2000,1,1,tzinfo=timezone.utc) if expired else None}
                 await send({"type":"http.response.start","status":status,"headers":[]})
                 await send({"type":"http.response.body","body":b'original',"more_body":False})
                 return
@@ -29,12 +31,21 @@ class OverflowASGI(unittest.IsolatedAsyncioTestCase):
                 return
             self.assertEqual(rows,["openrouter"])
             self.assertEqual(select_alternative(rows,lambda x:x,lambda x:x,lambda x:x),[])
+            self.assertTrue(reserve_invocation("openrouter"))
+            self.assertFalse(reserve_invocation("openrouter"))
             calls.append("other")
-            await send({"type":"http.response.start","status":200,"headers":[]})
+            await send({"type":"http.response.start","status":429 if second_failure else 200,"headers":[]})
             await send({"type":"http.response.body","body":b'other',"more_body":streaming})
             if streaming: await send({"type":"http.response.body","body":b'end',"more_body":False})
         wrapped=OneGroqOversizeFallback(app)
-        async def receive():return {"type":"http.request","body":body,"more_body":False}
+        read=False
+        async def receive():
+            nonlocal read
+            if not read:
+                read=True
+                return {"type":"http.request","body":body,"more_body":False}
+            if disconnect:return {"type":"http.disconnect"}
+            await asyncio.Future()
         async def send(x):sent.append(x)
         await wrapped({"type":"http","method":"POST","path":"/v1/chat/completions","headers":headers},receive,send)
         self.assertIsNone(CURRENT.get())
@@ -54,6 +65,19 @@ class OverflowASGI(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(calls,["first","filter"])
         self.assertEqual(sent[0]["status"],429)
         self.assertEqual(sent[-1]["body"],b"original")
+    async def test_disconnect_expired_and_failed_alternate(self):
+        calls,sent=await self.scenario(disconnect=True)
+        self.assertEqual(calls,["first"]);self.assertEqual(sent,[])
+        calls,sent=await self.scenario(expired=True)
+        self.assertEqual(calls,["first","filter"])
+        self.assertEqual(sent[-1]["body"],b"original")
+        calls,sent=await self.scenario(second_failure=True)
+        self.assertEqual(calls,["first","filter","other"])
+        self.assertEqual(sent[-1]["body"],b"original")
+    async def test_concurrent_isolation(self):
+        (a,_),(b,_)=await asyncio.gather(self.scenario(),self.scenario(armed=False))
+        self.assertEqual(a,["first","filter","other"])
+        self.assertEqual(b,["first"])
     def test_no_alternative_account_already_attempted(self):
         s=Request(second=True,retry_bound=True,attempted={"groq","openrouter"})
         tok=CURRENT.set(s)
@@ -82,6 +106,23 @@ class ExactRefusal(unittest.TestCase):
         route="external:groq/openai/gpt-oss-20b"
         with patch.dict(sys.modules,modules):
             self.assertTrue(exact_overflow(error(),route))
+            from groq_overflow_retry import failure,finish,pre,Request
+            from owner_quota_receipt import Original
+            original=Original("11111111-1111-4111-8111-111111111111","run-0123456789abcdef","ses_fixture","22222222-2222-4222-8222-222222222222","a"*64)
+            data={"litellm_call_id":original.call_id,"proxy_server_request":{"headers":{"x-litellm-call-id":original.call_id,"x-uif-run-id":original.run_id,"x-opencode-session-id":original.native_session_id,"x-uif-issue-id":original.issue_id}}}
+            for mode in ("exact","unknown","prior","changed","different_error"):
+                state=Request();token=CURRENT.set(state)
+                try:
+                    previous=NS(original=Original("33333333-3333-4333-8333-333333333333",original.run_id,original.native_session_id,original.issue_id,original.request_sha256)) if mode=="prior" else None
+                    pre(original,data,previous)
+                    final=error()
+                    if mode=="unknown": failure(original,data,Exception("unknown"),"openrouter","unknown")
+                    if mode=="different_error": failure(original,data,error(),"groq",route)
+                    failure(original,data,final,"groq",route)
+                    finish(original,{} if mode=="changed" else data,final)
+                    self.assertEqual(state.armed,mode=="exact")
+                finally: CURRENT.reset(token)
+
             self.assertFalse(exact_overflow(error(),"external:groq/openai/gpt-oss-120b"))
             for change in (
                 lambda e:setattr(e,"origin",400),

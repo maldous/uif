@@ -321,3 +321,15 @@ gateway service, one shared alias, provider credentials and no-paid policy
 remain unchanged. The protected installer must carry the exact same owner
 bindings and local service identity; only the reviewed gateway source files
 and ASGI target change. No additional client request or original issue replay.
+
+For the narrow overflow recovery, the alternate must also retain exact
+Free-only entitlement from that call's authenticated account discovery
+(OpenRouter zero-spend key and zero-price route, or Workers Free grant),
+still pass current stock readiness/fit and expiry checks, and reserve the
+single physical deployment invocation before entering the adapter. An
+ambiguous earlier failure, prior exact client retry whose account history is
+not fully known, changed binding, or observed disconnect cannot authorize
+the extra attempt. No new provider metadata call is made. Caddy observes
+one final HTTP exchange; it cannot separately attribute an internal first
+refusal and alternate. Stock synthetic transport qualification must verify
+both physical outcomes before release.

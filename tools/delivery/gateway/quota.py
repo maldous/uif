@@ -61,6 +61,16 @@ def identity(params):
     return model
 
 
+class VerifiedFreeSet(set):
+    def __init__(self, routes, expires):
+        super().__init__(routes)
+        self.expires = expires
+
+class VerifiedFreeDict(dict):
+    def __init__(self, routes, expires):
+        super().__init__(routes)
+        self.expires = expires
+
 async def openrouter(client):
     account, catalog = await asyncio.gather(read(client, 'key'), read(client, 'models/user'))
     key = account['data']
@@ -82,7 +92,7 @@ async def openrouter(client):
               and {'tools', 'max_tokens'} <= set(m.get('supported_parameters') or [])
               and m['pricing']['prompt'] == m['pricing']['completion'] == '0'}
     available = set().union(*await asyncio.gather(*(endpoints(client, m) for m in models)))
-    return available
+    return VerifiedFreeSet(available, datetime.fromisoformat(expiry) if expiry is not None else None)
 
 
 def is_cloudflare(route):
@@ -178,7 +188,7 @@ async def cloudflare(client):
                 and re.fullmatch(r'@cf/[\w.-]+/[\w.-]+', row['name'])
                 and str(props.get('context_window', '')).isdigit()):
             routes['cloudflare/' + row['name']] = int(props['context_window'])
-    return routes
+    return VerifiedFreeDict(routes, datetime.fromisoformat(grant['expires_on']))
 
 
 def registered_routes(*, require_window=False):
@@ -479,7 +489,8 @@ class SharedAllowance(CustomLogger):
                 route = identity(kwargs)
             except (KeyError, TypeError, ValueError):
                 route = None
-            if not retry.retry_bound or not retry.alternate_selected or retry.second_provider_started or route not in retry.selected_routes:
+            if (route not in self.ready_routes() or self.external_held(route)
+                    or (is_cloudflare(route) and workers_held()) or not overflow.reserve_invocation(route)):
                 raise HTTPException(429, "Exact approved Groq alternative unavailable.")
         # Workers AI chat requires string content, even for assistant tool calls.
         # Native Responses enters this hook before LiteLLM translates it.
@@ -752,6 +763,8 @@ class SharedAllowance(CustomLogger):
         for result in results:
             if isinstance(result, dict):
                 self.windows.update(result)
+            if isinstance(result,(VerifiedFreeSet,VerifiedFreeDict)):
+                overflow.verified_free(result,result.expires)
         available = set().union(*(result for result in results if result))
         if available:
             await self.discover(available)
@@ -771,7 +784,9 @@ class SharedAllowance(CustomLogger):
             self.owner_quota_receipt.pre(data)
             self.retry_diversity.pre()
             state = self.owner_quota_receipt.state.get()
-            repeated = overflow.pre(state.original if state else None,data)
+            original = state.original if state else None
+            previous = self.retry_diversity.pending.get(self.retry_diversity.key(original)) if original else None
+            repeated = overflow.pre(original,data,previous)
             eligible = await self.availability() if repeated is None else repeated
             self.selection.set(eligible)
             overflow.available(eligible,self.route_account)
@@ -788,6 +803,8 @@ class SharedAllowance(CustomLogger):
                 and not self.external_held(identity(d['litellm_params']))]
         retry = overflow.CURRENT.get()
         if retry is not None and retry.second:
+            current_ready = self.ready_routes()
+            rows = [r for r in rows if identity(r['litellm_params']) in current_ready]
             from litellm.proxy.proxy_server import llm_router
             from litellm.router_rust.steps.callbacks import _PICK_SCOPE
             scope = _PICK_SCOPE.get()
