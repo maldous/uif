@@ -280,3 +280,21 @@ requests continue to use the stock dynamic registry and native provider limits.
 When no route is ready, discovery returns when the first healthy route becomes
 ready rather than waiting for all remaining model checks. Those background
 checks remain in the same registry. No model is dropped or ranked by pacing.
+
+### Existing client retry account diversity
+
+After a stock vendor-origin HTTP 429 and matching final Caddy HTTP 429, the
+existing native call/run/issue/session correlation and canonical request
+digest may select another currently eligible account on the next existing
+client retry of that exact body. The previous request's final HTTP status
+excludes a partially emitted 200 stream. A bounded in-memory record is
+consumed once; absence, ambiguity, changed body or no fit alternative leaves
+ordinary stock selection unchanged. This sends no additional request and
+creates no persistent account hold, provider order, data scope or quota
+exception. The existing stock input-fit check remains authoritative.
+
+For the existing direct billing hold, the same previously recognized
+structured code set can also be recovered from the original authenticated
+OpenAI HTTP response when the mapped exception body is missing. Message-only
+errors, other providers and mapped non-429 upstream statuses do not establish
+this hard billing classification.

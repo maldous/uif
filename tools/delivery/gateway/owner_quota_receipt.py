@@ -152,3 +152,100 @@ class OwnerQuotaReceipt:
         except (OSError, ValueError):
             return True  # Hard stop still applies; missing readback cannot qualify scope.
         return True
+
+
+@dataclass(frozen=True)
+class RejectedAccount:
+    original: Original
+    account: str
+    deployment: str
+    expires: float
+
+
+class RetryAccountDiversity:
+    """Prefer another eligible account on an existing exact client retry only.
+
+    No request is generated, and no account-wide state survives the bounded
+    in-process correlation. Require Caddy's final HTTP429 access receipt,
+    not a callback or a model's assertion of pre-output status.
+    """
+    def __init__(self, root):
+        self.log = Path(root) / "requests.jsonl"
+        self.pending = {}
+        self.candidates = ContextVar("uif_diversity_candidates", default=None)
+
+    @staticmethod
+    def key(original):
+        return (original.run_id, original.native_session_id, original.issue_id, original.request_sha256)
+
+    @staticmethod
+    def vendor_429(error):
+        from litellm import RateLimitError
+        from litellm.litellm_core_utils.exception_mapping_utils import provider_origin_status
+        return (isinstance(error, RateLimitError) and error.status_code == 429
+                and error.category == "vendor_rate_limit" and provider_origin_status(error) == 429
+                and getattr(getattr(error, "response", None), "status_code", None) == 429)
+
+    def pre(self):
+        self.candidates.set([])
+
+    def deployment(self, original, data, error, account, deployment):
+        rows = self.candidates.get()
+        if rows is None:
+            return
+        exact = original is not None and binding(data) == (original.call_id, original.run_id,
+                                                           original.native_session_id, original.issue_id)
+        rows.append((account, deployment) if exact and account and deployment
+                    and self.vendor_429(error) else None)
+
+    def finish(self, original, data, error):
+        rows = self.candidates.get() or []
+        self.candidates.set(None)
+        if (original is None or not self.vendor_429(error) or not rows or rows[0] is None
+                or any(row != rows[0] for row in rows)
+                or binding(data) != (original.call_id, original.run_id, original.native_session_id, original.issue_id)):
+            return
+        now = time.monotonic()
+        self.pending = {k: r for k, r in self.pending.items() if r.expires > now}
+        key = self.key(original)
+        if len(self.pending) >= 4096 and key not in self.pending:
+            return
+        self.pending[key] = RejectedAccount(original, *rows[0], now + 120)
+
+    def rejected_account(self, original):
+        if original is None:
+            return None
+        prior = self.pending.get(self.key(original))
+        if prior is None or prior.expires <= time.monotonic() or prior.original.call_id == original.call_id:
+            return None
+        try:
+            fd = os.open(self.log, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC | os.O_NONBLOCK)
+            try:
+                st = os.fstat(fd)
+                import stat
+                if not stat.S_ISREG(st.st_mode) or st.st_uid != os.geteuid() or st.st_mode & 0o077:
+                    return None
+                start = max(0, st.st_size - 256 * 1024)
+                os.lseek(fd, start, os.SEEK_SET)
+                raw = os.read(fd, 256 * 1024)
+            finally:
+                os.close(fd)
+        except OSError:
+            return None
+        for line in reversed(raw.splitlines()):
+            try:
+                row = json.loads(line)
+            except (ValueError, TypeError):
+                continue
+            old = prior.original
+            if not isinstance(row, dict) or row.get("request_id") != old.call_id:
+                continue
+            if (row.get("call") == old.call_id and row.get("run") == old.run_id
+                    and row.get("session") == old.native_session_id and row.get("issue_id") == old.issue_id
+                    and row.get("deployment") == prior.deployment and row.get("status") == 429):
+                # Consume a single existing retry. A later verified failure can
+                # independently establish the next request-local preference.
+                self.pending.pop(self.key(original), None)
+                return prior.account
+            return None
+        return None
