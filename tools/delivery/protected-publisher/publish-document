@@ -70,7 +70,7 @@ def record(file, data, *, exclusive=False):
         os.close(directory)
 
 
-def prior_receipt(file, binding, pr, *, recover=False):
+def prior_receipt(file, binding, pr, *, recover=False, base_observed=None):
     saved = json.loads(file.read_text())
     require(saved["binding"] == binding and saved["node"] == pr["node_id"]
             and saved["owner"] == pr["user"]["id"], "reconcile original owner")
@@ -79,16 +79,16 @@ def prior_receipt(file, binding, pr, *, recover=False):
                 and saved.get("ack_head") in (saved["head"], pr["head"]["sha"])
                 and saved.get("observed_head", pr["head"]["sha"]) == pr["head"]["sha"]
                 and saved["head"] != pr["head"]["sha"]
-                and saved["pending"] == pr["base"]["sha"]
+                and (saved["pending"] == pr["base"]["sha"] or base_observed is not None and base_observed(saved["pending"],pr["base"]["sha"]))
                 and saved["owner"] == api("user")["id"]
-                and rebase_event(saved, saved["pending"], expected=pr["head"]["sha"]) == pr["head"]["sha"],
+                and rebase_event(saved, saved["pending"], expected=pr["head"]["sha"],base_observed=base_observed) == pr["head"]["sha"],
                 "reconcile original rebase")
     else:
         require(saved["head"] == pr["head"]["sha"], "reconcile original rebase")
     return saved
 
 
-def rebase_event(saved, tip, *, expected=None):
+def rebase_event(saved, tip, *, expected=None, base_observed=None):
     # The mutation can acknowledge the request before GitHub updates the PR.
     query = ("query($id:ID!){viewer{login} node(id:$id){... on PullRequest{headRefOid baseRefOid "
              "timelineItems(last:1,itemTypes:[HEAD_REF_FORCE_PUSHED_EVENT]){nodes{"
@@ -111,7 +111,7 @@ def rebase_event(saved, tip, *, expected=None):
             if (len(events) != 1 or event["actor"]["login"] != reply["data"]["viewer"]["login"]
                     or event["afterCommit"]["oid"] != saved["head"]
                     or event["beforeCommit"]["oid"] == saved["head"]
-                    or node["baseRefOid"] not in (saved["base"], tip)
+                    or (node["baseRefOid"] not in (saved["base"], tip) and base_observed is None)
                     or not re.fullmatch("[a-f0-9]{40}", current)):
                 break
             expected = current
@@ -121,7 +121,7 @@ def rebase_event(saved, tip, *, expected=None):
     require(len(events) == 1 and events[0]["actor"]["login"] == reply["data"]["viewer"]["login"]
             and events[0]["beforeCommit"]["oid"] == saved["head"]
             and events[0]["afterCommit"]["oid"] == node["headRefOid"]
-            and node["baseRefOid"] == tip and node["headRefOid"] != saved["head"],
+            and (node["baseRefOid"] == tip or base_observed is not None and base_observed(tip,node["baseRefOid"])) and node["headRefOid"] != saved["head"],
             "reconcile original rebase event")
     return node["headRefOid"]
 
@@ -169,7 +169,7 @@ def destination_readback(phase, number, public, base, head, path, digest, **time
 
 
 def publish(stage, branch, base, head, path, digest, *, check_scope, run_identity=None,
-            effect_receiver=None, wake_marker=None, prepare_only=False):
+            effect_receiver=None, wake_marker=None, prepare_only=False, review_rebase=None, retained_pr=None):
     # The native finish-document entry requires the enrolled receiver. Direct
     # calls without it are retained only for historical fixtures.
     def egress():
@@ -185,6 +185,17 @@ def publish(stage, branch, base, head, path, digest, *, check_scope, run_identit
             and re.fullmatch("[a-f0-9]{40}" if whole else "[a-f0-9]{64}", digest), "invalid publication scope")
     issue = key[1].upper()
     public = f"feature/{issue.lower()}-{head[:12]}"
+    if review_rebase is not None or retained_pr is not None:
+        require(globals().get("PUBLIC_OWNER")=="cix-public" and effect_receiver is not None and whole and run_identity,
+                "reviewed prepared rebase outside incumbent CIX source")
+    if retained_pr is not None:
+        require(type(retained_pr) is dict and set(retained_pr)=={"pr","node","owner","public_branch","binding","head","base","tree"}
+                and retained_pr["head"]==head and retained_pr["base"]==base and retained_pr["tree"]==digest
+                and retained_pr["binding"][0]==run_identity and retained_pr["binding"][2]==branch
+                and re.fullmatch(r"[a-f0-9]{40}",retained_pr["binding"][1])
+                and retained_pr["public_branch"]==f"feature/{issue.lower()}-{retained_pr['binding'][1][:12]}",
+                "reviewed prepared PR retained identity differs")
+        public=retained_pr["public_branch"]
     title, body = f"{issue} Update {path or 'related files'}", f"Refs {issue}"
     target = f"repos/{REPO}/pulls"
     # Keep the publisher's transport independent of the stage's hooks, remotes and config.
@@ -212,9 +223,9 @@ def publish(stage, branch, base, head, path, digest, *, check_scope, run_identit
         if whole and len(paths) == 1:
             titles.add(f"{issue} Update {paths[0]}")
         require(message in {(s+"\n").encode() for s in titles}
-                and [line.split(b" ", 1)[0] for line in headers.splitlines()] ==
-                [b"tree", b"parent", b"author", b"committer"]
-                and headers.splitlines()[1] == b"parent " + base.encode(),
+                and ((retained_pr is not None and git("show","-s","--format=%P",head).strip().decode()==base)
+                     or (retained_pr is None and [line.split(b" ", 1)[0] for line in headers.splitlines()] ==
+                         [b"tree", b"parent", b"author", b"committer"] and headers.splitlines()[1] == b"parent " + base.encode())),
                 "unexpected commit message or parent")
         if whole:
             require(git("rev-parse", head+"^{tree}") == (digest+"\n").encode(), "tree mismatch")
@@ -231,7 +242,10 @@ def publish(stage, branch, base, head, path, digest, *, check_scope, run_identit
 
         prs = find_pr()
         can_refresh = whole and bool(run_identity)
-        binding = [run_identity, stage_head, branch]
+        binding = retained_pr["binding"] if retained_pr is not None else [run_identity, stage_head, branch]
+        if retained_pr is not None:
+            require(len(prs)==1 and str(prs[0]["number"])==retained_pr["pr"] and prs[0]["node_id"]==retained_pr["node"]
+                    and prs[0]["user"]["id"]==retained_pr["owner"],"reviewed prepared original PR missing or changed")
         if wake_marker is not None:
             require(effect_receiver is not None and can_refresh and len(prs)==1,
                     "queued original PR not found")
@@ -239,20 +253,40 @@ def publish(stage, branch, base, head, path, digest, *, check_scope, run_identit
                     and issue==wake_marker["issue"], "queued original stage changed")
             stable = runpy.run_path(str(HERE / "original_reentry.py"))
             stable["verify_original_pr"](wake_marker,prs[0],api("user")["id"],repository=REPO)
-        intent = RECEIPTS / ("create-" + stage_head + ".json")
+        intent = RECEIPTS / ("create-" + binding[1] + ".json")
 
         def creation():
             return dict(binding=binding, owner=api("user")["id"], base=base, tree=digest,
                         repository=REPO, title=title, body=body)
 
-        def check_advance(tip):
-            require(ALLOW_REBASE,"independently reviewed source base advanced")
+        def check_advance(tip, *, prepared=False):
+            require(ALLOW_REBASE or prepared and review_rebase is not None,
+                    "independently reviewed source base advanced")
             git("fetch", "--no-tags", URL, "refs/heads/develop")
             require(git("rev-parse", "FETCH_HEAD").strip().decode() == tip, "moving develop")
             git("merge-base", "--is-ancestor", base, tip)
             require(not git("--literal-pathspecs", "diff", "--name-only", "-z", "--no-renames", base, tip, "--", *paths),
                     "develop changed a candidate path")
 
+        def observed_prepared_base(requested, observed):
+            # A later develop advance cannot erase attribution of an already
+            # acknowledged same-number rebase. It still cannot authorize a
+            # merge: the original rebase parent remains requested, and a fresh
+            # independent review is required before any next action.
+            require(re.fullmatch(r"[a-f0-9]{40}",observed) and observed!=requested,
+                    "invalid later prepared base")
+            git("fetch","--no-tags",URL,"refs/heads/develop")
+            latest=git("rev-parse","FETCH_HEAD").strip().decode()
+            require(latest==api(f"repos/{REPO}/git/ref/heads/develop")["object"]["sha"],
+                    "moving develop")
+            git("merge-base","--is-ancestor",requested,observed)
+            git("merge-base","--is-ancestor",observed,latest)
+            require(not git("--literal-pathspecs","log","--format=%H",requested+".."+latest,"--",*paths)
+                    and not git("--literal-pathspecs","diff","--name-only","-z","--no-renames",requested,latest,"--",*paths),
+                    "later develop touched candidate path")
+            return True
+
+        prepared_base_observed=observed_prepared_base if review_rebase is not None else None
         created = not prs
         if created:
             require(not intent.exists(), "reconcile unconfirmed PR creation")
@@ -315,15 +349,17 @@ def publish(stage, branch, base, head, path, digest, *, check_scope, run_identit
                     and pr["state"] == "open" and pr["draft"] is False and pr["title"] == title
                     and staged(), "unconfirmed original")
             if pr["base"]["sha"] != base:
-                check_advance(pr["base"]["sha"])
+                check_advance(pr["base"]["sha"],prepared=True)
             saved = dict(binding=binding, node=pr["node_id"], owner=pr["user"]["id"],
                          base=base, head=head, tree=digest)
             record(receipt_file, saved, exclusive=True)
         elif can_refresh:
             require(receipt_file.is_file(), "reconcile missing publisher receipt")
-            saved = prior_receipt(receipt_file, binding, pr, recover=True)
+            saved = prior_receipt(receipt_file, binding, pr, recover=True,base_observed=prepared_base_observed)
             base, head, digest = saved["base"], saved["head"], saved["tree"]
             if saved.get("pending"):
+                require(retained_pr is None or review_rebase is not None,"reviewed prepared pending rebase not bound")
+                pending_original=dict(saved)
                 base, head = saved["pending"], pr["head"]["sha"]
                 digest = refreshed(git, stage_head, stage_base, base, head, public)
                 check_scope()
@@ -331,10 +367,26 @@ def publish(stage, branch, base, head, path, digest, *, check_scope, run_identit
                         "changed rebase receipt")
                 saved = dict(binding=binding, node=saved["node"], owner=saved["owner"],
                              base=base, head=head, tree=digest)
+                if review_rebase is not None:
+                    # A confirmed prior response is read back, never replayed.
+                    with egress():
+                        pending_original["observed_head"]=head
+                        record(receipt_file,pending_original)
+                        review_rebase["ack"](number,public,pending_original)
+                        record(receipt_file,saved)
+                        review_rebase["observed"](number,public,saved,git)
+                    raise SystemExit("CIX same-number rebased source awaits independent review")
                 record(receipt_file, saved)
             elif head != stage_head:
                 require(refreshed(git, stage_head, stage_base, base, head, public) == digest,
                         "recovered tree mismatch")
+                if review_rebase is not None:
+                    with egress():
+                        review_rebase["observed"](number,public,saved,git)
+                    raise SystemExit("CIX same-number rebased source awaits independent review")
+            if retained_pr is not None:
+                require(all(saved[k]==retained_pr[k] for k in ("binding","node","owner","head","base","tree")),
+                        "reviewed prepared numbered receipt differs")
         require(pr["head"]["sha"] == head, "unexpected pull request head")
         if prepare_only:
             require(globals().get("PUBLIC_OWNER",globals().get("PUBLIC_SELECTOR")) in ("cix-public","anqr","cloud") and can_refresh and saved is not None
@@ -344,7 +396,7 @@ def publish(stage, branch, base, head, path, digest, *, check_scope, run_identit
             require(not sidecar.exists() and not sidecar.is_symlink(),
                     "human lane has an existing merge intent; reconcile without replay")
             require(wake_marker is None or pr.get("merged_at"), "human merge not observed")
-            if pr["state"]=="open":
+            if pr["state"]=="open" and not (review_rebase is not None and api(f"repos/{REPO}/git/ref/heads/develop")["object"]["sha"]!=base):
                 require(not pr.get("merged_at") and not pr["draft"],"human original not open")
                 wait_checks(number)
                 check_publisher()
@@ -353,12 +405,13 @@ def publish(stage, branch, base, head, path, digest, *, check_scope, run_identit
                 confirm = destination_readback("before",number,public,base,head,path,digest)
                 require(confirm["tree"]==digest and confirm["paths"]==paths,"human original readback differs")
                 return dict(confirm,branch=public,issue=issue,awaiting_human_merge=True)
-            require(pr["state"]=="closed" and pr.get("merged_at"),"human original not merged")
-            check_publisher()
-            check_scope()
-            receipt=destination_readback("after",number,public,base,head,path,digest)
-            require(receipt["tree"]==digest and receipt["paths"]==paths,"human merge readback differs")
-            return dict(receipt,branch=public,issue=issue)
+            if pr["state"]!="open":
+                require(pr["state"]=="closed" and pr.get("merged_at"),"human original not merged")
+                check_publisher()
+                check_scope()
+                receipt=destination_readback("after",number,public,base,head,path,digest)
+                require(receipt["tree"]==digest and receipt["paths"]==paths,"human merge readback differs")
+                return dict(receipt,branch=public,issue=issue)
 
         def refresh_bases(tip):
             # check_advance fetched and verified this exact tip. GitHub can
@@ -445,6 +498,10 @@ def publish(stage, branch, base, head, path, digest, *, check_scope, run_identit
                                 raise
                             rewatched_head = head
                             continue
+                        if prepare_only:
+                            require(merge_phase() is None,"human lane has existing merge intent")
+                            confirm=readback("before")
+                            return dict(confirm,branch=public,issue=issue,awaiting_human_merge=True)
                         if can_refresh and merge_phase() is None:
                             record(merge_file, merge_payload("reserved"), exclusive=True)
                         try:
@@ -473,7 +530,7 @@ def publish(stage, branch, base, head, path, digest, *, check_scope, run_identit
                         break
                 require(saved and saved == json.loads(receipt_file.read_text()), "unowned or changed PR")
                 require(merge_phase() is None, "reconcile reserved merge before changing its base")
-                check_advance(tip)
+                check_advance(tip,prepared=True)
                 allowed_bases = refresh_bases(tip)
                 with open(__file__, "rb") as lock:
                     fcntl.flock(lock, fcntl.LOCK_EX)
@@ -494,8 +551,14 @@ def publish(stage, branch, base, head, path, digest, *, check_scope, run_identit
                     mutation = ("mutation($id:ID!,$head:GitObjectID!){updatePullRequestBranch(input:"
                                 "{pullRequestId:$id,expectedHeadOid:$head,updateMethod:REBASE})"
                                 "{pullRequest{headRefOid baseRefOid}}}")
+                    if review_rebase is not None:
+                        review_rebase["snapshot"]()
                     with egress():
+                        if review_rebase is not None:
+                            review_rebase["before"](number,public,saved,tip,git)
                         record(receipt_file, dict(saved, pending=tip))
+                        if review_rebase is not None:
+                            review_rebase["pending"](number,public,dict(saved,pending=tip))
                         reply = api("graphql", "-f", "query="+mutation, "-f", "id="+saved["node"], "-f", "head="+head)
                     require(not reply.get("errors"), "unconfirmed rebase")
                     updated = reply["data"]["updatePullRequestBranch"]["pullRequest"]
@@ -504,8 +567,8 @@ def publish(stage, branch, base, head, path, digest, *, check_scope, run_identit
                     require(re.fullmatch("[a-f0-9]{40}", new_head), "missing rebase acknowledgement")
                     acknowledged = dict(saved, pending=tip, ack_head=new_head)
                     record(receipt_file, acknowledged)
-                if new_head == head or updated["baseRefOid"] != tip:
-                    new_head = rebase_event(acknowledged, tip)
+                if new_head == head or updated["baseRefOid"] != tip or review_rebase is not None:
+                    new_head = rebase_event(acknowledged, tip,base_observed=prepared_base_observed)
                     require(acknowledged["ack_head"] in (head, new_head), "conflicting rebase result")
                     record(receipt_file, dict(acknowledged, observed_head=new_head))
                 require(new_head != head
@@ -513,6 +576,14 @@ def publish(stage, branch, base, head, path, digest, *, check_scope, run_identit
                 digest = refreshed(git, stage_head, stage_base, tip, new_head, public)
                 base, head = tip, new_head
                 saved.update(base=base, head=head, tree=digest)
+                if review_rebase is not None:
+                    with egress():
+                        observed_ack=dict(acknowledged,observed_head=new_head)
+                        record(receipt_file,observed_ack)
+                        review_rebase["ack"](number,public,observed_ack)
+                        record(receipt_file,saved)
+                        review_rebase["observed"](number,public,saved,git)
+                    raise SystemExit("CIX same-number rebased source awaits independent review")
                 record(receipt_file, saved)
         receipt = readback("after")
         require(result is None or result["sha"] == receipt["merge"], "merge receipt mismatch")

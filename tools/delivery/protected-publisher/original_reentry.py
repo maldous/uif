@@ -64,7 +64,7 @@ def reserved_snapshot(receipt_dir):
 
 
 def resolve_reserved(receipt_dir, item, run, stage_head, pending_keys, *, original_name,
-                     repository=REPO, project_id=None, project_slug=None, phase="reserved"):
+                     repository=REPO, project_id=None, project_slug=None, phase="reserved", retained=None):
     """Derive wake binding from exact staged bytes and the passing native run."""
     root = Path(receipt_dir)
     require(phase in ("reserved","verified"),"invalid original recovery phase")
@@ -81,20 +81,28 @@ def resolve_reserved(receipt_dir, item, run, stage_head, pending_keys, *, origin
         branch=run["branchName"]
         event = (key, run["runID"], item["ID"], item["Description"])
         identity = hashlib.sha256(json.dumps([event, run["Title"]]).encode()).hexdigest()
+        expected_binding=[identity,stage_head,branch];original_run=run["runID"];original_head=stage_head
+        if retained is not None:
+            require(run.get("nativePreparedRebase") is True and retained["head"]==stage_head and retained["binding"][2]==branch,
+                    "prepared reviewed reserved original differs")
+            expected_binding=retained["binding"];identity=expected_binding[0];original_head=expected_binding[1];original_run=retained["original_run_id"]
         require(isinstance(original_name,str) and re.fullmatch(r"merge-[1-9][0-9]*[.]json",original_name),
                 "invalid reserved receipt name")
         original=read_json(root/original_name)
         number=original["pr"]
         require(PR.fullmatch(number) and original_name=="merge-"+number+".json"
                 and original["phase"]==phase and original["issue"]==key and original["repo"]==repository
-                and original["binding"]==[identity,stage_head,branch],
+                and original["binding"]==expected_binding and (retained is None or number==retained["pr"]),
                 "original is not a demonstrably unsent merge")
         saved=read_json(root/(number+".json"))
         require(not saved.get("pending") and all(saved[name]==original[name]
                 for name in ("binding","node","owner","base","head","tree")), "original numbered receipt changed")
+        if retained is not None:
+            require(all(saved[k]==retained[k] for k in ("binding","node","owner","base","head","tree")),
+                    "prepared reviewed reserved numbered receipt differs")
         for pending in pending_keys:
             require(not (len(pending)>3 and pending[:3]==("github",repository,identity))
-                    and not (len(pending)>2 and pending[:3]==("linear-publication",item["ID"],run["runID"])),
+                    and not (len(pending)>2 and pending[:3]==("linear-publication",item["ID"],original_run)),
                     "an original effect remains uncertain")
         # Other sidecars for the same native binding may not conflict.
         for other in root.glob("merge-*.json"):
@@ -103,8 +111,8 @@ def resolve_reserved(receipt_dir, item, run, stage_head, pending_keys, *, origin
             previous = read_json(other)
             require(previous.get("binding") != original["binding"],
                     "more than one merge intent for the native original")
-        return validate_marker(dict(issue=key,issue_id=item["ID"],run_id=run["runID"],
-            run_identity=identity,branch=branch,staged_head=stage_head,pr=number,node=saved["node"],
+        return validate_marker(dict(issue=key,issue_id=item["ID"],run_id=original_run,
+            run_identity=identity,branch=branch,staged_head=original_head,pr=number,node=saved["node"],
             owner=saved["owner"],public_branch=original["branch"],remote_head=saved["head"],
             remote_base=saved["base"],tree=saved["tree"]))
     except (OSError, KeyError, ValueError, TypeError) as exc:
@@ -139,7 +147,7 @@ def private_receipt(path):
     return data
 
 
-def resolve_prepared(receipt_dir,item,run,stage,pending_keys,*,original_name,repository,project_id,project_slug):
+def resolve_prepared(receipt_dir,item,run,stage,pending_keys,*,original_name,repository,project_id,project_slug,retained=None):
     """Prove the exact existing PR receipt predates any merge reservation.
 
     This consumes an original create receipt and numbered receipt, not an
@@ -154,7 +162,7 @@ def resolve_prepared(receipt_dir,item,run,stage,pending_keys,*,original_name,rep
                 and item["Title"]==run["Title"] and run["Identifier"]==key
                 and run["Status"]=="succeeded" and not run["Kind"]
                 and stage["issue_id"]==item["ID"] and stage["identifier"]==key
-                and stage["run_id"]==(run.get("nativeStageSourceRunID") if run.get("nativeStageRecovery") else run["runID"]) and stage["branch"]==run["branchName"]
+                and stage["run_id"]==(run.get("nativeCommittedStageSourceRunID") if run.get("nativeCommittedStageRecovery") else run.get("nativeStageSourceRunID") if run.get("nativeStageRecovery") else run["runID"]) and stage["branch"]==run["branchName"]
                 and stage["repository"]=="https://github.com/"+repository+".git"
                 and all(SHA.fullmatch(stage[x]) for x in ("head","base","tree")),
                 "native prepared issue differs from staged original")
@@ -164,19 +172,29 @@ def resolve_prepared(receipt_dir,item,run,stage,pending_keys,*,original_name,rep
         absent=root/original_name
         require(not absent.exists() and not absent.is_symlink(),"original merge intent already exists")
         saved=private_receipt(root/(number+".json"))
-        intent=private_receipt(root/("create-"+stage["head"]+".json"))
         event=(key,run["runID"],item["ID"],item["Description"])
         identity=hashlib.sha256(json.dumps([event,run["Title"]]).encode()).hexdigest()
-        binding=[identity,stage["head"],stage["branch"]]
+        binding=[identity,stage["head"],stage["branch"]];original_run=run["runID"];original_head=stage["head"]
+        if retained is not None:
+            require(run.get("nativePreparedRebase") is True and retained["pr"]==number and retained["head"]==stage["head"]
+                    and retained["binding"][2]==stage["branch"] and all(saved[k]==retained[k] for k in ("binding","node","owner","base","head","tree")),
+                    "prepared reviewed numbered original differs")
+            binding=retained["binding"];identity=binding[0];original_head=binding[1];original_run=retained["original_run_id"]
+        creation_file=root/("create-"+original_head+".json")
+        intent=private_receipt(creation_file)
         require(not saved.get("pending") and saved["binding"]==binding
                 and saved["base"]==stage["base"] and saved["head"]==stage["head"]
                 and saved["tree"]==stage["tree"],"prepared numbered receipt differs from original stage")
         expected=dict(binding=binding,owner=saved["owner"],base=stage["base"],tree=stage["tree"],
                       repository=repository,title=key+" Update related files",body="Refs "+key)
-        require(intent==expected,"prepared create receipt differs from original")
+        if retained is not None:
+            require(hashlib.sha256(creation_file.read_bytes()).hexdigest()==retained["creation_receipt_sha256"]
+                    and all(intent[k]==expected[k] for k in ("binding","owner","repository","title","body")),
+                    "prepared reviewed create receipt differs")
+        else:require(intent==expected,"prepared create receipt differs from original")
         for pending in pending_keys:
             require(not (len(pending)>3 and pending[:3]==("github",repository,identity))
-                    and not (len(pending)>2 and pending[:3]==("linear-publication",item["ID"],run["runID"])),
+                    and not (len(pending)>2 and pending[:3]==("linear-publication",item["ID"],original_run)),
                     "an original effect remains uncertain")
         for other in root.glob("*.json"):
             if other.name==number+".json":
@@ -184,9 +202,9 @@ def resolve_prepared(receipt_dir,item,run,stage,pending_keys,*,original_name,rep
             if re.fullmatch(r"(?:merge-)?[1-9][0-9]*[.]json",other.name):
                 prior=private_receipt(other)
                 require(prior.get("binding")!=binding,"more than one prepared original")
-        return validate_marker(dict(issue=key,issue_id=item["ID"],run_id=run["runID"],
-            run_identity=identity,branch=stage["branch"],staged_head=stage["head"],pr=number,
-            node=saved["node"],owner=saved["owner"],public_branch="feature/"+key.lower()+"-"+stage["head"][:12],
+        return validate_marker(dict(issue=key,issue_id=item["ID"],run_id=original_run,
+            run_identity=identity,branch=stage["branch"],staged_head=original_head,pr=number,
+            node=saved["node"],owner=saved["owner"],public_branch="feature/"+key.lower()+"-"+original_head[:12],
             remote_head=saved["head"],remote_base=saved["base"],tree=saved["tree"]))
     except (OSError,KeyError,ValueError,TypeError) as exc:
         raise ReentryError("incomplete exact prepared receipt or native identity") from exc

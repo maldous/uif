@@ -38,6 +38,37 @@ class TestOriginalReentry(unittest.TestCase):
         return custody.resolve_reserved(self.root, item or self.item,run or self.run,
                                         stage or self.head,pending,original_name="merge-17.json")
 
+    def test_same_number_native_reviewed_successor_wake_retains_initial_binding(self):
+        item=dict(self.item,ProjectID="cix-project",ProjectSlug="cix")
+        initial=self.numbered.copy()
+        next_numbered=dict(initial,base="d"*40,head="e"*40,tree="f"*40)
+        repo="cix-project/cix"
+        original_run=self.run["runID"]
+        run=dict(self.run,runID="new-host-run",nativePreparedRebase=True)
+        stage=dict(issue_id=item["ID"],identifier=self.key,run_id=run["runID"],branch=self.branch,
+                   repository="https://github.com/"+repo+".git",base=next_numbered["base"],head=next_numbered["head"],tree=next_numbered["tree"])
+        create=self.root/("create-"+self.head+".json")
+        self.record(create,dict(binding=initial["binding"],owner=42,base=self.base,tree=self.tree,
+                    repository=repo,title=self.key+" Update related files",body="Refs "+self.key))
+        create.chmod(0o600)
+        self.record(self.root/"17.json",next_numbered);(self.root/"17.json").chmod(0o600)
+        (self.root/"merge-17.json").unlink()
+        retained=dict(next_numbered,pr="17",public_branch=self.original["branch"],original_run_id=original_run,
+                      creation_receipt_sha256=hashlib.sha256(create.read_bytes()).hexdigest())
+        marker=custody.resolve_prepared(self.root,item,run,stage,(),original_name="merge-17.json",
+                  repository=repo,project_id="cix-project",project_slug="cix",retained=retained)
+        self.assertEqual(marker["run_id"],original_run)
+        self.assertEqual(marker["staged_head"],self.head)
+        self.assertEqual(marker["remote_head"],next_numbered["head"])
+        self.assertEqual(marker["public_branch"],self.original["branch"])
+        self.record(self.root/"merge-17.json",dict(next_numbered,phase="verified",repo=repo,pr="17",issue=self.key,branch=self.original["branch"]))
+        observed=custody.resolve_reserved(self.root,item,run,next_numbered["head"],(),original_name="merge-17.json",
+                 repository=repo,project_id="cix-project",project_slug="cix",phase="verified",retained=retained)
+        self.assertEqual(marker,observed)
+        with self.assertRaises(custody.ReentryError):
+            custody.resolve_reserved(self.root,item,run,next_numbered["head"],(),original_name="merge-17.json",
+                 repository=repo,project_id="cix-project",project_slug="cix",phase="verified",retained=dict(retained,pr="18"))
+
     def test_wake_crash_before_and_after_native_invocation_retains_same_original(self):
         marker=custody.verify_original_pr(self.resolve(),self.pr,42)
         # A crash before systemd launch leaves the exact original queued.
