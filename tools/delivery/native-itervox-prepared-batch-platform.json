@@ -1,0 +1,42 @@
+{
+  "compatible_publisher_target_sha256": "71d2bd35974b2d0114ea1311ba9c61e70bbf9d4d7a04296b0bdc72e3d5a1c3a8",
+  "existing_write_reserve_preserved": true,
+  "external_human_merge_unchanged": true,
+  "native_base": "5e55378bdc31dc023e9ef50ad38aa2bbaf286274",
+  "native_build": {
+    "binary_sha256": "1f471f3af056c1ff412076c31e47112bd28ac67f98baf28acf533c303120f912",
+    "command": "go build -trimpath -o ../itervox-linux-amd64 ./cmd/itervox"
+  },
+  "native_commit": "7fa426f2d1d33c5f900765356673537cf6dea9c1",
+  "native_source_patch_sha256": "68c636f5f87b7be932cde65419ee403286b57e69d0d3b7564c4a60c764748445",
+  "native_tree": "e9e68deeb0388482e44a18321dd77b0f2c6eda31",
+  "qualification": {
+    "fixtures": {
+      "cas": {
+        "history_sha256": "06b77c844897329b211ddf204f4d37b3287265850fa70dfe1c5e4eac0fd019e2",
+        "log_sha256": "bb9d0448f82579b056c2fa67177eae0845f11dfe3f0f61ddd6773b549b856cd9",
+        "passed": true,
+        "synthetic_only": true
+      },
+      "crossowner": {
+        "history_sha256": "c836d321d243d6e757bb005d03939d2206b815b537693150dea2167cd8522cca",
+        "log_sha256": "76834a94803df75fd9e4811eb945cba954f07cc144a02d766f79f61973df8366",
+        "passed": true,
+        "synthetic_only": true
+      },
+      "focused": {
+        "log_sha256": "91ff1297f3b7e32428a200f9f0bbf88d97a8702963caac99a3cfce13b124d33e",
+        "passed": true,
+        "synthetic_only": true
+      },
+      "normal": {
+        "history_sha256": "ad57280cb20876f574301bf20ee555289af022eeab06de58ed5d17560f413e10",
+        "log_sha256": "550701c82952c39c66f651509a4ca36816cc7149fed3e6aacb171421d5a7e9d7",
+        "passed": true,
+        "synthetic_only": true
+      }
+    },
+    "live_changes": false
+  },
+  "qualification_manifest_sha256": "0b90537a492ef88d46d44057f190e6c5101caf5b61c3839686dd1ed2311fbd07"
+}
