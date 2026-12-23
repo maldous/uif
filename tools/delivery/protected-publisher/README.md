@@ -374,14 +374,20 @@ Only exact original custody observations may be reconciled.
 Prepared CIX originals retain their numbered PR across a genuine independent
 review block. The owner retains the exact numbered and initial create records
 before inviting a fresh source correction. An independently approved private
-correction at the same base can append one commit to the original public branch
+correction can append one commit to the original public branch
 using GitHub's expected-head update. The owner records the original action
 before sending and validates the actual acknowledged commit parent, tree,
 authenticated PR identity and branch. Unknown effects are never sent again.
 The native host adopts the actual observed commit with no model replay, followed
-by independent review of that exact source. The two-commit chain is validated
+by independent review of that exact source. A newer private-source base may be projected to the retained public parent
+only in a disposable Git index, with byte-identical patch and no intervening
+source-path change or revert. Every exact linear commit chain is validated
 explicitly; the incumbent required checks and original human merge classification
-remain in force. A later base advance or multi-commit continuation is not
-attributed to the original single-parent rebase protocol. A demonstrably
+remain in force. A later base advance uses the normal expected-head same-number branch rebase
+with separately retained linear chain receipt, original/new ordered commits,
+per-step byte-identical patches and independent review of the observed result.
+Subsequent semantic blocks retain the same original review and numbered source
+lineage, and append further corrections by the same expected-head owner action.
+The original single-parent protocol remains unchanged. A demonstrably
 unstarted prepared host reservation may be succeeded only by the exact immutable
 prior held history and distinct host marker.

@@ -70,6 +70,25 @@ class PreparedWire(fixture.TestNativeRebase):
         # Exact observed readback is idempotent; no mutation or merge replay.
         prior=stem.read_bytes();self.callbacks["observed"]("17",self.public,after,self.bytes_git)
         self.assertEqual(stem.read_bytes(),prior)
+    def test_linear_steps_exact_patch_and_authorship(self):
+        self.work("switch",fixture.fixture.BRANCH)
+        (self.wt/fixture.fixture.DOC).write_text("corrected second source step\n")
+        self.work("commit","-am","UIF-9 Update related files")
+        old_head=self.work("rev-parse","HEAD")
+        self.advance()
+        self.work("switch","-c","linear-rebased",self.tip)
+        self.work("cherry-pick",self.head,old_head)
+        new_head=self.work("rev-parse","HEAD")
+        pub=runpy.run_path(str(H/"publish-document"))
+        old,new,hashes=pub["linear_source_steps"](self.bytes_git,self.base,old_head,self.tip,new_head)
+        self.assertEqual(old,[self.head,old_head]);self.assertEqual(len(new),2);self.assertEqual(len(hashes),2)
+        with self.assertRaises(SystemExit):
+            pub["linear_source_steps"](self.bytes_git,self.base,old_head,self.tip,new[0])
+        (self.wt/fixture.fixture.DOC).write_text("wrong third source step\n")
+        self.work("commit","-am","UIF-9 Update related files")
+        with self.assertRaises(SystemExit):
+            pub["linear_source_steps"](self.bytes_git,self.base,old_head,self.tip,self.work("rev-parse","HEAD"))
+
     def test_merge_intent_or_recorded_digest_mismatch_prevents_prepared_request(self):
         self.advance();self.write(self.rc/"merge-17.json",dict(binding=self.binding,phase="sending"))
         with self.assertRaises(SystemExit):self.callbacks["before"]("17",self.public,self.saved,self.tip,self.bytes_git)

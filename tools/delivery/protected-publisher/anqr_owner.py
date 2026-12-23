@@ -152,7 +152,7 @@ def destination(api, phase, number, public, base, head, path, digest, *, timeout
 def destination_bound(api,phase,number,public,base,head,path,digest,*,issue,paths_scope,timeout=30,allow_added=False):
     return scoped_destination(api,phase,number,public,base,head,path,digest,repo=REPO,issue=issue,paths_scope=frozenset(paths_scope),check_scope=check_scope,timeout=timeout,allow_added=allow_added)
 
-def scoped_destination(api,phase,number,public,base,head,path,digest,*,repo,issue,paths_scope,check_scope,timeout=30,allow_added=False,append_parent=None):
+def scoped_destination(api,phase,number,public,base,head,path,digest,*,repo,issue,paths_scope,check_scope,timeout=30,allow_added=False,append_parent=None,linear_heads=None):
     require(phase in ("before","after") and path=="-" and
             re.fullmatch(r"[1-9][0-9]*",str(number)) and re.fullmatch(r"feature/"+issue.lower()+r"-[a-f0-9]{12}",public) and
             all(re.fullmatch(r"[a-f0-9]{40}",v) for v in (base,head,digest)),
@@ -169,13 +169,20 @@ def scoped_destination(api,phase,number,public,base,head,path,digest,*,repo,issu
             "ANQR original pull request mismatch")
     tip=api(endpoint+"/git/ref/heads/develop",timeout=timeout)["object"]["sha"]
     head_obj=api(endpoint+"/git/commits/"+head,timeout=timeout)
+    if linear_heads is not None:
+        require(repo=="cix-project/cix" and type(linear_heads) is list and 2<=len(linear_heads)<=16 and len(set(linear_heads))==len(linear_heads)
+                and all(re.fullmatch(r"[a-f0-9]{40}",h) for h in linear_heads) and linear_heads[-1]==head and append_parent is None,"invalid CIX linear source chain")
+        append_parent=linear_heads[-2]
     require(head_obj["sha"]==head and head_obj["tree"]["sha"]==digest
             and [p["sha"] for p in head_obj["parents"]]==[append_parent or base],
             "ANQR candidate tree mismatch")
     if append_parent:
         require(repo=="cix-project/cix" and re.fullmatch(r"[a-f0-9]{40}",append_parent),"invalid CIX append parent")
-        prior=api(endpoint+"/git/commits/"+append_parent,timeout=timeout)
-        require(prior["sha"]==append_parent and [p["sha"] for p in prior["parents"]]==[base],"CIX append original parent mismatch")
+        previous=base
+        for oid in (linear_heads[:-1] if linear_heads else [append_parent]):
+            prior=api(endpoint+"/git/commits/"+oid,timeout=timeout)
+            require(prior["sha"]==oid and [p["sha"] for p in prior["parents"]]==[previous],"CIX append original parent mismatch")
+            previous=oid
     files=api(endpoint+"/pulls/"+str(number)+"/files?per_page=100",timeout=timeout)
     paths=sorted(f["filename"] for f in files)
     require(bool(paths) and len(paths)==len(set(paths)) and set(paths)<=paths_scope

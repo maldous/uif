@@ -126,9 +126,36 @@ def rebase_event(saved, tip, *, expected=None, base_observed=None):
     return node["headRefOid"]
 
 
-def refreshed(git, original, old_base, new_base, new_head, public):
+def linear_source_heads(git,base,head,*,max_depth=16):
+    heads=[];cursor=head
+    while cursor!=base:
+        require(len(heads)<max_depth and re.fullmatch(r"[a-f0-9]{40}",cursor),"prepared linear source chain too large")
+        heads.append(cursor)
+        parents=git("show","-s","--format=%P",cursor).decode().split()
+        require(len(parents)==1,"prepared linear source contains merge")
+        cursor=parents[0]
+    return list(reversed(heads))
+
+
+def linear_source_steps(git,old_base,old_head,new_base,new_head):
+    old=linear_source_heads(git,old_base,old_head);new=linear_source_heads(git,new_base,new_head)
+    require(2<=len(old)==len(new),"prepared linear source depth changed")
+    hashes=[]
+    for a,b,c,d in zip([old_base]+old[:-1],old,[new_base]+new[:-1],new):
+        p=git("diff","--binary","--no-ext-diff","--no-textconv","--no-renames",a,b,"--")
+        q=git("diff","--binary","--no-ext-diff","--no-textconv","--no-renames",c,d,"--")
+        require(p and p==q and git("show","-s","--format=%an%x00%ae%x00%B",b)==git("show","-s","--format=%an%x00%ae%x00%B",d),
+                "prepared linear source step or author changed")
+        hashes.append(hashlib.sha256(p).hexdigest())
+    return old,new,hashes
+
+
+def refreshed(git, original, old_base, new_base, new_head, public,*,linear=False):
     git("fetch", "--no-tags", URL, "refs/heads/" + public)
     require(git("rev-parse", "FETCH_HEAD").strip().decode() == new_head, "changed rebased branch")
+    if linear:
+        linear_source_steps(git,old_base,original,new_base,new_head)
+        return verify_tree(git,new_base,new_head)
     require(git("show", "-s", "--format=%P", new_head).strip().decode() == new_base,
             "unexpected rebase parent")
     def authorship(commit):
@@ -169,7 +196,7 @@ def destination_readback(phase, number, public, base, head, path, digest, **time
 
 
 def publish(stage, branch, base, head, path, digest, *, check_scope, run_identity=None,
-            effect_receiver=None, wake_marker=None, prepare_only=False, review_rebase=None, retained_pr=None, append_parent=None):
+            effect_receiver=None, wake_marker=None, prepare_only=False, review_rebase=None, retained_pr=None, append_parent=None,linear_heads=None):
     # The native finish-document entry requires the enrolled receiver. Direct
     # calls without it are retained only for historical fixtures.
     def egress():
@@ -189,7 +216,9 @@ def publish(stage, branch, base, head, path, digest, *, check_scope, run_identit
         require(globals().get("PUBLIC_OWNER")=="cix-public" and effect_receiver is not None and whole and run_identity,
                 "reviewed prepared rebase outside incumbent CIX source")
     if append_parent is not None:
-        require(retained_pr is not None and review_rebase is None and re.fullmatch(r"[a-f0-9]{40}",append_parent),"invalid prepared append custody")
+        require(retained_pr is not None and review_rebase is not None and re.fullmatch(r"[a-f0-9]{40}",append_parent)
+                and type(linear_heads) is list and len(linear_heads)>=2 and linear_heads[-2]==append_parent and linear_heads[-1]==head,
+                "invalid prepared append custody")
     if retained_pr is not None:
         require(type(retained_pr) is dict and set(retained_pr)=={"pr","node","owner","public_branch","binding","head","base","tree"}
                 and retained_pr["head"]==head and retained_pr["base"]==base and retained_pr["tree"]==digest
@@ -219,6 +248,15 @@ def publish(stage, branch, base, head, path, digest, *, check_scope, run_identit
         paths = sorted(git("diff-tree", "-r", "-z", "--no-renames", "--name-only", base, head)
                        .decode().split("\0")[:-1])
         require(paths and all(p.isprintable() for p in paths), "empty or invalid change")
+        advance_paths=paths
+        if linear_heads:
+            touched=set(paths);parent=base
+            for oid in linear_heads:
+                changed=git("diff-tree","-r","--name-only","-z","--no-renames",parent,oid).decode().strip("\0").split("\0")
+                require(all(p and p.isprintable() for p in changed),"invalid prepared linear source step paths")
+                touched.update(changed);parent=oid
+            advance_paths=sorted(touched)
+
         if globals().get("PUBLIC_OWNER",globals().get("PUBLIC_SELECTOR")) in ("cix-public","anqr","cloud") and any(Path(name).name=="Makefile" for name in paths):
             prepare_only=True
         titles = {title}
@@ -226,7 +264,7 @@ def publish(stage, branch, base, head, path, digest, *, check_scope, run_identit
             titles.add(f"{issue} Update {paths[0]}")
         require(message in {(s+"\n").encode() for s in titles}
                 and ((retained_pr is not None and git("show","-s","--format=%P",head).strip().decode()==(append_parent or base)
-                          and (not append_parent or git("show","-s","--format=%P",append_parent).strip().decode()==base))
+                          and (not append_parent or linear_source_heads(git,base,head)==linear_heads))
                      or (retained_pr is None and [line.split(b" ", 1)[0] for line in headers.splitlines()] ==
                          [b"tree", b"parent", b"author", b"committer"] and headers.splitlines()[1] == b"parent " + base.encode())),
                 "unexpected commit message or parent")
@@ -268,7 +306,7 @@ def publish(stage, branch, base, head, path, digest, *, check_scope, run_identit
             git("fetch", "--no-tags", URL, "refs/heads/develop")
             require(git("rev-parse", "FETCH_HEAD").strip().decode() == tip, "moving develop")
             git("merge-base", "--is-ancestor", base, tip)
-            require(not git("--literal-pathspecs", "diff", "--name-only", "-z", "--no-renames", base, tip, "--", *paths),
+            require(not git("--literal-pathspecs", "diff", "--name-only", "-z", "--no-renames", base, tip, "--", *advance_paths),
                     "develop changed a candidate path")
 
         def observed_prepared_base(requested, observed):
@@ -284,8 +322,8 @@ def publish(stage, branch, base, head, path, digest, *, check_scope, run_identit
                     "moving develop")
             git("merge-base","--is-ancestor",requested,observed)
             git("merge-base","--is-ancestor",observed,latest)
-            require(not git("--literal-pathspecs","log","--format=%H",requested+".."+latest,"--",*paths)
-                    and not git("--literal-pathspecs","diff","--name-only","-z","--no-renames",requested,latest,"--",*paths),
+            require(not git("--literal-pathspecs","log","--format=%H",requested+".."+latest,"--",*advance_paths)
+                    and not git("--literal-pathspecs","diff","--name-only","-z","--no-renames",requested,latest,"--",*advance_paths),
                     "later develop touched candidate path")
             return True
 
@@ -364,7 +402,7 @@ def publish(stage, branch, base, head, path, digest, *, check_scope, run_identit
                 require(retained_pr is None or review_rebase is not None,"reviewed prepared pending rebase not bound")
                 pending_original=dict(saved)
                 base, head = saved["pending"], pr["head"]["sha"]
-                digest = refreshed(git, stage_head, stage_base, base, head, public)
+                digest = refreshed(git, stage_head, stage_base, base, head, public,linear=bool(append_parent))
                 check_scope()
                 require(staged() and saved == json.loads(receipt_file.read_text()),
                         "changed rebase receipt")
@@ -381,7 +419,7 @@ def publish(stage, branch, base, head, path, digest, *, check_scope, run_identit
                     raise SystemExit("CIX same-number rebased source awaits independent review")
                 record(receipt_file, saved)
             elif head != stage_head:
-                require(refreshed(git, stage_head, stage_base, base, head, public) == digest,
+                require(refreshed(git, stage_head, stage_base, base, head, public,linear=bool(append_parent)) == digest,
                         "recovered tree mismatch")
                 if review_rebase is not None:
                     with egress():
@@ -427,7 +465,7 @@ def publish(stage, branch, base, head, path, digest, *, check_scope, run_identit
                     "saved base is not on develop first-parent history")
             # A change followed by a revert is invisible to the endpoint diff.
             require(not git("--literal-pathspecs", "rev-list", "-1", "--first-parent",
-                            span, "--", *paths), "develop touched a candidate path")
+                            span, "--", *advance_paths), "develop touched a candidate path")
             return {base, *(row[0] for row in chain)}
 
         def confirm_owner(allowed_bases):
@@ -576,7 +614,7 @@ def publish(stage, branch, base, head, path, digest, *, check_scope, run_identit
                     record(receipt_file, dict(acknowledged, observed_head=new_head))
                 require(new_head != head
                         and re.fullmatch("[a-f0-9]{40}", new_head), "reconcile rebase response")
-                digest = refreshed(git, stage_head, stage_base, tip, new_head, public)
+                digest = refreshed(git, stage_head, stage_base, tip, new_head, public,linear=bool(append_parent))
                 base, head = tip, new_head
                 saved.update(base=base, head=head, tree=digest)
                 if review_rebase is not None:
