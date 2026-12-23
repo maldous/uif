@@ -20,6 +20,18 @@ provider or project. Keep each provider's existing verified spending/access
 restrictions. An unavailable or unverified provider cannot be admitted by
 adding its name to the list.
 
+The optional `agent.fresh_launch_scope` intersects the shared unordered set
+with the exact original repository route key. The reviewed public scope
+fixture is `tests/delivery/fixtures/native-public-account-scope.json`.
+Its `public-hosted` profile is only a fixture label; use an exact qualified
+profile ID. Included/free ordinary public source is approved for UIF,
+CIX public, OffMenu, ANQR, CircularQuay and Cloud. The separate CIX private
+operations route has no qualified transport and is absent. This does not
+expand repository write or protected publisher permissions. Existing
+funding, data and provider access restrictions still apply. With the scoped
+unordered set, keep the legacy preference-chain setting
+`agent.backend_fallback: false` (the existing default).
+
 Native review and ordinary automation retain their role/profile instructions
 and permissions while selecting transport from that same eligible pool.
 The original route retains implementation `native_launch` and independent
@@ -64,7 +76,18 @@ Do not reopen or transfer an ambiguous original simply because another
 provider is available. Recovery still needs affirmative exact owner evidence
 of the original disposition and compatible native continuation. The bounded
 private owner-file reader is candidate source, not a live installed binding;
-exact call/session association and owner transport are separate acceptance work.
+the exact call/session association has offline source and synthetic
+positive/negative evidence. The gateway retains one immutable private owner
+receipt correlated to the independent Caddy access log by call UUID, issue,
+native run/session and 429 status. The source fixture
+`tests/delivery/gateway/native_account_fixture` exercises actual OpenCode,
+Caddy, LiteLLM and mock upstream providers: only one plan request after the
+terminal quota, a held account, and a successful fresh independent account
+turn in the same gateway. A fresh worker is not replay of the held original.
+The daemon optional operator environment `ITERVOX_GATEWAY_OWNER_RECEIPTS`
+is a same-UID private absolute directory validated without following
+symlinks; absent or invalid preserves unresolved hold. No such live binding
+is established here.
 
 The provider admission/source diagnostic tests are distinct from live provider
 recovery, account renewal, protected publication and actual throughput.
@@ -99,11 +122,24 @@ the nested Bubblewrap namespace operation. No source commit, native stage or
 protected publication occurred in those failing outer runs. There is no
 supported proven configuration-only workaround; do not disable outer
 isolation, expose shared state or namespace mapping paths to work around
-the failure. A supported equivalent isolation architecture or host capability
-must be qualified while preserving the original model network/filesystem,
-per-issue home, credential and source custody boundaries.
+the failure. The typed native model action instead retains the real outer sandbox for
+the reviewed launcher and launches the narrow model child independently under
+its existing single Bubblewrap boundary. Native daemon-side authorization
+pins the original route, run, prompt, session and launcher bytes and
+reserves the action under the private per-issue lock across daemon processes;
+an unknown reserved original cannot execute twice. The model receives no
+host action token. Only the original nonsecret issue/run attribution is
+inserted in the reviewed provider config. No caller-supplied process command,
+path or privilege break is accepted. The actual native and actual OpenCode
+synthetic gateway fixture exercises this path with
+`V6_ACTUAL_OUTER=1 V6_ACTUAL_NATIVE_TYPED=1` and explicit
+`V6_REAL_OPENCODE` (a reviewed executable copy). The integrated test checks
+actual provider session custody, negative original action cases, exact
+repository edit and native commit-refresh/stage followed by synthetic protected
+UIF publication. Review/automation-specific permissions and effect custody
+remain separate from source-edit acceptance.
 
-Provider source tests and this inner-only composition are not permission to
+Provider source tests and offline actual composition are not permission to
 activate a multi-project or provider-native production route. The existing
 UIF source route remains separately owned and unchanged until the operator
 can demonstrate the actual full approved end state.
