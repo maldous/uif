@@ -409,7 +409,14 @@ class NativeProjectRoute(unittest.TestCase):
 
     def test_routed_feedback_uses_exact_reviewed_launcher_not_untrusted_source(self):
         work=self.svc/"home/.local/share/uif/local-inference/workspaces/worktrees"/self.uif["Identifier"]
-        launcher=ROOT.parent/"local/opencode"
+        # Source-only report transport must not broaden the ordinary feedback
+        # allowlist. Use the exact retained protected ordinary launcher.
+        launcher=self.work.parent/"reviewed-ordinary-opencode"
+        old=subprocess.check_output(["git","--no-replace-objects","-C",str(ROOT.parents[2]),"show",
+              "fdd5477fa1e14c48b2d8c34421e3abd73b844efd:tools/delivery/local/opencode"],
+              env={"PATH":"/usr/bin:/bin","GIT_CONFIG_NOSYSTEM":"1","GIT_CONFIG_GLOBAL":"/dev/null"},timeout=5)
+        self.assertEqual(hashlib.sha256(old).hexdigest(),"f09fa8db9f35255b6be315311eb2245ba1122aebd66dee83bc313a096d67a6a8")
+        launcher.write_bytes(old);launcher.chmod(0o700)
         self.uif_run["repositoryRoute"]["route"]["trusted_launcher"]=str(launcher.resolve())
         self.write_original(self.uif,self.uif_run["repositoryRoute"])
         host=self.module["feedback_launcher"]
@@ -420,6 +427,12 @@ class NativeProjectRoute(unittest.TestCase):
                  ITERVOX_ROUTE_REPOSITORY=self.uif_run["repositoryRoute"]["route"]["clone_url"])
         with patch.dict(os.environ,env,clear=True),patch.dict(host.__globals__,read=lambda _:{"Issues":{self.uif["ID"]:self.uif}}):
             self.assertIn("patch_scope",host(work))
+            report_launcher=(ROOT.parent/"local/opencode").resolve()
+            self.assertEqual(hashlib.sha256(report_launcher.read_bytes()).hexdigest(),"fb0a4fe815aa1b57ab9991a6e87184bd411c906eeb29c3abfd834ed4f6aa9d53")
+            self.uif_run["repositoryRoute"]["route"]["trusted_launcher"]=str(report_launcher)
+            self.write_original(self.uif,self.uif_run["repositoryRoute"])
+            with self.assertRaisesRegex(SystemExit,"not reviewed source"):
+                host(work)
             self.uif_run["repositoryRoute"]["route"]["trusted_launcher"]=str(self.work/"file")
             self.write_original(self.uif,self.uif_run["repositoryRoute"])
             with self.assertRaisesRegex(SystemExit,"not reviewed source"):

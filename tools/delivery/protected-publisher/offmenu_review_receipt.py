@@ -61,7 +61,7 @@ def _route(record, stage, pinned):
     return route
 
 
-def review_receipt(stage, validation, history, pinned, verdict_raw, *, implementation_actors, continuation_run_id=None,host_source=None):
+def review_receipt(stage, validation, history, pinned, verdict_raw, *, implementation_actors, continuation_run_id=None,host_source=None,terminal_registry=None):
     """Inputs are owner-read native history, pinned route and actual verdict.
 
     Native stage must have captured both owner hashes *before* its review
@@ -109,6 +109,11 @@ def review_receipt(stage, validation, history, pinned, verdict_raw, *, implement
     review=reviews[-1]
     rr=_route(review,stage,pinned)
     stage_key="review:"+route["reviewer_profile"]
+    if any(k.startswith(stage_key+":terminal:") for k in pinned["native_stages"]):
+        from offmenu_review_terminal_archive import verify_terminal_review_archive
+        require(terminal_registry is not None and host_source is not None and continuation_run_id is None,
+                "terminal reviewer owner archive unavailable")
+        stage_key=verify_terminal_review_archive(terminal_registry,pinned,stage,validation,history)
     claim=pinned["native_stages"][stage_key]
     if host_source is not None:
         require(claim.get("reviewed_validation_host_run_id")==author["runID"]
