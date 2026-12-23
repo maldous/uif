@@ -169,7 +169,7 @@ def destination_readback(phase, number, public, base, head, path, digest, **time
 
 
 def publish(stage, branch, base, head, path, digest, *, check_scope, run_identity=None,
-            effect_receiver=None, wake_marker=None, prepare_only=False, review_rebase=None, retained_pr=None):
+            effect_receiver=None, wake_marker=None, prepare_only=False, review_rebase=None, retained_pr=None, append_parent=None):
     # The native finish-document entry requires the enrolled receiver. Direct
     # calls without it are retained only for historical fixtures.
     def egress():
@@ -188,6 +188,8 @@ def publish(stage, branch, base, head, path, digest, *, check_scope, run_identit
     if review_rebase is not None or retained_pr is not None:
         require(globals().get("PUBLIC_OWNER")=="cix-public" and effect_receiver is not None and whole and run_identity,
                 "reviewed prepared rebase outside incumbent CIX source")
+    if append_parent is not None:
+        require(retained_pr is not None and review_rebase is None and re.fullmatch(r"[a-f0-9]{40}",append_parent),"invalid prepared append custody")
     if retained_pr is not None:
         require(type(retained_pr) is dict and set(retained_pr)=={"pr","node","owner","public_branch","binding","head","base","tree"}
                 and retained_pr["head"]==head and retained_pr["base"]==base and retained_pr["tree"]==digest
@@ -223,7 +225,8 @@ def publish(stage, branch, base, head, path, digest, *, check_scope, run_identit
         if whole and len(paths) == 1:
             titles.add(f"{issue} Update {paths[0]}")
         require(message in {(s+"\n").encode() for s in titles}
-                and ((retained_pr is not None and git("show","-s","--format=%P",head).strip().decode()==base)
+                and ((retained_pr is not None and git("show","-s","--format=%P",head).strip().decode()==(append_parent or base)
+                          and (not append_parent or git("show","-s","--format=%P",append_parent).strip().decode()==base))
                      or (retained_pr is None and [line.split(b" ", 1)[0] for line in headers.splitlines()] ==
                          [b"tree", b"parent", b"author", b"committer"] and headers.splitlines()[1] == b"parent " + base.encode())),
                 "unexpected commit message or parent")

@@ -110,6 +110,20 @@ class PublicForge(fixture.ScopedForge):
         self.threads[0]["isResolved"]=False
         with self.assertRaisesRegex(SystemExit,"review threads"):self.dispatch()
         self.assertEqual(self.effects,["push","create"])
+    def test_exact_prepared_append_chain_requires_original_parent_and_checks(self):
+        self.assertTrue(self.dispatch()["awaiting_human_merge"])
+        old=self.head
+        (self.repo/SOURCE).write_text("corrected fixture\n")
+        self.work("commit","-am",ISSUE+" Update related files")
+        self.head=self.work("rev-parse","HEAD");self.tree=self.work("rev-parse","HEAD^{tree}")
+        self.work("push",str(self.remote),"HEAD:refs/heads/"+self.public)
+        self.pr["head"]["sha"]=self.head
+        for check in self.check_results:check["head_sha"]=self.head
+        self.assertEqual(self.owner["destination"](self.api,"before",17,self.public,self.base,self.head,"-",self.tree,append_parent=old)["tree"],self.tree)
+        with self.assertRaises(SystemExit):self.owner["destination"](self.api,"before",17,self.public,self.base,self.head,"-",self.tree)
+        with self.assertRaises(SystemExit):self.owner["destination"](self.api,"before",17,self.public,self.base,self.head,"-",self.tree,append_parent=self.base)
+        self.assertNotIn("merge",self.effects)
+
     def test_unaccepted_activation_cannot_send(self):
         self.approval_blobs["docs/activation.md"]="f"*40
         with self.assertRaisesRegex(SystemExit,"owner record changed"):self.dispatch()

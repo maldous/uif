@@ -78,4 +78,17 @@ class PreparedWire(fixture.TestNativeRebase):
         with self.assertRaises(SystemExit):self.callbacks["before"]("17",self.public,self.saved,self.tip,self.bytes_git)
         self.assertFalse(list(self.rc.glob("prepared-rebase-*")))
 
+class PreparedReservationRetry(unittest.TestCase):
+    def test_exact_append_only_marker_shape(self):
+        m=runpy.run_path(str(H/"finish-document"))
+        key="source-prepared-rebase:run-abcd:retry:run-efab"
+        marker=dict(stage=key,run_id="run-cdef",profile="provider",backend="opencode",pool="pool",host="",
+                    command_sha256="a"*64,correction_author_run_id="run-abcd",correction_head="a"*40,
+                    correction_base="b"*40,correction_tree="c"*40,correction_failure_sha256="d"*64,
+                    prepared_rebase_predecessor_run_id="run-efab",prepared_rebase_predecessor_sha256="e"*64)
+        self.assertEqual(m["native_launch_shape"](marker,key),marker)
+        for changed in (dict(prepared_rebase_predecessor_run_id="run-cdef"),dict(prepared_rebase_predecessor_sha256="x"*64),dict(session="forged-model")):
+            with self.subTest(changed=changed),self.assertRaises(SystemExit):
+                m["native_launch_shape"](dict(marker,**changed),key)
+
 if __name__=="__main__":unittest.main()
