@@ -1,0 +1,102 @@
+{
+  "compatible_publisher_target_sha256": "60a6d4a8ecddae5839de744f1629ff71f798e634475cc4c7b07fedb18ea17cf3",
+  "critical_writes_unchanged": true,
+  "existing_due_incremental_sync_order": true,
+  "existing_write_reserve_preserved": true,
+  "external_human_merge_unchanged": true,
+  "generation_unchanged_by_native": true,
+  "native_base": "bc8e4d858e18aad1a6308b8d11a0b79a3e88ef6d",
+  "native_build": {
+    "binary_sha256": "8026e09c3d724483015deacbf72a3d88e9c90a8992ae351f0df17a0254193d78",
+    "command": "Go 1.26.11; normal untagged go build -p 2 -o candidate ./cmd/itervox; exact committed source and unchanged prior web assets"
+  },
+  "native_commit": "ece8a7112f5b8b4ba69a7711bbd9556e13a475f4",
+  "native_source_patch_sha256": "5ce5df0e5f48bb87f06ef9018aaa72d047a53fb16eea59eea2dfdf60ed0cbdc3",
+  "native_tree": "ea0497a21afcb17dea04e26a71b915c0c820645c",
+  "negative_prefilter_only_existing_necessary_predicate": true,
+  "no_replay_of_original": true,
+  "offmenu_committed_source_only": true,
+  "offmenu_independent_owner_validation_and_review_preserved": true,
+  "offmenu_owner_enrollment_unchanged": true,
+  "prior_qualification": {
+    "native_commit": "bc8e4d858e18aad1a6308b8d11a0b79a3e88ef6d",
+    "protected_source": "25534fadf5ca03b9fe96518fd81c0834474da3f3",
+    "qualification_manifest_sha256": "ad8a6b05d123b91c2192aaad3d609cd25637fc435fcbaecd8c0db10848e9842b"
+  },
+  "publisher_refreshed_base": "25534fadf5ca03b9fe96518fd81c0834474da3f3",
+  "publisher_source_commit": "517f2258a2cb2a0cf179232e7ef1f64a9199d5d0",
+  "publisher_source_delta_sha256": "2a4eae65f7f1ea7a6b41009fb0fb204037dd3f01348c2e747deede082673a67e",
+  "publisher_source_manifest_sha256": "893e23a4bc541fde726e8b2b7abfd0d3ebd72e97d7e67c86411ac57fef29d26a",
+  "publisher_source_tree": "e3350baa63b2e50daed06f8f6b48e5dbfaf5f93c",
+  "qualification": {
+    "fixtures": {
+      "actual-offmenu-committed-validation-review": {
+        "clean_release_binary": true,
+        "log_file": "qualification-evidence/actual-offmenu-committed-validation-review.log",
+        "log_sha256": "0207ca5a61e2faa33c8dc6db6df4edfb30b6f64536d1003120ccc7a37fa958f5",
+        "passed": true,
+        "synthetic_history_sha256": "b150a957f22d525718cdefdc469ec0e9f23933f7a3f60dfccbc04925df400283",
+        "synthetic_only": true,
+        "tested_source_commit": "ece8a7112f5b8b4ba69a7711bbd9556e13a475f4"
+      },
+      "full-isolated": {
+        "log_file": "qualification-evidence/full-isolated.log",
+        "log_sha256": "ada45a71f974d44caa1d59305334cc41481c7529e61d2825260a78d244a83c0c",
+        "passed": true,
+        "synthetic_only": true,
+        "tested_source_commit": "ece8a7112f5b8b4ba69a7711bbd9556e13a475f4"
+      },
+      "installer-sterile": {
+        "log_file": "qualification-evidence/installer-sterile.log",
+        "log_sha256": "3d8ec699332772903e3d8011f4d6c979722b1cebe86e370efdeba90fa03e6a25",
+        "passed": true,
+        "synthetic_only": true,
+        "tested_source_commit": "ece8a7112f5b8b4ba69a7711bbd9556e13a475f4"
+      },
+      "publisher-final-actual-cross": {
+        "log_file": "qualification-evidence/publisher-final-actual-cross.log",
+        "log_sha256": "8b7aa8f979d7fab61b4ad77e69a31e08edfb7f3d67a409ccd6b4f8d7631840ee",
+        "passed": true,
+        "synthetic_only": true,
+        "tested_source_commit": "517f2258a2cb2a0cf179232e7ef1f64a9199d5d0"
+      },
+      "publisher-full": {
+        "log_file": "qualification-evidence/publisher-full.log",
+        "log_sha256": "5ecb82d27633f1d5458139ccf18cf19ddc8235e594af14536f6f85d645755847",
+        "passed": true,
+        "synthetic_only": true,
+        "tested_source_commit": "517f2258a2cb2a0cf179232e7ef1f64a9199d5d0"
+      },
+      "publisher-sterile": {
+        "log_file": "qualification-evidence/publisher-sterile.log",
+        "log_sha256": "208f64341f46ed6c001a37b4712b4c4163b4cc8278c13edcddcf999230c70e7e",
+        "passed": true,
+        "synthetic_only": true,
+        "tested_source_commit": "517f2258a2cb2a0cf179232e7ef1f64a9199d5d0"
+      },
+      "tracker-copied-equivalence": {
+        "log_file": "qualification-evidence/tracker-copied-equivalence.log",
+        "log_sha256": "e15ba229875c4dc63b2358d06b2ab9c630cac38c0f6a6a19db583f3f0f617a83",
+        "passed": true,
+        "synthetic_only": true,
+        "tested_source_commit": "ece8a7112f5b8b4ba69a7711bbd9556e13a475f4"
+      },
+      "tracker-equivalence": {
+        "log_file": "qualification-evidence/tracker-equivalence.log",
+        "log_sha256": "017f5d76ca664ed53bc8c9127ad1990dc130911c280001869bde3556c6c6f225",
+        "passed": true,
+        "synthetic_only": true,
+        "tested_source_commit": "ece8a7112f5b8b4ba69a7711bbd9556e13a475f4"
+      }
+    },
+    "runtime_source_equality": "Original finished OffMenu model, exact owner hold and no later user reply, exact private source and handoff, zero-token distinct host stage, original model actor retained, required existing owner validation and fresh exact independent reviewer. Existing OffMenu candidate prose predicate reused for negative-only claim prefilter; full authoritative owner resolution preserved; no current source scope or enrollment changes.",
+    "superseded_fixture_diagnostics": {
+      "missing_embed_in_shared_clone": "e86a3f6f4cf1303e15002b6f33a44bf114228e838933431d859c204382943213"
+    }
+  },
+  "qualification_manifest_sha256": "ebd596b678327f2fd5e9349db7ae28c19de2ca16523d0d9eb23b1f7738827890",
+  "route_count": 11,
+  "shared_capacity": 64,
+  "source_authority_checks_unchanged": true,
+  "unknown_original_effect_held": true
+}

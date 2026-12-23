@@ -99,6 +99,29 @@ class ReviewTest(unittest.TestCase):
         with self.assertRaises(ValueError):review_receipt(stage,v,h,p,raw,implementation_actors=["native:"+original+":"+p["native_launch"]["session"]],continuation_run_id=current)
         h[0]["nativeVerifiedUnsent"]=False
         with self.assertRaises(ValueError):review_receipt(stage,v,h,p,raw,implementation_actors=actors,continuation_run_id=current)
+    def test_exact_committed_host_retains_old_model_actor_and_actual_independent_review(self):
+        stage,v,h,p,verdict=self.setup_original(next(iter(SCOPE)))
+        original=stage["run_id"];host_id="run-"+"3"*16;digest="9"*64
+        old=copy.deepcopy(h[0]);old.update(Status="input_required",nativeOriginalRunID=original)
+        old.pop("publicationPending");old["repositoryRoute"].pop("native_stages")
+        host=copy.deepcopy(h[0]);host.update(runID=host_id,nativeOriginalRunID=original,
+            nativeCommittedStageRecovery=True,nativeCommittedStageSourceRunID=original,
+            nativeCommittedStageEvidenceSHA256=digest,TurnCount=0,TotalTokens=0)
+        host.pop("agentSessionID")
+        p["native_stages"]["review:offmenu-reviewer"].update(reviewed_validation_host_run_id=host_id,
+            reviewed_validation_host_evidence_sha256=digest)
+        h[1]["repositoryRoute"]=copy.deepcopy(p);h=[old,host,h[1]]
+        actors=["native:"+original+":author-session"];raw=json.dumps(verdict).encode()
+        self.assertEqual(review_receipt(stage,v,h,p,raw,implementation_actors=actors,host_source=old)["verdict"],"accept")
+        with self.assertRaises(ValueError):review_receipt(stage,v,h,p,raw,implementation_actors=actors)
+        for k,val in (("reviewed_validation_host_run_id",original),("reviewed_validation_host_evidence_sha256","0"*64)):
+            q=copy.deepcopy(p);q["native_stages"]["review:offmenu-reviewer"][k]=val
+            hh=copy.deepcopy(h);hh[2]["repositoryRoute"]=q
+            with self.assertRaises(ValueError):review_receipt(stage,v,hh,q,raw,implementation_actors=actors,host_source=old)
+        for k,val in (("agentSessionID","invented-model-session"),("TotalTokens",1),("nativeCommittedStageSourceRunID",host_id)):
+            hh=copy.deepcopy(h);hh[1][k]=val
+            with self.assertRaises(ValueError):review_receipt(stage,v,hh,p,raw,implementation_actors=actors,host_source=old)
+        with self.assertRaises(ValueError):review_receipt(stage,v,h,p,raw,implementation_actors=["native:"+host_id+":author-session"],host_source=old)
     def test_reject_prevalidation_wrong_hash_actor_or_verdict(self):
         field_values=[("reviewedValidationSHA","0"*64),("reviewedValidationInputSHA","0"*64),
                       ("reviewedVerdictSHA","0"*64),("agentSessionID","author-session"),

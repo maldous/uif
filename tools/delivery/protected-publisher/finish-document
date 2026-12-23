@@ -397,6 +397,14 @@ def native_launch_shape(value, stage=None):
             required|={"reviewed_validation_source_run_id"}
             require(re.fullmatch(r"run-[a-f0-9]+",value.get("reviewed_validation_source_run_id",""))
                     and value["reviewed_validation_source_run_id"]!=value.get("run_id"),"invalid OffMenu continuation reviewer source")
+        host_fields={"reviewed_validation_host_run_id","reviewed_validation_host_evidence_sha256"}
+        if host_fields & set(value):
+            required|=host_fields
+            require("reviewed_validation_source_run_id" not in value
+                    and re.fullmatch(r"run-[a-f0-9]+",value.get("reviewed_validation_host_run_id",""))
+                    and value["reviewed_validation_host_run_id"]!=value.get("run_id")
+                    and re.fullmatch(r"[a-f0-9]{64}",value.get("reviewed_validation_host_evidence_sha256","")),
+                    "invalid OffMenu host-bound reviewer original")
     if stage and (re.fullmatch(r"source-(?:prepared-)?rebase:run-[a-f0-9]+",stage) or re.fullmatch(r"source-prepared-rebase:run-[a-f0-9]+:retry:run-[a-f0-9]+",stage)):
         required |= correction | {"correction_head","correction_failure_sha256"}
         if ":retry:" in stage:
@@ -1612,6 +1620,7 @@ def verify_native_committed_stage(pinned,candidate,run,*,historical=False):
     def sha(raw): return hashlib.sha256(raw).hexdigest()
     raw=readproof(".json");receipt=json.loads(raw)
     if receipt.get("phase")=="committed-author-source-projected-after-develop-advance":
+        require(pinned["route"].get("key")!="offmenu","OffMenu committed projection not qualified")
         return verify_retained_author_projection(pinned,candidate,run,raw,receipt,readproof,historical=historical)
     effective_raw=raw;prior_held=None
     original_slot="committed-stage:"+source_id;retry_slot="committed-stage-retry:"+source_id
@@ -1644,12 +1653,24 @@ def verify_native_committed_stage(pinned,candidate,run,*,historical=False):
     else:
         require(not retry_marker or historical,"committed-stage retry marker differs")
     phase=receipt.get("phase")
-    require(phase in ("committed-author-stage-authority-corrected","committed-author-optional-question-corrected"),"committed-stage receipt phase differs")
+    require(phase in ("committed-author-stage-authority-corrected","committed-author-optional-question-corrected","offmenu-committed-author-stage-authority-corrected"),"committed-stage receipt phase differs")
     known=dict(version=1,phase=phase,issue_id=uid,identifier=key,
                source_run_id=source_id,host_run_id=prior_held["runID"] if prior_held else run["runID"])
     continuation=receipt.get("continuation")
     optional={"continuation"} if continuation is not None else set()
     if phase=="committed-author-optional-question-corrected":optional.add("detector_sha256")
+    offmenu=phase=="offmenu-committed-author-stage-authority-corrected"
+    require(offmenu==(pinned["route"].get("key")=="offmenu"),"OffMenu committed authority phase outside exact route")
+    if offmenu:
+        optional|={"offmenu_diagnostic_sha256","offmenu_comments_sha256"}
+        route=pinned["route"]
+        require(route.get("key")=="offmenu" and route.get("clone_url")=="https://github.com/maldous/offmenu.git"
+                and route.get("project_id")=="ce60c1ab-a732-4a71-8471-14c9dc393886"
+                and route.get("team_id")==UIF_TEAM and route.get("reviewer_profile")=="offmenu-reviewer"
+                and pinned.get("source_authority",{}).get("ordinary_source") is True
+                and not continuation and not prior_held and not retry_marker and not receipt.get("source_stage")
+                and pinned["native_launch"]["run_id"]==source_id and run.get("SessionID")==run["runID"],
+                "OffMenu committed host exact original route differs")
     require(type(receipt) is dict and set(receipt)==set(known)|{"source_stage","source_session","route_sha256","model_sha256","history_sha256","input_sha256","question_key","proof"}|optional
             and all(receipt[k]==v for k,v in known.items()) and sha(effective_raw)==run.get("nativeCommittedStageEvidenceSHA256"),
             "committed-stage receipt identity differs")
@@ -1695,6 +1716,32 @@ def verify_native_committed_stage(pinned,candidate,run,*,historical=False):
     else:
         require(question.get("Context")=="Patches only (push: daemon): Itervox did not push this run's branch.\n- original source authority unavailable; preserve original custody\n\nFix the cause (or ask the agent to), then reply to resume; Itervox runs its checks again and pushes when the run ends.",
                 "committed-stage was not exact host authority refusal")
+    if offmenu:
+        import datetime
+        require(not old.get("native_stages") and not source.get("nativeVerifiedUnsent") and not source.get("nativeResumed")
+                and not source.get("nativeSessionMismatch") and source.get("TotalTokens",0)>0
+                and source.get("ProfileName",source.get("profileName"))==question.get("ProfileName")
+                and not question.get("QuotaCustody")
+                and source.get("nativeExitSessionID","") in ("",receipt["source_session"])
+                and pinned["native_launch"].get("session")==receipt["source_session"],
+                "OffMenu retained source is not exact original author")
+        diagnostic=readproof(".diagnostic");comments=readproof(".comments")
+        require(sha(diagnostic)==receipt["offmenu_diagnostic_sha256"] and sha(comments)==receipt["offmenu_comments_sha256"],
+                "OffMenu committed host diagnostic/comments digest differs")
+        def when(text):
+            m=re.fullmatch(r'(.{19})(?:[.]([0-9]{1,9}))?(Z|[+-][0-9]{2}:[0-9]{2})',text or '')
+            require(m is not None,'OffMenu committed host timestamp differs')
+            return datetime.datetime.fromisoformat(m[1]+m[3].replace('Z','+00:00')),int((m[2] or '').ljust(9,'0'))
+        prefix,sep,rest=diagnostic.decode().partition(' level=WARN msg=')
+        finish=when(source["FinishedAt"])
+        reason="original source authority unavailable; preserve original custody"
+        require(sep and prefix.startswith("time=") and when(source["StartedAt"])<=when(prefix[5:])<=(finish[0]+datetime.timedelta(seconds=1),finish[1])
+                and rest=='"worker: daemon push refused (push: daemon)" issue_identifier='+key+' branch='+pinned["branch_name"]+' reason='+json.dumps(reason),
+                "OffMenu original was not exact daemon pre-effect refusal")
+        verify_retained_projection_comments(pinned,source,question,json.loads(comments),proof,reg,when,False)
+        launcher=Path(pinned["route"]["trusted_launcher"])
+        launcher_digest=sha(evidence_transport_file(launcher));config_digest,_=evidence_transport_config(launcher)
+        require(launcher_digest in TRUSTED_LAUNCHER_SHA256,"OffMenu old launcher not independently reviewed")
     app=run.get("AppSessionID","")
     # Native recordHistory stamps the daemon process AppSessionID, not a
     # model session. The exact distinct zero-model host run/marker and
@@ -1776,6 +1823,9 @@ def verify_native_committed_stage(pinned,candidate,run,*,historical=False):
                 and m.get("phase")=="finished" and type(m.get("exit")) is int and m["exit"]==0
                 and re.fullmatch(r"[a-f0-9]{64}",m.get("stream_sha256","")),
                 "committed-stage source model not finished")
+        if offmenu:
+            require(m.get("turn")==1 and m.get("session")=="" and m.get("launcher_sha256")==launcher_digest
+                    and m.get("config_sha256")==config_digest,"OffMenu committed source exact original model transport differs")
         models.append(sha(mraw))
     if previous is not None:
         require(previous_models==[continuation["original_model_sha256"]] and previous_models!=models,
@@ -2230,6 +2280,18 @@ def native_route_history(pinned, candidate, run, *, active_feedback=False):
                 require(consumed.get("issue_id")==uid and consumed.get("run_id")==launch.get("run_id")
                         and consumed.get("continuation_run_id")==value["reviewed_validation_source_run_id"]
                         and consumed.get("reason") in _PREHOST_UNSENT_REASONS,"OffMenu continuation reviewer source receipt differs")
+            if "reviewed_validation_host_run_id" in value:
+                launch=pinned.get("native_launch",{});uid=pinned["issue_id"];source_id=launch.get("run_id")
+                marker=pinned.get("native_stages",{}).get("committed-stage:"+source_id,{})
+                path=state/"repository-routes"/("committed-stage-recovery-"+hashlib.sha256((uid+"\0"+source_id).encode()).hexdigest()+".json")
+                raw=private_unsent_evidence(path,limit=12*1024*1024);proof=json.loads(raw)
+                require(key=="review:offmenu-reviewer" and pinned.get("route",{}).get("key")=="offmenu"
+                        and marker.get("run_id")==value["reviewed_validation_host_run_id"]!=source_id
+                        and marker.get("correction_failure_sha256")==value["reviewed_validation_host_evidence_sha256"]==hashlib.sha256(raw).hexdigest()
+                        and marker.get("correction_author_run_id")==source_id and not marker.get("session")
+                        and proof.get("phase")=="offmenu-committed-author-stage-authority-corrected"
+                        and proof.get("issue_id")==uid and proof.get("source_run_id")==source_id
+                        and proof.get("host_run_id")==marker["run_id"],"OffMenu reviewer exact committed host marker differs")
             if key.startswith("source-review-unqualified:") or key.startswith("review:cix-reviewer:source-unqualified:"):
                 require(pinned.get("route",{}).get("key") in ("cix-public","cix-public-general")
                         and pinned.get("route",{}).get("clone_url")=="https://github.com/cix-project/cix.git"
@@ -3901,7 +3963,10 @@ def continue_offmenu_original(item,run,*,receiver):
     stage=project_ordinary_stage(staged,pinned,fresh,continuation_run_id=continuation);request=request_for(stage);key=request["operation_key"]
     root=Path(pinned["route"]["owner_validation_root"]);d=load_enrollment(state)
     require(root==Path(d["validation_root"]),"OffMenu owner installed namespace differs")
-    actors=actor_for(stage,pinned,run,continuation_run_id=continuation)
+    host_source=None
+    if run.get("nativeCommittedStageRecovery") is True:
+        host_source,_=verify_native_committed_stage(pinned,run["repositoryRoute"],run)
+    actors=actor_for(stage,pinned,run,continuation_run_id=continuation,host_source=host_source)
     path=root/("offmenu-validation-"+key+".receipt.json")
     prepared_path=root/("offmenu-prepared-"+key+".json")
     if not path.exists() and not path.is_symlink():
@@ -3937,7 +4002,7 @@ def continue_offmenu_original(item,run,*,receiver):
     verdict_path=Path(pinned["route"]["root"])/"issues"/hashlib.sha256(item["ID"].encode()).hexdigest()/"worktrees"/item["Identifier"]/".itervox/review"/item["Identifier"]/"offmenu-reviewer/verdict.json"
     require(verdict_path.resolve()==verdict_path,"OffMenu canonical reviewer verdict path")
     verdict=read_private(verdict_path)
-    review_receipt(stage,validation,history,pinned,verdict,implementation_actors=actors,continuation_run_id=continuation)
+    review_receipt(stage,validation,history,pinned,verdict,implementation_actors=actors,continuation_run_id=continuation,host_source=host_source)
     def git(*args):
         return pub["run"]("git","--no-replace-objects","--git-dir="+staged["stage"],*args,
                           env={"PATH":"/usr/bin:/bin","GIT_CONFIG_NOSYSTEM":"1","GIT_CONFIG_GLOBAL":"/dev/null","GIT_ALLOW_PROTOCOL":"file"},timeout=4)
@@ -4001,7 +4066,7 @@ def continue_offmenu_original(item,run,*,receiver):
         effect("state","Done",mark,lambda:current()["state"]=="Done" and url in current()["links"])
         return {"success":True}
     result=settle_reviewed_original(runtime,stage,material,validation,history,pinned,verdict,api=pub["api"],
-        linear_read=linear_read,complete_issue=complete_issue,receiver=receiver,complete_issue_owns_custody=True,continuation_run_id=continuation)
+        linear_read=linear_read,complete_issue=complete_issue,receiver=receiver,complete_issue_owns_custody=True,continuation_run_id=continuation,host_source=host_source)
     if result.get("status")=="accepted":
         require(current()["state"]=="Done","OffMenu accepted state not observed")
         # The Controller may have observed Done after a lost state response

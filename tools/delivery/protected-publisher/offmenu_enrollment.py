@@ -51,8 +51,19 @@ def load_enrollment(state):
             ("policy_sha256","capacity_policy_sha256")),"owner enrollment schema")
     return d
 
-def actor_for(stage,pinned,author,*,continuation_run_id=None):
+def actor_for(stage,pinned,author,*,continuation_run_id=None,host_source=None):
     launch=pinned["native_launch"]
+    if host_source is not None:
+        require(continuation_run_id is None and author.get("nativeCommittedStageRecovery") is True
+                and author.get("Status")=="succeeded" and not author.get("Kind")
+                and author["runID"]!=stage["run_id"]==launch["run_id"]==host_source["runID"]
+                and author.get("nativeCommittedStageSourceRunID")==author.get("nativeOriginalRunID")==stage["run_id"]
+                and not author.get("agentSessionID") and author.get("TotalTokens")==author.get("TurnCount")==0
+                and host_source.get("Status")=="input_required" and not host_source.get("Kind")
+                and host_source["repositoryRoute"]["native_launch"]==launch and launch.get("session")
+                and launch["session"]==host_source.get("agentSessionID")
+                and launch["profile"]==host_source.get("nativeProviderProfile"),"actual OffMenu committed implementation actor")
+        return ["native:"+host_source["runID"]+":"+launch["session"]]
     require(stage["run_id"]==author["runID"] and (launch["run_id"]==author["runID"] if continuation_run_id is None
             else continuation_run_id==author["runID"]!=launch["run_id"] and author.get("nativeVerifiedUnsent") is True
             and author.get("nativeOriginalRunID")==launch["run_id"] and not author.get("nativeResumed")) and
