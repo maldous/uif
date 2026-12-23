@@ -118,6 +118,67 @@ def existing_owner_lock(root):
         os.close(fd)
 
 
+def _unrelated_binding_only_scratch(directory, binding, plan, owner, info, binding_info):
+    """Exact incumbent mkdtemp input-only artifact; never inspect or erase it as a transaction.
+
+    Only the reviewed v4 gateway shape is recognised. A partially written or
+    extended invocation (including any observation file), an unknown owner,
+    or a target-related input stays held. The separate deterministic
+    transaction namespace, incumbent claim pointer and receiver are still
+    scanned normally, under the existing locks.
+    """
+    require(re.fullmatch(r"\.native-owner-call-[A-Za-z0-9]{6}",directory.name)
+            and directory.resolve()==directory and stat.S_ISDIR(info.st_mode)
+            and info.st_uid==os.geteuid() and stat.S_IMODE(info.st_mode)==0o700
+            and sorted(p.name for p in directory.iterdir())==["binding.json"],
+            "terminal unknown incumbent invocation scratch")
+    fields={"version","repository","pr_number","issue_id","owner","head","base","tree",
+            "policy_sha256","capacity_policy_sha256","validation_operation_key","outputs","head_branch",
+            "validation_contract"}
+    require(set(binding) in (fields,fields|{"project_id","full_issue_acceptance_sha256"})
+            and type(binding["version"]) is int and binding["version"]==4
+            and binding["repository"]==REPO and binding["owner"]==owner
+            and type(binding["pr_number"]) is int and 0<binding["pr_number"]<=9007199254740991
+            and isinstance(binding["issue_id"],str)
+            and re.fullmatch(r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}",binding["issue_id"])
+            and all(_sha(binding[k],40) for k in ("head","base","tree"))
+            and binding["head"]!=binding["base"]
+            and all(_sha(binding[k]) for k in ("policy_sha256","capacity_policy_sha256","validation_operation_key"))
+            and isinstance(binding["head_branch"],str)
+            and re.fullmatch(r"(?:feature|bugfix)/[a-z0-9][a-z0-9/-]{0,159}",binding["head_branch"])
+            and not binding["head_branch"].endswith("/") and "//" not in binding["head_branch"],
+            "terminal incumbent invocation binding differs")
+    if "project_id" in binding:
+        require(binding["project_id"]=="ce60c1ab-a732-4a71-8471-14c9dc393886"
+                and _sha(binding["full_issue_acceptance_sha256"]),"terminal incumbent invocation project differs")
+    c=binding["validation_contract"];outputs=binding["outputs"]
+    def paths(items):
+        return (isinstance(items,list) and bool(items) and all(isinstance(p,str) and p
+                and not p.startswith("/") and "\\" not in p and not any(ord(ch)<32 for ch in p)
+                and not any(x in ("",".","..",".git") for x in p.split("/")) for p in items)
+                and items==sorted(set(items)))
+    require(type(c) is dict and set(c)=={"version","route","implementation_actors","source_paths",
+            "receipt_sha256","scope_review_sha256","policy_adoption_sha256"} and type(c["version"]) is int
+            and c["version"]==1 and c["route"] in ("windmill","independent-cloud")
+            and isinstance(c["implementation_actors"],list) and bool(c["implementation_actors"])
+            and all(isinstance(x,str) and bool(x) for x in c["implementation_actors"])
+            and c["implementation_actors"]==sorted(set(c["implementation_actors"]))
+            and paths(c["source_paths"]) and type(outputs) is dict and paths(sorted(outputs))
+            and all(_sha(x) for x in outputs.values())
+            and all(_sha(c[k]) for k in ("receipt_sha256","policy_adoption_sha256"))
+            and (c["scope_review_sha256"] is None if c["route"]=="windmill" else _sha(c["scope_review_sha256"])),
+            "terminal incumbent invocation validation binding differs")
+    require(binding["issue_id"]!=plan["issue_id"] and binding["pr_number"]!=plan["pr_number"]
+            and binding["validation_operation_key"]!=plan["operation_key"] and binding["head"]!=plan["head"]
+            and binding["head_branch"] not in (plan["branch"],plan["public_branch"]),
+            "terminal target-related incumbent invocation scratch")
+    def identity(st):
+        return (st.st_dev,st.st_ino,st.st_mode,st.st_uid,st.st_nlink,st.st_size,st.st_mtime_ns,st.st_ctime_ns)
+    after=directory.lstat()
+    require(identity(info)==identity(after) and identity(binding_info)==identity((directory/"binding.json").lstat()),
+            "terminal incumbent invocation scratch changed")
+
+
 def controller_no_review_effect(root, plan, owner, functions):
     """Existing Controller complete transaction scan under incumbent lock.
 
@@ -143,6 +204,18 @@ def controller_no_review_effect(root, plan, owner, functions):
         require(not directory.is_symlink(),"terminal Controller namespace symlink")
         if not directory.is_dir():continue
         binding=directory/"binding.json"
+        if directory.name.startswith(".native-owner-call-"):
+            # The actual JS gateway writes this input separately from its
+            # transaction-<binding fingerprint> directory. No state is
+            # expected in a binding-only scratch; never create/delete it.
+            info=directory.lstat()
+            binding_info=binding.lstat()
+            require(stat.S_ISREG(binding_info.st_mode) and stat.S_IMODE(binding_info.st_mode)==0o600
+                    and binding_info.st_uid==os.geteuid() and binding_info.st_nlink==1,
+                    "terminal incumbent invocation binding mode differs")
+            b=load(binding)
+            _unrelated_binding_only_scratch(directory,b,plan,owner,info,binding_info)
+            continue
         if not binding.exists():
             require(not directory.name.startswith("transaction-") and not (directory/"repository-claim.json").exists()
                     and not (directory/"state.json").exists(),"terminal partial Controller transaction")
@@ -265,3 +338,199 @@ def locked_owner_observation(stage,validation,prepared_raw,creation_raw,numbered
             # Archive finalization, if explicitly supplied by the existing
             # authenticated owner, occurs before releasing either lock.
             return finalize(observation) if finalize is not None else observation
+
+
+# Diagnostic only: never output exception text, traceback paths, locals or
+# data-derived labels. Keys are incumbent static require() messages. Values
+# are a deliberately finite, source-reviewed vocabulary for owner supervision.
+_TERMINAL_OWNER_CHECK_CODES = {
+    "terminal owner prepared receipt extent": "prepared-extent",
+    "terminal prior original or authority differs": "prepared-authority",
+    "terminal prepared numbered identity differs": "prepared-pr",
+    "terminal numbered owner receipt differs": "numbered-owner",
+    "terminal original PR creation receipt differs": "numbered-creation",
+    "terminal committed host identity": "committed-host",
+    "terminal exact reviewed Controller source custody": "controller-source-custody",
+    "terminal incumbent Controller functions differ": "controller-functions",
+    "terminal incumbent Controller source differs": "controller-source-hash",
+    "terminal reviewed Controller source changed": "controller-source-changed",
+    "terminal existing owner root unavailable": "controller-root",
+    "terminal existing repository-owner.lock differs": "controller-lock",
+    "terminal authenticated owner missing": "controller-owner",
+    "terminal active owner directory differs": "controller-active-directory",
+    "terminal existing active owner not releasable": "controller-active-held",
+    "terminal Controller namespace symlink": "controller-namespace",
+    "terminal partial Controller transaction": "controller-partial",
+    "terminal unknown incumbent invocation scratch": "controller-scratch-unknown",
+    "terminal incumbent invocation binding differs": "controller-scratch-binding",
+    "terminal incumbent invocation binding mode differs": "controller-scratch-binding-mode",
+    "terminal incumbent invocation project differs": "controller-scratch-project",
+    "terminal incumbent invocation validation binding differs": "controller-scratch-validation",
+    "terminal target-related incumbent invocation scratch": "controller-scratch-target-held",
+    "terminal incumbent invocation scratch changed": "controller-scratch-changed",
+    "terminal Controller state binding differs": "controller-state-binding",
+    "terminal original already has Controller transaction; reconcile, never re-review": "controller-target-held",
+    "terminal prior owner review material exists": "controller-review-material",
+    "terminal existing receiver custody differs": "receiver-custody",
+    "terminal malformed receiver original": "receiver-malformed-original",
+    "terminal prior review/merge/publication effect or unknown intent": "receiver-target-held",
+    "terminal exact original create-ref not settled": "receiver-create-ref",
+    "terminal owner account changed": "pr-owner",
+    "terminal exact open unmerged numbered original differs": "pr-numbered",
+    "terminal original source or develop advanced": "pr-source-or-base",
+    "terminal current original paths differ": "pr-source-paths",
+    "terminal external reviewer effect or unknown response": "pr-review-effect",
+    "terminal existing elected receiver unavailable": "owner-receiver",
+    "terminal existing owner policy changed": "owner-policy",
+    "terminal original fresh owner authority changed": "owner-fresh-authority",
+    "terminal retained original changed under owner lock": "owner-original-changed",
+    "terminal retained validator source changed under owner lock": "owner-validator-changed",
+    "terminal original already settled or merge intent exists": "owner-settled-or-merge",
+    "terminal prior custody changed during observation": "owner-custody-changed",
+    "terminal exact owner timestamp unavailable": "owner-timestamp",
+    "terminal owner diagnostic custody": "owner-log-custody",
+    "terminal compressed log extent": "owner-log-compressed-extent",
+    "terminal log changed while reading": "owner-log-changed",
+    "terminal retained log too large": "owner-log-extent",
+    "terminal retained log rotated or changed": "owner-log-rotated",
+    "terminal log replaced": "owner-log-replaced",
+    "terminal incomplete log": "owner-log-incomplete",
+    "terminal owner log retention extent": "owner-log-retention",
+    "terminal duplicate log rotation": "owner-log-duplicate",
+    "terminal exact own Ready transition absent or ambiguous": "owner-ready-transition",
+    "terminal daemon log root": "owner-log-root",
+    "terminal later owner transition or edit": "owner-ready-later-edit",
+    "terminal later or unsorted comment": "owner-comment-order",
+    "terminal current original Ready scope differs": "owner-ready-scope",
+    "terminal complete comment metadata differs": "owner-comment-metadata",
+    "terminal exact own transition bytes differ": "owner-transition-bytes",
+    "terminal raw DB/WAL pair changed during projection": "snapshot-pair-projection",
+    "terminal original private session root": "snapshot-session-root",
+    "terminal original session pair changed": "snapshot-session-changed",
+    "terminal native archive root differs": "archive-root",
+    "terminal archive identity": "archive-identity",
+    "terminal existing archive differs; no overwrite": "archive-prior-changed",
+    "terminal raw archive absent": "archive-sidecar-absent",
+    "terminal locked owner observation differs": "archive-owner-observation",
+    "terminal archived prior reviewer not failed": "archive-prior-status",
+    "terminal source / positive validator / old host differs": "archive-original-binding",
+    "terminal original reserved journal or placeholder differs": "archive-model-placeholder",
+    "terminal prepared raw custody digests differ": "archive-prepared-digests",
+    "duplicate JSON member in terminal evidence": "snapshot-json-duplicate",
+    "invalid terminal JSON number": "snapshot-json-number",
+    "terminal message extent": "snapshot-message-extent",
+    "terminal message not object": "snapshot-message-shape",
+    "terminal snapshot not private regular bounded owner file": "snapshot-file-custody",
+    "terminal snapshot changed during read": "snapshot-file-changed",
+    "terminal snapshot path changed": "snapshot-file-path",
+    "terminal original worktree identity unavailable": "snapshot-worktree",
+    "terminal reviewer locator original route/role differs": "snapshot-reviewer-locator",
+    "unqualified terminal review input": "snapshot-review-input",
+    "terminal snapshot schema differs": "snapshot-db-schema",
+    "terminal snapshot directory is not owner private": "snapshot-directory",
+    "terminal DB/WAL pair changed": "snapshot-db-pair-changed",
+    "terminal session not an independent failed root": "snapshot-session-identity",
+    "terminal snapshot is not a retained DB/WAL pair": "snapshot-db-pair",
+    "terminal provider rate-limit not independently observed": "snapshot-provider-terminal",
+    "terminal reviewer tool path outside exact source/role": "snapshot-tool-path",
+    "terminal tool identity/outcome differs": "snapshot-tool-outcome",
+    "terminal read tool has additional unprojected input or result": "snapshot-tool-unprojected",
+    "terminal snapshot has unrelated or unprojected activity": "snapshot-activity",
+    "terminal message identity/chronology differs": "snapshot-message-identity",
+    "terminal DB/WAL pair differs": "snapshot-db-pair-digest",
+    "terminal snapshot message count differs": "snapshot-message-count",
+    "terminal verdict write was not exact existing-file refusal": "snapshot-verdict-write",
+    "terminal review identity/time window": "snapshot-review-window",
+    "unexpected model activity before terminal failure": "snapshot-model-activity",
+    "terminal session time bound": "snapshot-session-time",
+}
+_TERMINAL_OWNER_STATIC_VALIDATOR_CODES = {
+    "canonical owner material": "retained-material-path",
+    "private owner material": "retained-material-custody",
+    "owner material changed": "retained-material-changed",
+    "owner material digest": "retained-material-hash",
+    "owner material namespace": "retained-material-namespace",
+    "owner enrollment schema": "owner-enrollment-schema",
+    "owner namespace": "owner-enrollment-root",
+    "actual OffMenu committed implementation actor": "committed-actor",
+    "actual native implementation actor": "native-actor",
+    "original source stage already carries authority": "native-source-projection",
+    "original public PR branch differs": "native-public-branch",
+    "original native OffMenu identity": "native-source-identity",
+    "original validation identity changed": "validator-original-identity",
+    "exact terminal validation review input": "validator-review-input",
+    "actual successful checks": "validator-checks",
+    "fixed source test checks": "validator-fixed-checks",
+    "validation evidence digests": "validator-digests",
+    "positive successor receipt differs": "validator-successor-receipt",
+    "retained successor lineage differs": "validator-successor-lineage",
+    "successor terminal without original reservation": "validator-successor-reservation",
+    "OffMenu incumbent owner scope changed": "owner-repo-scope",
+    "OffMenu current source protection changed": "owner-repo-protection",
+}
+_TERMINAL_OWNER_STAGE_CODES = {
+    "finish-document": {"produce_offmenu_terminal_archive": "producer",
+                        "offmenu_terminal_fresh": "fresh-owner",
+                        "fresh": "fresh-owner", "finalize": "archive-finalizer",
+                        "_offmenu_owner_stage_source": "source-stage",
+                        "verify_native_committed_stage": "committed-source",
+                        "native_route_history": "native-route-history"},
+    "offmenu_review_terminal_owner.py": {"prepared_identity": "prepared-original",
+                        "controller_functions": "controller-source",
+                        "existing_owner_lock": "controller-lock",
+                        "controller_no_review_effect": "controller-no-effect",
+                        "receiver_no_review_effect": "receiver-no-effect",
+                        "observe_original_pr": "public-pr-readback",
+                        "locked_owner_observation": "locked-owner",
+                        "authorize": "fresh-owner"},
+    "offmenu_review_terminal_archive.py": {"working_line": "owner-transition",
+                        "ready_scope": "fresh-ready-scope",
+                        "_private_log": "owner-transition-log",
+                        "stable_terminal_capture": "private-terminal-snapshot",
+                        "publish_archive": "archive-write",
+                        "archive_path": "archive-path", "_exclusive": "archive-exclusive"},
+    "offmenu_review_terminal.py": {"project_terminal_snapshot": "terminal-projection",
+                        "session_locator": "terminal-session-locator"},
+    "offmenu_enrollment.py": {"load_enrollment": "owner-enrollment",
+                        "actor_for": "implementation-actor", "read_private": "private-owner-read",
+                        "referenced": "owner-reference"},
+    "offmenu_owner_flow.py": {"project_ordinary_stage": "source-projection",
+                        "verify_toolchain_successor_receipt": "validator-lineage"},
+    "offmenu_validation.py": {"retained_request": "validator-request",
+                        "request_for": "validator-request", "_retained": "retained-validator"},
+    "offmenu_review_receipt.py": {"review_input": "validator-review-input"},
+    "offmenu_owner.py": {"check_scope": "public-owner-scope"},
+}
+
+
+def terminal_owner_diagnostics(error):
+    """Return only finite static labels; never serialize exception/traceback data.
+
+    Standard ValueError/JSONDecodeError only. Unrecognized errors retain a
+    scoped fixed stage, determined from trusted code-frame identity, not
+    exception text. No program-path change or altered authorization.
+    """
+    if type(error) not in (ValueError,json.JSONDecodeError):
+        return {}
+    root=Path(__file__).resolve().parent
+    stage="unclassified"
+    tb=error.__traceback__
+    while tb is not None:
+        code=tb.tb_frame.f_code
+        # Only exact trusted module paths, no printed filename/function name.
+        for name,checks in _TERMINAL_OWNER_STAGE_CODES.items():
+            if code.co_filename==str(root/name) and code.co_name in checks:
+                candidate=checks[code.co_name]
+                # A generic private-file helper must not erase the
+                # already-known failing owner stage that called it.
+                helpers={"private-owner-read","owner-reference","validator-request","retained-validator"}
+                if candidate not in helpers or stage in helpers|{"unclassified","producer","locked-owner"}:
+                    stage=candidate
+                break
+        tb=tb.tb_next
+    check="invalid-json" if type(error) is json.JSONDecodeError else "unclassified"
+    if type(error) is ValueError and len(error.args)==1 and type(error.args[0]) is str:
+        message=error.args[0]
+        check=_TERMINAL_OWNER_CHECK_CODES.get(message,
+                _TERMINAL_OWNER_STATIC_VALIDATOR_CODES.get(message.removeprefix("OffMenu validator held: "),check))
+    return {"owner_stage":stage,"owner_check":check}

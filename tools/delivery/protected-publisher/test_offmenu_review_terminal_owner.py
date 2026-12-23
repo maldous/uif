@@ -92,6 +92,85 @@ class OwnerTerminal(unittest.TestCase):
         with self.assertRaises(ValueError):self.locked()
         p.unlink();d=self.claim/'transaction-partial';d.mkdir()
         with self.assertRaises(ValueError):self.locked()
+    def scratch_binding(self):
+        return dict(version=4,repository=REPO,pr_number=218,issue_id='11111111-2222-4333-8444-555555555555',
+                    owner='fixture-owner',head='9'*40,base='8'*40,tree='7'*40,
+                    policy_sha256='6'*64,capacity_policy_sha256='5'*64,validation_operation_key='4'*64,
+                    head_branch='feature/uif-9000-'+('9'*12),outputs={'tests/web/fixture.test.mjs':'3'*64},
+                    validation_contract=dict(version=1,route='windmill',implementation_actors=['fixture-model'],
+                        source_paths=['tests/web/fixture.test.mjs'],receipt_sha256='2'*64,
+                        scope_review_sha256=None,policy_adoption_sha256='1'*64))
+    def test_binding_only_incumbent_scratch_preserved(self):
+        d=self.claim/'.native-owner-call-Ab12xY';d.mkdir(mode=0o700);binding=self.scratch_binding()
+        raw=canonical(binding);self.put(d/'binding.json',raw)
+        result=self.locked()
+        self.assertTrue(result['controller_observation_sha256'])
+        self.assertEqual((d/'binding.json').read_bytes(),raw)
+        self.assertEqual(list(d.iterdir()),[d/'binding.json'])
+        self.assertEqual(self.receiver.inspect(self.key),'settled')
+
+    def test_scratch_target_or_unknown_remains_held(self):
+        import shutil
+        d=self.claim/'.native-owner-call-Ab12xY'
+        cases=[
+            ('issue_id',self.plan['issue_id']),('pr_number',self.plan['pr_number']),
+            ('head',self.plan['head']),('head_branch',self.plan['public_branch']),
+            ('validation_operation_key',self.plan['operation_key']),('owner','foreign-owner'),
+            ('version',1),('repository','foreign/repo'),('extra','unknown')]
+        for key,value in cases:
+            d.mkdir(mode=0o700);b=self.scratch_binding();b[key]=value;self.put(d/'binding.json',canonical(b))
+            with self.subTest(key=key),self.assertRaises(ValueError):self.locked()
+            shutil.rmtree(d)
+        for extra in ('observation-1.json','state.json','unknown.json'):
+            d.mkdir(mode=0o700);self.put(d/'binding.json',canonical(self.scratch_binding()));self.put(d/extra,b'{}')
+            with self.subTest(extra=extra),self.assertRaises(ValueError):self.locked()
+            shutil.rmtree(d)
+        d.mkdir(mode=0o700);self.put(d/'binding.json',canonical(self.scratch_binding()))
+        # mkdir mode is masked by the runner's private umask; construct
+        # the exact unsafe-mode negative explicitly without changing umask.
+        d.chmod(0o755)
+        self.assertEqual(d.stat().st_mode & 0o777,0o755)
+        with self.assertRaises(ValueError):self.locked()
+        shutil.rmtree(d);d.mkdir(mode=0o700)
+        with self.assertRaises(FileNotFoundError):self.locked()
+        self.assertEqual(self.calls,[])
+
+    def test_scratch_binding_mode_exact_and_replacement_held(self):
+        import offmenu_review_terminal_owner as mod
+        from unittest.mock import patch
+        raw=canonical(self.scratch_binding())
+        d=self.claim/'.native-owner-call-Ab12xY';d.mkdir(mode=0o700);f=d/'binding.json'
+        self.put(f,raw)
+        for mode in (0o400,0o700):
+            f.chmod(mode)
+            with self.subTest(mode=oct(mode)),self.assertRaisesRegex(ValueError,"binding mode differs"):self.locked()
+        f.chmod(0o600)
+        read=mod.read_private
+        moved=self.claim.parent/'moved-old-scratch'
+        def replace_after_read(path,*args,**kwargs):
+            result=read(path,*args,**kwargs)
+            if path==f and not moved.exists():
+                d.rename(moved)
+                d.mkdir(mode=0o700);self.put(f,raw)
+            return result
+        with patch.object(mod,"read_private",side_effect=replace_after_read):
+            with self.assertRaisesRegex(ValueError,"scratch changed"):self.locked()
+        self.assertEqual((moved/'binding.json').read_bytes(),raw)
+        self.assertEqual(f.read_bytes(),raw)
+        self.assertEqual(self.calls,[])
+        self.assertEqual(self.receiver.inspect(self.key),'settled')
+
+    def test_disjoint_scratch_does_not_mask_durable_target_or_receiver(self):
+        d=self.claim/'.native-owner-call-Ab12xY';d.mkdir(mode=0o700);self.put(d/'binding.json',canonical(self.scratch_binding()))
+        tx=self.claim/'transaction-target';tx.mkdir(mode=0o700)
+        b=self.scratch_binding();b['issue_id']=self.plan['issue_id']
+        self.put(tx/'binding.json',canonical(b));self.put(tx/'state.json',b'{"status":"merge-verified"}')
+        with self.assertRaises(ValueError):self.locked()
+        (tx/'state.json').unlink();(tx/'binding.json').unlink();tx.rmdir()
+        self.receiver.reserve(self.key[:5]+('merge','unknown'))
+        with self.assertRaises(ValueError):self.locked()
+        self.assertEqual(self.calls,[])
+
     def test_remote_wrong_ref_or_review_holds(self):
         e='repos/'+REPO
         self.remote[e+'/git/ref/heads/develop']={'object':{'sha':'f'*40}}

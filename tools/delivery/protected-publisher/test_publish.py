@@ -428,11 +428,17 @@ class NativeProjectRoute(unittest.TestCase):
         with patch.dict(os.environ,env,clear=True),patch.dict(host.__globals__,read=lambda _:{"Issues":{self.uif["ID"]:self.uif}}):
             self.assertIn("patch_scope",host(work))
             report_launcher=(ROOT.parent/"local/opencode").resolve()
-            self.assertEqual(hashlib.sha256(report_launcher.read_bytes()).hexdigest(),"fb0a4fe815aa1b57ab9991a6e87184bd411c906eeb29c3abfd834ed4f6aa9d53")
-            self.uif_run["repositoryRoute"]["route"]["trusted_launcher"]=str(report_launcher)
-            self.write_original(self.uif,self.uif_run["repositoryRoute"])
-            with self.assertRaisesRegex(SystemExit,"not reviewed source"):
-                host(work)
+            self.assertEqual(hashlib.sha256(report_launcher.read_bytes()).hexdigest(),"364978f9c8247e6851abfc42d636080b0031e1fa953f7b78cff0eb03e607d803")
+            prior_report=self.work.parent/"prior-report-opencode"
+            prior_raw=subprocess.check_output(["git","--no-replace-objects","-C",str(ROOT.parents[2]),"show",
+                "4d3dc286fc87a1d92e19b889ce919fcbaf89b6d9:tools/delivery/local/opencode"],timeout=5)
+            self.assertEqual(hashlib.sha256(prior_raw).hexdigest(),"fb0a4fe815aa1b57ab9991a6e87184bd411c906eeb29c3abfd834ed4f6aa9d53")
+            prior_report.write_bytes(prior_raw);prior_report.chmod(0o700)
+            for candidate in (prior_report,report_launcher):
+                self.uif_run["repositoryRoute"]["route"]["trusted_launcher"]=str(candidate)
+                self.write_original(self.uif,self.uif_run["repositoryRoute"])
+                with self.assertRaisesRegex(SystemExit,"not reviewed source"):
+                    host(work)
             self.uif_run["repositoryRoute"]["route"]["trusted_launcher"]=str(self.work/"file")
             self.write_original(self.uif,self.uif_run["repositoryRoute"])
             with self.assertRaisesRegex(SystemExit,"not reviewed source"):

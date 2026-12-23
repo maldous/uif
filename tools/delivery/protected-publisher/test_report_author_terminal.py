@@ -1,5 +1,5 @@
 """Source-only terminal report predecessor and first real distinct revision."""
-import base64,copy,json,os,runpy,unittest
+import base64,copy,json,os,runpy,unittest,subprocess
 from pathlib import Path
 from unittest.mock import patch
 from report_author_terminal import PHASE,archive_name,terminal_archive_proof,sha,_compact
@@ -8,9 +8,17 @@ from test_report_owner import ReportOwner,UID,KEY,BRANCH
 class TerminalReport(unittest.TestCase):
     def setUp(self):
         x=ReportOwner();x.setUp();self.addCleanup(x.doCleanups);self.x=x
-        root=Path(x.temp.name);wrapper=(Path(__file__).parent.parent/'local/opencode').read_bytes();l=root/'reviewed-launcher';(l/'create-only').mkdir(parents=True)
+        root=Path(x.temp.name)
+        wrapper=subprocess.check_output(["git","--no-replace-objects","-C",str(Path(__file__).resolve().parents[3]),"show",
+              "4d3dc286fc87a1d92e19b889ce919fcbaf89b6d9:tools/delivery/local/opencode"],timeout=5)
+        self.assertEqual(sha(wrapper),"fb0a4fe815aa1b57ab9991a6e87184bd411c906eeb29c3abfd834ed4f6aa9d53")
+        l=root/'reviewed-launcher';(l/'create-only').mkdir(parents=True)
         old_route=copy.deepcopy(x.run['repositoryRoute']);r=old_route['route'];r.update(trusted_launcher=str(l/'opencode'),trusted_inputs=[])
-        policy=dict(asset_root=str(root),routes={})
+        entry=dict(team=r["team_id"],project=r["project_id"],repository=r["clone_url"],base=r["base_branch"],root=r["root"],
+                   staging=r["staging_url"],source_owner_id=r["source_owner_id"],source_registry_root=str(x.reg),
+                   source_paths=r.get("source_paths",[]),source_roots=r.get("source_roots",[]),editable_roots=[],issue_scopes={})
+        if r.get("source_evidence_only") is True:entry["source_evidence_only"]=True
+        policy=dict(asset_root=str(root),routes={r["key"]:entry})
         for n,raw in (('opencode',wrapper),('local-provider.json',b'{}'),('native-launcher-routes.json',json.dumps(policy).encode()),('entry',b'entry'),('create-only/server.js',b'plugin')):(l/n).write_bytes(raw)
         config,_=x.m['evidence_transport_config'](l/'opencode');self.launcher=sha(wrapper)
         old=dict(x.run,Status='failed',StartedAt='2026-12-23T00:59:55Z',nativeExitSessionID=x.run['agentSessionID'],repositoryRoute=old_route);old.pop('evidencePending')
