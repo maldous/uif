@@ -233,7 +233,7 @@ def feedback_launcher(work):
             "native route registry not private")
     original=private_original(registry/("route-"+hashlib.sha256(uid.encode()).hexdigest()+".json"))
     route=native_uif_binding(item,dict(repositoryRoute=original,Identifier=work.name,
-                              branchName=os.environ.get("ITERVOX_ROUTE_BRANCH")))
+                              branchName=os.environ.get("ITERVOX_ROUTE_BRANCH")),active_feedback=True)
     path=Path(route["route"].get("trusted_launcher",""))
     require(path.is_absolute() and path.resolve()==path and path.is_file() and
             hashlib.sha256(path.read_bytes()).hexdigest()==TRUSTED_LAUNCHER_SHA256,
@@ -322,7 +322,76 @@ def private_original(path, *, missing=False, limit=16384):
     return result
 
 
-def native_uif_binding(item, run):
+def native_launch_shape(value, stage=None):
+    # Native profile and session evidence never confers publication authority.
+    required={"profile","backend","pool","host","command_sha256"}
+    optional={"stage","role_profile","run_id","session"}
+    require(type(value) is dict and required<=set(value)<=required|optional and
+            all(type(v) is str and len(v)<=1024 and v.isprintable() for v in value.values()) and
+            bool(value["profile"]) and bool(value["backend"]) and
+            re.fullmatch(r"[a-f0-9]{64}",value["command_sha256"]) and
+            value.get("stage","")== (stage or "") and
+            re.fullmatch(r"run-[a-f0-9]+",value.get("run_id","")),
+            "invalid native provider original")
+    return value
+
+
+def native_route_history(pinned, candidate, run, *, active_feedback=False):
+    core={"issue_id","identifier","branch_name","route"}
+    optional={"native_launch","native_stages"}
+    require(type(candidate) is dict and core<=set(pinned)<=core|optional and
+            core<=set(candidate)<=core|optional and
+            all(candidate[k]==pinned[k] for k in core) and
+            candidate.get("native_launch")==pinned.get("native_launch"),
+            "native completion differs from original route")
+    for snapshot in (pinned,candidate):
+        stages=snapshot.get("native_stages",{})
+        require(type(stages) is dict and all(type(k) is str and bool(k) for k in stages),
+                "invalid native provider stage originals")
+        for key,value in stages.items():
+            native_launch_shape(value,key)
+        if "native_launch" in snapshot:
+            native_launch_shape(snapshot["native_launch"])
+    # Later independently owned stages may append to the private ledger.
+    # An earlier completed source run must match each earlier stage exactly,
+    # never borrow a new stage or accept an overwritten original.
+    prior_stages=candidate.get("native_stages",{})
+    stages=pinned.get("native_stages",{})
+    def retained_stage(key,value):
+        current=stages.get(key)
+        if current==value:
+            return True
+        # The native owner may fill a previously unknown session once; a
+        # historical snapshot must otherwise retain every original field.
+        return (type(current) is dict and not value.get("session") and
+                bool(current.get("session")) and
+                {k:v for k,v in current.items() if k!="session"}==
+                {k:v for k,v in value.items() if k!="session"})
+    require(all(retained_stage(key,value) for key,value in prior_stages.items()),
+            "native completion differs from original stage history")
+    if active_feedback:
+        return
+    # This receiver consumes only the original implementing worker. Review
+    # and automation metadata are retained evidence, never publisher scope.
+    require(not run.get("nativeClaimStage") and not run.get("nativeSessionMismatch"),
+            "native publication is not original implementation/session")
+    launch=pinned.get("native_launch")
+    if launch is None:
+        require(not any(run.get(k) for k in ("nativeProviderProfile","nativeOriginalRunID","nativeResumed")),
+                "native provider original unavailable")
+        return
+    effective_role=launch.get("role_profile") or launch["profile"]
+    require(launch["run_id"]==run.get("nativeOriginalRunID") and
+            launch["profile"]==run.get("nativeProviderProfile") and
+            effective_role==run.get("profileName") and launch["backend"]==run.get("Backend") and
+            launch["pool"]==run.get("pool","") and launch["host"]==run.get("WorkerHost","") and
+            bool(launch.get("session")) and launch["session"]==run.get("agentSessionID") and
+            run.get("nativeExitSessionID",launch["session"])==launch["session"] and
+            (run.get("nativeResumed") is True or launch["run_id"]==run.get("runID")) and
+            (not run.get("nativeResumed") or launch["run_id"]!=run.get("runID")),
+            "native completed provider/session differs from original")
+
+def native_uif_binding(item, run, *, active_feedback=False):
     """Read a native original route without conferring sibling publication rights.
 
     The operator must point the native scheduler's route_registry_root at this
@@ -355,9 +424,8 @@ def native_uif_binding(item, run):
                 and not orphan.exists() and not orphan.is_symlink(),
                 "native original route record unavailable")
         return None  # Legacy issue existing before native route configuration.
-    require(type(candidate) is dict and candidate == pinned
-            and set(pinned) == {"issue_id", "identifier", "branch_name", "route"}
-            and pinned["issue_id"] == uid
+    native_route_history(pinned,candidate,run,active_feedback=active_feedback)
+    require(pinned["issue_id"] == uid
             and pinned["identifier"] == item.get("Identifier") == run.get("Identifier")
             and pinned["branch_name"] == run.get("branchName")
             and re.fullmatch(r"feature/"+pinned["identifier"].lower()+r"-[a-z0-9_-]+", pinned["branch_name"] or ""),

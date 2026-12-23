@@ -422,6 +422,57 @@ class NativeProjectRoute(unittest.TestCase):
             with self.assertRaisesRegex(SystemExit,"not reviewed source"):
                 host(work)
 
+    def native_completed_launch(self):
+        run=self.uif_run
+        launch=dict(profile="pool-a",backend="opencode",pool="pool-free",host="",
+                    command_sha256="a"*64,session="ses_original",run_id=run["runID"])
+        run["repositoryRoute"]["native_launch"]=launch
+        run.update(nativeOriginalRunID=run["runID"],nativeProviderProfile="pool-a",
+                   profileName="pool-a",Backend="opencode",pool="pool-free",WorkerHost="",
+                   agentSessionID="ses_original",nativeExitSessionID="ses_original")
+        self.write_original(self.uif,run["repositoryRoute"])
+        return launch
+
+    def test_native_provider_original_matches_actual_completion_and_later_stage_append(self):
+        launch=self.native_completed_launch()
+        pinned=self.copy(self.uif_run["repositoryRoute"])
+        pinned["native_stages"]={"review-1":dict(launch,stage="review-1",run_id="run-def",
+                                                    profile="pool-b",session="ses_review")}
+        self.write_original(self.uif,pinned)
+        self.assertEqual(self.binding(self.uif,self.uif_run),pinned)
+
+    def test_native_stage_session_may_fill_once_but_not_replace_original(self):
+        launch=self.native_completed_launch()
+        prior=dict(launch,stage="review-1",run_id="run-def",profile="pool-b")
+        del prior["session"]
+        self.uif_run["repositoryRoute"]["native_stages"]={"review-1":prior}
+        pinned=self.copy(self.uif_run["repositoryRoute"])
+        pinned["native_stages"]["review-1"]["session"]="ses_review"
+        self.write_original(self.uif,pinned)
+        self.assertEqual(self.binding(self.uif,self.uif_run),pinned)
+        self.uif_run["repositoryRoute"]["native_stages"]["review-1"]["session"]="ses_previous"
+        with self.assertRaisesRegex(SystemExit,"original stage history"):
+            self.binding(self.uif,self.uif_run)
+
+    def test_native_provider_stale_session_or_unknown_original_refused(self):
+        launch=self.native_completed_launch()
+        for field,value in (("agentSessionID","ses_wrong"),("nativeExitSessionID","ses_wrong"),("nativeSessionMismatch",True),("nativeOriginalRunID","run-def"),
+                            ("nativeProviderProfile","other"),("Backend","codex"),("pool","other"),
+                            ("runID","run-def"),("nativeClaimStage","review-1")):
+            with self.subTest(field=field),self.assertRaisesRegex(SystemExit,"native"):
+                self.binding(self.uif,dict(self.uif_run,**{field:value}))
+        changed=self.copy(self.uif_run)
+        del changed["repositoryRoute"]["native_launch"]
+        with self.assertRaisesRegex(SystemExit,"original route"):
+            self.binding(self.uif,changed)
+
+    def test_native_explicit_resume_keeps_original_actual_session(self):
+        self.native_completed_launch()
+        resumed=dict(self.uif_run,runID="run-def",nativeResumed=True)
+        self.assertEqual(self.binding(self.uif,resumed),self.uif_run["repositoryRoute"])
+        with self.assertRaisesRegex(SystemExit,"provider/session"):
+            self.binding(self.uif,dict(resumed,agentSessionID="ses_wrong"))
+
     def test_native_handoff_bytes_and_history_must_match(self):
         binding=self.binding(self.uif,self.uif_run)
         for change in (dict(contents=base64.b64encode(b"changed").decode()),dict(run_id="run-bad"),dict(sha256="f"*64)):
