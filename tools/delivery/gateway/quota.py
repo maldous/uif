@@ -236,7 +236,7 @@ class SharedAllowance(CustomLogger):
         ext = external.split(route)
         if ext:
             tag, name = ext
-            model = 'openai/' + name
+            model = external.native_model(tag, name)
         elif api:
             model, tag = route.removeprefix('direct:'), 'direct-api'
         elif workers or plan:
@@ -258,6 +258,8 @@ class SharedAllowance(CustomLogger):
                     if not self.external_keys.get(tag) or self.external_held(route):
                         return
                     binding = dict(api_base=external.BASES[tag], api_key=self.external_keys[tag])
+                    if tag == 'bazaarlink':
+                        binding['extra_headers'] = external.bazaarlink_headers({})
                 elif api:
                     if not self.api_key:
                         return
@@ -270,21 +272,38 @@ class SharedAllowance(CustomLogger):
                 test['model'] = model
                 test['stream'] = True
                 test['num_retries'] = 0
-                if ext and tag == 'requesty':
+                if ext and (tag in ('requesty', 'bazaarlink') or tag in external.DOCUMENTED):
                     test['stream_options'] = {'include_usage': True}
                 for color in ('blue', 'red'):
                     if (workers and workers_held()) or (api and await direct_cooling()) or (ext and self.external_held(route)):
                         return
                     stream = await acompletion(**test)
                     chunks = [part async for part in stream]
-                    if ext and tag == 'requesty':
+                    if ext and (tag == 'requesty' or tag in external.DOCUMENTED):
                         usage = [part.usage for part in chunks if getattr(part, 'usage', None) is not None]
-                        if not usage or not external.zero(getattr(usage[-1], 'cost', None)):
+                        if tag == 'requesty':
+                            if not usage or not external.zero(getattr(usage[-1], 'cost', None)):
+                                return
+                        elif tag == 'zai' and any(getattr(part, 'cost', None) is not None
+                                                and not external.zero(part.cost) for part in usage):
+                            # Z.ai stock map has zero price for these models.
+                            # Groq's stock standard pricing is a nominal estimate,
+                            # not an actual billed charge on a Free account.
+                            # Never use either as owner-account entitlement.
                             return
                     reply = stream_chunk_builder(chunks=chunks)
                     choice = reply.choices[0]
+                    observed_model = reply.model
+                    if ext and tag == 'bazaarlink':
+                        # Exact named free variant or its same canonical base;
+                        # actual cost/host must be confirmed by vendor readback.
+                        if observed_model not in (name, name.removesuffix(':free')) or not reply.id:
+                            return
+                        if not await self.bazaarlink_zero_receipt(name, reply.id):
+                            return
+                        observed_model = name
                     call, = choice.message.tool_calls
-                    if (not call.id or reply.model not in (model, name if ext else model.removeprefix('cloudflare/').removeprefix('openai/responses/'))
+                    if (not call.id or observed_model not in (model, name if ext else model.removeprefix('cloudflare/').removeprefix('openai/responses/'))
                             or choice.finish_reason != 'tool_calls' or call.function.name != 'record_color'
                             or json.loads(call.function.arguments) != {'color': color}):
                         return
@@ -378,6 +397,30 @@ class SharedAllowance(CustomLogger):
         # Native Responses enters this hook before LiteLLM translates it.
         # Its bridged chat call re-enters with messages for the same normalization.
         model = str(kwargs.get('model'))
+        base = (kwargs.get('api_base') or '').rstrip('/') + '/'
+        provider = kwargs.get('custom_llm_provider')
+        if base == external.BASES['bazaarlink']:
+            if (not any(external.known_model('bazaarlink', name)
+                        for name in (model, model.removeprefix('openai/')))
+                    or not external.bazaarlink_request(kwargs)):
+                raise HTTPException(400, 'Selected free provider supports named local function tools only.')
+            return {**kwargs, 'extra_headers': external.bazaarlink_headers(kwargs.get('extra_headers')),
+                    'headers': external.bazaarlink_headers(kwargs.get('headers'))}
+        direct_free = next((tag for tag in external.DOCUMENTED if base == external.BASES[tag]
+                            and (model.startswith(external.NATIVE_PREFIX[tag])
+                                 or provider == tag)), None)
+        if direct_free:
+            if not external.local_function_request(kwargs):
+                raise HTTPException(400, 'Selected free provider supports local function tools only.')
+            # Neutral caller auto/default requests are standard service, never
+            # the provider's auto-upgrade path. Groq's native chat and
+            # Responses wire have different names for their standard tier.
+            if direct_free == 'groq':
+                return {**kwargs, 'service_tier': 'default' if call_type in
+                        ('aresponses', 'responses') else 'on_demand'}
+            if 'service_tier' in kwargs:
+                return {k: v for k, v in kwargs.items() if k != 'service_tier'}
+            return
         workers = model.startswith('cloudflare/@cf/') or (
             kwargs.get('custom_llm_provider') == 'cloudflare' and model.startswith('@cf/'))
         if not workers or 'messages' not in kwargs:
@@ -442,6 +485,20 @@ class SharedAllowance(CustomLogger):
                 continue
             cache.add_deployment_to_cooldown(key, error, 429, ttl)
 
+    async def bazaarlink_zero_receipt(self, model, response_id):
+        if not isinstance(response_id, str) or not re.fullmatch(r'[A-Za-z0-9_.-]{1,200}', response_id):
+            return False
+        async with httpx.AsyncClient(base_url=external.BASES['bazaarlink'], trust_env=False,
+                    headers={'Authorization': 'Bearer ' + self.external_keys['bazaarlink']}) as client:
+            for attempt in range(3):
+                response = await client.get('generation', params={'id': response_id})
+                if response.status_code == 404 and attempt < 2:
+                    await asyncio.sleep(0.5 * (attempt + 1))
+                    continue
+                response.raise_for_status()
+                return external.bazaarlink_receipt(model, response_id, response.json())
+        return False
+
     def external_held(self, route):
         ext = external.split(route)
         return bool(ext and self.external_holds.get(ext[0], 0) > time.monotonic())
@@ -456,7 +513,7 @@ class SharedAllowance(CustomLogger):
                                                time.monotonic() + delay)
 
     async def external_eligible(self, provider):
-        if self.external_held(f'external:{provider}/fixture/model'):
+        if self.external_holds.get(provider, 0) > time.monotonic():
             return None
         try:
             async with httpx.AsyncClient(base_url=external.BASES[provider], trust_env=False,
@@ -465,6 +522,10 @@ class SharedAllowance(CustomLogger):
                     eligible = external.xkiro_entitlement(await read(client, 'usage'))
                     if eligible is not True:
                         return eligible
+                elif provider == 'bazaarlink':
+                    key, credits = await asyncio.gather(read(client, 'key'), read(client, 'credits'))
+                    if not external.bazaarlink_entitlement(key, credits):
+                        return False
                 return external.catalog_routes(provider, await read(client, 'models'))
         except (httpx.HTTPError, LookupError, ValueError, TypeError, AttributeError):
             return False

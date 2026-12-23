@@ -40,6 +40,16 @@ class OwnerEntryFixture(unittest.TestCase):
             entry.write_new(self.root, "requesty", "synthetic-fixture")
         self.assertEqual(target.read_text(),"sentinel")
 
+    def test_exact_new_direct_owner_scope(self):
+        for provider in ("groq", "zai", "bazaarlink"):
+            file = entry.write_new(self.root, provider, "synthetic-new-provider-not-real")
+            self.assertEqual(stat.S_IMODE(file.stat().st_mode),0o400)
+            self.assertEqual(file.stat().st_nlink,1)
+            with self.assertRaises(FileExistsError):
+                entry.write_new(self.root,provider,"another-not-real-provider-key")
+        with self.assertRaises(ValueError):
+            entry.write_new(self.root,"zhipu","synthetic-not-real")
+
     def test_refuse_shared_directory(self):
         self.root.chmod(0o755)
         with self.assertRaises(ValueError):

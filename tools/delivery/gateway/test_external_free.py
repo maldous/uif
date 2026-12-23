@@ -107,6 +107,173 @@ class ExternalFixtures(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(await allowance.async_filter_deployments('uif-tools',[deployment(r) for r in sorted(routes)]),
                              [deployment(r) for r in sorted(routes) if not r.startswith('external:xkiro')])
 
+    def test_groq_and_zai_exact_documented_models_only(self):
+        official={"object":"list","data":[
+            {"id":"openai/gpt-oss-120b","active":True,"context_window":131072},
+            {"id":"openai/gpt-oss-20b","active":False},
+            {"id":"qwen/qwen3.8-27b","active":True},
+            {"id":"openai/gpt-oss-safeguard-20b","active":True},
+            {"id":"whisper-large-v3","active":True}]}
+        self.assertEqual(ext.catalog_routes('groq',official),{'external:groq/openai/gpt-oss-120b':131072})
+        self.assertEqual(ext.catalog_routes('zai',{'data':[
+            {'id':'glm-4.7-flash'},{'id':'glm-4.5-flash'},{'id':'glm-4.6v-flash'},
+            {'id':'glm-5.3-flash'},{'id':'glm-4.7-flashx'},{'id':'glm-4.7'}]}),{
+                'external:zai/glm-4.7-flash':200000,
+                'external:zai/glm-4.5-flash':128000,
+                'external:zai/glm-4.6v-flash':128000})
+        for provider, name in [('groq','openai/gpt-oss-20b'),('zai','glm-4.6v-flash')]:
+            params={'model': ext.native_model(provider,name),'api_base':ext.BASES[provider]}
+            self.assertEqual(identity(params),f'external:{provider}/{name}')
+            self.assertNotEqual(identity({**params,'api_base':'https://wrong.invalid/v1/'}),identity(params))
+            self.assertIsNone(ext.split(f'external:{provider}/paid/not-known'))
+
+    async def test_direct_candidates_hosted_paid_tools_refused_without_affecting_others(self):
+        allowance=SharedAllowance()
+        for provider,name in [('groq','openai/gpt-oss-20b'),('zai','glm-4.7-flash')]:
+            params={'model':ext.native_model(provider,name),'api_base':ext.BASES[provider],
+                    'tools':[{'type':'function','function':{'name':'local'}}]}
+            immediate=await allowance.async_pre_call_deployment_hook(params,'acompletion')
+            if provider=='groq':
+                self.assertEqual(immediate['service_tier'],'on_demand')
+                response=await allowance.async_pre_call_deployment_hook(
+                    {**params,'service_tier':'auto'},'aresponses')
+                self.assertEqual(response['service_tier'],'default')
+            else:
+                self.assertIsNone(immediate)
+                self.assertNotIn('service_tier',await allowance.async_pre_call_deployment_hook(
+                    {**params,'service_tier':'auto'},'acompletion'))
+            for forbidden in ({'tools':[{'type':'web_search'}]},
+                              {'web_search_options':{}}, {'service_tier':'flex'},
+                              {'extra_body':{'tools':[{'type':'mcp'}]}}):
+                with self.assertRaisesRegex(Exception,"local function tools"):
+                    await allowance.async_pre_call_deployment_hook({**params,**forbidden},'acompletion')
+            self.assertIsNone(await allowance.async_pre_call_deployment_hook(
+                {**params,'api_base':'https://unrelated.invalid/v1/','tools':[{'type':'web_search'}]},'acompletion'))
+
+    async def test_groq_zai_generic_rate_limit_not_unjustified_account_hold(self):
+        allowance=SharedAllowance()
+        error=SimpleNamespace(status_code=429,body={'error':{'message':'shared account full'}},
+                              response=SimpleNamespace(headers={'retry-after':'10'}))
+        for provider,name in [('groq','openai/gpt-oss-20b'),('zai','glm-4.7-flash')]:
+            allowance.external_quota(f'external:{provider}/{name}',error)
+            self.assertEqual(allowance.external_holds,{})
+            self.assertFalse(allowance.external_held(f'external:{provider}/{name}'))
+
+    async def test_groq_zai_current_authenticated_catalog_unknown_refuses_only_account(self):
+        allowance=SharedAllowance()
+        allowance.external_keys={'groq':'synthetic-groq','zai':'synthetic-zai'}
+        def transport(request):
+            self.assertIn(request.headers.get('Authorization'),('Bearer synthetic-groq','Bearer synthetic-zai'))
+            if request.url.host=='api.groq.com':
+                return httpx.Response(401,json={'error':'synthetic'})
+            self.assertEqual(request.url.path,'/api/paas/v4/models')
+            return httpx.Response(200,json={'data':[{'id':'glm-4.7-flash'},{'id':'glm-5.3-flash'}]})
+        original=httpx.AsyncClient
+        with patch('quota.httpx.AsyncClient',side_effect=lambda **kw:original(
+                transport=httpx.MockTransport(transport),**kw)):
+            self.assertIs(await allowance.external_eligible('groq'),False)
+            self.assertEqual(await allowance.external_eligible('zai'),{'external:zai/glm-4.7-flash':200000})
+
+    @staticmethod
+    def bazaar_key(**overrides):
+        return {'data':dict(usage_scope='key',is_free_tier=True,
+                            is_management_key=False,is_provisioning_key=False,
+                            limit=None,limit_remaining=0,expires_at=None,**overrides)}
+
+    @staticmethod
+    def bazaar_row(name='qwen/qwen3.7-flash:free',**overrides):
+        return dict(id=name,pricing={'prompt':'0','completion':'0'},
+                    architecture={'input_modalities':['text'],'output_modalities':['text']},
+                    context_length=123456,**overrides)
+
+    def test_bazaar_key_credits_named_model_only(self):
+        key=self.bazaar_key()
+        credits={'data':{'total_credits':0}}
+        self.assertTrue(ext.bazaarlink_entitlement(key,credits))
+        for bad in ({'is_free_tier':False},{'is_management_key':True},
+                    {'is_provisioning_key':True},{'limit_remaining':1},{'usage_scope':'organization'}):
+            self.assertFalse(ext.bazaarlink_entitlement({'data':{**key['data'],**bad}},credits))
+        self.assertFalse(ext.bazaarlink_entitlement(key,{'data':{'total_credits':'0.01'}}))
+        valid=self.bazaar_row()
+        paid={**self.bazaar_row('provider/paid:free'),'pricing':{'prompt':'0.01','completion':'0'}}
+        rows=[valid,paid,self.bazaar_row('auto:free'),self.bazaar_row('provider/plain'),
+              self.bazaar_row('provider/floor:floor')]
+        self.assertEqual(ext.catalog_routes('bazaarlink',{'data':rows}),{
+            'external:bazaarlink/qwen/qwen3.7-flash:free':123456})
+        self.assertEqual(identity({'api_base':ext.BASES['bazaarlink'],
+                    'model':'openai/qwen/qwen3.7-flash:free'}),
+                    'external:bazaarlink/qwen/qwen3.7-flash:free')
+
+    async def test_bazaar_metadata_and_exact_receipt(self):
+        allowance=SharedAllowance()
+        allowance.external_keys={'bazaarlink':'synthetic-key-no-real'}
+        mode='good'
+        def transport(request):
+            self.assertEqual(request.url.host,'api.bazaarlink.ai')
+            self.assertEqual(request.headers.get('Authorization'),'Bearer synthetic-key-no-real')
+            if request.url.path=='/v1/key':
+                return httpx.Response(200,json=self.bazaar_key())
+            if request.url.path=='/v1/credits':
+                return httpx.Response(200,json={'data':{'total_credits':0 if mode!='funded' else 1}})
+            if request.url.path=='/v1/models':
+                return httpx.Response(200,json={'data':[self.bazaar_row()]})
+            self.assertEqual(request.url.path,'/v1/generation')
+            self.assertEqual(request.url.params['id'],'fixture-id')
+            return httpx.Response(200,json={'data':{'id':'wrong-id' if mode=='wrong' else 'fixture-id',
+              'model':'qwen/qwen3.7-flash','status':200,'provider':'actual-host',
+              'usage':{'cost':0 if mode!='paid' else .01}}})
+        original=httpx.AsyncClient
+        with patch('quota.httpx.AsyncClient',side_effect=lambda **kw:original(
+                transport=httpx.MockTransport(transport),**kw)):
+            self.assertEqual(await allowance.external_eligible('bazaarlink'),{
+                'external:bazaarlink/qwen/qwen3.7-flash:free':123456})
+            self.assertTrue(await allowance.bazaarlink_zero_receipt('qwen/qwen3.7-flash:free','fixture-id'))
+            for mode in ('wrong','paid'):
+                self.assertFalse(await allowance.bazaarlink_zero_receipt('qwen/qwen3.7-flash:free','fixture-id'))
+            mode='funded'
+            self.assertFalse(await allowance.external_eligible('bazaarlink'))
+
+    async def test_bazaar_enforces_header_and_no_routing_override(self):
+        allowance=SharedAllowance()
+        args={'model':'openai/qwen/qwen3.7-flash:free','api_base':ext.BASES['bazaarlink'],
+              'tools':[{'type':'function','function':{'name':'local'}}],
+              'headers':{'x-free-fallback':'true','Other':'safe'},
+              'extra_headers':{'X-Free-FALLBACK':'true'}}
+        normalized=await allowance.async_pre_call_deployment_hook(args,'acompletion')
+        self.assertEqual(normalized['headers'],{'Other':'safe','X-Free-Fallback':'false'})
+        self.assertEqual(normalized['extra_headers'],{'X-Free-Fallback':'false'})
+        for bad in ({'model':'openai/qwen/paid'},{'models':['paid']},{'provider':{'allow_fallbacks':True}},
+                    {'plugins':[{'id':'web'}]},{'extra_body':{'models':['paid']}},{'extra_body':{'model':'paid'}},
+                    {'tools':[{'type':'web_search'}]}):
+            with self.assertRaisesRegex(Exception,'named local function'):
+                await allowance.async_pre_call_deployment_hook({**args,**bad},'acompletion')
+
+    async def test_bazaar_shared_rate_scope_only_exact_metadata(self):
+        allowance=SharedAllowance()
+        route='external:bazaarlink/qwen/qwen3.7-flash:free'
+        error=SimpleNamespace(status_code=429,body={'error':{'code':'host_busy'}},
+                              response=SimpleNamespace(headers={'retry-after':'15'}))
+        allowance.external_quota(route,error)
+        self.assertFalse(allowance.external_held(route))
+        error.body={'error':{'code':429}}
+        error.response.headers['x-ratelimit-remaining']='0'
+        allowance.external_quota(route,error)
+        self.assertTrue(allowance.external_held('external:bazaarlink/other/model:free'))
+        self.assertFalse(allowance.external_held('external:requesty/google/gemma-4-31b-it'))
+
+    async def test_actual_stock_bazaar_named_free_header_and_cost_receipt(self):
+        await self.stock_stream('bazaarlink','qwen/qwen3.7-flash:free',0,True)
+        await self.stock_stream('bazaarlink','qwen/qwen3.7-flash:free',0.01,False)
+
+    async def test_actual_stock_groq_and_zai_local_tools(self):
+        for provider,name in [('groq','openai/gpt-oss-20b'),('groq','openai/gpt-oss-120b'),
+                              ('zai','glm-4.7-flash'),('zai','glm-4.5-flash'),('zai','glm-4.6v-flash')]:
+            with self.subTest(provider=provider,model=name):
+                await self.stock_stream(provider,name,None,True)
+
+    async def test_new_direct_reported_positive_cost_refuses(self):
+        await self.stock_stream('zai','glm-4.7-flash',0.01,False)
+
     async def test_actual_stock_streaming_two_linked_tool_calls(self):
         for provider,name in [('requesty','google/gemma-4-31b-it'),('xkiro','qwen/model:free')]:
             with self.subTest(provider=provider):
@@ -127,10 +294,11 @@ class ExternalFixtures(unittest.IsolatedAsyncioTestCase):
             data=json.loads(request.content)
             calls.append(data)
             i=len(calls)
-            self.assertEqual(str(request.url).split('/v1/')[0]+'/v1/',ext.BASES[provider])
-            self.assertEqual(request.url.path,'/v1/chat/completions')
+            self.assertEqual(str(request.url),ext.BASES[provider]+'chat/completions')
             self.assertEqual(data['model'],name)
             self.assertNotIn('provider',data)
+            if provider=='bazaarlink':
+                self.assertEqual(request.headers.get('X-Free-Fallback'),'false')
             if i==2:
                 self.assertEqual(data['messages'][-2]['tool_call_id'],'call1')
             chunks=[]
@@ -146,22 +314,46 @@ class ExternalFixtures(unittest.IsolatedAsyncioTestCase):
             chunks.append(chunk([],usage=usage_data))
             return httpx.Response(200,headers={'content-type':'text/event-stream'},
                  content=''.join('data: '+json.dumps(c)+'\n\n' for c in chunks)+'data: [DONE]\n\n')
-        client=AsyncOpenAI(api_key='synthetic-not-real-key',base_url=ext.BASES[provider],
-                           http_client=httpx.AsyncClient(transport=httpx.MockTransport(transport)),max_retries=0)
+        http_client=httpx.AsyncClient(transport=httpx.MockTransport(transport))
+        if provider == 'groq':
+            from litellm.llms.custom_httpx.http_handler import AsyncHTTPHandler
+            client=AsyncHTTPHandler(client=http_client)
+        else:
+            client=AsyncOpenAI(api_key='synthetic-not-real-key',base_url=ext.BASES[provider],
+                           http_client=http_client,max_retries=0)
         original=litellm.acompletion
         async def complete(**kw):
             return await original(client=client,timeout=4,**kw)
         router=SimpleNamespace(aapply=AsyncMock(),retry_after=60)
+        def receipt_transport(request):
+            self.assertEqual(request.url.host,'api.bazaarlink.ai')
+            self.assertEqual(request.url.path,'/v1/generation')
+            response_id=request.url.params['id']
+            self.assertEqual(response_id,'synthetic-'+str(len(calls)))
+            return httpx.Response(200,json={'data':dict(id=response_id,model=name.removesuffix(':free'),
+                   status=200,provider='synthetic-actual-host',usage={'cost':cost})})
         fixture=json.dumps(dict(messages=[dict(role='user',content='Call record_color blue')],
                          tools=[dict(type='function',function=dict(name='record_color',parameters=dict(type='object',properties=dict(color=dict(type='string')))))]))
         with tempfile.TemporaryDirectory() as directory:
             Path(directory, 'tool.json').write_text(fixture)
+            original_httpx=httpx.AsyncClient
+            def receipt_client(**kwargs):
+                return original_httpx(transport=httpx.MockTransport(receipt_transport),**kwargs)
             with patch('litellm.acompletion',complete),patch('quota.__file__',str(Path(directory,'quota.py'))):
-                await asyncio.wait_for(allowance.qualify(router,route),timeout=12)
-        await client.close()
+                if provider=='bazaarlink':
+                    with patch('quota.httpx',SimpleNamespace(AsyncClient=receipt_client)):
+                        await asyncio.wait_for(allowance.qualify(router,route),timeout=12)
+                else:
+                    await asyncio.wait_for(allowance.qualify(router,route),timeout=12)
+        await http_client.aclose()
         if expected:
             self.assertEqual(len(calls),2)
             router.aapply.assert_awaited_once()
+            if provider=='bazaarlink':
+                deployment=router.aapply.await_args.args[0].upsert[0]
+                self.assertEqual(deployment.litellm_params.extra_headers,
+                                 {'X-Free-Fallback':'false'})
+                self.assertEqual(identity(deployment.litellm_params.model_dump()),route)
             self.assertNotIn(route,allowance.retry)
         else:
             self.assertEqual(len(calls),1)

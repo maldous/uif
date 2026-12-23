@@ -107,3 +107,161 @@ no external fallback policy, automatic account signup, paid trial, premium
 catalogue or model ranking. These source fixtures provide no live account
 or delivery evidence. The existing original effect/custody behavior is
 unchanged; provider errors are not evidence that an original was unsent.
+
+The offline catalogue report retains all main model rows (including
+non-tool text, image and audio) as typed discovery entries, plus the six
+specialist arrays for embedding, transcription, video, search, decision and
+specialist text. Each entry preserves exact provider/model identity, original
+signed array provenance, enabled/capability/limit claims, and only an
+existing catalogue mechanism label match. Duplicate identities within an
+array, malformed typed fields, missing arrays or inconsistent signed counts
+refuse the report. The same model identity in a distinct capability array
+is retained separately. The existing tool-candidate report and separate
+observations are unchanged; observations do not qualify additional modes.
+No output field is an account entitlement, route admission, authorization,
+zero-cost receipt or instruction to enable endpoint exposure. The report
+records the SHA-256 of the exact verified public response.
+
+### Dormant direct Groq and Z.ai free API candidates
+
+The same owner-metadata binding supports `groq-delivery` or `zai-delivery`
+through the existing private file workflow after the operator has verified
+the exact no-payment, no-auto-topup, free-only account and public-source
+terms. Standard inference key only; no management key, paid plan, or trial.
+An authenticated model list alone does not prove account-level cost or plan.
+Do not set `UIF_GROQ_KEY_FILE` or `UIF_ZAI_KEY_FILE` until that owner
+verification, real cost evidence and existing admission qualification.
+
+* Groq: the [Free limit table](https://console.groq.com/docs/rate-limits)
+  intersected with the [production models](https://console.groq.com/docs/models)
+  currently identifies GPT-OSS-20B and 120B as production tool-chat candidates.
+  Query the exact authenticated live models endpoint; preview Qwen and
+  safeguard and enterprise-only/other modalities are not this capability.
+  The existing LiteLLM `groq/` provider dialect routes named models only.
+  Stock usage pricing is nominal standard tariff, not actual Free account
+  spend; verify actual billing/usage with the owner. Free and paid
+  [account plans differ](https://console.groq.com/docs/billing-faqs).
+* Z.ai: the [official prices](https://docs.z.ai/guides/overview/pricing)
+  identify GLM-4.7-Flash, GLM-4.5-Flash and GLM-4.6V-Flash as free.
+  Their [text](https://docs.z.ai/guides/llm/glm-4.7) and
+  [vision](https://docs.z.ai/guides/vlm/glm-4.6v) documentation describes
+  native function calling. Intersect exact current authenticated catalogue
+  and documented free models; never infer from model-name substrings.
+  Existing LiteLLM `zai/` dialect uses the standard
+  [general API](https://docs.z.ai/api-reference/introduction), not the
+  subscription/Coding Plan. Bundle exhaustion may spill into PAYG, so
+  exact zero-spend account verification is essential. A positive reported
+  cost on these zero-price candidates refuses qualification.
+
+These dormant direct integrations accept the existing host-local function
+tool calls, not provider-hosted search or remote MCP tools, explicit paid
+service tiers or provider option overrides. Generic vendor 429 does not
+prove account-wide quota exhaustion: the existing native deployment
+cooldown remains independent, without suppressing healthy sibling models
+or treating an unknown original as unsent. Existing provider route
+behavior and shared pool selection are unchanged. Tests use synthetic
+transport only and cannot establish real owner account entitlement.
+
+### BazaarLink dormant named-free provider; Septor remains discovery-only
+
+BazaarLink source uses the standard inference key, exact owner-file
+`bazaarlink-delivery`, and the existing service environment binding
+`UIF_BAZAARLINK_KEY_FILE` only after the owner verifies the actual personal
+free-only account (no payment/auto-top-up, no BYOK, paid fallback OFF),
+authorized public-source use, and current upstream terms. Do not register
+an account or create a key until the one-time owner key/claim value can
+enter the existing secure custody directly. No management key.
+
+The documented [key info](https://bazaarlink.ai/en/docs/api/reference/keys/get-current-api-key)
+and [credit balance](https://bazaarlink.ai/en/docs/api/reference/account/get-credits)
+are read via the ordinary key: explicit free tier, non-management and
+non-provisioning key, key usage scope, no per-key invoice/credit exposure
+and zero available balance required. Unknown/malformed evidence excludes
+only the account. The [live named catalogue](https://bazaarlink.ai/en/docs/api/reference/models/list-available-models)
+must list an exact :free text variant and zero prompt/completion prices.
+No auto:free, paid alias, model fallback chain, remote tools or add-ons.
+
+The provider documents [X-Free-Fallback: false](https://bazaarlink.ai/en/docs)
+returning 429 instead of paid fallback. Keep it in the stock deployment
+binding and replace any conflicting case-insensitive header before a
+selected request. Qualifying two linked streamed local tools must retain
+the exact named model (or its same canonical base) and match the original
+provider response ID with the [generation usage readback](https://bazaarlink.ai/en/docs/api/reference/account/get-a-generation):
+successful status, actual known host, exact model, explicit zero billed
+customer cost. Retrying delayed readback never re-sends the model request.
+An unknown or paid receipt is not an admission or an unsent original.
+Provider host-specific 429 does not establish shared account exhaustion;
+only independently scoped rate metadata holds all of this account's
+routes. No extra runner-wide hold or altered existing receipt semantics.
+
+BazaarLink's [terms](https://bazaarlink.ai/en/terms) and [acceptable use](https://bazaarlink.ai/en/aup)
+require authorized own use, no credential sharing/resale or quota evasion,
+and upstream model-specific data terms. General free tier documentation
+describes development/testing; no production SLA or blanket scope is
+claimed. Actual owner public-source use and data terms remain prerequisite
+to selection. This is source-only synthetic wire evidence, not live
+entitlement, registration, real cost or deployed capacity.
+
+Septor [pricing](https://septorlabs.com/docs/pricing) documents recurring
+50 free-model requests and 250K tokens/day, distinct from the $1 expiring
+signup grant, and optional auto-top-up. Its [authenticated model list](https://septorlabs.com/docs/models)
+does not promise zero-price availability or remaining free allowance,
+and the strict per-request budget examples use a positive amount. Do not
+assume that an exact zero budget is accepted, enforced, or that quota
+exhaustion cannot consume credits. Septor remains report-only discovery
+until an authoritative native hard zero-cost cutoff and actual no-pay
+owner account can be established. No synthetic test implies such an
+undocumented provider guarantee.
+
+### Explicit owner copy from a collected shell export (no activation)
+
+The optional `owner_key_migrate.py` is an owner-side transfer, not a gateway
+loader. It copies exactly one canonical literal export previously saved in the
+owner's private `.bashrc` without executing shell code, exporting its contents,
+printing a secret, or replacing an existing owner credential. The original
+export is retained; it is never silently removed, and the key is not supplied
+as an argument. Run only when the owner explicitly requests migration and the
+protected source is reviewed. The expected existing source is UID1000, mode
+0600, regular, nonlinked, and the target directory is UID1000 mode0700. Existing
+custody's mode0400 exclusive writer remains authoritative.
+
+| Collected export | Reviewed provider argument | Existing owner destination | Explicit daemon binding (future only) |
+|---|---|---|---|
+| `XKIRO_KEY` | `xkiro` | `xkiro-delivery` | `UIF_XKIRO_KEY_FILE` |
+| `REQUESTY_KEY` | `requesty` | `requesty-delivery` | `UIF_REQUESTY_KEY_FILE` |
+| `GROQ_FREE_KEY` | `groq` | `groq-delivery` | `UIF_GROQ_KEY_FILE` |
+| `ZAI_FREE_KEY` | `zai` | `zai-delivery` | `UIF_ZAI_KEY_FILE` |
+| `BAZAAR_KEY` | `bazaarlink` | `bazaarlink-delivery` | `UIF_BAZAARLINK_KEY_FILE` |
+
+All destination paths are relative to `/home/user/.config/uif/`. Do not source
+`.bashrc`, pass its values through a command or remote job, reuse a different
+account's credential, or put these exports in the shared service environment.
+Other collected variables are intentionally outside this reviewed helper. The
+optional daemon binding remains separate and is not installed/enabled by this
+copy. Current verified Free owner entitlement, exact named tools model and
+existing public-source data scope are still required before ordinary use.
+
+The signed catalogue is discovery only. DreamPrompting's current documented
+named-mode contract refuses an unavailable exact model unless fallback is
+explicitly enabled, and its free quota is rolling (500k tokens/5k requests per
+24 hours). Its 5k-token *input* cap is not the model context size; ordinary
+agent prompt plus tool schemas may not fit. Its published API does not establish
+an exact inference-key billing/plan/BYOK readback schema. It remains discovery
+only until actual owner no-purchase/no-BYOK evidence and bounded compatible
+request sizing exist; do not infer an account grant from the metadata catalogue
+or use the provider's paid tools/alternate router.
+Sources: <https://dreamprompting.com/api-docs> and
+<https://dreamprompting.com/pricing>.
+
+The exact collected name for BazaarLink is `BAZAAR_KEY` (not
+`BAZAARLINK_KEY`); the service binding retains its established `UIF_BAZAARLINK_KEY_FILE`
+name. `JAMAIBASE_KEY`, `POWERTOKENS_KEY`, `UNOROUTER_KEY`, and other collected
+provider variables are discovery/owner evidence only, not admission into the
+shared tool-model pool. JamAI Base's recurring free allocation does not prove
+a named tool model or hard no-pay cutoff; PowerTokens' published free rate does
+not establish a no-charge account boundary; UnoRouter has named free routes
+but a mix of official upstream tiers and free web-chat adapters with differing
+data consent. Qualify only genuine official upstream identities, exact scope
+and hard free account boundary before implementing any further dormant loader.
+Sources: <https://www.jamaibase.com/pricing>, <https://www.powertokens.ai/models/glm-4.7-flash>,
+<https://unorouter.com/en/blog/free-models-aggregated>.
