@@ -1389,6 +1389,7 @@ def verify_retained_projection_comments(pinned,source,question,observations,proo
 # self-referential hardcoded hash of this verifier. Old generations retain
 # only these exact immutable hook/script pairs.
 _RETAINED_HOOK_PAIRS={
+ ('9824aca199c7156d384c065b028ada01421b0d5b5dcf43ef83866ce2577df718','755925ce08ba89f45525f07e57a63e890ab4ab78940aa7878d3d3126242be730'),
  ('081960ed9be8f506f82269891b8abde0a6e2661d4e31cedeb8798b02aaca3195','df1ea518c2b53b1fc755ddbcc16618dd4a7f9f6e866064c5cc25c737b355f9aa'),
  ('a04c9c598dce31bb3990157368b5595be82c685bf03ea1d95e467b207a4a0a45','86eb06efd3acbd9cf3a1412644eec21e4d96a030f1745e7762609eb1c47c6411'),
  ('c3a80410fcab48db2125c16b272076bb603d42f05e7a0eb7073a8ec3a3b6db7c','65a581ac4d6443e44b6ab7d5d89e7be03b8cbdc09a57760122abc394aaf5a127'),
@@ -1939,10 +1940,19 @@ def verify_native_reviewed_rebase(pinned,candidate,run,*,historical=False,depth=
     else:
         require(not author.get("nativeClaimStage") and not author.get("nativeStageRecovery"),"reviewed rebase unsupported original role")
         native_route_history(pinned,author["repositoryRoute"],author)
-    validate_cix_reviewer(pinned,source,review,old,verdict="approve",committed_host=committed_host,rebased_host=rebased_host,prepared_host=prepared_host)
     def git(*args):
         return pub["run"]("git","--no-replace-objects","--git-dir="+old["stage"],*args,
                           env={"PATH":"/usr/bin:/bin","GIT_CONFIG_NOSYSTEM":"1","GIT_CONFIG_GLOBAL":"/dev/null","GIT_ALLOW_PROTOCOL":"file"},timeout=4)
+    # The rebase archive owns the previous stage and verdict, not the
+    # mutable worktree now being independently reviewed at the new head.
+    # Use exact old Git paths and the already receipt-bound verdict bytes.
+    review_stage=old; archived_verdict=None
+    if str(review.get("nativeClaimStage","")).startswith("review:cix-reviewer:source-unqualified:"):
+        review_stage=dict(old,paths=[path.decode("utf-8") for path in git(
+            "diff-tree","-r","--no-renames","--name-only","-z",old["base"],old["head"]).split(b"\0") if path])
+        archived_verdict=verdict
+    validate_cix_reviewer(pinned,source,review,review_stage,verdict="approve",committed_host=committed_host,
+                         rebased_host=rebased_host,prepared_host=prepared_host,archived_verdict=archived_verdict)
     def line(*args):return git(*args).decode().strip()
     require(line("rev-parse","refs/itervox/rebase-original/"+prior)==old["head"]
             and line("rev-list","--parents","-n","1",old["head"])==old["head"]+" "+(old_heads[-2] if linear else old["base"])
@@ -5375,7 +5385,7 @@ def verify_unqualified_staged_reviewer(pinned,run,reviewer,staged,expected,*,com
     return stage
 
 
-def validate_cix_reviewer(pinned,run,reviewer,staged,*,verdict,missing_retry=False,committed_host=None,rebased_host=None,prepared_host=None):
+def validate_cix_reviewer(pinned,run,reviewer,staged,*,verdict,missing_retry=False,committed_host=None,rebased_host=None,prepared_host=None,archived_verdict=None):
     native_route_history(pinned,reviewer.get("repositoryRoute"),reviewer,active_feedback=True)
     stage=reviewer.get("nativeClaimStage","")
     expected_stage=("review:cix-reviewer:"+run["runID"] if
@@ -5392,7 +5402,9 @@ def validate_cix_reviewer(pinned,run,reviewer,staged,*,verdict,missing_retry=Fal
         expected_stage=verify_unqualified_staged_reviewer(pinned,run,reviewer,staged,expected_stage,
             committed_host=committed_host,rebased_host=rebased_host,prepared_host=prepared_host)
         verdict_path=Path(pinned["route"]["root"])/"issues"/hashlib.sha256(pinned["issue_id"].encode()).hexdigest()/"worktrees"/pinned["identifier"]/".itervox"/"review"/pinned["identifier"]/"cix-reviewer"/"verdict.json"
-        raw=private_unsent_evidence(verdict_path,limit=65536);document=json.loads(raw)
+        raw=private_unsent_evidence(verdict_path,limit=65536) if archived_verdict is None else archived_verdict
+        require(type(raw) is bytes and 0<len(raw)<=65536,"fresh staged reviewer exact verdict bytes differ")
+        document=json.loads(raw)
         require(re.fullmatch(r"[a-f0-9]{64}",reviewer.get("reviewedVerdictSHA",""))
                 and hashlib.sha256(raw).hexdigest()==reviewer["reviewedVerdictSHA"] and document.get("verdict")==verdict
                 and type(document.get("reasons")) is list and document["reasons"]
