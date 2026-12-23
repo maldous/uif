@@ -36,6 +36,12 @@ class MigrationFixture(unittest.TestCase):
                 migration.copy_literal(self.source, self.root, provider)
             self.assertEqual(result.read_text(), key + '\n')
 
+    def test_exact_collected_bazaar_name_not_legacy_alias(self):
+        self.write_source('export BAZAARLINK_KEY=synthetic-fixture-no-real-key\n')
+        with self.assertRaises(ValueError):
+            migration.copy_literal(self.source, self.root, 'bazaarlink')
+        self.assertEqual(list(self.root.iterdir()), [])
+
     def test_refuse_duplicate_expression_missing_or_unreviewed(self):
         value = 'synthetic-fixture-no-real-key'
         for bad in (f'export XKIRO_KEY={value}\nXKIRO_KEY={value}\n',

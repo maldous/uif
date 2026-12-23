@@ -231,7 +231,7 @@ custody's mode0400 exclusive writer remains authoritative.
 | `REQUESTY_KEY` | `requesty` | `requesty-delivery` | `UIF_REQUESTY_KEY_FILE` |
 | `GROQ_FREE_KEY` | `groq` | `groq-delivery` | `UIF_GROQ_KEY_FILE` |
 | `ZAI_FREE_KEY` | `zai` | `zai-delivery` | `UIF_ZAI_KEY_FILE` |
-| `BAZAARLINK_KEY` | `bazaarlink` | `bazaarlink-delivery` | `UIF_BAZAARLINK_KEY_FILE` |
+| `BAZAAR_KEY` | `bazaarlink` | `bazaarlink-delivery` | `UIF_BAZAARLINK_KEY_FILE` |
 
 All destination paths are relative to `/home/user/.config/uif/`. Do not source
 `.bashrc`, pass its values through a command or remote job, reuse a different
@@ -252,3 +252,16 @@ request sizing exist; do not infer an account grant from the metadata catalogue
 or use the provider's paid tools/alternate router.
 Sources: <https://dreamprompting.com/api-docs> and
 <https://dreamprompting.com/pricing>.
+
+The exact collected name for BazaarLink is `BAZAAR_KEY` (not
+`BAZAARLINK_KEY`); the service binding retains its established `UIF_BAZAARLINK_KEY_FILE`
+name. `JAMAIBASE_KEY`, `POWERTOKENS_KEY`, `UNOROUTER_KEY`, and other collected
+provider variables are discovery/owner evidence only, not admission into the
+shared tool-model pool. JamAI Base's recurring free allocation does not prove
+a named tool model or hard no-pay cutoff; PowerTokens' published free rate does
+not establish a no-charge account boundary; UnoRouter has named free routes
+but a mix of official upstream tiers and free web-chat adapters with differing
+data consent. Qualify only genuine official upstream identities, exact scope
+and hard free account boundary before implementing any further dormant loader.
+Sources: <https://www.jamaibase.com/pricing>, <https://www.powertokens.ai/models/glm-4.7-flash>,
+<https://unorouter.com/en/blog/free-models-aggregated>.
