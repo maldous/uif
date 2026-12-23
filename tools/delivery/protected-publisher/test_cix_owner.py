@@ -1,0 +1,117 @@
+"""CIX public scope, protected checks, and exact native reviewer identity."""
+from copy import deepcopy
+from pathlib import Path
+import runpy
+import unittest
+from unittest.mock import patch
+
+import test_anqr_owner as fixture
+
+ROOT=Path(__file__).parent
+REPO="cix-project/cix"
+ISSUE="UIF-1647"
+UID="0e5dd4f5-5779-402e-a5e3-f93adb963cd7"
+PROJECT="9015ca89-b012-4b29-98f9-dbc17c9b8eb6"
+BRANCH="feature/uif-1647-test"
+SOURCE="rust/cix-native/Makefile"
+
+
+class PublicForge(fixture.ScopedForge):
+    locals().update({name:None for name in vars(fixture.ScopedForge) if name.startswith("test_")})
+    def setUp(self):
+        self.enterContext(patch.dict(fixture.__dict__,REPO=REPO,ISSUE=ISSUE,UID=UID,
+                    PROJECT=PROJECT,BRANCH=BRANCH,SOURCE=SOURCE))
+        super().setUp()
+        self.owner=runpy.run_path(str(ROOT/"cix_owner.py"))
+        self.check_results=[dict(name=name,id=i,head_sha=self.head,app={"id":15368},status="completed",conclusion="success")
+                            for i,name in enumerate(sorted(self.owner["CHECKS"]),1)]
+        self.threads=[dict(isResolved=True)]
+        self.approval_blobs=deepcopy(self.owner["ACTIVATION_BLOBS"])
+        self.rules=[
+            {"type":"non_fast_forward"},{"type":"deletion"},
+            {"type":"required_status_checks","parameters":{"strict_required_status_checks_policy":True,
+             "required_status_checks":[dict(context=n,integration_id=15368) for n in self.owner["CHECKS"]]}},
+            {"type":"pull_request","parameters":{"required_review_thread_resolution":True,
+              "required_approving_review_count":0,"allowed_merge_methods":["merge"]}}]
+        self.rules.append(deepcopy(self.rules[-1]))
+    def make_transport(self,pub):
+        return pub.__globals__["public_transport"]("cix-public",create_receipts=True)
+    def run_fake(self,*args,**kw):
+        if args[0]=="gh":
+            self.assertEqual(args[1:3],("pr","checks"))
+            self.assertIn(REPO,args)
+            self.assertIn("--watch",args)
+            return b""
+        return super().run_fake(*args,**kw)
+    def api(self,endpoint,*args,**kw):
+        root="repos/"+REPO
+        if endpoint==root:
+            return {"full_name":REPO,"id":1404986815,"private":False,"owner":{"login":"cix-project"},
+                    "permissions":{"push":True},"delete_branch_on_merge":False,"allow_merge_commit":True}
+        if endpoint==root+"/branches/develop":
+            return {"name":"develop","protected":True,"commit":{"sha":self.git("--git-dir="+str(self.remote),"rev-parse","develop")}}
+        if endpoint.startswith(root+"/compare/"+self.owner["ACTIVATION"]):
+            return {"merge_base_commit":{"sha":self.owner["ACTIVATION"]}}
+        if endpoint.startswith(root+"/contents/"):
+            name=endpoint[len(root+"/contents/"):].split("?")[0]
+            return {"sha":self.approval_blobs[name]}
+        if endpoint==root+"/actions/variables/CIX_DEVELOPMENT_APPROVED":return {"value":"true"}
+        if endpoint==root+"/commits/"+self.head+"/check-runs?per_page=100":
+            return {"total_count":len(self.check_results),"check_runs":deepcopy(self.check_results)}
+        if endpoint=="graphql":
+            return {"data":{"node":{"headRefOid":self.head,"mergeStateStatus":"CLEAN",
+                                    "reviewThreads":{"totalCount":len(self.threads),"nodes":self.threads}}}}
+        if endpoint==root+"/pulls" and "GET" in args:
+            self.assertIn("head=cix-project:"+self.public,args)
+        return super().api(endpoint,*args,**kw)
+
+    def test_exact_protected_public_forge_and_scoped_linear_settlement(self):
+        outcome=self.finish()
+        self.assertEqual(outcome["state"],"Done")
+        self.assertEqual(self.effects,["push","create","merge"])
+        self.assertEqual(self.linear_effects,["attach","done"])
+        self.assertFalse((self.temp/"receipts"/"17.json").exists())
+    def test_required_check_failure_cannot_merge(self):
+        self.check_results[0]["conclusion"]="failure"
+        with self.assertRaisesRegex(SystemExit,"required checks not all passed"):self.dispatch()
+        self.assertEqual(self.effects,["push","create"])
+    def test_wrong_check_app_cannot_merge(self):
+        self.check_results[0]["app"]["id"]=11
+        with self.assertRaisesRegex(SystemExit,"required checks not all passed"):self.dispatch()
+        self.assertEqual(self.effects,["push","create"])
+    def test_unresolved_review_threads_cannot_merge(self):
+        self.threads[0]["isResolved"]=False
+        with self.assertRaisesRegex(SystemExit,"review threads"):self.dispatch()
+        self.assertEqual(self.effects,["push","create"])
+    def test_unaccepted_activation_cannot_send(self):
+        self.approval_blobs["docs/activation.md"]="f"*40
+        with self.assertRaisesRegex(SystemExit,"owner record changed"):self.dispatch()
+        self.assertEqual(self.effects,[])
+    def test_changed_base_requires_new_independent_review_without_rebase(self):
+        self.work("switch","develop")
+        (self.repo/"other").write_text("concurrent\n")
+        self.work("add",".");self.work("commit","-m","other")
+        self.work("push",str(self.remote),"develop")
+        with self.assertRaisesRegex(SystemExit,"independently reviewed source base advanced"):self.dispatch()
+        self.assertEqual(self.effects,[])
+
+
+class IndependentOriginal(unittest.TestCase):
+    def test_verdict_without_exact_review_head_is_not_authority(self):
+        m=runpy.run_path(str(ROOT/"finish-document"))
+        verify=m["verify_cix_review"]
+        item=dict(ID=UID,Identifier=ISSUE)
+        run=dict(Identifier=ISSUE,runID="run-impl",agentSessionID="writer",FinishedAt="01",Kind="",Status="succeeded")
+        staged=dict(head="a"*40,tree="b"*40,branch=BRANCH)
+        stage="review:independent"
+        claim=dict(profile="provider",role_profile="independent",run_id="run-review",session="reviewer")
+        reviewer=dict(Identifier=ISSUE,Kind="reviewer",FinishedAt="02",Status="succeeded",reviewVerdict="approve",
+                      reviewedHead=staged["head"],reviewedTree=staged["tree"],nativeOriginalRunID="run-review",
+                      nativeProviderProfile="provider",profileName="independent",agentSessionID="reviewer",
+                      branchName=BRANCH,runID="run-review",nativeClaimStage=stage,repositoryRoute={})
+        with patch.dict(verify.__globals__,verify_public_stage=lambda *_:staged,read=lambda _:[run,reviewer],
+                        private_original=lambda _ :dict(native_stages={stage:claim}),native_route_history=lambda *a,**kw:None):
+            self.assertEqual(verify(item,run),"run-review")
+            for field,value in (("reviewedHead","wrong"),("reviewedTree","wrong"),("reviewVerdict","block"),("agentSessionID","writer")):
+                with patch.dict(reviewer,{field:value}),self.assertRaisesRegex(SystemExit,"not bound"):
+                    verify(item,run)

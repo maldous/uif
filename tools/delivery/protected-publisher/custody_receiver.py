@@ -328,7 +328,7 @@ class EnrolledInvocationReceiver(Receiver):
 
 
     def next_recovery_batch(self, keys, *, lane, size):
-        if lane not in ("effects", "merge-sidecars", "reserved-wakes", "anqr-merge-sidecars", "anqr-reserved-wakes") or type(size) is not int or not 1 <= size <= 64:
+        if lane not in ("effects", "merge-sidecars", "reserved-wakes", "anqr-merge-sidecars", "anqr-reserved-wakes", "cix-public-merge-sidecars", "cix-public-reserved-wakes") or type(size) is not int or not 1 <= size <= 64:
             raise ValueError("invalid durable recovery lane")
         indexed = {}
         for key in keys:
