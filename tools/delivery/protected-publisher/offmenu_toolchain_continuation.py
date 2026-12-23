@@ -76,14 +76,21 @@ def make_toolchain_successor(stage,refusal,generation):
     require(refusal==prior_toolchain_refusal(stage,refusal["request"],refusal["status_record"],
                     refusal["run"],refusal["run_middle"],refusal["status"],refusal["status_middle"],refusal["inner"]),
             "retained toolchain refusal changed")
-    require(type(generation) is dict and set(generation)=={"helper_sha256","script_hashes","unit_source_review_sha256"}
-            and generation["helper_sha256"]==HELPER_SHA and hexsha(generation["unit_source_review_sha256"],64)
-            and set(generation["script_hashes"])==set(OLD_HASHES)
-            and all(isinstance(v,str) and v for v in generation["script_hashes"].values())
-            and generation["script_hashes"][WRAPPER]==REPAIRED_WRAPPER_HASH
-            and generation["script_hashes"][SCRIPT]==REPAIRED_PROJECT_CHECKS_HASH
-            and generation["script_hashes"][INNER]==OLD_HASHES[INNER],
-            "actual repaired enrolled helper generation unavailable")
+    if isinstance(generation,dict) and "wrapper_source_sha256" in generation:
+        # New actual reviewed wrapper may retain the exact old v1 proof
+        # behavior. The original helper and old refusal hashes are unchanged;
+        # old v1 receipts keep their original generation verbatim.
+        from offmenu_status_owner import _successor_generation
+        require(_successor_generation(generation),"actual repaired enrolled wrapper generation unavailable")
+    else:
+        require(type(generation) is dict and set(generation)=={"helper_sha256","script_hashes","unit_source_review_sha256"}
+                and generation["helper_sha256"]==HELPER_SHA and hexsha(generation["unit_source_review_sha256"],64)
+                and set(generation["script_hashes"])==set(OLD_HASHES)
+                and all(isinstance(v,str) and v for v in generation["script_hashes"].values())
+                and generation["script_hashes"][WRAPPER]==REPAIRED_WRAPPER_HASH
+                and generation["script_hashes"][SCRIPT]==REPAIRED_PROJECT_CHECKS_HASH
+                and generation["script_hashes"][INNER]==OLD_HASHES[INNER],
+                "actual repaired enrolled helper generation unavailable")
     original=refusal["request"];key=original["operation_key"]
     # The wrapper cannot embed its own future service revision hash; its
     # authenticated publisher enrollment still retains that exact revision.

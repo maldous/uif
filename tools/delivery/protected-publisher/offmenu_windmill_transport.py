@@ -124,6 +124,50 @@ class Transport:
         if not hasattr(self,"_prior_observed"):self._prior_observed={}
         return self._get_job(job_id,path=path,parent=parent,hashes=OLD_HASHES,observed=self._prior_observed)
 
+    def get_reconciliation_parent(self,request,reservation,*,action):
+        """Only exact observed original RUN or independently reserved STATUS.
+
+        The dedicated token still reads only the wrapper path. The prior RUN
+        inner evidence is supplied separately by the existing authenticated root
+        owner, never queried through an expanded external scope.
+        """
+        from offmenu_status_reconciliation import (CURRENT_HASHES,OBSERVATION_GENERATION,
+                                                  RESERVATION_VERSION,reconciliation_reservation)
+        from offmenu_validation import fingerprint,wrapper_args
+        require(action in ("run","status") and reservation["version"]==RESERVATION_VERSION
+                and reservation["operation_key"]==request["operation_key"]
+                and reservation["old_run_job_id"]==request["wrapper_job_id"]
+                and reservation["generation_sha256"]==fingerprint(OBSERVATION_GENERATION)
+                and reservation["host_job_id"]==request["host_job_id"],"exact reconciliation parent request")
+        stage=dict(request["identity"],route_key="offmenu",identifier=request["authority"]["identifier"],
+                   handoff_sha256=request["authority"]["handoff_sha256"],owner_source_projection=request["authority"])
+        old_status=dict(operation_key=request["operation_key"],sequence=0,job_id=reservation["old_status0_job_id"])
+        require(reservation==reconciliation_reservation(stage,request,old_status,OBSERVATION_GENERATION),
+                "deterministic exact reconciliation STATUS reservation")
+        job_id=request["wrapper_job_id"] if action=="run" else reservation["job_id"]
+        require(uuid(job_id),"exact reconciliation parent UUID")
+        hashes=OLD_HASHES if action=="run" else CURRENT_HASHES
+        raw=self._request("GET","/jobs_u/get/"+job_id+"?no_logs=true&no_code=true")
+        body=json.loads(raw);outer=self._qualify(body,job_id,WRAPPER,None,hashes=hashes)
+        if outer["status"]=="pending":return None
+        require(outer["args"]==wrapper_args(request,action),"exact reconciliation outer arguments")
+        children=outer["result"].get("observed")
+        require(type(children) is list and len(children)==(1 if action=="run" else 2),
+                "exact reconciliation bounded child observation")
+        child=outer["result"].get("project_checks_job_id")
+        middle=self._qualify(children[0],child,SCRIPT,job_id,hashes=hashes)
+        require(middle["status"]=="success" and middle["args"]==request[action],"exact reconciliation child")
+        if action=="status":
+            inner=middle["result"].get("windmill_job_id")
+            checked=self._qualify(children[1],inner,INNER,child,hashes=hashes)
+            require(checked["status"]=="success","exact reconciliation root status")
+        # Return only existing owner-authenticated bounded outer projection
+        # and its embedded child observations; no logs, code or raw token.
+        projected=dict(id=job_id,script_path=WRAPPER,script_hash=hashes[WRAPPER],job_kind="script",
+                       parent_job=None,workspace_id="foo",permissioned_as="u/admin",type="CompletedJob",
+                       success=True,canceled=False,is_skipped=False,args=outer["args"],result=outer["result"])
+        return [projected,*children]
+
     def _get_job(self,job_id,*,path,parent,hashes,observed):
         require(uuid(job_id) and path in (WRAPPER,SCRIPT,INNER) and
                 (parent is None or uuid(parent)),"exact original readback identity")

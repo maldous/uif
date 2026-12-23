@@ -4040,6 +4040,9 @@ def begin_offmenu_original(item,run,*,receiver,enrollment):
         def get_prior_toolchain_job(self,job_id,*,path,parent=None):
             with receiver.egress(authorize=check_scope):
                 return validator.get_prior_toolchain_job(job_id,path=path,parent=parent)
+        def get_reconciliation_parent(self,request,reservation,*,action):
+            with receiver.egress(authorize=check_scope):
+                return validator.get_reconciliation_parent(request,reservation,action=action)
     return begin_ordinary_validation(staged,original,fresh,root,ProtectedValidator(),scoped,
           check_scope=check_scope,linear_read=linear_read,receiver=receiver,
           policy_sha256=enrollment["policy_sha256"],capacity_policy_sha256=enrollment["capacity_policy_sha256"],

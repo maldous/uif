@@ -74,6 +74,33 @@ def actor_for(stage,pinned,author,*,continuation_run_id=None,host_source=None):
             "actual native implementation actor")
     return ["native:"+author["runID"]+":"+launch["session"]]
 
+def _reconciliation_wrapper_review(d,review):
+    """Existing independent owner source review, additive exact version only."""
+    from offmenu_status_owner import SUCCESSOR_WRAPPER_SOURCE_SHA256
+    from offmenu_status_reconciliation import CURRENT_HASHES,OLD_HASHES,OBSERVATION_GENERATION
+    from offmenu_validation import WRAPPER
+    root=Path(d["validation_root"])
+    require(set(review)=={"version","source","script_hashes","helper_source","helper_sha256","review_evidence_id",
+                          "child_unit_rule","required_commands","wrapper_source","wrapper_sha256"}
+            and review["version"]==2 and review["source"]=="current-deployed-source-review"
+            and review["script_hashes"]==d["script_hashes"] and set(d["script_hashes"])==set(CURRENT_HASHES)
+            and review["helper_sha256"]==OBSERVATION_GENERATION["helper_sha256"]
+            and all(d["script_hashes"][p]==h for p,h in CURRENT_HASHES.items() if p!=WRAPPER)
+            and hexsha(d["script_hashes"][WRAPPER],16)
+            and d["script_hashes"][WRAPPER] not in (CURRENT_HASHES[WRAPPER],OLD_HASHES[WRAPPER])
+            and review["child_unit_rule"]=="morgan-check-sha256-offmenu-operation-index-24"
+            and review["required_commands"]==COMMANDS and bool(review["review_evidence_id"])
+            and review["wrapper_sha256"]==SUCCESSOR_WRAPPER_SOURCE_SHA256,
+            "actual updated deployed reconciliation wrapper review")
+    hp=Path(review["helper_source"]);wp=Path(review["wrapper_source"])
+    require(hp.is_relative_to(root) and wp.is_relative_to(root)
+            and sha(read_private(hp))==review["helper_sha256"]
+            and sha(read_private(wp))==review["wrapper_sha256"],
+            "actual reviewed wrapper and unchanged helper source bytes")
+    return dict(helper_sha256=review["helper_sha256"],script_hashes=d["script_hashes"],
+                unit_source_review_sha256=d["unit_source_review"]["sha256"],wrapper_source_sha256=review["wrapper_sha256"])
+
+
 def toolchain_generation(d):
     """Only current reviewed actual helper material enables the exact retry.
     An unchanged or different reviewed helper leaves original behavior intact."""
@@ -83,6 +110,8 @@ def toolchain_generation(d):
     root=Path(d["validation_root"]);_,raw=referenced(root,d["unit_source_review"])
     review=json.loads(raw)
     if review.get("helper_sha256")!=HELPER_SHA:return None
+    if review.get("version")==2:
+        return _reconciliation_wrapper_review(d,review)
     require(set(review)=={"version","source","script_hashes","helper_source","helper_sha256","review_evidence_id","child_unit_rule","required_commands"}
             and review["version"]==1 and review["source"]=="current-deployed-source-review"
             and review["script_hashes"]==d["script_hashes"] and set(d["script_hashes"])==set(OLD_HASHES)
@@ -108,14 +137,17 @@ def unit_proof(d,request,terminal):
     """
     root=Path(d["validation_root"]);_,raw=referenced(root,d["unit_source_review"])
     review=json.loads(raw)
-    require(set(review)=={"version","source","script_hashes","helper_source","helper_sha256","review_evidence_id",
-                          "child_unit_rule","required_commands"}
-            and review["version"]==1 and review["source"]=="current-deployed-source-review"
-            and review["script_hashes"]==d["script_hashes"]
-            and review["child_unit_rule"]=="morgan-check-sha256-offmenu-operation-index-24"
-            and review["required_commands"]==COMMANDS
-            and bool(review["review_evidence_id"]) and hexsha(review["helper_sha256"],64),
-            "actual current deployed validation helper review")
+    if review.get("version")==2:
+        _reconciliation_wrapper_review(d,review)
+    else:
+        require(set(review)=={"version","source","script_hashes","helper_source","helper_sha256","review_evidence_id",
+                              "child_unit_rule","required_commands"}
+                and review["version"]==1 and review["source"]=="current-deployed-source-review"
+                and review["script_hashes"]==d["script_hashes"]
+                and review["child_unit_rule"]=="morgan-check-sha256-offmenu-operation-index-24"
+                and review["required_commands"]==COMMANDS
+                and bool(review["review_evidence_id"]) and hexsha(review["helper_sha256"],64),
+                "actual current deployed validation helper review")
     hp=Path(review["helper_source"])
     require(hp.is_relative_to(root) and sha(read_private(hp))==review["helper_sha256"],
             "retained actual reviewed helper source")
