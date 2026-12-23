@@ -350,7 +350,12 @@ class SharedAllowance(CustomLogger):
 
     async def async_pre_call_deployment_hook(self, kwargs, call_type):
         # Workers AI chat requires string content, even for assistant tool calls.
-        if not str(kwargs.get('model')).startswith('cloudflare/@cf/'):
+        # Native Responses enters this hook before LiteLLM translates it.
+        # Its bridged chat call re-enters with messages for the same normalization.
+        model = str(kwargs.get('model'))
+        workers = model.startswith('cloudflare/@cf/') or (
+            kwargs.get('custom_llm_provider') == 'cloudflare' and model.startswith('@cf/'))
+        if not workers or 'messages' not in kwargs:
             return
         from litellm.litellm_core_utils.prompt_templates.common_utils import (
             handle_messages_with_text_only_content_lists_as_str as text_messages,
