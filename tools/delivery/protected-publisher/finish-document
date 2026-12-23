@@ -832,7 +832,7 @@ def verify_native_committed_stage(pinned,candidate,run):
     require(run.get("nativeCommittedStageRecovery") is True and not run.get("Kind") and run.get("Status")=="succeeded"
             and re.fullmatch(r"run-[a-f0-9]+",source_id or "") and run.get("runID")!=source_id
             and run.get("nativeOriginalRunID")==source_id
-            and not any(run.get(k) for k in ("nativeClaimStage","agentSessionID","AppSessionID","nativeResumed","nativeVerifiedUnsent","nativeSessionMismatch","PRURL"))
+            and not any(run.get(k) for k in ("nativeClaimStage","agentSessionID","nativeExitSessionID","nativeResumed","nativeVerifiedUnsent","nativeSessionMismatch","PRURL"))
             and all(type(run.get(k)) is int and run[k]==0 for k in ("TurnCount","TotalTokens","InputTokens","OutputTokens")),
             "committed-stage recovery is not host-only")
     reg=state/"repository-routes";stem="committed-stage-recovery-"+hashlib.sha256((uid+"\0"+source_id).encode()).hexdigest()
@@ -869,6 +869,9 @@ def verify_native_committed_stage(pinned,candidate,run):
             and question.get("Context")=="Patches only (push: daemon): Itervox did not push this run's branch.\n- original source authority unavailable; preserve original custody\n\nFix the cause (or ask the agent to), then reply to resume; Itervox runs its checks again and pushes when the run ends."
             and not any(question.get(k) for k in ("GuardrailApprovalID","NativeStageWaitRunID","NativeStageWaitSHA")),
             "committed-stage was not exact host authority refusal")
+    app=run.get("AppSessionID","")
+    require(not app or (re.fullmatch(r"[a-f0-9]{32}",app) and app!=source.get("AppSessionID")),
+            "committed-stage dashboard identity is not fresh")
     history=[r for r in read(svc/"logs/history.json") if r.get("Identifier")==key]
     matches=[(i,r) for i,r in enumerate(history) if r.get("runID")==run["runID"]]
     original=[(i,r) for i,r in enumerate(history) if r.get("runID")==source_id]
@@ -889,6 +892,7 @@ def verify_native_committed_stage(pinned,candidate,run):
     models=[]
     for file in reg.glob("model-turn-"+hashlib.sha256(uid.encode()).hexdigest()+"-*.json"):
         mraw=private_unsent_evidence(file);m=json.loads(mraw)
+        require(m.get("run_id")!=run["runID"],"committed-stage host model journal unexpectedly exists")
         if m.get("run_id")!=source_id:continue
         require(m.get("issue_id")==uid and m.get("role_original_run")==source_id and m.get("role")=="edit" and m.get("stage")==receipt["source_stage"]
                 and m.get("phase")=="finished" and type(m.get("exit")) is int and m["exit"]==0

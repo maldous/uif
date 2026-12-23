@@ -51,6 +51,18 @@ class CommittedStage(unittest.TestCase):
         self.history=[self.host]
         self.assertEqual(self.verify(self.pinned,self.pinned,self.host)[0],self.source)
         self.assertEqual(self.m["native_stage_source_run"](self.host),S)
+    def test_dashboard_host_session_is_not_a_model_session(self):
+        self.source["AppSessionID"]="a"*32
+        # Existing immutable source fixture has no dashboard ID; only host
+        # carries new dashboard metadata, not an agent execution identity.
+        self.source.pop("AppSessionID")
+        self.host["AppSessionID"]="b"*32
+        self.assertEqual(self.verify(self.pinned,self.pinned,self.host)[0],self.source)
+        self.host["agentSessionID"]="model-session"
+        with self.assertRaises(SystemExit):self.verify(self.pinned,self.pinned,self.host)
+        self.host.pop("agentSessionID")
+        self.file("model-turn-"+digest(UID.encode())+"-host.json",dict(issue_id=UID,run_id=R))
+        with self.assertRaises(SystemExit):self.verify(self.pinned,self.pinned,self.host)
     def test_no_new_model_or_substitution(self):
         self.host["TotalTokens"]=1
         with self.assertRaises(SystemExit):self.verify(self.pinned,self.pinned,self.host)
