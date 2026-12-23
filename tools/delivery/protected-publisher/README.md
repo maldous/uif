@@ -404,3 +404,15 @@ survives checkout and rolling-history cleanup. Earlier version 1 receipts remain
 valid. The explicitly enrolled ANQR-only report route has zero writable source
 paths and its own independent ANQR reviewer; ordinary ANQR sources never borrow
 this route or CIX review identity.
+
+A historical report keeps its original immutable launcher and original model
+journal. Only a fresh report-specific reviewer, requalification, or read-only
+correction role may bind a separately retained reviewed successor transport.
+The protected report owner independently verifies the stage marker against the
+exact selected launcher bytes, operator companion-config digest, unchanged
+route policy, deterministic old-companion-to-new-companion input layout and
+the corresponding completed model journal. Earlier model journals remain
+bound to the old generation. This does not migrate an ordinary source role,
+rewrite an old route or grant source paths. A report's final approval still
+requires the exact independently reviewed immutable report body before the
+same keyed delivery and state settlement.

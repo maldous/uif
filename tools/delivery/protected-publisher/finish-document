@@ -344,6 +344,15 @@ def native_launch_shape(value, stage=None):
     optional={"stage","role_profile","run_id","session"}
     correction={"correction_author_run_id","correction_base","correction_tree"}
     evidence={"reviewed_evidence_sha","reviewed_evidence_input_sha"}
+    transport={"transport_launcher","transport_inputs_sha256","transport_launcher_sha256","transport_config_sha256"}
+    if type(value) is dict and transport & set(value):
+        require(stage and re.fullmatch(r"(?:evidence-correction:run-[a-f0-9]+|review:(?:cix|anqr)-reviewer(?::(?:evidence|evidence-requal):run-[a-f0-9]+)?)",stage)
+                and transport<=set(value) and type(value["transport_launcher"]) is str and Path(value["transport_launcher"]).is_absolute()
+                and str(Path(value["transport_launcher"]))==value["transport_launcher"]
+                and all(re.fullmatch(r"[a-f0-9]{64}",value.get(k,"")) for k in transport-{"transport_launcher"}),
+                "invalid evidence stage transport marker")
+        required |= transport
+
     if stage and re.fullmatch(r"review:(?:cix|anqr)-reviewer(?::(?:evidence|evidence-requal):run-[a-f0-9]+)?",stage) and evidence & set(value):
         required |= evidence
         require(all(re.fullmatch(r"[a-f0-9]{64}",value.get(k,"")) for k in evidence),
@@ -1513,6 +1522,15 @@ def native_route_history(pinned, candidate, run, *, active_feedback=False):
                 "invalid native provider stage originals")
         for key,value in stages.items():
             native_launch_shape(value,key)
+            if value.get("transport_launcher"):
+                role=pinned.get("route",{}).get("reviewer_profile","")
+                prefix="review:"+role
+                require(pinned.get("source_authority",{}).get("evidence_only") is True
+                        and pinned.get("source_authority",{}).get("ordinary_source") is False
+                        and role in ("cix-reviewer","anqr-reviewer")
+                        and (key==prefix or re.fullmatch(re.escape(prefix)+r":(?:evidence|evidence-requal):run-[a-f0-9]+",key)
+                             or re.fullmatch(r"evidence-correction:run-[a-f0-9]+",key)),
+                        "stage-only evidence transport outside enrolled report")
         if "native_launch" in snapshot:
             native_launch_shape(snapshot["native_launch"])
     # Later independently owned stages may append to the private ledger.
@@ -2050,6 +2068,87 @@ def report_record(pinned,run,reg,uid_hash,*,first):
     return record,raw
 
 
+def evidence_transport_file(path):
+    """Re-read an exact retained owner artifact without following a symlink."""
+    path=Path(path)
+    require(path.is_absolute() and path.resolve()==path,"report transport artifact path changed")
+    try:fd=os.open(path,os.O_RDONLY|os.O_NOFOLLOW|os.O_CLOEXEC)
+    except OSError:raise SystemExit("report transport artifact unavailable") from None
+    with os.fdopen(fd,"rb") as f:
+        info=os.fstat(f.fileno())
+        require(stat.S_ISREG(info.st_mode) and info.st_uid==os.geteuid(),"report transport artifact owner changed")
+        data=f.read(16*1024*1024+1)
+    require(len(data)<=16*1024*1024,"report transport artifact too large")
+    return data
+
+
+def evidence_transport_config(launcher):
+    sha=lambda b:hashlib.sha256(b).hexdigest()
+    root=Path(launcher).parent;digest=hashlib.sha256()
+    for name in ("local-provider.json","native-launcher-routes.json","entry","create-only/server.js"):
+        digest.update(name.encode()+b"\0")
+        path=root/name
+        if name=="native-launcher-routes.json":
+            # A routed report original always retained its route policy.
+            require(path.exists(),"report transport route policy unavailable")
+        digest.update(sha(evidence_transport_file(path)).encode())
+    def unique(pairs):
+        out={}
+        for k,v in pairs:
+            require(k not in out,"report transport route policy duplicate field");out[k]=v
+        return out
+    policy=json.loads(evidence_transport_file(root/"native-launcher-routes.json"),object_pairs_hook=unique)
+    require(set(policy)=={"asset_root","routes"} and type(policy["routes"]) is dict,"report transport route policy differs")
+    return digest.hexdigest(),policy
+
+
+def verify_report_transport(pinned,model):
+    """Only the native immutable evidence role owns a selected new generation."""
+    stages=pinned.get("native_stages",{});route=pinned["route"]
+    # Ordinary/current-generation report receipts retain their previous
+    # verification; only a typed transport bridge binds both old and new
+    # operator artifacts and exact journal generation.
+    if not any(c.get("transport_launcher") for c in stages.values()):return
+    require(pinned["source_authority"].get("evidence_only") is True and pinned["source_authority"].get("ordinary_source") is False,
+            "report transport cannot authorize ordinary source")
+    old=Path(route.get("trusted_launcher",""));sha=lambda b:hashlib.sha256(b).hexdigest()
+    old_digest=sha(evidence_transport_file(old));old_config,old_policy=evidence_transport_config(old)
+    require(old_digest in TRUSTED_LAUNCHER_SHA256,"original report launcher is not reviewed source")
+    key=route["key"];entry=old_policy["routes"].get(key,{})
+    expected=dict(team=route["team_id"],project=route["project_id"],repository=route["clone_url"],base=route["base_branch"],
+                  root=route["root"],staging=route["staging_url"],source_owner_id=route["source_owner_id"],source_registry_root=str(state/"repository-routes"),
+                  source_paths=route.get("source_paths",[]),source_roots=route.get("source_roots",[]),editable_roots=[],issue_scopes={})
+    if route.get("source_evidence_only") is True:expected["source_evidence_only"]=True
+    require(entry==expected,"original report transport route policy differs")
+    stage=model.get("stage");claim=stages.get(stage,{})
+    if not claim.get("transport_launcher"):
+        require(model.get("launcher_sha256")==old_digest and model.get("config_sha256")==old_config,
+                "historical report original model transport changed")
+        return
+    require(claim.get("run_id")==model.get("run_id") and model.get("role") in ("read","review"),
+            "typed report stage does not own model transport")
+    new=Path(claim["transport_launcher"])
+    require(new.name==old.name and new.parent!=old.parent and new.parent not in old.parent.parents and old.parent not in new.parent.parents,
+            "report stage successor companion layout differs")
+    new_digest=sha(evidence_transport_file(new));new_config,new_policy=evidence_transport_config(new)
+    require(new_digest=="a56dee811e373fecf833968a026ae6b8b0a37354f283a2462003dea100351366"
+            and new_digest==claim["transport_launcher_sha256"]==model.get("launcher_sha256")
+            and new_config==claim["transport_config_sha256"]==model.get("config_sha256")
+            and new_policy["asset_root"]==old_policy["asset_root"] and new_policy["routes"].get(key)==entry,
+            "report stage successor reviewed launcher, config or owner scope differs")
+    inputs=[]
+    require(type(route.get("trusted_inputs")) is list,"report transport original inputs unavailable")
+    for name in route["trusted_inputs"]:
+        p=Path(name)
+        require(p.is_absolute() and str(p)==name,"report transport original input path differs")
+        if old.parent in p.parents:inputs.append(str(new.parent/p.relative_to(old.parent)))
+        else:inputs.append(name)
+    wire=json.dumps(inputs,ensure_ascii=False,separators=(",",":"))
+    for char,escape in (("&",r"\u0026"),("<",r"\u003c"),(">",r"\u003e"),("\u2028",r"\u2028"),("\u2029",r"\u2029")):
+        wire=wire.replace(char,escape)
+    require(sha(wire.encode())==claim["transport_inputs_sha256"],"report stage successor companion input digest differs")
+
+
 def report_review_chain(pinned,history,run,reg,uid_hash):
     """Exact source-free ordered report author/block/requalification/correction chain."""
     sha=lambda b:hashlib.sha256(b).hexdigest();role=pinned["route"]["reviewer_profile"];base_stage="review:"+role
@@ -2154,6 +2253,7 @@ def verify_report_original(item,run,*,retained=None):
                 and model.get("phase")=="finished" and type(model.get("exit")) is int and model["exit"]==0
                 and model.get("turn")==1 and not model.get("session")
                 and re.fullmatch(r"[a-f0-9]{64}",model.get("stream_sha256","")),"report trusted model turn differs")
+        verify_report_transport(pinned,model)
         seen.add(mid)
     require(seen==set(model_runs),"report original trusted model receipts missing")
     work=Path(route["root"])/"issues"/uid_hash/"worktrees"/key

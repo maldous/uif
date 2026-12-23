@@ -73,6 +73,43 @@ class ReportOwner(unittest.TestCase):
         if self.fail=="state":self.fail=None;raise TimeoutError("lost response")
         return dict(success=True)
     def settle(self):return self.m["settle_report"](self.item,self.run,effect_receiver=self.receiver)
+    def test_stage_only_transport_exact_companion_config_and_journal(self):
+        # Use exact reviewed successor bytes in two synthetic generations.
+        # Actual mixed old e46/new a56 journals are separately native-qualified.
+        pinned=json.loads(self.routepath.read_text());route=pinned["route"]
+        rootdir=Path(self.temp.name);old=rootdir/"old";new=rootdir/"new"
+        wrapper=(H.parent/"local/opencode").read_bytes()
+        self.assertEqual(sha(wrapper),"a56dee811e373fecf833968a026ae6b8b0a37354f283a2462003dea100351366")
+        policy={"asset_root":str(rootdir),"routes":{route["key"]:dict(team=route["team_id"],project=route["project_id"],repository=route["clone_url"],
+                base=route["base_branch"],root=route["root"],staging=route["staging_url"],source_owner_id=route["source_owner_id"],
+                source_registry_root=str(self.reg),source_paths=[],source_roots=[],editable_roots=[],issue_scopes={})}}
+        for root in (old,new):
+            (root/"create-only").mkdir(parents=True)
+            for name,data in (("opencode",wrapper),("local-provider.json",b"{}"),("native-launcher-routes.json",json.dumps(policy).encode()),
+                              ("entry",b"fixture entry"),("create-only/server.js",b"fixture plugin")):
+                (root/name).write_bytes(data)
+        route.update(trusted_launcher=str(old/"opencode"),trusted_inputs=[str(old/"entry"),str(old/"local-provider.json"),str(rootdir/"shared")])
+        stage="review:cix-reviewer";claim=pinned["native_stages"][stage]
+        new_inputs=[str(new/"entry"),str(new/"local-provider.json"),str(rootdir/"shared")]
+        config,_=self.m["evidence_transport_config"](new/"opencode")
+        claim.update(transport_launcher=str(new/"opencode"),transport_inputs_sha256=sha(json.dumps(new_inputs,separators=(",",":")).encode()),
+                     transport_launcher_sha256=sha(wrapper),transport_config_sha256=config)
+        model=dict(run_id=claim["run_id"],stage=stage,role="review",launcher_sha256=sha(wrapper),config_sha256=config)
+        self.m["native_launch_shape"](claim,stage)
+        verify=self.m["verify_report_transport"];verify(pinned,model)
+        old_config,_=self.m["evidence_transport_config"](old/"opencode")
+        verify(pinned,dict(stage="evidence",run_id="run-a1",role="read",launcher_sha256=sha(wrapper),config_sha256=old_config))
+        for edited in (dict(config_sha256="f"*64),dict(launcher_sha256="f"*64),dict(run_id="run-dead"),dict(role="edit")):
+            with self.subTest(edited=edited),self.assertRaises(SystemExit):verify(pinned,dict(model,**edited))
+        before=claim["transport_inputs_sha256"];claim["transport_inputs_sha256"]="f"*64
+        with self.assertRaises(SystemExit):verify(pinned,model)
+        claim["transport_inputs_sha256"]=before
+        (new/"entry").write_bytes(b"altered operator configuration")
+        with self.assertRaises(SystemExit):verify(pinned,model)
+        (new/"entry").write_bytes(b"fixture entry")
+        pinned["source_authority"].update(evidence_only=False,ordinary_source=True)
+        with self.assertRaises(SystemExit):verify(pinned,model)
+
     def test_anqr_report_route_is_distinct_and_not_ordinary_source(self):
         route,authority=self.m["report_route_binding"](json.loads(self.routepath.read_text()),self.item)
         candidate=json.loads(self.routepath.read_text())
