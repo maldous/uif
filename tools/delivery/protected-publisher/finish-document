@@ -919,9 +919,119 @@ def recover_originals(receiver, *, observe_linear_original=None, observe_github_
     return result
 
 
+
+# Diagnostic scope, not a publisher grant or scheduler activation. No input to
+# this mode selects an API query, URL, branch, issue or foreign repository.
+_SCOPE_TEAM = "53f584e7-70a1-4b1e-b982-b815210e47d4"
+_SCOPED_PILOTS = {
+    "uif": ("UIF-1648", "01ad5e63-66a2-4ccb-a884-ea210fd38faa",
+            "ffb6c7d9-4eff-46eb-a805-99f0cc2edfa0", "maldous/uif", 1447590493),
+    "anqr": ("UIF-1646", "5f8ec101-755a-41ae-b9ec-162d1a099c19",
+             "e780fce4-7412-4060-90bc-68b1fc000502", "maldous/anqr-v3", 1355302295),
+    "cloud": ("UIF-1562", "4300b780-561f-4916-925a-0b34f74f9e7e",
+              "b434235f-cc3f-4077-b031-1ff52d7b63cf", "maldous/aldous-info-platform", 1455889950),
+    "offmenu": ("UIF-1614", "cefa6f67-3694-4bf6-b7bf-2bddc4c8fa9e",
+                "ce60c1ab-a732-4a71-8471-14c9dc393886", "maldous/offmenu", 1416253963),
+    "cq": ("UIF-1640", "293159af-e805-4b53-b67d-7c6f81b8bbb0",
+           "98c8070a-2fb0-438c-9358-634064bf3cca", "maldous/CircularQuay", 1444116753),
+}
+_SCOPE_QUERY = """query($id:String!){viewer{id} issue(id:$id){id identifier
+    team{id key} project{id} state{name}}}"""
+_SCOPE_STATES = frozenset(("Ready", "In Progress", "In Review", "Done", "Blocked",
+                           "Backlog", "Canceled", "Cancelled", "Triage"))
+_SCOPE_RULE_TYPES = frozenset(("deletion", "non_fast_forward", "pull_request",
+                               "required_status_checks", "code_scanning"))
+_SCOPE_CHECKS = frozenset(("GitGuardian Security Checks", "Source assurance gate",
+                           "Linux synthetic tests", "Windows synthetic tests",
+                           "macOS synthetic tests", "Go security toolchain",
+                           "CodeQL Go security and quality", "Hosted ephemeral SonarQube gate",
+                           "SDK qualification"))
+
+
+def verify_scoped_project(selected, *, linear_reader=None, github_reader=None):
+    """Read fixed provider metadata without acquiring custody or sending effects.
+
+    Returning matching identities and advertised permissions does not qualify
+    mutation permission, merge readiness, a claim, or a publisher registration.
+    Only fixed, validated fields are returned; provider errors are not echoed.
+    """
+    require(type(selected) is str and selected in _SCOPED_PILOTS,
+            "unsupported verification project")
+    linear_reader = linear_reader or linear
+    github_reader = github_reader or pub["api"]
+    issue_key, issue_id, project_id, repository, repository_id = _SCOPED_PILOTS[selected]
+
+    def require_scope(data, scope):
+        expected_key, expected_issue, expected_project, _, _ = scope
+        viewer = data["viewer"]["id"]
+        require(type(viewer) is str and re.fullmatch(
+                    r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}", viewer),
+                "verification viewer identity unavailable")
+        issue = data["issue"]
+        require(issue["id"] == expected_issue and issue["identifier"] == expected_key
+                and issue["team"] == {"id": _SCOPE_TEAM, "key": "UIF"}
+                and issue["project"] == {"id": expected_project},
+                "verification Linear scope mismatch")
+        return viewer
+
+    try:
+        baseline = linear_reader(_SCOPE_QUERY, _timeout=4, id=_SCOPED_PILOTS["uif"][1])
+        viewer = require_scope(baseline, _SCOPED_PILOTS["uif"])
+        data = baseline if selected == "uif" else linear_reader(_SCOPE_QUERY, _timeout=4, id=issue_id)
+        require(require_scope(data, _SCOPED_PILOTS[selected]) == viewer,
+                "verification Linear viewer mismatch")
+        status = data["issue"]["state"]["name"]
+        login = github_reader("user", "-X", "GET", timeout=4)["login"]
+        require(login == "maldous", "verification GitHub identity mismatch")
+        endpoint = f"repos/{repository}"
+        repo = github_reader(endpoint, "-X", "GET", timeout=4)
+        require(repo["full_name"] == repository and repo["id"] == repository_id
+                and repo["owner"]["login"] == login,
+                "verification GitHub repository mismatch")
+        branch = github_reader(endpoint + "/branches/develop", "-X", "GET", timeout=4)
+        head = branch["commit"]["sha"]
+        require(branch["name"] == "develop" and type(head) is str
+                and re.fullmatch(r"[a-f0-9]{40}", head)
+                and type(branch["protected"]) is bool,
+                "verification GitHub branch mismatch")
+        rules = github_reader(endpoint + "/rules/branches/develop", "-X", "GET", timeout=4)
+        require(type(rules) is list and all(type(rule) is dict for rule in rules),
+                "verification GitHub rules unavailable")
+        rule_types = {rule["type"] for rule in rules}
+        check_names = set()
+        strict = False
+        for rule in rules:
+            if rule["type"] == "required_status_checks":
+                params = rule["parameters"]
+                strict |= params["strict_required_status_checks_policy"] is True
+                check_names.update(check["context"] for check in params["required_status_checks"])
+        result = {
+            "project": selected, "linear_viewer": viewer, "linear_team": _SCOPE_TEAM,
+            "linear_project": project_id, "linear_issue": issue_key, "linear_issue_id": issue_id,
+            "linear_status": status if type(status) is str and status in _SCOPE_STATES else "other",
+            "github_login": login, "repository": repository, "repository_id": repository_id,
+            "github_push_advertised": repo["permissions"]["push"] is True,
+            "delete_branch_on_merge": repo["delete_branch_on_merge"] is True,
+            "branch": "develop", "head": head, "branch_protected": branch["protected"],
+            "rules": sorted(rule_types & _SCOPE_RULE_TYPES),
+            "other_rule_count": len(rule_types - _SCOPE_RULE_TYPES),
+            "required_known_checks": sorted(check_names & _SCOPE_CHECKS),
+            "other_required_check_count": len(check_names - _SCOPE_CHECKS),
+            "strict_required_checks": strict,
+            "merge_commit_advertised": repo["allow_merge_commit"] is True,
+            "readback_only": True, "registration_verified": False,
+        }
+    except (Exception, SystemExit):
+        # Requests may carry private response bodies or URLs. Never emit them.
+        raise SystemExit("scoped metadata verification failed") from None
+    return result
+
+
 def cli(argv, *, enroll_issue=None, enroll_recovery=None, observe_linear_original=None,
         reenter_reserved=None):
-    if argv==["--required-feedback"]:
+    if len(argv)==2 and argv[0]=="--verify-scoped-project":
+        print(json.dumps(verify_scoped_project(argv[1])),flush=True)
+    elif argv==["--required-feedback"]:
         required_feedback()
     elif argv==["--feedback"]:
         feedback()
