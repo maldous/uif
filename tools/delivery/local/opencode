@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import re
 import stat
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -48,12 +49,24 @@ def validate_tree(work):
 
 
 def git_bytes(*args):
-    return subprocess.check_output(
-        ["/usr/bin/git", "--literal-pathspecs", *args],
-        env={"PATH": "/usr/bin:/bin", "HOME": str(Path.home()),
-             "GIT_TERMINAL_PROMPT": "0", "GIT_NO_REPLACE_OBJECTS": "1"},
-        timeout=30,
-    )
+    env={"PATH": "/usr/bin:/bin", "HOME": str(Path.home()),
+         "GIT_TERMINAL_PROMPT": "0", "GIT_NO_REPLACE_OBJECTS": "1"}
+    executable="/usr/bin/git"
+    if args and args[0]=="commit" and os.environ.get("ITERVOX_ROUTE_KEY"):
+        # The native run-owned shim authenticates and refreshes develop before
+        # any commit. Do not bypass it by invoking bare git directly.
+        candidate=Path(shutil.which("git") or "")
+        if (not candidate.is_absolute() or candidate.name!="git"
+                or candidate.parent.name!="bin"
+                or not candidate.parent.parent.name.startswith("itervox-guardrails-")
+                or candidate.is_symlink() or not candidate.is_file()
+                or b"# itervox-guardrail-shim\n" not in candidate.read_bytes()[:128]):
+            raise SystemExit("native original commit shim unavailable")
+        executable=str(candidate)
+        env["PATH"]=str(candidate.parent)+":/usr/bin:/bin"
+        if "GIT_CONFIG_PARAMETERS" in os.environ:
+            env["GIT_CONFIG_PARAMETERS"]=os.environ["GIT_CONFIG_PARAMETERS"]
+    return subprocess.check_output([executable, "--literal-pathspecs", *args],env=env,timeout=30)
 
 
 def git(*args):
@@ -153,17 +166,24 @@ def patch_scope(work, resume=False, *, pickup_base=None):
     ref = "refs/heads/" + branch
     if not routed and git("ls-remote", "--heads", push_destination(origin), ref):
         raise SystemExit("reconcile the existing staged branch")
-    remote = git("ls-remote", "--exit-code", "origin", "refs/heads/develop", ref)
-    if not re.fullmatch(r"[0-9a-f]{40}\trefs/heads/develop", remote):
-        raise SystemExit("unexpected upstream or published branch")
-    tip = remote.split("\t")[0]
+    if routed:
+        # Native host owns the fresh fetch and actual publication, not this wrapper.
+        tip=git("rev-parse","--verify","refs/remotes/origin/develop")
+        if not re.fullmatch(r"[a-f0-9]{40}",tip):
+            raise SystemExit("native original develop unavailable")
+    else:
+        remote = git("ls-remote", "--exit-code", "origin", "refs/heads/develop", ref)
+        if not re.fullmatch(r"[0-9a-f]{40}\trefs/heads/develop", remote):
+            raise SystemExit("unexpected upstream or published branch")
+        tip = remote.split("\t")[0]
     base = pickup_base or tip
     if resume and head != tip and pickup_base is None:
         base = git("rev-parse", head + "^")
     if base != tip:
         # Preserve the original parent across a concurrent fast-forward.
         # Only the publisher may refresh an owned PR and revalidate it.
-        git("fetch", "--no-tags", "--no-write-fetch-head", "--no-auto-maintenance", origin, tip)
+        if not routed:
+            git("fetch", "--no-tags", "--no-write-fetch-head", "--no-auto-maintenance", origin, tip)
         git("merge-base", "--is-ancestor", base, tip)
         if resume:
             if git("merge-base", "--all", head, tip) != base:

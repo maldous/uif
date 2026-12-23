@@ -91,7 +91,26 @@ class ScopedPatchTest(unittest.TestCase):
             Path("docs/example.md").write_text("native candidate")
             commit(self.work,self.scope)
         self.assertTrue(observed)
-        self.assertFalse(any(args[0]=="push" or "--push" in args for args in observed))
+        self.assertFalse(any(args[0] in {"push","fetch","ls-remote"} or "--push" in args for args in observed))
+
+    def test_native_commit_uses_only_run_owned_shim(self):
+        import os
+        from unittest.mock import Mock
+        shim=self.source.parent/"itervox-guardrails-fixture/bin/git"
+        shim.parent.mkdir(parents=True)
+        shim.write_text("#!/bin/sh\n# itervox-guardrail-shim\n")
+        shim.chmod(0o700)
+        invoke=Mock(return_value=b"")
+        with patch.dict(os.environ,{"ITERVOX_ROUTE_KEY":"uif"},clear=True), \
+            patch("shutil.which",return_value=str(shim)),patch("subprocess.check_output",invoke):
+            commands["git_bytes"]("commit","-m","source")
+        argv=invoke.call_args.args[0]
+        self.assertEqual(argv[0],str(shim))
+        self.assertEqual(argv[1:3],["--literal-pathspecs","commit"])
+        self.assertNotIn("ITERVOX_ROUTE_KEY",invoke.call_args.kwargs["env"])
+        with patch.dict(os.environ,{"ITERVOX_ROUTE_KEY":"uif"},clear=True), \
+            patch("shutil.which",return_value="/usr/bin/git"),self.assertRaises(SystemExit):
+            commands["git_bytes"]("commit","-m","source")
 
     def test_quota_retry_only_accepts_original_unpublished_edits_once(self):
         import io

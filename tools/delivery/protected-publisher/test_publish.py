@@ -1,6 +1,8 @@
 """Offline publisher exercises. All Git remotes are disposable local repositories."""
+import base64
 import hashlib
 import json
+import os
 from pathlib import Path
 import runpy
 import subprocess
@@ -358,7 +360,14 @@ class NativeProjectRoute(unittest.TestCase):
         git("-C",str(self.work),"push",str(self.stage),branch)
         self.intent=dict(issue_id=self.uif["ID"],identifier=self.uif["Identifier"],route_key="uif",
                     repository="https://github.com/maldous/uif.git",stage=str(self.stage),branch=branch,
-                    run_id=self.uif_run["runID"],head=head,base=base,tree=tree)
+                    run_id=self.uif_run["runID"],head=head,base=base,tree=tree,
+                    handoff_sha256=hashlib.sha256(b"synthetic handoff").hexdigest())
+        self.uif_run["publicationPending"]=self.copy(self.intent)
+        receipt_key=hashlib.sha256((self.uif["ID"]+"\0"+self.uif_run["runID"]).encode()).hexdigest()
+        self.handoff_path=self.registry/("handoff-"+receipt_key+".json")
+        self.handoff=dict(issue_id=self.uif["ID"],run_id=self.uif_run["runID"],sha256=self.intent["handoff_sha256"],contents=base64.b64encode(b"synthetic handoff").decode())
+        self.handoff_path.write_text(json.dumps(self.handoff))
+        self.handoff_path.chmod(0o600)
         self.intent_path = self.registry/("stage-"+hashlib.sha256(self.uif["ID"].encode()).hexdigest()+".json")
         self.write_intent(self.intent)
 
@@ -389,9 +398,34 @@ class NativeProjectRoute(unittest.TestCase):
         for key,value in self.intent.items():
             changed=dict(self.intent,**{key:value+"-other"})
             self.write_intent(changed)
-            with self.subTest(key=key),self.assertRaisesRegex(SystemExit,"stage differs from original intent"):
+            with self.subTest(key=key),self.assertRaisesRegex(SystemExit,"completion differs from original staging intent"):
                 self.stage_check(self.uif,self.uif_run,binding)
         self.intent_path.unlink()
+        with self.assertRaisesRegex(SystemExit,"original record unavailable"):
+            self.stage_check(self.uif,self.uif_run,binding)
+
+    def test_routed_feedback_uses_exact_reviewed_launcher_not_untrusted_source(self):
+        work=self.svc/"home/.local/share/uif/local-inference/workspaces/worktrees"/self.uif["Identifier"]
+        launcher=ROOT.parent/"local/opencode"
+        self.uif_run["repositoryRoute"]["route"]["trusted_launcher"]=str(launcher.resolve())
+        self.write_original(self.uif,self.uif_run["repositoryRoute"])
+        host=self.module["feedback_launcher"]
+        env=dict(ITERVOX_ROUTE_KEY="uif",ITERVOX_ROUTE_ISSUE_ID=self.uif["ID"],
+                 ITERVOX_ROUTE_BRANCH=self.uif_run["branchName"])
+        with patch.dict(os.environ,env,clear=True),patch.dict(host.__globals__,read=lambda _:{"Issues":{self.uif["ID"]:self.uif}}):
+            self.assertIn("patch_scope",host(work))
+            self.uif_run["repositoryRoute"]["route"]["trusted_launcher"]=str(self.work/"file")
+            self.write_original(self.uif,self.uif_run["repositoryRoute"])
+            with self.assertRaisesRegex(SystemExit,"not reviewed source"):
+                host(work)
+
+    def test_native_handoff_bytes_and_history_must_match(self):
+        binding=self.binding(self.uif,self.uif_run)
+        for change in (dict(contents=base64.b64encode(b"changed").decode()),dict(run_id="run-bad"),dict(sha256="f"*64)):
+            self.handoff_path.write_text(json.dumps(dict(self.handoff,**change)))
+            with self.subTest(change=change),self.assertRaisesRegex(SystemExit,"handoff"):
+                self.stage_check(self.uif,self.uif_run,binding)
+        self.handoff_path.unlink()
         with self.assertRaisesRegex(SystemExit,"original record unavailable"):
             self.stage_check(self.uif,self.uif_run,binding)
 
@@ -465,7 +499,7 @@ class NativeProjectRoute(unittest.TestCase):
                     self.write_original(self.uif,self.uif_run["repositoryRoute"])
 
     def test_existing_unrouted_history_and_original_loss_are_distinct(self):
-        legacy={k:v for k,v in self.uif_run.items() if k!="repositoryRoute"}
+        legacy={k:v for k,v in self.uif_run.items() if k not in {"repositoryRoute","publicationPending"}}
         with self.assertRaisesRegex(SystemExit,"differs from original route"):
             self.binding(self.uif,legacy)
         self.path(self.uif).unlink()
