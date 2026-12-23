@@ -217,7 +217,12 @@ def required_feedback():
 
 # Reviewed launcher byte identity is pinned below. Routed feedback reads the
 # native original route binding before executing that trusted local source.
-TRUSTED_LAUNCHER_SHA256 = "f27034af87e332834b4fbd24c1031c2642cec10b894180f3b114d375cd4e02b8"
+# Two exact reviewed versions can coexist: retained originals continue to
+# use their registered predecessor; fresh future routes use the successor.
+TRUSTED_LAUNCHER_SHA256 = frozenset((
+    "f27034af87e332834b4fbd24c1031c2642cec10b894180f3b114d375cd4e02b8",
+    "6d801d1d23d7b92f77f3050379114ed7a13e573c4d7ed92d15153bece4692fb7",
+))
 
 
 def feedback_launcher(work):
@@ -236,7 +241,7 @@ def feedback_launcher(work):
                               branchName=os.environ.get("ITERVOX_ROUTE_BRANCH")),active_feedback=True)
     path=Path(route["route"].get("trusted_launcher",""))
     require(path.is_absolute() and path.resolve()==path and path.is_file() and
-            hashlib.sha256(path.read_bytes()).hexdigest()==TRUSTED_LAUNCHER_SHA256,
+            hashlib.sha256(path.read_bytes()).hexdigest() in TRUSTED_LAUNCHER_SHA256,
             "native feedback launcher is not reviewed source")
     return runpy.run_path(str(path))
 

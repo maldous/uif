@@ -32,7 +32,7 @@
     "retained_predecessor_sha256": "f27034af87e332834b4fbd24c1031c2642cec10b894180f3b114d375cd4e02b8",
     "source_test_sha256": "4e22ca81775d0439961c947d780c77c24a3ed8256eb4eba5503869f3be406d06"
   },
-  "protected_publisher_manifest_sha256": "14ef02af53a6c3aa4a6c55896405339e29aac90592e30d28b1dc95d0ab6a815b",
+  "protected_publisher_manifest_sha256": "2449511d128a4a019266ede3a7e28868db0308aeb0fc8ca76d33813ec618713e",
   "unchanged_gateway_manifest_sha256": "64a50ac54379fe8c1be129921445eecb4d1cda153fead165f3da2a4f28cb234e",
   "fixture_source_sha256": "fd9f10cadf6860c39e61c873ea8757b6c1e55d1d63973aba5bd4b5e477df04aa",
   "synthetic_end_to_end": {
