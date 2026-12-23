@@ -70,6 +70,43 @@ class PreparedWire(fixture.TestNativeRebase):
         # Exact observed readback is idempotent; no mutation or merge replay.
         prior=stem.read_bytes();self.callbacks["observed"]("17",self.public,after,self.bytes_git)
         self.assertEqual(stem.read_bytes(),prior)
+    def test_moving_develop_after_ack_disjoint_but_touch_revert_refused(self):
+        self.advance()
+        def local_run(*args,**kw):
+            env=dict(self.env)
+            env.update(kw.get("env",{}));env["GIT_ALLOW_PROTOCOL"]="file"
+            return fixture.fixture.native(*args,env=env)
+        scoped={"run":local_run,"ENV":self.env,"URL":str(self.remote)}
+        prove=self.m["prepared_develop_proof"]
+        prove(scoped,self.stage_record,self.base,self.tip,[fixture.fixture.DOC])
+        original=(self.wt/fixture.fixture.DOC).read_bytes()
+        (self.wt/fixture.fixture.DOC).write_text("touch and revert fixture\n")
+        self.work("commit","-am","touch candidate")
+        (self.wt/fixture.fixture.DOC).write_bytes(original)
+        self.work("commit","-am","revert candidate")
+        self.work("push",str(self.remote),"develop")
+        with self.assertRaisesRegex(SystemExit,"touched source scope"):
+            prove(scoped,self.stage_record,self.base,self.work("rev-parse","HEAD"),[fixture.fixture.DOC])
+
+    def test_linear_steps_exact_patch_and_authorship(self):
+        self.work("switch",fixture.fixture.BRANCH)
+        (self.wt/fixture.fixture.DOC).write_text("corrected second source step\n")
+        self.work("commit","-am","UIF-9 Update related files")
+        old_head=self.work("rev-parse","HEAD")
+        self.advance()
+        self.work("switch","-c","linear-rebased",self.tip)
+        self.work("cherry-pick",self.head,old_head)
+        new_head=self.work("rev-parse","HEAD")
+        pub=runpy.run_path(str(H/"publish-document"))
+        old,new,hashes=pub["linear_source_steps"](self.bytes_git,self.base,old_head,self.tip,new_head)
+        self.assertEqual(old,[self.head,old_head]);self.assertEqual(len(new),2);self.assertEqual(len(hashes),2)
+        with self.assertRaises(SystemExit):
+            pub["linear_source_steps"](self.bytes_git,self.base,old_head,self.tip,new[0])
+        (self.wt/fixture.fixture.DOC).write_text("wrong third source step\n")
+        self.work("commit","-am","UIF-9 Update related files")
+        with self.assertRaises(SystemExit):
+            pub["linear_source_steps"](self.bytes_git,self.base,old_head,self.tip,self.work("rev-parse","HEAD"))
+
     def test_merge_intent_or_recorded_digest_mismatch_prevents_prepared_request(self):
         self.advance();self.write(self.rc/"merge-17.json",dict(binding=self.binding,phase="sending"))
         with self.assertRaises(SystemExit):self.callbacks["before"]("17",self.public,self.saved,self.tip,self.bytes_git)
@@ -77,5 +114,18 @@ class PreparedWire(fixture.TestNativeRebase):
         self.review["reviewedVerdictSHA"]="b"*64
         with self.assertRaises(SystemExit):self.callbacks["before"]("17",self.public,self.saved,self.tip,self.bytes_git)
         self.assertFalse(list(self.rc.glob("prepared-rebase-*")))
+
+class PreparedReservationRetry(unittest.TestCase):
+    def test_exact_append_only_marker_shape(self):
+        m=runpy.run_path(str(H/"finish-document"))
+        key="source-prepared-rebase:run-abcd:retry:run-efab"
+        marker=dict(stage=key,run_id="run-cdef",profile="provider",backend="opencode",pool="pool",host="",
+                    command_sha256="a"*64,correction_author_run_id="run-abcd",correction_head="a"*40,
+                    correction_base="b"*40,correction_tree="c"*40,correction_failure_sha256="d"*64,
+                    prepared_rebase_predecessor_run_id="run-efab",prepared_rebase_predecessor_sha256="e"*64)
+        self.assertEqual(m["native_launch_shape"](marker,key),marker)
+        for changed in (dict(prepared_rebase_predecessor_run_id="run-cdef"),dict(prepared_rebase_predecessor_sha256="x"*64),dict(session="forged-model")):
+            with self.subTest(changed=changed),self.assertRaises(SystemExit):
+                m["native_launch_shape"](dict(marker,**changed),key)
 
 if __name__=="__main__":unittest.main()
