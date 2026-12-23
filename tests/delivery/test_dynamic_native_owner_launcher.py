@@ -162,7 +162,20 @@ m=runpy.run_path(sys.argv[1]);original=m['verify_owner_original'](m['ROUTE'],m['
         journal=filename.parent/("model-turn-"+hashlib.sha256(auth["issue_id"].encode()).hexdigest()+"-fixture.json")
         journal.write_text(json.dumps(dict(run_id=failed)));journal.chmod(0o600)
         self.assertNotEqual(check().returncode,0);journal.unlink()
-        f.write_bytes(f.read_bytes()+b" ");self.assertNotEqual(check().returncode,0)
+        original=f.read_bytes();f.write_bytes(original+b" ");self.assertNotEqual(check().returncode,0);f.write_bytes(original)
+        old2=dict(old,runID=fresh,nativeOriginalRunID=fresh,nativeClaimStage=alias,repositoryRoute=json.loads(json.dumps(record)))
+        key2=hashlib.sha256((auth["issue_id"]+"\0"+fresh).encode()).hexdigest()
+        f2=filename.parent/("evidence-nonstart-"+key2+".json");f2.write_text(json.dumps(old2));f2.chmod(0o600)
+        intermediate=fresh;alias2=alias+":nonstart:"+intermediate;fresh="run-defa"
+        selected2=dict(selected,stage=alias2,run_id=fresh,evidence_nonstart_run_id=intermediate,
+                       evidence_nonstart_history_sha256=hashlib.sha256(f2.read_bytes()).hexdigest())
+        record["native_stages"][alias2]=selected2;filename.write_text(json.dumps(record));alias=alias2
+        env["ITERVOX_ROUTE_RUN_ID"]=fresh
+        result=check();self.assertEqual(result.returncode,0,result.stderr)
+        for file in (f,f2):
+            original2=file.read_bytes();file.write_bytes(original2+b" ");self.assertNotEqual(check().returncode,0);file.write_bytes(original2)
+        journal.write_text(json.dumps(dict(run_id=intermediate)));journal.chmod(0o600)
+        self.assertNotEqual(check().returncode,0)
 
     def test_anqr_report_route_zero_scope_and_distinct_review_role(self):
         env,work,_,record,filename=self.fixture("bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb","UIF-2001",[])

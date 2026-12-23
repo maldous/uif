@@ -883,8 +883,11 @@ def verify_model_role(route, role, stage, original_role_run, owner_original=None
         raise SystemExit("original native model role unavailable")
     evidence = bool(route and route.get("source_authority", {}).get("evidence_only"))
     if evidence:
-        alias=re.fullmatch(r"(.+):nonstart:(run-[a-f0-9]+)",stage)
-        semantic=alias[1] if alias else stage
+        parts=stage.split(":nonstart:")
+        semantic=parts[0]
+        aliases=parts[1:]
+        if any(not re.fullmatch(r"run-[a-f0-9]+",r) for r in aliases) or len(set(aliases))!=len(aliases):
+            raise SystemExit("original evidence nonstart stage differs")
         correction = role == "read" and re.fullmatch(r"evidence-correction:run-[a-f0-9]+", semantic)
         author = role == "read" and stage == "evidence"
         reviewer = role == "review" and re.fullmatch(r"review:[A-Za-z0-9][A-Za-z0-9._-]*(?::evidence(?:-requal)?:run-[a-f0-9]+)?", semantic)
@@ -897,8 +900,11 @@ def verify_model_role(route, role, stage, original_role_run, owner_original=None
             if author and launch.get("run_id") != original_role_run:
                 raise SystemExit("original evidence author run differs")
             selected = stages.get(stage) or {}
-            if alias:
-                evidence_nonstart_proof(route,owner_original,stage,semantic,alias[2],selected,role)
+            predecessor=semantic
+            for failed in aliases:
+                successor=predecessor+":nonstart:"+failed
+                evidence_nonstart_proof(route,owner_original,successor,predecessor,failed,stages.get(successor) or {},role)
+                predecessor=successor
             if correction:
                 prior = [v for k,v in stages.items() if k.startswith("review:") and v.get("run_id")==semantic.split(":")[1]]
                 if (selected.get("run_id")!=original_role_run or selected.get("stage")!=stage or len(prior)!=1
