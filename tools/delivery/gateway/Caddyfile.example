@@ -1,0 +1,74 @@
+{
+	admin off
+	auto_https off
+}
+http:// {
+	bind unix/REPLACE_MODEL_ROOT/shared/pool.sock
+	@chat {
+		method POST
+		path /v1/chat/completions /v1/responses
+	}
+	log {
+		output file REPLACE_GATEWAY_DIR/requests.jsonl
+		format filter {
+			wrap json
+			fields {
+				request delete
+				resp_headers delete
+			}
+		}
+	}
+	@session {
+		method POST
+		path /v1/chat/completions
+		header_regexp session X-Opencode-Session-Id ^ses_[a-zA-Z0-9]+$
+	}
+	log_append @session <session {http.request.header.X-Opencode-Session-Id}
+	@codex_session {
+		method POST
+		path /v1/responses
+		header_regexp codexsess Session-Id ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$
+	}
+	@codex_thread {
+		method POST
+		path /v1/responses
+		header_regexp codexthread Thread-Id ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$
+	}
+	log_append @codex_session <session {http.request.header.Session-Id}
+	log_append @codex_thread <thread {http.request.header.Thread-Id}
+	@run {
+		method POST
+		path /v1/chat/completions /v1/responses
+		header_regexp uifrun X-UIF-Run-Id ^run-([0-9a-fA-F]{16}|[0-9]{19,20})$
+	}
+	log_append @run <run {http.request.header.X-UIF-Run-Id}
+	@issue_id {
+		method POST
+		path /v1/chat/completions /v1/responses
+		header_regexp uifissue X-UIF-Issue-Id ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$
+	}
+	log_append @issue_id <issue_id {http.request.header.X-UIF-Issue-Id}
+	log_append @chat <request_id {http.request.uuid}
+	handle @chat {
+		reverse_proxy unix/REPLACE_GATEWAY_DIR/backend.sock {
+			header_up Authorization "Bearer {env.LITELLM_MASTER_KEY}"
+			header_up X-Litellm-Call-Id {http.request.uuid}
+			handle_response {
+				log_append <generation {rp.header.Llm_provider-X-Generation-Id}
+				log_append <deployment {rp.header.X-Litellm-Model-Id}
+				log_append <call {rp.header.X-Litellm-Call-Id}
+				log_append <cost {rp.header.X-Litellm-Response-Cost}
+				log_append <retries {rp.header.X-Litellm-Attempted-Retries}
+				log_append <fallbacks {rp.header.X-Litellm-Attempted-Fallbacks}
+				copy_response
+			}
+			flush_interval -1
+		}
+	}
+	handle /health/liveliness {
+		reverse_proxy unix/REPLACE_GATEWAY_DIR/backend.sock
+	}
+	handle {
+		respond 404
+	}
+}

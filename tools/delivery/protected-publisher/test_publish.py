@@ -1,6 +1,8 @@
 """Offline publisher exercises. All Git remotes are disposable local repositories."""
+import base64
 import hashlib
 import json
+import os
 from pathlib import Path
 import runpy
 import subprocess
@@ -192,7 +194,7 @@ class TestPublication(unittest.TestCase):
 class PublicationStatus(unittest.TestCase):
     def test_held_issue_fails_its_unit_without_replaying_the_effect(self):
         automatic = runpy.run_path(str(ROOT / "finish-document"))["automatic"]
-        item = {"Identifier": "UIF-9", "State": "In Review"}
+        item = {"Identifier": "UIF-9", "State": "In Review", "ProjectSlug": "21558318e036", "TeamKey": "UIF"}
         run = {"runID": "original", "Status": "succeeded"}
         reconcile = Mock(side_effect=subprocess.TimeoutExpired("gh", 60))
         with patch.dict(automatic.__globals__, latest=lambda: {"UIF-9": run},
@@ -304,3 +306,276 @@ class HostFeedback(unittest.TestCase):
             with patch.object(subprocess, "run", return_value=failure), self.assertRaises(verify["TestFailure"]) as caught:
                 verify["check"](ROOT, "python3", tests=True, changed_python=changed)
             self.assertEqual(caught.exception.code, "test_example.C.test_name line 166 AttributeError" + suffix)
+
+
+class NativeProjectRoute(unittest.TestCase):
+    """Synthetic two-repository completion; never contact either destination."""
+
+    def setUp(self):
+        import copy
+        self.copy = copy.deepcopy
+        root = Path(self.enterContext(tempfile.TemporaryDirectory(dir=ROOT)))
+        self.module = runpy.run_path(str(ROOT / "finish-document"))
+        self.binding = self.module["native_uif_binding"]
+        self.automatic = self.module["automatic"]
+        self.stage_check = self.module["native_uif_stage"]
+        self.svc = root / "service"
+        self.state = self.svc / "state/.itervox"
+        self.registry = self.state / "repository-routes"
+        self.registry.mkdir(parents=True, mode=0o700)
+        self.enterContext(patch.dict(self.binding.__globals__, svc=self.svc, state=self.state))
+        self.uif = dict(ID="00000000-0000-0000-0000-000000000001",
+                        Identifier="UIF-9", State="In Review", ProjectSlug="21558318e036",
+                        TeamKey="UIF", TeamID=self.module["UIF_TEAM"],
+                        ProjectID=self.module["UIF_PROJECT"], RouteIdentityKnown=True)
+        self.sibling = dict(self.uif, ID="00000000-0000-0000-0000-000000000002",
+                            Identifier="UIF-10", ProjectSlug="d89f5658aa84",
+                            ProjectID="e780fce4-7412-4060-90bc-68b1fc000502")
+        self.uif_run = self.make_run(self.uif, "uif", "maldous/uif",
+                                     self.svc / "home/.local/share/uif/local-inference/workspaces")
+        self.sibling_run = self.make_run(self.sibling, "anqr", "maldous/anqr-v3", root / "anqr")
+        self.write_original(self.uif, self.uif_run["repositoryRoute"])
+        self.write_original(self.sibling, self.sibling_run["repositoryRoute"])
+        self.stage = Path(self.uif_run["repositoryRoute"]["route"]["staging_url"])
+        self.stage.mkdir(parents=True,mode=0o700)
+        self.stage.chmod(0o700)
+        self.work = root/"source"
+        def git(*args):
+            return native("git","-c","user.name=Test","-c","user.email=test@example.invalid", *args,
+                          env={"PATH":"/usr/bin:/bin","GIT_CONFIG_GLOBAL":"/dev/null",
+                               "GIT_CONFIG_NOSYSTEM":"1","GIT_ALLOW_PROTOCOL":"file"}).decode().strip()
+        self.git = git
+        git("init","--bare",str(self.stage))
+        git("init","-b","develop",str(self.work))
+        (self.work/"file").write_text("one")
+        git("-C",str(self.work),"add","file")
+        git("-C",str(self.work),"commit","-m","base")
+        base=git("-C",str(self.work),"rev-parse","HEAD")
+        branch=self.uif_run["branchName"]
+        git("-C",str(self.work),"switch","-c",branch)
+        (self.work/"file").write_text("two")
+        git("-C",str(self.work),"commit","-am","candidate")
+        head=git("-C",str(self.work),"rev-parse","HEAD")
+        tree=git("-C",str(self.work),"rev-parse","HEAD^{tree}")
+        git("-C",str(self.work),"push",str(self.stage),branch)
+        self.intent=dict(issue_id=self.uif["ID"],identifier=self.uif["Identifier"],route_key="uif",
+                    repository="https://github.com/maldous/uif.git",stage=str(self.stage),branch=branch,
+                    run_id=self.uif_run["runID"],head=head,base=base,tree=tree,
+                    handoff_sha256=hashlib.sha256(b"synthetic handoff").hexdigest())
+        self.uif_run["publicationPending"]=self.copy(self.intent)
+        receipt_key=hashlib.sha256((self.uif["ID"]+"\0"+self.uif_run["runID"]).encode()).hexdigest()
+        self.handoff_path=self.registry/("handoff-"+receipt_key+".json")
+        self.handoff=dict(issue_id=self.uif["ID"],run_id=self.uif_run["runID"],sha256=self.intent["handoff_sha256"],contents=base64.b64encode(b"synthetic handoff").decode())
+        self.handoff_path.write_text(json.dumps(self.handoff))
+        self.handoff_path.chmod(0o600)
+        self.intent_path = self.registry/("stage-"+hashlib.sha256(self.uif["ID"].encode()).hexdigest()+".json")
+        self.write_intent(self.intent)
+
+    def path(self,item):
+        return self.registry / ("route-" + hashlib.sha256(item["ID"].encode()).hexdigest() + ".json")
+
+    def make_run(self,item,key,repo,root):
+        branch="feature/"+item["Identifier"].lower()+"-test"
+        stage=self.svc/"home/.local/share/uif/local-inference/outgoing.git" if key=="uif" else root/"outgoing.git"
+        return dict(Identifier=item["Identifier"], runID="run-abc", Status="succeeded",branchName=branch,
+                    repositoryRoute={"issue_id":item["ID"],"identifier":item["Identifier"],"branch_name":branch,
+                        "route":{"key":key,"team_id":item["TeamID"],"project_id":item["ProjectID"],
+                                 "clone_url":"https://github.com/"+repo+".git",
+                                 "base_branch":"develop","root":str(root.resolve()),"staging_url":str(stage)}})
+
+    def write_original(self,item,binding):
+        p=self.path(item)
+        p.write_text(json.dumps(binding))
+        p.chmod(0o600)
+
+    def write_intent(self, value):
+        self.intent_path.write_text(json.dumps(value))
+        self.intent_path.chmod(0o600)
+
+    def test_native_stage_exact_original_or_no_effect(self):
+        binding=self.binding(self.uif,self.uif_run)
+        self.assertEqual(self.stage_check(self.uif,self.uif_run,binding),self.intent)
+        for key,value in self.intent.items():
+            changed=dict(self.intent,**{key:value+"-other"})
+            self.write_intent(changed)
+            with self.subTest(key=key),self.assertRaisesRegex(SystemExit,"completion differs from original staging intent"):
+                self.stage_check(self.uif,self.uif_run,binding)
+        self.intent_path.unlink()
+        with self.assertRaisesRegex(SystemExit,"original record unavailable"):
+            self.stage_check(self.uif,self.uif_run,binding)
+
+    def test_routed_feedback_uses_exact_reviewed_launcher_not_untrusted_source(self):
+        work=self.svc/"home/.local/share/uif/local-inference/workspaces/worktrees"/self.uif["Identifier"]
+        launcher=ROOT.parent/"local/opencode"
+        self.uif_run["repositoryRoute"]["route"]["trusted_launcher"]=str(launcher.resolve())
+        self.write_original(self.uif,self.uif_run["repositoryRoute"])
+        host=self.module["feedback_launcher"]
+        env=dict(ITERVOX_ROUTE_KEY="uif",ITERVOX_ROUTE_ISSUE_ID=self.uif["ID"],
+                 ITERVOX_ROUTE_BRANCH=self.uif_run["branchName"],
+                 ITERVOX_ROUTE_ROOT=self.uif_run["repositoryRoute"]["route"]["root"],
+                 ITERVOX_ROUTE_TEAM_ID=self.uif["TeamID"],ITERVOX_ROUTE_PROJECT_ID=self.uif["ProjectID"],
+                 ITERVOX_ROUTE_REPOSITORY=self.uif_run["repositoryRoute"]["route"]["clone_url"])
+        with patch.dict(os.environ,env,clear=True),patch.dict(host.__globals__,read=lambda _:{"Issues":{self.uif["ID"]:self.uif}}):
+            self.assertIn("patch_scope",host(work))
+            self.uif_run["repositoryRoute"]["route"]["trusted_launcher"]=str(self.work/"file")
+            self.write_original(self.uif,self.uif_run["repositoryRoute"])
+            with self.assertRaisesRegex(SystemExit,"not reviewed source"):
+                host(work)
+
+    def native_completed_launch(self):
+        run=self.uif_run
+        launch=dict(profile="pool-a",backend="opencode",pool="pool-free",host="",
+                    command_sha256="a"*64,session="ses_original",run_id=run["runID"])
+        run["repositoryRoute"]["native_launch"]=launch
+        run.update(nativeOriginalRunID=run["runID"],nativeProviderProfile="pool-a",
+                   profileName="pool-a",Backend="opencode",pool="pool-free",WorkerHost="",
+                   agentSessionID="ses_original",nativeExitSessionID="ses_original")
+        self.write_original(self.uif,run["repositoryRoute"])
+        return launch
+
+    def test_native_provider_original_matches_actual_completion_and_later_stage_append(self):
+        launch=self.native_completed_launch()
+        pinned=self.copy(self.uif_run["repositoryRoute"])
+        pinned["native_stages"]={"review-1":dict(launch,stage="review-1",run_id="run-def",
+                                                    profile="pool-b",session="ses_review")}
+        self.write_original(self.uif,pinned)
+        self.assertEqual(self.binding(self.uif,self.uif_run),pinned)
+
+    def test_native_stage_session_may_fill_once_but_not_replace_original(self):
+        launch=self.native_completed_launch()
+        prior=dict(launch,stage="review-1",run_id="run-def",profile="pool-b")
+        del prior["session"]
+        self.uif_run["repositoryRoute"]["native_stages"]={"review-1":prior}
+        pinned=self.copy(self.uif_run["repositoryRoute"])
+        pinned["native_stages"]["review-1"]["session"]="ses_review"
+        self.write_original(self.uif,pinned)
+        self.assertEqual(self.binding(self.uif,self.uif_run),pinned)
+        self.uif_run["repositoryRoute"]["native_stages"]["review-1"]["session"]="ses_previous"
+        with self.assertRaisesRegex(SystemExit,"original stage history"):
+            self.binding(self.uif,self.uif_run)
+
+    def test_native_provider_stale_session_or_unknown_original_refused(self):
+        launch=self.native_completed_launch()
+        for field,value in (("agentSessionID","ses_wrong"),("nativeExitSessionID","ses_wrong"),("nativeSessionMismatch",True),("nativeOriginalRunID","run-def"),
+                            ("nativeProviderProfile","other"),("Backend","codex"),("pool","other"),
+                            ("runID","run-def"),("nativeClaimStage","review-1")):
+            with self.subTest(field=field),self.assertRaisesRegex(SystemExit,"native"):
+                self.binding(self.uif,dict(self.uif_run,**{field:value}))
+        changed=self.copy(self.uif_run)
+        del changed["repositoryRoute"]["native_launch"]
+        with self.assertRaisesRegex(SystemExit,"original route"):
+            self.binding(self.uif,changed)
+
+    def test_native_explicit_resume_keeps_original_actual_session(self):
+        self.native_completed_launch()
+        resumed=dict(self.uif_run,runID="run-def",nativeResumed=True)
+        self.assertEqual(self.binding(self.uif,resumed),self.uif_run["repositoryRoute"])
+        with self.assertRaisesRegex(SystemExit,"provider/session"):
+            self.binding(self.uif,dict(resumed,agentSessionID="ses_wrong"))
+
+    def test_native_handoff_bytes_and_history_must_match(self):
+        binding=self.binding(self.uif,self.uif_run)
+        for change in (dict(contents=base64.b64encode(b"changed").decode()),dict(run_id="run-bad"),dict(sha256="f"*64)):
+            self.handoff_path.write_text(json.dumps(dict(self.handoff,**change)))
+            with self.subTest(change=change),self.assertRaisesRegex(SystemExit,"handoff"):
+                self.stage_check(self.uif,self.uif_run,binding)
+        self.handoff_path.unlink()
+        with self.assertRaisesRegex(SystemExit,"original record unavailable"):
+            self.stage_check(self.uif,self.uif_run,binding)
+
+    def test_native_stage_legacy_matching_ref_never_adopted(self):
+        binding=self.binding(self.uif,self.uif_run)
+        self.intent_path.unlink()
+        with self.assertRaisesRegex(SystemExit,"original record unavailable"):
+            self.stage_check(self.uif,self.uif_run,binding)
+
+    def test_native_stage_ref_changed_cannot_publish(self):
+        binding=self.binding(self.uif,self.uif_run)
+        self.git("-C",str(self.work),"commit","--allow-empty","-m","third")
+        self.git("-C",str(self.work),"push",str(self.stage),self.uif_run["branchName"])
+        with self.assertRaisesRegex(SystemExit,"stage differs from original intent"):
+            self.stage_check(self.uif,self.uif_run,binding)
+
+    def test_read_native_original_matches_fixed_uif_scope(self):
+        self.assertEqual(self.binding(self.uif,self.uif_run),self.uif_run["repositoryRoute"])
+
+    def test_native_v3_exact_issue_selector_is_pinned_to_original_uuid(self):
+        self.uif_run["repositoryRoute"]["route"]["issue_ids"] = [self.uif["ID"]]
+        self.write_original(self.uif,self.uif_run["repositoryRoute"])
+        self.assertEqual(self.binding(self.uif,self.uif_run),self.uif_run["repositoryRoute"])
+        for selectors in ([self.sibling["ID"]], [self.uif["ID"], self.sibling["ID"]], self.uif["ID"], None):
+            self.uif_run["repositoryRoute"]["route"]["issue_ids"] = selectors
+            self.write_original(self.uif,self.uif_run["repositoryRoute"])
+            with self.assertRaisesRegex(SystemExit,"not the enrolled UIF destination"):
+                self.binding(self.uif,self.uif_run)
+
+    def test_wake_only_the_enrolled_uif_project_from_shared_scheduler_history(self):
+        runs={r["Identifier"]:r for r in (self.uif_run,self.sibling_run)}
+        items={i["ID"]:i for i in (self.uif,self.sibling)}
+        self.assertEqual(self.stage_check(self.uif,self.uif_run,self.binding(self.uif,self.uif_run)),self.intent)
+        with patch.dict(self.automatic.__globals__,latest=lambda:runs,
+                        read=lambda _ : {"Issues":items},pending=lambda _:False,
+                        native_uif_stage=lambda item,run,binding:self.intent), \
+             patch.object(subprocess,"run") as wake:
+            self.automatic()
+        wake.assert_called_once_with(["systemctl","--user","start","--no-block",
+                                       "uif-publish@UIF-9.service"],check=True)
+
+    def test_sibling_cannot_be_substituted_even_if_persisted_and_native(self):
+        with self.assertRaisesRegex(SystemExit,"wrong project"):
+            self.binding(self.sibling,self.sibling_run)
+        impostor=self.copy(self.sibling_run)
+        impostor["Identifier"]=self.uif["Identifier"]
+        impostor["repositoryRoute"]["issue_id"]=self.uif["ID"]
+        impostor["repositoryRoute"]["identifier"]=self.uif["Identifier"]
+        impostor["branchName"]=self.uif_run["branchName"]
+        impostor["repositoryRoute"]["branch_name"]=self.uif_run["branchName"]
+        self.write_original(self.uif,impostor["repositoryRoute"])
+        with self.assertRaisesRegex(SystemExit,"not the enrolled UIF destination"):
+            self.binding(self.uif,impostor)
+
+    def test_original_route_drift_is_not_a_new_publication(self):
+        for field,mutant in (("clone_url","https://github.com/maldous/anqr-v3.git"),
+                             ("project_id",self.sibling["ProjectID"]),
+                             ("base_branch","main"),("root",str(self.svc / "another")),
+                             ("key","another"),("team_id","a" * 36)):
+            with self.subTest(field=field):
+                changed=self.copy(self.uif_run)
+                changed["repositoryRoute"]["route"][field]=mutant
+                with self.assertRaisesRegex(SystemExit,"differs from original route"):
+                    self.binding(self.uif,changed)
+                # Even a self-consistent record cannot repurpose the existing
+                # UIF publisher to a different destination or workspace.
+                if field!="key":
+                    self.write_original(self.uif,changed["repositoryRoute"])
+                    with self.assertRaisesRegex(SystemExit,"not the enrolled UIF destination"):
+                        self.binding(self.uif,changed)
+                    self.write_original(self.uif,self.uif_run["repositoryRoute"])
+
+    def test_existing_unrouted_history_and_original_loss_are_distinct(self):
+        legacy={k:v for k,v in self.uif_run.items() if k not in {"repositoryRoute","publicationPending"}}
+        with self.assertRaisesRegex(SystemExit,"differs from original route"):
+            self.binding(self.uif,legacy)
+        self.path(self.uif).unlink()
+        self.intent_path.unlink()
+        self.assertIsNone(self.binding(self.uif,legacy))
+        with self.assertRaisesRegex(SystemExit,"original route record unavailable"):
+            self.binding(self.uif,self.uif_run)
+
+    def test_worker_writable_or_aliased_route_record_refused(self):
+        path=self.path(self.uif)
+        path.chmod(0o644)
+        with self.assertRaisesRegex(SystemExit,"record not private"):
+            self.binding(self.uif,self.uif_run)
+        path.chmod(0o600)
+        backed=path.with_suffix(".backup")
+        path.rename(backed)
+        path.symlink_to(backed)
+        with self.assertRaises(OSError):
+            self.binding(self.uif,self.uif_run)
+
+    def test_tracker_scope_change_prevents_actuation(self):
+        for change in (dict(ProjectID=self.sibling["ProjectID"]),dict(RouteIdentityKnown=False),
+                       dict(TeamID="other")):
+            with self.subTest(change=change), self.assertRaisesRegex(SystemExit,"not the enrolled UIF destination"):
+                self.binding(dict(self.uif,**change),self.uif_run)

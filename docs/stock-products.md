@@ -18,6 +18,8 @@ tie break in LiteLLM 1.114.2 with all five routes idle. Removing the
 made no inference requests and does not demonstrate recovery from a
 model error.
 
+The reviewed [shared native scheduler candidate](operations/shared-itervox-scheduler.md) preserves Itervox v0.3.3 as the product base; its exact local patch and scope contracts are separately versioned. It is not an installed multi-project release.
+
 ## Earlier comparison
 
 20 December 2026 · UIF-1348 · Source baseline `de84a1decacf0d56761c7ce704e6d2eef18fee9e`

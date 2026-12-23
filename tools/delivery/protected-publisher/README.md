@@ -205,3 +205,25 @@ or GitHub shows no match, preserve the intent and investigate the original
 operation. Do not delete the record or reissue the POST. A changed base
 still requires the existing disjoint-path, rebase and verification checks.
 Existing numbered receipts do not need retrospective creation records.
+
+## Scoped publisher metadata verification (operator diagnostic only)
+
+The owning operator may invoke `finish-document --verify-scoped-project uif`
+(or exactly `anqr`, `cloud`, `offmenu`, `cq`) using the existing protected publisher's
+private environment binding, unchanged. Use the same registered local account,
+clean HOME/PATH and existing `LINEAR_UIF_KEY` injection as the installed
+publisher. Do not copy that binding to a worker, expose its value, or invoke an
+existing `--issue`, `--auto` or `--recover-originals` unit for this diagnostic.
+The original units do not have a metadata-verification parameter; any invocation
+must be an explicitly authorized owner-only execution of this reviewed mode.
+
+This mode reads only an exact known UIF baseline and the selected pilot's
+Linear viewer, issue, team/project and status, and the exact GitHub login,
+repository identity, advertised push/merge permissions and `develop` metadata.
+The closed selector cannot supply external query text, an arbitrary URL, issue,
+repository or branch. Every read is bounded and errors omit remote response
+bodies. Unprotected branches are reported as such without changing settings.
+The result is diagnostic readback only: it establishes neither write authority,
+registration, worker eligibility, claims, readiness to merge, permission to
+add checks, nor permission to release. It does not open a journal or receiver,
+enroll a route, run dispatch, or send any mutation.
