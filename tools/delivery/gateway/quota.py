@@ -16,6 +16,7 @@ from urllib3.exceptions import InvalidHeader
 import httpx
 from litellm.integrations.custom_logger import CustomLogger
 from owner_quota_receipt import OwnerQuotaReceipt, RetryAccountDiversity, CAP
+import groq_overflow_retry as overflow
 import external_free as external
 
 
@@ -60,6 +61,16 @@ def identity(params):
     return model
 
 
+class VerifiedFreeSet(set):
+    def __init__(self, routes, expires):
+        super().__init__(routes)
+        self.expires = expires
+
+class VerifiedFreeDict(dict):
+    def __init__(self, routes, expires):
+        super().__init__(routes)
+        self.expires = expires
+
 async def openrouter(client):
     account, catalog = await asyncio.gather(read(client, 'key'), read(client, 'models/user'))
     key = account['data']
@@ -81,7 +92,7 @@ async def openrouter(client):
               and {'tools', 'max_tokens'} <= set(m.get('supported_parameters') or [])
               and m['pricing']['prompt'] == m['pricing']['completion'] == '0'}
     available = set().union(*await asyncio.gather(*(endpoints(client, m) for m in models)))
-    return available
+    return VerifiedFreeSet(available, datetime.fromisoformat(expiry) if expiry is not None else None)
 
 
 def is_cloudflare(route):
@@ -177,7 +188,7 @@ async def cloudflare(client):
                 and re.fullmatch(r'@cf/[\w.-]+/[\w.-]+', row['name'])
                 and str(props.get('context_window', '')).isdigit()):
             routes['cloudflare/' + row['name']] = int(props['context_window'])
-    return routes
+    return VerifiedFreeDict(routes, datetime.fromisoformat(grant['expires_on']))
 
 
 def registered_routes(*, require_window=False):
@@ -472,6 +483,15 @@ class SharedAllowance(CustomLogger):
             _, pending = await asyncio.wait(pending, return_when=asyncio.FIRST_COMPLETED)
 
     async def async_pre_call_deployment_hook(self, kwargs, call_type):
+        retry = overflow.CURRENT.get()
+        if retry is not None and retry.second:
+            try:
+                route = identity(kwargs)
+            except (KeyError, TypeError, ValueError):
+                route = None
+            if (route not in self.ready_routes() or self.external_held(route)
+                    or (is_cloudflare(route) and workers_held()) or not overflow.reserve_invocation(route,self.route_account(route))):
+                raise HTTPException(429, "Exact approved Groq alternative unavailable.")
         # Workers AI chat requires string content, even for assistant tool calls.
         # Native Responses enters this hook before LiteLLM translates it.
         # Its bridged chat call re-enters with messages for the same normalization.
@@ -665,12 +685,14 @@ class SharedAllowance(CustomLogger):
         exact_subscription = False
         account = None
         deployment = None
+        admitted_route = None
         if llm_router is not None and isinstance(info.get('id'), str):
             for row in llm_router.registry().deployments('uif-tools', source='named') or ():
                 params = row['litellm_params']
                 key = row['model_info']['id']
                 if key == info['id']:
-                    account = self.route_account(identity(params))
+                    admitted_route = identity(params)
+                    account = self.route_account(admitted_route)
                     deployment = key
                 if key == info['id'] and key == identity(params) and external.split(key):
                     self.external_quota(key, exception)
@@ -680,12 +702,31 @@ class SharedAllowance(CustomLogger):
                     break
         state = self.owner_quota_receipt.state.get()
         self.retry_diversity.deployment(state.original if state else None, request_data, exception, account, deployment)
+        overflow.failure(state.original if state else None,request_data,exception,account,deployment,admitted_route)
         self.owner_quota_receipt.deployment(request_data, exception, exact_subscription=exact_subscription)
+
+    async def async_post_call_success_deployment_hook(self, request_data, response, call_type):
+        # Observation only: no response mutation or content inspection.
+        retry = overflow.CURRENT.get()
+        if retry is None or not retry.second:
+            return
+        from litellm.proxy.proxy_server import llm_router
+        info = request_data.get('model_info') or {}
+        state = self.owner_quota_receipt.state.get()
+        if llm_router is None or not isinstance(info.get('id'),str):
+            return
+        for row in llm_router.registry().deployments('uif-tools',source='named') or ():
+            if row['model_info']['id'] == info['id']:
+                route = identity(row['litellm_params'])
+                overflow.observe_alternate(state.original if state else None,request_data,
+                    self.route_account(route),info['id'],route)
+                return
 
     async def async_post_call_failure_hook(self, request_data, original_exception, **kwargs):
         error = original_exception
         state = self.owner_quota_receipt.state.get()
         self.retry_diversity.finish(state.original if state else None, request_data, error)
+        overflow.finish(state.original if state else None,request_data,error)
         if self.owner_quota_receipt.finish(request_data, error):
             # Preserve the exact hard account limit for this caller. The
             # existing router selection excludes the held account for the
@@ -741,6 +782,8 @@ class SharedAllowance(CustomLogger):
         for result in results:
             if isinstance(result, dict):
                 self.windows.update(result)
+            if isinstance(result,(VerifiedFreeSet,VerifiedFreeDict)):
+                overflow.verified_free(result,result.expires)
         available = set().union(*(result for result in results if result))
         if available:
             await self.discover(available)
@@ -759,7 +802,13 @@ class SharedAllowance(CustomLogger):
         if data.get('model') == 'uif-tools':
             self.owner_quota_receipt.pre(data)
             self.retry_diversity.pre()
-            self.selection.set(await self.availability())
+            state = self.owner_quota_receipt.state.get()
+            original = state.original if state else None
+            previous = self.retry_diversity.pending.get(self.retry_diversity.key(original)) if original else None
+            repeated = overflow.pre(original,data,previous)
+            eligible = await self.availability() if repeated is None else repeated
+            self.selection.set(eligible)
+            overflow.available(eligible,self.route_account)
 
     async def async_filter_deployments(self, model, healthy_deployments, **kwargs):
         eligible = self.selection.get()
@@ -771,6 +820,21 @@ class SharedAllowance(CustomLogger):
             eligible = {r for r in eligible if not (isinstance(r, str) and r.startswith(DIRECT))}
         rows = [d for d in healthy_deployments if identity(d['litellm_params']) in eligible
                 and not self.external_held(identity(d['litellm_params']))]
+        retry = overflow.CURRENT.get()
+        if retry is not None and retry.second:
+            current_ready = self.ready_routes()
+            rows = [r for r in rows if identity(r['litellm_params']) in current_ready]
+            from litellm.proxy.proxy_server import llm_router
+            from litellm.router_rust.steps.callbacks import _PICK_SCOPE
+            scope = _PICK_SCOPE.get()
+            request = kwargs.get('request_kwargs')
+            def fit(rows):
+                if llm_router is None or scope is None or not isinstance(request,dict):
+                    return []
+                return llm_router._pre_call_checks(model=model, healthy_deployments=rows,
+                    messages=kwargs.get('messages'), input=scope.input, request_kwargs=request)
+            return overflow.select_alternative(rows,lambda row:self.route_account(identity(row['litellm_params'])),
+                lambda row:identity(row['litellm_params']),fit) or []
         state = self.owner_quota_receipt.state.get()
         account = self.retry_diversity.rejected_account(state.original if state else None)
         if not account:

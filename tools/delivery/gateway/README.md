@@ -298,3 +298,54 @@ structured code set can also be recovered from the original authenticated
 OpenAI HTTP response when the mapped exception body is missing. Message-only
 errors, other providers and mapped non-429 upstream statuses do not establish
 this hard billing classification.
+
+### Bounded Groq Free oversize fallback (one shared proxy)
+
+The proposed stock ASGI entrypoint `stock_app:app` wraps the existing LiteLLM
+proxy in the same process. Ordinary requests retain existing stock selection
+and retry behavior. Only a complete terminal HTTP 429 before downstream
+output, with an authenticated named Groq Free deployment's original provider
+response explicitly identifying a per-request TPM overflow (requested >
+verified 8000 limit), can authorize at most one alternate request-local
+attempt. The exact original request bytes, generated call/issue/session/run
+binding and canonical transport digest must agree. The existing stock
+healthy/eligible and pre-call fit checks must accept an independent Free
+account not already attempted. The additional pass disables its own stock
+retries/fallbacks; no provider call if the fit set is empty. No body, account
+record or retry intent is persisted; success streaming is not buffered.
+Unknown or unsupported conditions preserve the original response.
+
+This feature requires actual stock network-isolated transport qualification
+before activation; the ASGI unit fixture is not an admission proof. Existing
+gateway service, one shared alias, provider credentials and no-paid policy
+remain unchanged. The protected installer must carry the exact same owner
+bindings and local service identity; only the reviewed gateway source files
+and ASGI target change. No additional client request or original issue replay.
+
+For the narrow overflow recovery, the alternate must also retain exact
+Free-only entitlement from that call's authenticated account discovery
+(OpenRouter zero-spend key and zero-price route, or Workers Free grant),
+still pass current stock readiness/fit and expiry checks, and reserve the
+single physical deployment invocation before entering the adapter. An
+ambiguous earlier failure, prior exact client retry whose account history is
+not fully known, changed binding, or observed disconnect cannot authorize
+the extra attempt. No new provider metadata call is made. Caddy observes
+one final HTTP exchange; it cannot separately attribute an internal first
+refusal and alternate. Stock synthetic transport qualification must verify
+both physical outcomes before release.
+
+When the optional physical alternate is reserved, one metadata-only
+uvicorn event correlates both deployment observations by the existing exact
+call/run/session/issue binding and transport SHA. It records the first typed
+Groq refusal, reserved alternate account and observed stock deployment
+outcome, plus client final status/completion. Reservation or absent/ambiguous
+callback is never a successful provider receipt. No raw error, request,
+response, credential, new sidecar or response mutation is involved.
+
+Stock LiteLLM sanitizes the mapped exception request URL, and the terminal
+wrapper can be a distinct exception instance. The exact authenticated
+refusal therefore requires the original unmodified httpx HTTPStatusError
+from its bounded unique exception chain, with the same original object at
+deployment and terminal hooks, exact HTTPS Groq path/status/body type/code,
+and stock Groq vendor-rate-limit category. No guessed or synthesized URL
+qualifies.
