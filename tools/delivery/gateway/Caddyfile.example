@@ -53,6 +53,11 @@ http:// {
 		reverse_proxy unix/REPLACE_GATEWAY_DIR/backend.sock {
 			header_up Authorization "Bearer {env.LITELLM_MASTER_KEY}"
 			header_up X-Litellm-Call-Id {http.request.uuid}
+			# Shared/model socket can never supply protected host disclosure proof.
+			header_up -X-UIF-Trusted-Ingress
+			header_up -X-UIF-Proof-Nonce
+			header_up -X-UIF-Role
+			header_up -X-UIF-Ordinal
 			handle_response {
 				log_append <generation {rp.header.Llm_provider-X-Generation-Id}
 				log_append <deployment {rp.header.X-Litellm-Model-Id}

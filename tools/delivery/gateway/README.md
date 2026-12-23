@@ -280,3 +280,72 @@ requests continue to use the stock dynamic registry and native provider limits.
 When no route is ready, discovery returns when the first healthy route becomes
 ready rather than waiting for all remaining model checks. Those background
 checks remain in the same registry. No model is dropped or ranked by pacing.
+
+### Optional protected public-exchange ingress (source only; not enrolled)
+
+The ordinary shared socket strips host provenance, nonce, role and ordinal
+headers. The separate `Caddyfile.public-disclosure.example` is **not** part of
+the ordinary listener template: only the protected owner may append it after
+verifying its canonical daemon-only directory (0700), socket ownership, exact
+source manifests and unchanged stock backend. Never mount that socket or its
+proof/manifest directory into a worker. Do not create data designations as
+part of installation or credential discovery.
+
+The optional native owner declaration is distinct from source authority. The
+trusted host attestation relay can supply a bounded, one-time nonce record for
+an explicitly designated complete request, exact run/issue/session/role and
+canonical ingress digest, plus a per-deployment expected final wire digest.
+The gateway consumes the private receipt once; independently verifies the
+current owner manifest digest and exact approved body/deployment mapping;
+rechecks current manifest and complete post-transform wire bytes immediately
+before transport using the stock AsyncOpenAI client request hook; and claims
+that proof once before a possible send. No original transport is replayed or
+silently remapped after a wire claim.
+
+Unknown scope excludes only the exact public-only provider classes; ordinary
+eligible routes and the existing roster, cost, quota and source acceptance
+rules remain unchanged. A positive data proof is neither account qualification
+nor availability: only already-ready exact public chat deployments may compete
+with normal routes. It does not authorize a different qualification prompt.
+Native SDK types/protocol variants that do not have a verified final wire
+observer cannot become public candidates. No provider key enrollment, data
+grant or active private ingress is included in this source revision.
+
+### Optional owner-declared public read closure v2 (source-only draft)
+
+The existing exact-body v1 proof remains supported. A v2 class is only for a
+fresh native read/evidence original, exact current owner/title/description,
+clean public Git revision/tree, reviewed prompt/tool schema/launcher/config,
+regular enumerated source blob hashes, exact initial full body digest, and
+owner-approved structured public protocol IDs. The separate native issuer
+and reviewed host launcher assets must be enrolled together. There is no
+default class, no real designation, no registry enrollment, and no public
+candidate for unknown/private data.
+
+Only a single strictly structured read function call in the complete prior
+stock streaming response may extend the chain. The host reads the pinned Git
+object independently, reconstructs the exact observed stock read formatting
+for a bounded plain-text subset, and compares the entire next body. Freeform
+assistant content, arbitrary tools/results/arguments, opaque history, unknown
+schema/dialect, changed data or unsupported format remain ordinary-only.
+The gateway independently checks each protected host response receipt, prior
+gateway wire-claim receipt, reconstructed source bytes/hash, exact bound
+original and current owner declaration, and full candidate wire digest. The
+only current stock OpenAI-compatible transform qualified is named model
+substitution plus omission of assistant null content in a read call.
+
+Persistent exclusive per-run/body attempt prevents duplicate public transport
+even after a relay restart. Lost/unknown response is not re-issued to any
+provider. A complete witnessed prior public wire and response is required for
+a new derived public request. Positive continuation is intentionally not
+rehydrated after abrupt host restart; existing native original custody must
+hold unknown effects. The v2 pre-connect attempt is conservatively retained
+unless a later exact no-effect reconciliation is separately qualified; v1's
+exact known pre-connect release remains unchanged. Revocation is rechecked
+before any public provider wire. Already-transmitted data cannot be retracted.
+
+Before any deployment, separately verify current free/no-spend entitlement,
+actual named linked-tool qualification and current stock registry readiness.
+This class does not authorize discovery/qualification prompts or dormant
+accounts. Only protected owner-approved data can leave the existing pool on a
+public-only route; all other eligible ordinary routes remain available.

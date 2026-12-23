@@ -12,7 +12,8 @@ import owner_key_entry as entry
 
 # Explicitly named collection variables; never inspect an arbitrary caller name.
 EXPORTS = {"xkiro": "XKIRO_KEY", "requesty": "REQUESTY_KEY", "groq": "GROQ_FREE_KEY",
-           "zai": "ZAI_FREE_KEY", "bazaarlink": "BAZAAR_KEY"}
+           "zai": "ZAI_FREE_KEY", "bazaarlink": "BAZAAR_KEY",
+           "zro": "ZRO_KEY", "septor": "SEPTOR_KEY", "gemini": "GOOGLE_AI_STUDIO_KEY"}
 BASHRC = Path('/home/user/.bashrc')
 
 

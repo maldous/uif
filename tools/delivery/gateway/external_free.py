@@ -5,6 +5,7 @@ from pathlib import Path
 import os
 import re
 import stat
+import kilo_anonymous as kilo
 from urllib3.util import Retry
 from urllib3.exceptions import InvalidHeader
 
@@ -12,8 +13,27 @@ BASES = {'xkiro': 'https://api.xkiro.com/v1/',
          'requesty': 'https://router.requesty.ai/v1/',
          'groq': 'https://api.groq.com/openai/v1/',
          'zai': 'https://api.z.ai/api/paas/v4/',
-         'bazaarlink': 'https://api.bazaarlink.ai/v1/'}
-NATIVE_PREFIX = {'groq': 'groq/', 'zai': 'zai/'}
+         'bazaarlink': 'https://api.bazaarlink.ai/v1/',
+         'zro': 'https://zro.moonmath.ai/v1/',
+         'septor': 'https://api.septorlabs.com/v1/',
+         'gemini': 'https://generativelanguage.googleapis.com/v1beta/',
+         'kilo': kilo.BASE}
+# Public-only external accounts cannot serve an ordinary exchange until a
+# trusted native owner classifies the entire outbound request. No caller
+# flag or public repository name establishes that classification. The other
+# names remain discovery-only until their exact adapters are qualified.
+PUBLIC_EXCHANGE_ONLY = frozenset({'xkiro', 'requesty', 'bazaarlink',
+                                  'gemini', 'zro', 'septor', 'kilo'})
+
+
+def ordinary_scope_available(provider):
+    # Current native model action only attests its initial prompt; it does
+    # not prove full subsequent prompt/tool/history disclosure. Until that
+    # trusted whole-exchange proof exists, these candidates remain dormant.
+    return provider not in PUBLIC_EXCHANGE_ONLY
+
+
+NATIVE_PREFIX = {'groq': 'groq/', 'zai': 'zai/', 'gemini': 'gemini/'}
 # These are exact current official capability/price boundaries, not rankings.
 # Groq's production table intersected with its Free Plan rate table:
 # https://console.groq.com/docs/models and https://console.groq.com/docs/rate-limits
@@ -29,6 +49,31 @@ DOCUMENTED = {
     'zai': {'glm-4.7-flash': 200000, 'glm-4.5-flash': 128000,
             'glm-4.6v-flash': 128000},
 }
+# Exact successful two-linked-tool identities, separately dormant until
+# verified current Free account entitlement and trusted whole exchange.
+# https://zro.moonmath.ai/pricing
+# https://septorlabs.com/models/command-a-plus-free
+# https://septorlabs.com/models/qwen3.8-omni-flash-free
+# https://septorlabs.com/models/command-a-free
+# https://aistudio.google.com/docs/models/gemini-3.5-flash-lite
+# https://aistudio.google.com/docs/models/gemini-3.1-flash-lite
+DORMANT_DOCUMENTED = {
+    'zro': {'deepseek-v4.1-flash': 262144},
+    'septor': {'command-a-plus-free': 128000,
+               'qwen3.8-omni-flash-free': 1000000,
+               'command-a-free': 256000},
+    'gemini': {'gemini-3.5-flash-lite': 1048576,
+               'gemini-3.1-flash-lite': 1048576},
+}
+
+
+def current_account_proof_available(provider):
+    # A standard key catalogue or an earlier zero-cost inference receipt
+    # cannot establish these providers' current no-payment entitlement.
+    # No machine-readable proof of the owner account boundary yet exists.
+    return provider not in DORMANT_DOCUMENTED and provider != 'kilo'
+
+
 ROOT = Path('/home/user/.config/uif')
 PREFIX = 'external:'
 MODEL = re.compile(r'[\w.-]+/[\w.-]+(?::free)?', re.ASCII)
@@ -36,6 +81,9 @@ MODEL = re.compile(r'[\w.-]+/[\w.-]+(?::free)?', re.ASCII)
 
 def load_key(provider, root=ROOT):
     """An explicit trusted daemon binding, never auto-enroll a file on disk."""
+    # Anonymous Kilo cannot inherit any owner key, even if configured.
+    if provider == 'kilo':
+        return ''
     expected = root / f'{provider}-delivery'
     if provider not in BASES or os.getenv(f'UIF_{provider.upper()}_KEY_FILE') != str(expected):
         return ''
@@ -60,8 +108,12 @@ def load_key(provider, root=ROOT):
 
 
 def known_model(provider, name):
+    if provider == 'kilo':
+        return name in kilo.MODELS
     if provider in DOCUMENTED:
         return name in DOCUMENTED[provider]
+    if provider in DORMANT_DOCUMENTED:
+        return name in DORMANT_DOCUMENTED[provider]
     if provider == 'bazaarlink':
         return bool(MODEL.fullmatch(name) and name.endswith(':free')
                     and not name.startswith(('auto/', 'policy/')))
@@ -150,6 +202,22 @@ def bazaarlink_receipt(model, response_id, receipt):
 
 def catalog_routes(provider, catalog):
     routes = {}
+    if provider == 'kilo':
+        return kilo.catalog_routes(catalog)
+    if provider == 'gemini':
+        # Native models.list catalogue, not an OpenAI alias; exactly
+        # generateContent plus positive inputTokenLimit, no paid inference.
+        for row in catalog['models']:
+            raw = row.get('name')
+            if not isinstance(raw, str) or not raw.startswith('models/'):
+                continue
+            name = raw.removeprefix('models/')
+            if not known_model(provider, name) or 'generateContent' not in row.get('supportedGenerationMethods', []):
+                continue
+            window = row.get('inputTokenLimit')
+            if type(window) is int and window > 0:
+                routes[f'{PREFIX}{provider}/{name}'] = min(window, DORMANT_DOCUMENTED[provider][name])
+        return routes
     for row in catalog['data']:
         name = row['id']
         if not known_model(provider, name) or name.startswith(('policy/', 'auto/')):
@@ -169,14 +237,14 @@ def catalog_routes(provider, catalog):
                         and zero(row['pricing']['prompt'])
                         and zero(row['pricing']['completion']))
             window = row.get('context_length')
-        elif provider in DOCUMENTED:
+        elif provider in DOCUMENTED or provider in DORMANT_DOCUMENTED:
             # Authenticated current model catalogue is availability, not
             # proof of a Free account or absence of payment. The owner
             # installs the exact daemon binding only after that proof.
             # Groq documents active and context_window as optional model
             # metadata; Z.ai's listing may provide only exact IDs.
             eligible = row.get('active', True) is True
-            window = DOCUMENTED[provider][name]
+            window = (DOCUMENTED if provider in DOCUMENTED else DORMANT_DOCUMENTED)[provider][name]
             catalog_window = row.get('context_window')
             if catalog_window is not None:
                 if type(catalog_window) is not int or catalog_window <= 0:
@@ -203,6 +271,14 @@ def cooldown_seconds(provider, error):
         return None
     body = getattr(error, 'body', None)
     detail = body.get('error', body) if isinstance(body, dict) else {}
+    if provider == 'kilo':
+        if not kilo.exhausted(error):
+            return None
+        headers = getattr(getattr(error, 'response', None), 'headers', {}) or {}
+        try:
+            return max(1, Retry().parse_retry_after(headers['retry-after']))
+        except (KeyError, InvalidHeader, TypeError):
+            return 60
     if provider == 'xkiro':
         if not isinstance(detail, dict) or detail.get('code') != 'free_token_quota_exceeded':
             return None
@@ -228,6 +304,36 @@ def cooldown_seconds(provider, error):
         return max(1, Retry().parse_retry_after(headers['retry-after']))
     except (KeyError, InvalidHeader, TypeError):
         return 60
+
+
+def exact_stream_attribution(chunks, name):
+    # Generic OpenAI-compatible stock chunk.model is normalized to the
+    # caller's request. Native provider_response_model preserves the actual
+    # served model (also Gemini modelVersion). Never accept missing evidence.
+    observed = {getattr(part, 'hidden_params', {}).get('provider_response_model')
+                for part in chunks}
+    observed.discard(None)
+    return observed == {name}
+
+
+def dormant_named_request(provider, kwargs):
+    model = kwargs.get('model', '')
+    prefix = NATIVE_PREFIX.get(provider, 'openai/')
+    name = model.removeprefix(prefix) if isinstance(model, str) else ''
+    if provider not in DORMANT_DOCUMENTED or not known_model(provider, name):
+        return False
+    # No vendor-hosted tools, alternate model/provider, cached-content or
+    # billable routing features. This is qualification of local tools only.
+    if not local_function_request(kwargs):
+        return False
+    prohibited = {'models', 'provider', 'plugins', 'route', 'preset', 'transforms',
+                  'byok', 'cached_content', 'cache_control', 'google_search',
+                  'google_search_retrieval', 'code_execution', 'file_search',
+                  'url_context', 'computer_use', 'mcp'}
+    if any(kwargs.get(key) is not None for key in prohibited):
+        return False
+    extra = kwargs.get('extra_body') or {}
+    return isinstance(extra, dict) and not any(k in extra for k in prohibited | {'model'})
 
 
 def bazaarlink_request(kwargs):

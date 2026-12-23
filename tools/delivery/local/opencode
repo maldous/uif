@@ -15,6 +15,13 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import http.client
+import http.server
+import secrets
+import socket
+import socketserver
+import threading
+import time
 
 HERE = Path(__file__).resolve().parent
 TEAM_ID = "53f584e7-70a1-4b1e-b982-b815210e47d4"
@@ -773,6 +780,352 @@ def shared_socket(locks, root, *, reserve=True):
     return sock
 
 
+def trusted_closure_modules():
+    # This optional capability is loaded only in the trusted host launcher, and
+    # only from exact reviewed sibling bytes. Missing/mismatched assets cannot
+    # grant a public scope or alter ordinary provider selection.
+    import importlib.util
+    modules = {}
+    for name, expected in (
+        ("public_closure", "7a3cce98546dd21c56cd58fdbb595506f44d0deb44e7a7ac2a81c10e4008f908"),
+        ("public_closure_journal", "ff1919c09ebc41543b1e6ea275c41f8835bba7ed6ef1f343bdfdf4cef8e160e6"),
+    ):
+        path = Path(__file__).resolve().parent / (name + ".py")
+        raw=path.read_bytes()
+        if path.is_symlink() or hashlib.sha256(raw).hexdigest() != expected:
+            raise ValueError("closure asset unavailable")
+        spec = importlib.util.spec_from_file_location(name,path)
+        module=importlib.util.module_from_spec(spec)
+        sys.modules[name]=module
+        exec(compile(raw,str(path),"exec"),module.__dict__)
+        modules[name]=module
+    return modules["public_closure"],modules["public_closure_journal"]
+
+
+def scoped_public_ingress(locks, ordinary, raw_scope):
+    """Optional per-turn host attestation transport, never provider selection.
+
+    Only the trusted host receives the native-validated scope. It forwards each
+    incoming HTTP request exactly once. Unknown data goes to the original
+    ordinary gateway socket; a failed attempted proof is never replayed.
+    """
+    if not raw_scope:
+        return ordinary
+    try:
+        scope = unique_json(raw_scope)
+        base_fields={"owner_dir", "manifest_sha256", "issue_id", "run_id", "role", "ordinal"}
+        v2=set(scope)==base_fields|{"closure"}
+        if not v2 and set(scope)!=base_fields|{"requests"}:
+            return ordinary
+        closure=None; steps=[]; closure_mod=closure_journal=None
+        if v2:
+            closure_mod,closure_journal=trusted_closure_modules()
+            cls=scope["closure"]
+            if set(cls)!={"initial_ingress_sha256","source_blobs_sha256","wire_models","allow_public_protocol_ids","workspace","base"}:
+                return ordinary
+            workspace=exact_path(cls["workspace"])
+            if not workspace.is_dir() or not re.fullmatch(r"[a-f0-9]{40}",cls["base"]):return ordinary
+            closure=closure_mod.PublicReadClosure(cls["initial_ingress_sha256"],
+                {"/work/"+k:v for k,v in cls["source_blobs_sha256"].items()},allow_protocol_ids=cls["allow_public_protocol_ids"] is True)
+            # Verify the same restricted named model wire mapping accepted by the gateway.
+            closure_journal.manifest_class({"schema":"uif-public-disclosure/v2","role":"read","stage":"evidence","prior_history":"fresh-only","complete_body_authorization":"public-read-closure/v1","source_blobs_sha256":cls["source_blobs_sha256"],"closure":{k:cls[k] for k in ("initial_ingress_sha256","wire_models","allow_public_protocol_ids")}})
+            def read_blob(path):
+                return subprocess.check_output(["/usr/bin/git","-C",str(workspace),"cat-file","blob",cls["base"]+":"+path.removeprefix("/work/")],env={"PATH":"/usr/bin:/bin","GIT_CONFIG_GLOBAL":"/dev/null","GIT_CONFIG_NOSYSTEM":"1"},timeout=10)
+
+        directory = exact_path(scope["owner_dir"])
+        info = directory.lstat()
+        if (not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid()
+                or stat.S_IMODE(info.st_mode) != 0o700):
+            return ordinary
+        host = directory / "host.sock"
+        info = host.lstat()
+        if host.resolve() != host or not stat.S_ISSOCK(info.st_mode) or info.st_uid != os.getuid():
+            return ordinary
+        if (not re.fullmatch(UUID, scope["issue_id"])
+                or not re.fullmatch(r"run-[a-f0-9]+", scope["run_id"])
+                or scope["role"] != "read" or scope["ordinal"] != 1
+                or not re.fullmatch(r"[a-f0-9]{64}", scope["manifest_sha256"])):
+            return ordinary
+        approved = {}
+        for item in scope.get("requests",[]):
+            if set(item) != {"ingress_sha256", "wire_sha256_by_provider"}:
+                return ordinary
+            digest = item["ingress_sha256"]
+            wire = item["wire_sha256_by_provider"]
+            if (not re.fullmatch(r"[a-f0-9]{64}", digest) or digest in approved
+                    or not isinstance(wire, dict) or not wire
+                    or any(not re.fullmatch(r"[A-Za-z0-9._:/-]{1,192}", k)
+                           or not re.fullmatch(r"[a-f0-9]{64}", v) for k, v in wire.items())):
+                return ordinary
+            approved[digest] = wire
+        if not approved and not v2:
+            return ordinary
+        marker = directory / ("public-disclosure-" + hashlib.sha256(scope["issue_id"].encode()).hexdigest() + ".json")
+    except (OSError, ValueError, TypeError, KeyError, SystemExit):
+        return ordinary
+
+    def current_manifest():
+        try:
+            current = directory.lstat()
+            if (directory.resolve() != directory or not stat.S_ISDIR(current.st_mode)
+                    or current.st_uid != os.getuid() or stat.S_IMODE(current.st_mode) != 0o700):
+                return False
+            fd = os.open(marker, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+            with os.fdopen(fd, "rb") as f:
+                st = os.fstat(f.fileno())
+                if (not stat.S_ISREG(st.st_mode) or st.st_uid != os.getuid()
+                        or st.st_nlink != 1 or stat.S_IMODE(st.st_mode) != 0o600
+                        or not 0 < st.st_size <= 65536):
+                    return False
+                raw = f.read(65537)
+                return len(raw) == st.st_size and hashlib.sha256(raw).hexdigest() == scope["manifest_sha256"]
+        except OSError:
+            return False
+
+    used, session, mutex = set(), [None], threading.Lock()
+    def release_proven_no_connect(digest, target, record_bytes):
+        # Only a failed initial socket connect proves no request bytes were
+        # sent. A status, timeout after connect, or lost response never does.
+        with mutex:
+            try:
+                fd=os.open(target,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK)
+                with os.fdopen(fd,"rb") as f:
+                    st=os.fstat(f.fileno())
+                    if (not stat.S_ISREG(st.st_mode) or st.st_uid!=os.getuid()
+                            or st.st_nlink!=1 or stat.S_IMODE(st.st_mode)!=0o600
+                            or st.st_size!=len(record_bytes) or f.read(len(record_bytes)+1)!=record_bytes):
+                        return
+                current=target.lstat()
+                if (os.path.lexists(target.with_suffix(".used"))
+                        or (current.st_dev,current.st_ino)!=(st.st_dev,st.st_ino)):
+                    return
+                target.unlink()
+                owner_fd=os.open(directory,os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW)
+                try: os.fsync(owner_fd)
+                finally: os.close(owner_fd)
+                used.discard(digest)
+                if not used: session[0]=None
+            except OSError:
+                return # ambiguous local custody remains held
+
+    excluded = {"host", "connection", "keep-alive", "proxy-authenticate", "proxy-authorization",
+                "te", "trailer", "transfer-encoding", "upgrade", "authorization",
+                "x-uif-trusted-ingress", "x-uif-proof-nonce", "x-uif-run-id", "x-uif-issue-id",
+                "x-uif-role", "x-uif-ordinal"}
+    class UnixHTTP(http.client.HTTPConnection):
+        def __init__(self, endpoint, hostname):
+            super().__init__(hostname, timeout=300)
+            self.endpoint = endpoint
+        def connect(self):
+            self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            self.sock.settimeout(self.timeout)
+            self.sock.connect(self.endpoint)
+
+    class LimitedBody:
+        def __init__(self, source, length):
+            self.source, self.left = source, length
+        def read(self, size=-1):
+            n = min(self.left, size if size >= 0 else 65536)
+            if n == 0: return b""
+            data = self.source.read(n)
+            self.left -= len(data)
+            return data
+
+    class Relay(http.server.BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"
+        def log_message(self, *args):
+            return  # never retain request content or private metadata
+        def do_GET(self):
+            self.forward()
+        def do_HEAD(self):
+            self.forward()
+        def do_POST(self):
+            self.forward()
+        def hold_duplicate(self):
+            # Exact same already-claimed native body is not a fresh request.
+            # Do not silently re-elect ordinary transport on unknown response.
+            content=b'{"error":{"message":"Original public exchange transport already claimed; no replay.","type":"original_transport_retained","code":"original_transport_retained"}}'
+            self.send_response(409)
+            self.send_header("Content-Type","application/json")
+            self.send_header("Content-Length",str(len(content)))
+            self.send_header("X-Should-Retry","false")
+            self.send_header("Connection","close")
+            self.end_headers()
+            self.wfile.write(content)
+            self.close_connection=True
+        def forward(self):
+            endpoint, hostname, nonce = ordinary, "localhost", None
+            record_bytes = target = digest = None
+            closure_record = None
+            try:
+                chunked = self.headers.get("Transfer-Encoding", "").lower() == "chunked"
+                length_header = self.headers.get("Content-Length")
+                if chunked:
+                    # Forward chunked unknown content with normal stock
+                    # transport; no positive certification without full body.
+                    def chunks():
+                        while True:
+                            size = int(self.rfile.readline(1024).split(b";",1)[0].strip(),16)
+                            if size == 0:
+                                while self.rfile.readline(8192) not in (b"\r\n",b"",b"\n"): pass
+                                return
+                            left=size
+                            while left:
+                                part=self.rfile.read(min(left,65536))
+                                if not part: raise OSError("incomplete chunk")
+                                left-=len(part); yield part
+                            if self.rfile.read(2)!=b"\r\n": raise OSError("invalid chunk")
+                    length,raw,body=0,None,chunks()
+                elif length_header is None and self.command in ("GET","HEAD"):
+                    length,raw,body=0,None,None
+                elif length_header is not None and length_header.isdigit():
+                    length = int(length_header)
+                    # Large unclassified bodies still stream to the same stock
+                    # ordinary recipient instead of being a new disclosure gate.
+                    raw = self.rfile.read(length) if length <= 24*1024*1024 else None
+                    body = raw if raw is not None else LimitedBody(self.rfile, length)
+                else:
+                    self.send_error(400); return
+                current_session = self.headers.get("X-Opencode-Session-Id", "")
+                if (self.command=="POST" and raw is not None and len(raw) == length
+                        and self.path == "/v1/chat/completions"):
+                    try:
+                        data = unique_json(raw)
+                        if isinstance(data, dict):
+                            canonical = json.dumps(data, sort_keys=True, separators=(",", ":"), ensure_ascii=True, allow_nan=False).encode()
+                            digest = hashlib.sha256(canonical).hexdigest()
+                            with mutex:
+                                if digest in used:
+                                    try: self.hold_duplicate()
+                                    finally: return # even a lost local response cannot forward
+                                candidate_wires=approved.get(digest)
+                                if v2:
+                                    # Persisted original attempt is held even after process restart.
+                                    probe={"x-uif-issue-id":scope["issue_id"],"x-uif-run-id":scope["run_id"],"x-uif-ordinal":str(scope["ordinal"]),"ingress_sha256":digest}
+                                    if os.path.lexists(directory/closure_journal.attempt_name(probe)):
+                                        try:self.hold_duplicate()
+                                        finally:return
+                                    try:
+                                        obj,_=closure.candidate(raw)
+                                        candidate_wires=closure_journal.expected_wires(obj,cls["wire_models"])
+                                    except (ValueError,TypeError,KeyError):
+                                        candidate_wires=None
+                                if (candidate_wires and re.fullmatch(r"ses_[a-zA-Z0-9]+", current_session)
+                                        and session[0] in (None, current_session)
+                                        and current_manifest()):
+                                    nonce = secrets.token_hex(16)
+                                    now = int(time.time())
+                                    record = {"version": 1, "scope": "public", "nonce": nonce,
+                                              "issued_unix": now, "expires_unix": now+60,
+                                              "manifest_sha256": scope["manifest_sha256"],
+                                              "x-uif-run-id": scope["run_id"],
+                                              "x-uif-issue-id": scope["issue_id"],
+                                              "x-opencode-session-id": current_session,
+                                              "x-uif-role": scope["role"],
+                                              "x-uif-ordinal": str(scope["ordinal"]),
+                                              "ingress_fields": sorted(data),
+                                              "ingress_sha256": digest,
+                                              "wire_sha256_by_provider": candidate_wires}
+                                    if v2:
+                                        record["version"]=2
+                                        record["closure_steps"]=list(steps)
+                                        try:
+                                            closure_journal.reserve_attempt(directory,record)
+                                        except FileExistsError:
+                                            try:self.hold_duplicate()
+                                            finally:return
+                                        closure.claim(raw)
+                                        closure_record=record
+                                    target = directory / (nonce + ".json")
+                                    record_bytes=json.dumps(record,sort_keys=True,separators=(",",":")).encode()
+                                    fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+                                    try:
+                                        with os.fdopen(fd, "wb") as f:
+                                            f.write(record_bytes)
+                                            f.flush(); os.fsync(f.fileno())
+                                        directory_fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+                                        try: os.fsync(directory_fd)
+                                        finally: os.close(directory_fd)
+                                    except Exception:
+                                        target.unlink(missing_ok=True)
+                                        raise
+                                    used.add(digest); session[0] = current_session
+                                    endpoint, hostname = host, "public-proof.local"
+                    except (OSError, ValueError, TypeError, KeyError):
+                        nonce = None
+                headers = {k: v for k, v in self.headers.items() if k.lower() not in excluded}
+                if chunked: headers = {k:v for k,v in headers.items() if k.lower()!="content-length"}
+                headers["Host"] = hostname
+                headers["X-UIF-Run-Id"] = scope["run_id"]
+                headers["X-UIF-Issue-Id"] = scope["issue_id"]
+                if nonce:
+                    headers["X-UIF-Role"] = scope["role"]
+                    headers["X-UIF-Ordinal"] = str(scope["ordinal"])
+                    headers["X-UIF-Proof-Nonce"] = nonce
+                conn = UnixHTTP(str(endpoint), hostname)
+                try:
+                    if nonce:
+                        try:
+                            conn.connect()
+                        except OSError:
+                            if not v2:release_proven_no_connect(digest,target,record_bytes)
+                            # v2 persistent attempt remains held unless exact
+                            # no-effect journal reconciliation is proved.
+                            raise
+                    conn.request(self.command, self.path, body=body, headers=headers, encode_chunked=chunked)
+                    response = conn.getresponse()
+                    self.send_response(response.status)
+                    for k,v in response.getheaders():
+                        if k.lower() not in excluded and k.lower() != "content-length":
+                            self.send_header(k,v)
+                    self.send_header("Connection","close")
+                    self.end_headers()
+                    self.close_connection = True
+                    observed=bytearray() if closure_record is not None and response.status==200 else None
+                    while True:
+                        chunk=response.read1(65536)
+                        if not chunk: break
+                        if observed is not None:
+                            if len(observed)+len(chunk)>closure_mod.MAX_BODY:observed=None
+                            else:observed.extend(chunk)
+                        self.wfile.write(chunk); self.wfile.flush()
+                    if closure_record is not None:
+                        with mutex:
+                            try:
+                                if observed is None or not current_manifest():
+                                    raise ValueError("closure response unavailable")
+                                raw_response=bytes(observed)
+                                _,read_path,_=closure_mod.parse_read_response(raw_response)
+                                if read_path not in closure.blobs:raise ValueError("unowned read")
+                                blob=read_blob(read_path)
+                                if closure_mod.sha(blob)!=closure.blobs[read_path]:raise ValueError("blob differs")
+                                step=closure_journal.record_response(directory,closure_record,raw_response,blob)
+                                closure.response(raw_response,prior_public_wire_verified=True,read_pinned_blob=lambda p:blob if p==read_path else b"")
+                                steps.append(step)
+                            except (OSError,ValueError,TypeError,KeyError,subprocess.SubprocessError):
+                                closure.closed=True
+                finally:
+                    conn.close()
+            except (OSError, ValueError, http.client.HTTPException):
+                # Do not retry unknown transport/effect. The native original
+                # and existing provider retry semantics remain authoritative.
+                self.close_connection=True
+    class Server(socketserver.ThreadingUnixStreamServer):
+        daemon_threads=True
+    temp = locks.enter_context(tempfile.TemporaryDirectory(prefix="uif-disclosure-"))
+    path = Path(temp) / "pool.sock"
+    try:
+        server = Server(str(path), Relay)
+        os.chmod(path, 0o600)
+        worker = threading.Thread(target=server.serve_forever, daemon=True)
+        worker.start()
+        locks.callback(server.server_close)
+        locks.callback(server.shutdown)
+        return path
+    except OSError:
+        return ordinary
+
+
 class NativeModelNoRedirect(HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         return None
@@ -1079,7 +1432,9 @@ def main():
             provider_config = Path(generated.name)
         mounts = []
         if args != ["--version"]:
-            mounts = ["--ro-bind", shared_socket(locks, ROOT, reserve=not host_model), "/pool.sock"]
+            ordinary = shared_socket(locks, ROOT, reserve=not host_model)
+            endpoint = scoped_public_ingress(locks, ordinary, os.environ.get("ITERVOX_NATIVE_PUBLIC_DISCLOSURE", "")) if host_model else ordinary
+            mounts = ["--ro-bind", endpoint, "/pool.sock"]
         try:
             subprocess.run(["/usr/bin/sha256sum", "--strict", "--quiet", "-c", "SHA256SUMS.opencode"],
                            cwd=ROOT, env={}, stdout=subprocess.DEVNULL, check=True)
