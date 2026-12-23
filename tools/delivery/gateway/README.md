@@ -265,3 +265,18 @@ data consent. Qualify only genuine official upstream identities, exact scope
 and hard free account boundary before implementing any further dormant loader.
 Sources: <https://www.jamaibase.com/pricing>, <https://www.powertokens.ai/models/glm-4.7-flash>,
 <https://unorouter.com/en/blog/free-models-aggregated>.
+
+### xKiro cold catalogue qualification
+
+The stock gateway discovers all exact newly available free tool candidates.
+Synthetic qualification alone observes the documented xKiro Free/no-plan
+concurrency of one GLM request and two named Qwen `:free` requests. No overall
+chat concurrency ceiling is published; the general request rate is account
+specific. Stagger synthetic test starts by ten seconds to avoid a cold catalogue
+burst. A typed upstream 401/402/403/429 pauses pending synthetic checks using
+Retry-After when available, not ordinary dispatch or another provider. The
+existing account quota classifier still determines actual account hold. Ordinary
+requests continue to use the stock dynamic registry and native provider limits.
+When no route is ready, discovery returns when the first healthy route becomes
+ready rather than waiting for all remaining model checks. Those background
+checks remain in the same registry. No model is dropped or ranked by pacing.

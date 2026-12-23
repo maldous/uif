@@ -3,6 +3,7 @@ from fastapi import HTTPException
 from litellm import RateLimitError
 import asyncio
 from contextvars import ContextVar
+from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 import os
 import sys
@@ -199,6 +200,60 @@ def registered_routes(*, require_window=False):
     return routes
 
 
+class XKiroQualificationPacer:
+    """Only synthetic qualification; ordinary model dispatch stays native.
+
+    The official Free/no-plan group limits are GLM=1 and Qwen:free=2;
+    account RPM is not a published number. Stagger synthetic starts to
+    avoid a cold catalogue burst; do not pace or restrict ordinary requests.
+    https://docs.xkiro.com/api/concurrency-limits/
+    https://docs.xkiro.com/api/rate-limits/
+    """
+    def __init__(self, spacing=10):
+        self.spacing = spacing
+        self.lock = asyncio.Lock()
+        self.groups = {'glm': asyncio.Semaphore(1), 'qwen': asyncio.Semaphore(2)}
+        self.next_start = 0.0
+        self.retry_until = 0.0
+
+    def refused(self, error):
+        if getattr(error, 'status_code', None) not in (401, 402, 403, 429):
+            return
+        headers = getattr(getattr(error, 'response', None), 'headers', {}) or {}
+        try:
+            delay = max(1, Retry().parse_retry_after(headers['retry-after']))
+        except (KeyError, InvalidHeader, TypeError):
+            delay = 60
+        # Pause only optional synthetic qualification. The existing native
+        # error classifier decides whether the actual account is exhausted.
+        self.retry_until = max(self.retry_until, time.monotonic() + delay)
+
+    @asynccontextmanager
+    async def slot(self, model):
+        group = ('glm' if model.startswith('z-ai/') else
+                 'qwen' if model.startswith('qwen/') and model.endswith(':free') else None)
+        sem = self.groups.get(group)
+        if sem is not None:
+            await sem.acquire()
+        try:
+            async with self.lock:
+                if self.retry_until > time.monotonic():
+                    allowed = False
+                else:
+                    await asyncio.sleep(max(0, self.next_start-time.monotonic()))
+                    allowed = self.retry_until <= time.monotonic()
+                    if allowed:
+                        self.next_start = time.monotonic() + self.spacing
+            try:
+                yield allowed
+            except Exception as error:
+                self.refused(error)
+                raise
+        finally:
+            if sem is not None:
+                sem.release()
+
+
 class SharedAllowance(CustomLogger):
     def __init__(self):
         super().__init__()
@@ -218,6 +273,7 @@ class SharedAllowance(CustomLogger):
         self.external_keys = {provider: key for provider in external.BASES
                               if (key := external.load_key(provider))}
         self.external_holds = {}
+        self.xkiro_qualification = XKiroQualificationPacer()
         self.pending = {}
         self.windows = {}
         self.selection = ContextVar('uif_selection', default=None)
@@ -277,8 +333,17 @@ class SharedAllowance(CustomLogger):
                 for color in ('blue', 'red'):
                     if (workers and workers_held()) or (api and await direct_cooling()) or (ext and self.external_held(route)):
                         return
-                    stream = await acompletion(**test)
-                    chunks = [part async for part in stream]
+                    if ext and tag == 'xkiro':
+                        async with self.xkiro_qualification.slot(name) as allowed:
+                            # Recheck the owner allowance after waiting for
+                            # a group place, not only at initial election.
+                            if not allowed or self.external_held(route):
+                                return
+                            stream = await acompletion(**test)
+                            chunks = [part async for part in stream]
+                    else:
+                        stream = await acompletion(**test)
+                        chunks = [part async for part in stream]
                     if ext and (tag == 'requesty' or tag in external.DOCUMENTED):
                         usage = [part.usage for part in chunks if getattr(part, 'usage', None) is not None]
                         if tag == 'requesty':
@@ -384,13 +449,18 @@ class SharedAllowance(CustomLogger):
         if not tasks:
             return
         # Registration alone does not establish usability during a native cooldown.
-        rows = llm_router.registry().deployments('uif-tools', source='named') or ()
-        ready = available & self.ready_routes()
-        ids = [row['model_info']['id'] for row in rows
-               if identity(row['litellm_params']) in ready and not row['model_info'].get('blocked')]
-        cooling = await llm_router.health().cooldowns.async_get_active_cooldowns(ids, None)
-        if not set(ids).difference(key for key, _ in cooling):
-            await asyncio.gather(*(asyncio.shield(task) for task in tasks))
+        # Return as soon as any healthy route is ready; remaining independent
+        # qualifications continue in background, not in this request's path.
+        pending = set(tasks)
+        while pending:
+            rows = llm_router.registry().deployments('uif-tools', source='named') or ()
+            ready = available & self.ready_routes()
+            ids = [row['model_info']['id'] for row in rows
+                   if identity(row['litellm_params']) in ready and not row['model_info'].get('blocked')]
+            cooling = await llm_router.health().cooldowns.async_get_active_cooldowns(ids, None)
+            if set(ids).difference(key for key, _ in cooling):
+                return
+            _, pending = await asyncio.wait(pending, return_when=asyncio.FIRST_COMPLETED)
 
     async def async_pre_call_deployment_hook(self, kwargs, call_type):
         # Workers AI chat requires string content, even for assistant tool calls.
