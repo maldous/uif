@@ -1326,38 +1326,73 @@ def wake_native_publisher(key):
 
 
 def recover_reserved_wakes(receiver, *, wake=wake_native_publisher):
-    """Re-enter only an exact existing, provably-unsent native publisher effect."""
+    """Re-enter an exact original prepared/reserved/verified UIF publication.
+
+    No new effect is elected from a missing merge intent alone. A prepared
+    original must retain its exact create receipt, numbered receipt and
+    native stage before the normal incumbent publisher may continue.
+    """
     reentry = original_reentry_module()
     receipts = pub["RECEIPTS"]
-    snapshot = reentry["reserved_snapshot"](receipts)
+    items={i["Identifier"]:i for i in read(state/"tracker_store.json")["Issues"].values()
+           if i.get("State")=="In Review" and i.get("ProjectSlug")==UIF_PROJECT_SLUG}
+    snapshot=list(reentry["reserved_snapshot"](receipts))
+    for name in reentry["prepared_snapshot"](receipts):
+        try:
+            saved=reentry["private_receipt"](receipts/name.removeprefix("merge-"))
+            key=re.fullmatch(r"feature/(uif-[1-9][0-9]*)-[a-z0-9_-]+",saved["binding"][2])
+            if key and key[1].upper() in items:snapshot.append(name)
+        except (OSError,ValueError,RuntimeError,KeyError,TypeError,IndexError):
+            continue
+    for file in sorted(receipts.glob("merge-*.json")):
+        if not re.fullmatch(r"merge-[1-9][0-9]*[.]json",file.name):continue
+        try:
+            prior=reentry["read_json"](file)
+            if prior.get("phase")=="verified" and prior.get("issue") in items:snapshot.append(file.name)
+        except (OSError,ValueError,RuntimeError):continue
+    snapshot=sorted(set(snapshot))
     selected = receiver.next_recovery_batch(snapshot,lane="reserved-wakes",size=1)
     if not selected:
         return {"woken":0,"held":0,"deferred":0}
     slot=selected[0]
     try:
-        original = reentry["read_json"](receipts / slot)
-        key=original["issue"]
+        sidecar=receipts/slot
+        prepared=not sidecar.exists() and not sidecar.is_symlink()
+        original=None if prepared else reentry["read_json"](sidecar)
+        if prepared:
+            saved=reentry["private_receipt"](receipts/slot.removeprefix("merge-"))
+            match=re.fullmatch(r"feature/(uif-[1-9][0-9]*)-[a-z0-9_-]+",saved["binding"][2])
+            require(match is not None,"prepared original branch differs")
+            key=match[1].upper()
+        else:key=original["issue"]
         require(re.fullmatch(r"UIF-[1-9][0-9]*",key),"wrong original publication issue")
-        item, = [i for i in read(state/"tracker_store.json")["Issues"].values()
-                 if i["Identifier"]==key]
+        item=items[key]
         run=latest()[key]
-        native_uif_stage(item, run, native_uif_binding(item,run))
+        staged=native_uif_stage(item, run, native_uif_binding(item,run))
         require(not pending(item),"native tracker effects pending")
         branch=run["branchName"]
         require(re.fullmatch("feature/"+key.lower()+r"-[a-z0-9_-]+",branch),"unknown stage branch")
         stage=svc/"home/.local/share/uif/local-inference/outgoing.git"
         head=pub["run"]("git","--no-replace-objects","--git-dir="+str(stage),"rev-parse","--verify",
                         "refs/heads/"+branch,timeout=4).decode().strip()
-        marker=reentry["resolve_reserved"](receipts,item,run,head,receiver.pending_originals_snapshot(),
-                                            original_name=slot)
+        pending_keys=receiver.pending_originals_snapshot()
+        def resolve_prepared():
+            require(staged is not None,"prepared original requires exact native stage")
+            return reentry["resolve_prepared"](receipts,item,run,staged,pending_keys,original_name=slot,
+                          repository="maldous/uif",project_id=UIF_PROJECT,project_slug=UIF_PROJECT_SLUG)
+        marker=(resolve_prepared() if prepared else reentry["resolve_reserved"](receipts,item,run,head,pending_keys,
+                                            original_name=slot,phase=original["phase"]))
         pr=pub["api"]("repos/maldous/uif/pulls/"+marker["pr"],timeout=4)
         viewer=pub["api"]("user",timeout=4)["id"]
-        reentry["verify_original_pr"](marker,pr,viewer)
+        merged=not prepared and original["phase"]=="verified"
+        reentry["verify_original_pr"](marker,pr,viewer,merged=merged)
+        if merged:
+            pub["destination_readback"]("after",marker["pr"],marker["public_branch"],marker["remote_base"],
+                                         marker["remote_head"],None,marker["tree"],timeout=4)
         with receiver.readback():
-            require(reentry["read_json"](receipts / slot)==original,"reserved original changed before wake")
+            require((resolve_prepared()==marker if prepared else reentry["read_json"](sidecar)==original),
+                    "native original changed before wake")
             reentry["record_wake"](receipts,marker,record=pub["record"])
-        # The marker precedes the wake. Nonblocking native start coalesces with
-        # an existing issue unit; a lost response may safely re-wake only this marker.
         wake(marker["issue"])
         return {"woken":1,"held":0,"deferred":len(snapshot)-1}
     except (Exception,SystemExit):
@@ -1381,16 +1416,29 @@ def reconcile(item, run, *, effect_receiver=None, observe_linear_original=None):
     reentry = original_reentry_module()
     recorded_wake = reentry["read_wake"](pub["RECEIPTS"],key)
     marker = recorded_wake["binding"] if recorded_wake else None
+    prepared=merged=False
     if marker is not None:
         require(effect_receiver is not None,"original wake receiver not bound")
         try:
-            current = reentry["resolve_reserved"](pub["RECEIPTS"],item,run,head,
-                            effect_receiver.pending_originals_snapshot(),
-                            original_name="merge-"+marker["pr"]+".json")
+            receipt_root=pub["RECEIPTS"];name="merge-"+marker["pr"]+".json";sidecar=receipt_root/name
+            prepared=not sidecar.exists() and not sidecar.is_symlink()
+            if prepared:
+                require(staged_original is not None,"prepared original requires exact native stage")
+                current=reentry["resolve_prepared"](receipt_root,item,run,staged_original,
+                              effect_receiver.pending_originals_snapshot(),original_name=name,
+                              repository="maldous/uif",project_id=UIF_PROJECT,project_slug=UIF_PROJECT_SLUG)
+                reentry["verify_original_pr"](marker,pub["api"]("repos/maldous/uif/pulls/"+marker["pr"],timeout=4),
+                                              pub["api"]("user",timeout=4)["id"])
+            else:
+                original=reentry["read_json"](sidecar)
+                merged=original.get("phase")=="verified"
+                current=reentry["resolve_reserved"](receipt_root,item,run,head,effect_receiver.pending_originals_snapshot(),
+                              original_name=name,phase="verified" if merged else "reserved")
+                if merged:
+                    pub["destination_readback"]("after",marker["pr"],marker["public_branch"],marker["remote_base"],
+                                                marker["remote_head"],None,marker["tree"])
             require(current==marker,"queued original wake changed")
         except (reentry["ReentryError"],SystemExit):
-            # This invocation may have been caused by the old marker. Never
-            # proceed with a different current run under that wake.
             with effect_receiver.egress():
                 reentry["retire_wake"](pub["RECEIPTS"],marker,record=pub["record"])
             raise SystemExit("queued original no longer matches native stage") from None
@@ -1405,7 +1453,7 @@ def reconcile(item, run, *, effect_receiver=None, observe_linear_original=None):
     result = finish(branch,base,head,None,digest,
                     event=(key,run["runID"],item["ID"],description),
                     effect_receiver=effect_receiver, observe_linear_original=observe_linear_original,
-                    wake_marker=marker)
+                    wake_marker=None if prepared or merged else marker)
     if marker is not None:
         with effect_receiver.egress():
             reentry["retire_wake"](pub["RECEIPTS"],marker,record=pub["record"])

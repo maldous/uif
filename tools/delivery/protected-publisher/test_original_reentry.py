@@ -120,6 +120,51 @@ class TestOriginalReentry(unittest.TestCase):
         self.assertEqual(commands,[self.key,self.key])
         self.assertIsNotNone(custody.read_wake(original.root,self.key))
 
+    def test_uif_prepared_original_wakes_only_same_numbered_pr(self):
+        from contextlib import nullcontext
+        import runpy
+        from unittest.mock import patch
+        m=runpy.run_path(str(Path(__file__).with_name("finish-document")))
+        hook=m["recover_reserved_wakes"]
+        self.item["ProjectID"]=""
+        stage=dict(issue_id=self.item["ID"],identifier=self.key,run_id=self.run["runID"],
+                   branch=self.branch,repository="https://github.com/maldous/uif.git",
+                   head=self.head,base=self.base,tree=self.tree)
+        (self.root/"merge-17.json").unlink()
+        self.record(self.root/("create-"+self.head+".json"),dict(binding=self.numbered["binding"],owner=42,
+                    base=self.base,tree=self.tree,repository="maldous/uif",title=self.key+" Update related files",body="Refs "+self.key))
+        (self.root/"17.json").chmod(0o600)
+        (self.root/("create-"+self.head+".json")).chmod(0o600)
+        original=self
+        class Receiver:
+            pending=()
+            @staticmethod
+            def next_recovery_batch(snapshot,*,lane,size):return snapshot[:1]
+            def pending_originals_snapshot(self):return self.pending
+            readback=staticmethod(nullcontext)
+        rx=Receiver()
+        commands=[]
+        publisher=dict(RECEIPTS=self.root,record=self.record,
+            run=lambda *a,**k:self.head.encode(),api=lambda endpoint,**kw: {"id":42} if endpoint=="user" else self.pr)
+        def wake(key):
+            marker=custody.read_wake(self.root,key)["binding"]
+            self.assertEqual(marker["pr"],"17")
+            self.assertEqual(marker["remote_head"],self.head)
+            commands.append(key)
+        with patch.dict(hook.__globals__,pub=publisher,latest=lambda:{self.key:self.run},pending=lambda _:False,
+               read=lambda _:{"Issues":{self.item["ID"]:self.item}},
+               native_uif_binding=lambda *_:{"route":{}},native_uif_stage=lambda *_:stage):
+            rx.pending=(("github","maldous/uif",self.numbered["binding"][0],self.head,self.branch,"create-ref","ref",self.head),)
+            self.assertEqual(hook(rx,wake=wake)["held"],1)
+            rx.pending=()
+            self.assertEqual(hook(rx,wake=wake)["woken"],1)
+            self.assertEqual(hook(rx,wake=wake)["woken"],1)
+            self.pr["head"]["sha"]="d"*40
+            self.assertEqual(hook(rx,wake=wake)["held"],1)
+            self.assertEqual(commands,[self.key,self.key])
+        self.assertFalse((self.root/"merge-17.json").exists())
+        self.assertEqual(custody.read_json(self.root/"17.json"),self.numbered)
+
     def test_existing_issue_entry_rejects_wrong_run_after_recovery_wake(self):
         from contextlib import nullcontext
         import runpy
