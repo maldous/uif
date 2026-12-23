@@ -1,0 +1,56 @@
+# Dormant protected host ingress. Installation must separately create the
+# daemon-owner-only canonical public-disclosure directory (0700) and bind
+# it to the same gateway backend. Never mount this socket into a worker.
+http://public-proof.local {
+	bind unix/REPLACE_GATEWAY_DIR/public-disclosure/host.sock
+	log {
+		output file REPLACE_GATEWAY_DIR/public-disclosure/requests.jsonl
+		format filter {
+			wrap json
+			fields {
+				request delete
+				resp_headers delete
+			}
+		}
+	}
+	@chat {
+		method POST
+		path /v1/chat/completions
+	}
+	@session {
+		method POST
+		path /v1/chat/completions
+		header_regexp session X-Opencode-Session-Id ^ses_[a-zA-Z0-9]+$
+	}
+	log_append @session <session {http.request.header.X-Opencode-Session-Id}
+	@run {
+		method POST
+		path /v1/chat/completions
+		header_regexp uifrun X-UIF-Run-Id ^run-([0-9a-fA-F]{16}|[0-9]{19,20})$
+	}
+	log_append @run <run {http.request.header.X-UIF-Run-Id}
+	@issue_id {
+		method POST
+		path /v1/chat/completions
+		header_regexp uifissue X-UIF-Issue-Id ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$
+	}
+	log_append @issue_id <issue_id {http.request.header.X-UIF-Issue-Id}
+	log_append @chat <request_id {http.request.uuid}
+	handle @chat {
+		reverse_proxy unix/REPLACE_GATEWAY_DIR/backend.sock {
+			header_up Authorization "Bearer {env.LITELLM_MASTER_KEY}"
+			header_up X-Litellm-Call-Id {http.request.uuid}
+			# This is socket provenance, not a disclosure decision.
+			header_up X-UIF-Trusted-Ingress host
+			handle_response {
+				log_append <deployment {rp.header.X-Litellm-Model-Id}
+				log_append <call {rp.header.X-Litellm-Call-Id}
+				copy_response
+			}
+			flush_interval -1
+		}
+	}
+	handle {
+		respond 404
+	}
+}

@@ -17,6 +17,8 @@ import httpx
 from litellm.integrations.custom_logger import CustomLogger
 from owner_quota_receipt import OwnerQuotaReceipt, CAP
 import external_free as external
+import public_disclosure as disclosure
+from openai import AsyncOpenAI
 
 
 DAILY = "Rate limit exceeded: free-models-per-day-high-balance."
@@ -277,6 +279,9 @@ class SharedAllowance(CustomLogger):
         self.pending = {}
         self.windows = {}
         self.selection = ContextVar('uif_selection', default=None)
+        self.public_scope = ContextVar('uif_public_scope', default=None)
+        self.public_clients = {}
+        self.public_owner_root = Path(__file__).resolve().parent / 'public-disclosure'
         self.checking = {}
         self.retry = {}
         self.backoff = {}
@@ -328,7 +333,7 @@ class SharedAllowance(CustomLogger):
                 test['model'] = model
                 test['stream'] = True
                 test['num_retries'] = 0
-                if ext and (tag in ('requesty', 'bazaarlink') or tag in external.DOCUMENTED):
+                if ext and (tag in ('requesty', 'bazaarlink', 'zro', 'septor') or tag in external.DOCUMENTED):
                     test['stream_options'] = {'include_usage': True}
                 for color in ('blue', 'red'):
                     if (workers and workers_held()) or (api and await direct_cooling()) or (ext and self.external_held(route)):
@@ -344,9 +349,9 @@ class SharedAllowance(CustomLogger):
                     else:
                         stream = await acompletion(**test)
                         chunks = [part async for part in stream]
-                    if ext and (tag == 'requesty' or tag in external.DOCUMENTED):
+                    if ext and (tag in ('requesty', 'zro', 'septor') or tag in external.DOCUMENTED):
                         usage = [part.usage for part in chunks if getattr(part, 'usage', None) is not None]
-                        if tag == 'requesty':
+                        if tag in ('requesty', 'zro', 'septor'):
                             if not usage or not external.zero(getattr(usage[-1], 'cost', None)):
                                 return
                         elif tag == 'zai' and any(getattr(part, 'cost', None) is not None
@@ -356,6 +361,9 @@ class SharedAllowance(CustomLogger):
                             # not an actual billed charge on a Free account.
                             # Never use either as owner-account entitlement.
                             return
+                    if (ext and tag in external.DORMANT_DOCUMENTED
+                            and not external.exact_stream_attribution(chunks, name)):
+                        return
                     reply = stream_chunk_builder(chunks=chunks)
                     choice = reply.choices[0]
                     observed_model = reply.model
@@ -470,7 +478,64 @@ class SharedAllowance(CustomLogger):
                 return
             _, pending = await asyncio.wait(pending, return_when=asyncio.FIRST_COMPLETED)
 
+    def public_route_available(self, route):
+        ext = external.split(route)
+        return (ext is None or external.current_account_proof_available(ext[0])) and disclosure.permitted(
+            self.public_owner_root, self.public_scope.get(), route)
+
+    def _public_client(self, route, provider):
+        # Process-lifetime stock client per exact route. The request hook
+        # reads the current call's context, never captures a previous proof.
+        if route not in self.public_clients:
+            base=external.BASES[provider]
+            async def check(request):
+                if (request.url.scheme != 'https' or str(request.url) != base+'chat/completions'
+                        or request.method != 'POST'):
+                    raise disclosure.WireScopeDenied('Public exchange endpoint differs before provider request.')
+                # Nothing about the private proof belongs on an upstream wire.
+                for field in ('x-uif-proof-nonce','x-uif-trusted-ingress','x-uif-run-id',
+                              'x-uif-issue-id','x-uif-role','x-uif-ordinal','x-opencode-session-id'):
+                    request.headers.pop(field, None)
+                disclosure.claim_wire(self.public_owner_root, self.public_scope.get(), route, request.content)
+            self.public_clients[route]=AsyncOpenAI(
+                api_key=self.external_keys[provider],base_url=base,max_retries=0,
+                http_client=httpx.AsyncClient(trust_env=False,follow_redirects=False,
+                                              event_hooks={'request':[check]}))
+        return self.public_clients[route]
+
     async def async_pre_call_deployment_hook(self, kwargs, call_type):
+        # Existing no-unknown-effect replay: once this exact public proof
+        # reached the provider transport boundary, a second stock deployment
+        # cannot take over the same request without new native custody.
+        scope=self.public_scope.get()
+        if isinstance(scope,dict) and scope.get('_wire_claimed'):
+            raise HTTPException(409,'Original public exchange transport already claimed.',
+                                headers={'x-should-retry':'false'})
+        # Public-only scope is an additional candidate capability, not an
+        # account or ordinary-source authorization. The exact wire checker
+        # is enrolled only for already-qualified OpenAI-compatible chat routes.
+        # Do not reinterpret ordinary routes (notably OpenRouter's separate
+        # provider selection fields). Only known public-only endpoints enter
+        # the new proof path.
+        base=(kwargs.get('api_base') or '').rstrip('/')+'/'
+        public_endpoint=any(tag in disclosure.PUBLIC_ONLY and url==base
+                            for tag,url in external.BASES.items())
+        if public_endpoint:
+            route=external.identity(kwargs)
+            public=disclosure.is_public_route(route)
+            ext=external.split(route)
+            if (not public or ext is None or not self.public_route_available(route)
+                    or call_type not in ('acompletion','completion')
+                    or external.native_model(*ext) != kwargs.get('model')
+                    or not kwargs.get('model','').startswith('openai/')
+                    or ext[0] not in self.external_keys):
+                raise HTTPException(400,'Provider requires trusted public whole-exchange scope.',
+                                    headers={'x-should-retry':'false'})
+            normal=await self._normalize_deployment(kwargs,call_type)
+            return {**(normal if normal is not None else kwargs),'client':self._public_client(route,ext[0])}
+        return await self._normalize_deployment(kwargs,call_type)
+
+    async def _normalize_deployment(self, kwargs, call_type):
         # Workers AI chat requires string content, even for assistant tool calls.
         # Native Responses enters this hook before LiteLLM translates it.
         # Its bridged chat call re-enters with messages for the same normalization.
@@ -600,6 +665,10 @@ class SharedAllowance(CustomLogger):
                                                time.monotonic() + delay)
 
     async def external_eligible(self, provider):
+        # Do not turn a catalogue, nominal price or old tool receipt into
+        # current no-cost account entitlement for these dormant adapters.
+        if not external.current_account_proof_available(provider):
+            return False
         if self.external_holds.get(provider, 0) > time.monotonic():
             return None
         try:
@@ -696,14 +765,28 @@ class SharedAllowance(CustomLogger):
         if self.api_key and not await direct_cooling():
             probes.append(self.current(direct, DIRECT_URL, None))
         existing_probe_count = len(probes)
-        probes.extend(self.external_current(provider) for provider in self.external_keys)
+        # Unknown scope must not even qualify a public-only account. A
+        # positive exact authorization permits metadata read for an already
+        # approved provider and does not itself establish availability.
+        scope=self.public_scope.get()
+        declared=scope.get('wire_sha256_by_provider',{}) if isinstance(scope,dict) else {}
+        probes.extend(self.external_current(provider) for provider in self.external_keys
+                      if external.current_account_proof_available(provider)
+                      and (provider not in disclosure.PUBLIC_ONLY
+                           or any(isinstance(route,str) and route.startswith('external:'+provider+'/')
+                                  and self.public_route_available(route) for route in declared)))
         results = await asyncio.gather(*probes)
         for result in results:
             if isinstance(result, dict):
                 self.windows.update(result)
         available = set().union(*(result for result in results if result))
-        if available:
-            await self.discover(available)
+        available={route for route in available if self.public_route_available(route)}
+        # Discovery/qualification of a new public-only route is a separate
+        # owner/account process. This request proof cannot authorize sending
+        # a different qualification prompt. Already-ready routes may compete.
+        ordinary={route for route in available if not disclosure.is_public_route(route)}
+        if ordinary:
+            await self.discover(ordinary)
         eligible = {route for route in available & self.ready_routes() if not self.external_held(route)}
         if workers_held():
             eligible = {route for route in eligible if not is_cloudflare(route)}
@@ -716,8 +799,13 @@ class SharedAllowance(CustomLogger):
         return eligible
 
     async def async_pre_call_hook(self, user_api_key_dict, cache, data, call_type):
+        # Never inherit scope from another request or a model/caller flag.
+        self.public_scope.set(None)
         if data.get('model') == 'uif-tools':
             self.owner_quota_receipt.pre(data)
+            proxy=data.get('proxy_server_request') or {}
+            self.public_scope.set(disclosure.accepted(self.public_owner_root,
+                proxy.get('headers') or {}, proxy.get('body') or {}))
             self.selection.set(await self.availability())
 
     async def async_filter_deployments(self, model, healthy_deployments, **kwargs):
@@ -729,7 +817,8 @@ class SharedAllowance(CustomLogger):
         if self.api_key and await direct_cooling():
             eligible = {r for r in eligible if not (isinstance(r, str) and r.startswith(DIRECT))}
         return [d for d in healthy_deployments if identity(d['litellm_params']) in eligible
-                and not self.external_held(identity(d['litellm_params']))]
+                and not self.external_held(identity(d['litellm_params']))
+                and self.public_route_available(identity(d['litellm_params']))]
 
 
 allowance = SharedAllowance()

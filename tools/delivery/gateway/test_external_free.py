@@ -104,8 +104,13 @@ class ExternalFixtures(unittest.IsolatedAsyncioTestCase):
             params=dict(model='openai/'+parsed[1],api_base=ext.BASES[parsed[0]]) if parsed else dict(model=route,api_base='http://127.0.0.1:1/v1/')
             return {'litellm_params':params}
         with patch.dict(os.environ,{'UIF_PLAN_URL':'http://127.0.0.1:1/v1/'},clear=True):
-            self.assertEqual(await allowance.async_filter_deployments('uif-tools',[deployment(r) for r in sorted(routes)]),
-                             [deployment(r) for r in sorted(routes) if not r.startswith('external:xkiro')])
+            rows=[deployment(r) for r in sorted(routes)]
+            self.assertEqual(await allowance.async_filter_deployments('uif-tools',rows),
+                             [deployment('openai/responses/gpt')])
+            # Independent account hold remains distinct from positive owner scope.
+            with patch.object(allowance,'public_route_available',return_value=True):
+                self.assertEqual(await allowance.async_filter_deployments('uif-tools',rows),
+                                 [deployment(r) for r in sorted(routes) if not r.startswith('external:xkiro')])
 
     def test_groq_and_zai_exact_documented_models_only(self):
         official={"object":"list","data":[
@@ -287,14 +292,16 @@ class ExternalFixtures(unittest.IsolatedAsyncioTestCase):
               'tools':[{'type':'function','function':{'name':'local'}}],
               'headers':{'x-free-fallback':'true','Other':'safe'},
               'extra_headers':{'X-Free-FALLBACK':'true'}}
-        normalized=await allowance.async_pre_call_deployment_hook(args,'acompletion')
+        with self.assertRaisesRegex(Exception,'trusted public whole-exchange scope'):
+            await allowance.async_pre_call_deployment_hook(args,'acompletion')
+        normalized=await allowance._normalize_deployment(args,'acompletion')
         self.assertEqual(normalized['headers'],{'Other':'safe','X-Free-Fallback':'false'})
         self.assertEqual(normalized['extra_headers'],{'X-Free-Fallback':'false'})
         for bad in ({'model':'openai/qwen/paid'},{'models':['paid']},{'provider':{'allow_fallbacks':True}},
                     {'plugins':[{'id':'web'}]},{'extra_body':{'models':['paid']}},{'extra_body':{'model':'paid'}},
                     {'tools':[{'type':'web_search'}]}):
             with self.assertRaisesRegex(Exception,'named local function'):
-                await allowance.async_pre_call_deployment_hook({**args,**bad},'acompletion')
+                await allowance._normalize_deployment({**args,**bad},'acompletion')
 
     async def test_bazaar_shared_rate_scope_only_exact_metadata(self):
         allowance=SharedAllowance()
@@ -383,6 +390,94 @@ class ExternalFixtures(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(kwargs, untouched)
         self.assertEqual(rows, original)
 
+    def test_dormant_provider_exact_catalogue_not_account_entitlement(self):
+        for tag, models in ext.DORMANT_DOCUMENTED.items():
+            self.assertFalse(ext.current_account_proof_available(tag))
+            if tag == 'gemini':
+                catalogue = {'models': [{'name':'models/'+name, 'inputTokenLimit':window,
+                    'supportedGenerationMethods':['generateContent']} for name,window in models.items()]
+                    + [{'name':'models/gemini-4-carbon','inputTokenLimit':1000,
+                        'supportedGenerationMethods':['generateContent']}]}
+            else:
+                catalogue = {'data':[{'id':name,'context_window':window} for name,window in models.items()]
+                             + [{'id':'paid-model'},{'id':'gpt-oss-120b-free'}]}
+            self.assertEqual(ext.catalog_routes(tag,catalogue),
+                             {f'external:{tag}/{name}':window for name,window in models.items()})
+            for name in models:
+                args={'model':ext.native_model(tag,name),'api_base':ext.BASES[tag],
+                      'tools':[{'type':'function','function':{'name':'local'}}]}
+                self.assertEqual(identity(args),f'external:{tag}/{name}')
+                self.assertTrue(ext.dormant_named_request(tag,args))
+                self.assertFalse(ext.dormant_named_request(tag,{**args,'models':['paid']}))
+                self.assertFalse(ext.dormant_named_request(tag,{**args,'extra_body':{'google_search':{}}}))
+                self.assertFalse(ext.dormant_named_request(tag,{**args,'model':'auto'}))
+
+    async def test_dormant_keys_never_prove_current_account(self):
+        allowance=SharedAllowance()
+        allowance.external_keys={tag:'synthetic-not-real' for tag in ext.DORMANT_DOCUMENTED}
+        with patch('quota.httpx.AsyncClient') as client:
+            for tag in allowance.external_keys:
+                self.assertIs(await allowance.external_eligible(tag),False)
+            client.assert_not_called()
+
+    async def test_actual_stock_dormant_zro_and_septor_exact_linked_tools(self):
+        for tag in ('zro','septor'):
+            for name in ext.DORMANT_DOCUMENTED[tag]:
+                await self.stock_stream(tag,name,0,True)
+        await self.stock_stream('septor','command-a-free',0,False,substitute='gpt-oss-120b-free')
+        await self.stock_stream('zro','deepseek-v4.1-flash',None,False)
+        await self.stock_stream('septor','command-a-free',0.01,False)
+
+    async def test_gemini_native_two_linked_local_calls_mock(self):
+        from litellm.llms.custom_httpx.http_handler import AsyncHTTPHandler
+        for name in ext.DORMANT_DOCUMENTED['gemini']:
+            calls=[]
+            def transport(request):
+                data=json.loads(request.content);calls.append(data)
+                self.assertEqual(request.url.host,'generativelanguage.googleapis.com')
+                self.assertIn('/models/'+name+':streamGenerateContent',request.url.path)
+                self.assertEqual(request.headers.get('x-goog-api-key'),'synthetic-not-real-key')
+                i=len(calls)
+                if i==2:
+                    part=[p for c in data['contents'] for p in c['parts'] if 'function_response' in p]
+                    self.assertEqual(part[0]['function_response']['name'],'record_color')
+                    self.assertEqual(part[0]['function_response']['id'], first_id.split('__thought__', 1)[0])
+                    model_part=[p for c in data['contents'] for p in c['parts'] if 'function_call' in p]
+                    self.assertEqual(model_part[0]['function_call']['id'],part[0]['function_response']['id'])
+                    self.assertEqual(model_part[0]['thoughtSignature'],'c3ludGhldGlj')
+                response={'candidates':[{'index':0,'finishReason':'STOP','content':{'role':'model','parts':[
+                    {'functionCall':{'name':'record_color','args':{'color':'blue' if i==1 else 'red'}},
+                     'thoughtSignature':'c3ludGhldGlj'}]}}],
+                    'modelVersion':name,'responseId':f'fixture-{i}',
+                    'usageMetadata':{'promptTokenCount':10,'candidatesTokenCount':4,'totalTokenCount':14}}
+                return httpx.Response(200,headers={'content-type':'text/event-stream'},
+                                      content='data: '+json.dumps(response)+'\n\n')
+            async with httpx.AsyncClient(transport=httpx.MockTransport(transport)) as client:
+                h=AsyncHTTPHandler(client=client)
+                messages=[{'role':'user','content':'Call record_color blue'}]
+                tools=[{'type':'function','function':{'name':'record_color','parameters':
+                    {'type':'object','properties':{'color':{'type':'string'}}}}}]
+                for color in ('blue','red'):
+                    stream=await litellm.acompletion(model=ext.native_model('gemini',name),
+                        api_base=ext.BASES['gemini'], api_key='synthetic-not-real-key',
+                        messages=messages,tools=tools,stream=True,client=h,num_retries=0,timeout=4)
+                    chunks=[part async for part in stream]
+                    self.assertTrue(ext.exact_stream_attribution(chunks,name))
+                    self.assertFalse(ext.exact_stream_attribution(chunks,'wrong-model'))
+                    reply=litellm.stream_chunk_builder(chunks=chunks)
+                    choice=reply.choices[0]
+                    self.assertEqual(choice.finish_reason,'tool_calls')
+                    call,=choice.message.tool_calls
+                    self.assertEqual(call.function.name,'record_color')
+                    self.assertEqual(json.loads(call.function.arguments),{'color':color})
+                    self.assertTrue(call.id)
+                    if color == 'blue':
+                        first_id = call.id
+                    messages.extend([{'role':'assistant','content':'','tool_calls':[call.model_dump()]},
+                                     {'role':'tool','tool_call_id':call.id,'content':'Done'},
+                                     {'role':'user','content':'Now red'}])
+            self.assertEqual(len(calls),2)
+
     async def test_new_direct_reported_positive_cost_refuses(self):
         await self.stock_stream('zai','glm-4.7-flash',0.01,False)
 
@@ -396,7 +491,7 @@ class ExternalFixtures(unittest.IsolatedAsyncioTestCase):
             with self.subTest(cost=cost):
                 await self.stock_stream('requesty','google/gemma-4-31b-it',cost,False)
 
-    async def stock_stream(self,provider,name,cost,expected):
+    async def stock_stream(self,provider,name,cost,expected,substitute=None):
         allowance=SharedAllowance()
         allowance.external_keys={provider:'synthetic-not-real-key'}
         route=f'external:{provider}/{name}'
@@ -416,7 +511,7 @@ class ExternalFixtures(unittest.IsolatedAsyncioTestCase):
             chunks=[]
             def chunk(choices,**extra):
                 return dict(id=f'synthetic-{i}',object='chat.completion.chunk',created=1,
-                          model=data['model'],choices=choices,**extra)
+                          model=substitute or data['model'],choices=choices,**extra)
             chunks.append(chunk([dict(index=0,delta=dict(role='assistant',tool_calls=[dict(
                 index=0,id=f'call{i}',type='function',function=dict(name='record_color',arguments=json.dumps({'color':'blue' if i==1 else 'red'})))]),finish_reason=None)]))
             chunks.append(chunk([dict(index=0,delta={},finish_reason='tool_calls')]))
