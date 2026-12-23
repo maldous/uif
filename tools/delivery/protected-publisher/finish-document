@@ -623,16 +623,18 @@ def retained_failure_author(pinned, history, prior):
     return i,row,row
 
 
-def verify_native_review_correction(pinned,candidate,run,*,historical=False,parked_stage=None,held_source=False):
+def verify_native_review_correction(pinned,candidate,run,*,historical=False,parked_stage=None,held_source=False,failed_intermediate=False):
     match=re.fullmatch(r"owner-review-correction:(run-[a-f0-9]+)",str(run.get("nativeClaimStage","")))
     require(match is not None and pinned["route"]["key"] in ("cix-public","cix-public-general")
             and pinned["route"]["clone_url"]=="https://github.com/cix-project/cix.git"
             and pinned["route"]["reviewer_profile"]=="cix-reviewer" and not run.get("Kind")
-            and run.get("Status")==("input_required" if held_source else "succeeded"), "native review correction outside approved CIX source")
+            and not (held_source and failed_intermediate)
+            and run.get("Status")==("failed" if failed_intermediate else "input_required" if held_source else "succeeded"), "native review correction outside approved CIX source")
     claim=pinned["native_stages"].get(run["nativeClaimStage"],{})
     require(claim==candidate.get("native_stages",{}).get(run["nativeClaimStage"])
             and match_native_role(claim,run,role=claim.get("role_profile"))
-            and type(parked_stage if held_source else run.get("publicationPending")) is dict and run.get("branchName")==pinned["branch_name"]
+            and (not run.get("publicationPending") and not run.get("PRURL") if failed_intermediate else type(parked_stage if held_source else run.get("publicationPending")) is dict)
+            and run.get("branchName")==pinned["branch_name"]
             and (not held_source or not run.get("publicationPending") and parked_stage.get("run_id")==run["runID"]),
             "native review correction stage/session differs")
     history=[r for r in read(svc/"logs/history.json") if r.get("Identifier")==pinned["identifier"]]
@@ -649,7 +651,8 @@ def verify_native_review_correction(pinned,candidate,run,*,historical=False,park
     require(not old.get("Kind") and old.get("Status")=="succeeded" and type(stage) is dict
             and not old.get("PRURL") and not review.get("publicationPending") and not review.get("PRURL")
             and tuple(stage.get(k) for k in ("base","head","tree"))==tuple(claim.get(k) for k in ("correction_base","correction_head","correction_tree"))
-            and (parked_stage if held_source else run["publicationPending"])["head"]!=stage["head"] and len({source.get("agentSessionID"),review.get("agentSessionID"),run.get("agentSessionID")})==3,
+            and (failed_intermediate or (parked_stage if held_source else run["publicationPending"])["head"]!=stage["head"])
+            and len({source.get("agentSessionID"),review.get("agentSessionID"),run.get("agentSessionID")})==3,
             "native review correction old source changed")
     if old.get("nativePreparedRebase"):
         require(source["runID"]!=old["runID"],"prepared blocked source is not independent host adoption")
@@ -796,23 +799,28 @@ def verify_owner_failure_archive(selected,item,run,pinned,git,*,failed_intermedi
     return True
 
 
-def verify_native_prestage_correction(pinned,candidate,run):
+def verify_native_prestage_correction(pinned,candidate,run,*,held_host=None,historical=False):
     """Only a fresh, independently selected run after a typed host source failure."""
     match=re.fullmatch(r"pre-stage-correction:(run-[a-f0-9]+)",str(run.get("nativeClaimStage","")))
-    require(match is not None and not run.get("Kind") and run.get("Status")=="succeeded"
+    require(match is not None and not run.get("Kind") and run.get("Status")==("input_required" if held_host else "succeeded")
             and pinned.get("route",{}).get("key") in ("anqr","anqr-next","anqr-general","cix-public","cix-public-general","cloud-general"),
             "native pre-stage correction outside approved ordinary source")
     stage=run["nativeClaimStage"];claim=pinned["native_stages"].get(stage,{})
     require(claim==candidate.get("native_stages",{}).get(stage)
             and claim.get("correction_author_run_id")==match[1]
             and match_native_role(claim,run,role=claim.get("role_profile"))
-            and type(run.get("publicationPending")) is dict and run.get("branchName")==pinned["branch_name"],
+            and (not run.get("publicationPending") and not run.get("PRURL") and held_host.get("nativeCommittedStageRecovery") is True
+                 and held_host.get("nativeCommittedStageSourceRunID")==run["runID"] and held_host.get("publicationPending",{}).get("run_id")==run["runID"]
+                 if held_host else type(run.get("publicationPending")) is dict)
+            and run.get("branchName")==pinned["branch_name"],
             "native pre-stage correction stage/session differs")
     history=[r for r in read(svc/"logs/history.json") if r.get("Identifier")==pinned["identifier"]]
     prior=[(i,r) for i,r in enumerate(history) if r.get("runID")==match[1]]
     current=[(i,r) for i,r in enumerate(history) if r.get("runID")==run.get("runID")]
     require(len(prior)==len(current)==1 and current[0][0]==prior[0][0]+1 and current[0][1]==run
-            and not any(not r.get("Kind") for r in history[current[0][0]+1:]),"native pre-stage correction history differs")
+            and (held_host is None or (len(history)>current[0][0]+1 and history[current[0][0]+1]==held_host))
+            and (historical or not any(not r.get("Kind") for r in history[current[0][0]+(2 if held_host else 1):])),
+            "native pre-stage correction history differs")
     failed=prior[0][1]
     require(failed.get("Status")=="failed" and not failed.get("Kind") and not failed.get("publicationPending") and not failed.get("PRURL")
             and failed.get("agentSessionID") and failed.get("agentSessionID")!=run.get("agentSessionID")
@@ -822,6 +830,8 @@ def verify_native_prestage_correction(pinned,candidate,run):
     oldrole=failed.get("nativeClaimStage","")
     if oldrole.startswith("owner-correction:"):
         verify_native_owner_correction(pinned,failed["repositoryRoute"],failed,failed_intermediate=True)
+    elif oldrole.startswith("owner-review-correction:"):
+        verify_native_review_correction(pinned,failed["repositoryRoute"],failed,historical=True,failed_intermediate=True)
     else:
         require(not oldrole,"unsupported pre-stage predecessor role")
         native_route_history(pinned,failed["repositoryRoute"],failed)
@@ -932,14 +942,15 @@ def verify_terminal_clean_failure_archive(selected,item,run,pinned,failed,path,r
     return True
 
 
-def verify_prestage_failure_archive(selected,item,run,pinned,stage_git):
-    failed=verify_native_prestage_correction(pinned,run["repositoryRoute"],run)
+def verify_prestage_failure_archive(selected,item,run,pinned,stage_git,*,held_host=None,historical=False):
+    failed=verify_native_prestage_correction(pinned,run["repositoryRoute"],run,held_host=held_host,historical=historical)
     uid=item["ID"];key=item["Identifier"];prior=failed["runID"];reg=state/"repository-routes"
     claim=pinned["native_stages"][run["nativeClaimStage"]]
     suffix=hashlib.sha256((uid+"\0"+prior).encode()).hexdigest()
     path=reg/("pre-stage-failure-"+suffix)
     raw=private_unsent_evidence(path.with_suffix(".json"))
     if json.loads(raw).get("phase")=="trusted-model-terminal-failed-clean-source":
+        require(held_host is None,"terminal-clean committed host lineage is not qualified")
         return verify_terminal_clean_failure_archive(selected,item,run,pinned,failed,path,raw)
     patch=private_unsent_evidence(path.with_suffix(".patch"),limit=1024*1024)
     diagnostic=private_unsent_evidence(path.with_suffix(".diagnostics"),limit=65536);route_raw=private_unsent_evidence(path.with_suffix(".route"),limit=1024*1024)
@@ -992,6 +1003,8 @@ def verify_prestage_failure_archive(selected,item,run,pinned,stage_git):
     require(sorted(actual_paths)==sorted(proof["paths"]),"native pre-stage archived changed paths differ")
     if failed.get("nativeClaimStage","").startswith("owner-correction:"):
         verify_owner_failure_archive(selected,item,failed,pinned,stage_git,failed_intermediate=True)
+    elif failed.get("nativeClaimStage","").startswith("owner-review-correction:"):
+        verify_review_failure_archive(selected,item,failed,pinned,stage_git)
     return True
 
 
@@ -1301,6 +1314,18 @@ def verify_native_committed_stage(pinned,candidate,run,*,historical=False):
             verify_review_failure_archive("cix-public",item,previous_source,pinned,git)
             prior=pinned["native_stages"][previous_source["nativeClaimStage"]]["correction_author_run_id"]
             _,_,previous_source=retained_failure_author(pinned,history,prior)
+    elif receipt["source_stage"].startswith("pre-stage-correction:"):
+        # The host merely stages an already completed corrective source.
+        # Keep the old failed candidate and its prior reviewer block exact.
+        items=[v for v in read(state/"tracker_store.json")["Issues"].values() if v.get("ID")==uid and v.get("Identifier")==key]
+        require(len(items)==1,"committed pre-stage original owner issue unavailable")
+        item=items[0];selected=public_selector(item)
+        require(selected is not None and _PUBLIC_TRANSPORTS.get(selected) in ("cix-public","anqr"),
+                "committed pre-stage source outside qualified owner route")
+        def git(*args):
+            return pub["run"]("git","--no-replace-objects","--git-dir="+stage["stage"],*args,
+                              env={"PATH":"/usr/bin:/bin","GIT_CONFIG_NOSYSTEM":"1","GIT_CONFIG_GLOBAL":"/dev/null","GIT_ALLOW_PROTOCOL":"file"},timeout=4)
+        verify_prestage_failure_archive(selected,item,source,pinned,git,held_host=run,historical=historical)
     else:
         require(not receipt["source_stage"],"committed-stage unsupported correction history")
         native_route_history(pinned,old,source)
@@ -1312,6 +1337,68 @@ def reviewed_rebase_unsent(receipt, identity):
     return dict(version=1,phase="owner-source-publication-provably-unsent",**{k:receipt[k] for k in fields},
                 run_identity=identity,matching_pending_effects=[],create_ref_effect=None,creation_receipt=False,
                 numbered_originals=[],wake_receipt=False,tracker_publication_links=[],remote_ref=None,remote_prs=[])
+
+
+def verify_prepared_rebase_retry_chain(pinned,run,claim,receipt_raw,history,reg):
+    """Every pre-effect held reservation remains immutable; follow its exact
+    successor-keyed archive rather than treating a repeated retry as first."""
+    uid=pinned["issue_id"];key=pinned["identifier"];prior=run["nativeReviewedRebaseSourceRunID"]
+    normal_stage="source-prepared-rebase:"+prior
+    receipt_sha=hashlib.sha256(receipt_raw).hexdigest()
+    stages=pinned.get("native_stages",{})
+    by={r["runID"]:r for r in history}
+    positions={r["runID"]:i for i,r in enumerate(history)}
+    require(len(by)==len(history) and by.get(run["runID"])==run,
+            "prepared rebase reservation history differs")
+    current=run;marker=claim;seen=set();newest=positions[run["runID"]]
+    while True:
+        host=current["runID"];stage=marker.get("stage")
+        require(host!=prior and host not in seen and re.fullmatch(r"run-[a-f0-9]+",host)
+                and marker==stages.get(stage) and marker.get("run_id")==host
+                and current.get("nativeClaimStage")==stage and not marker.get("session")
+                and marker.get("correction_author_run_id")==prior
+                and marker.get("correction_failure_sha256")==receipt_sha,
+                "prepared rebase reservation retry custody differs")
+        seen.add(host)
+        if stage==normal_stage:
+            require(not any(k.startswith("prepared_rebase_predecessor_") for k in marker)
+                    and host=="run-"+receipt_sha[:16],
+                    "prepared rebase reservation original identity differs")
+            break
+        retry=re.fullmatch(re.escape(normal_stage)+r":retry:(run-[a-f0-9]+)",stage or "")
+        require(retry is not None and len(seen)<=len(stages),
+                "prepared rebase reservation retry custody differs")
+        predecessor=retry.group(1)
+        require(predecessor!=prior and predecessor not in seen,
+                "prepared rebase reservation retry lineage cycles")
+        suffix=hashlib.sha256((uid+"\0"+host).encode()).hexdigest()
+        heldraw=private_unsent_evidence(Path(str(reg/("stage-rebase-history-"+suffix+".json"))+".retry-history"),limit=12*1024*1024)
+        held=json.loads(heldraw);heldsha=hashlib.sha256(heldraw).hexdigest()
+        require(type(held) is dict,"prepared rebase reservation retry custody differs")
+        oldstage=held.get("nativeClaimStage");oldclaim=stages.get(oldstage,{})
+        require(type(held) is dict and held.get("runID")==predecessor and held.get("Identifier")==key
+                and held.get("Status")=="stage_recovery_held" and not held.get("Kind")
+                and held.get("nativePreparedRebase") is True and held.get("nativeReviewedRebase") is True
+                and held.get("nativeReviewedRebaseSourceRunID")==prior
+                and held.get("nativeReviewedRebaseReceiptSHA256")==receipt_sha
+                and held.get("nativeOriginalRunID")==run.get("nativeOriginalRunID")
+                and held.get("branchName")==run.get("branchName")
+                and not any(held.get(k) for k in ("agentSessionID","nativeExitSessionID","nativeResumed","nativeVerifiedUnsent","nativeSessionMismatch","PRURL","publicationPending","evidencePending"))
+                and all(type(held.get(k)) is int and held[k]==0 for k in ("TurnCount","TotalTokens","InputTokens","OutputTokens"))
+                and by.get(predecessor,held)==held
+                and (predecessor not in positions or positions[predecessor]<newest)
+                and held.get("repositoryRoute",{}).get("native_stages",{}).get(oldstage)==oldclaim
+                and oldclaim.get("run_id")==predecessor and oldclaim.get("stage")==oldstage
+                and marker==dict(oldclaim,stage=stage,run_id=host,prepared_rebase_predecessor_run_id=predecessor,
+                                prepared_rebase_predecessor_sha256=heldsha)
+                and host=="run-"+hashlib.sha256(receipt_raw+b"\0"+predecessor.encode()+b"\0"+heldsha.encode()).hexdigest()[:16],
+                "prepared rebase reservation retry custody differs")
+        native_route_history(pinned,held["repositoryRoute"],held,active_feedback=True)
+        newest=positions.get(predecessor,newest)
+        current,marker=held,oldclaim
+    for file in reg.glob("model-turn-"+hashlib.sha256(uid.encode()).hexdigest()+"-*.json"):
+        require(json.loads(private_unsent_evidence(file,limit=12*1024*1024)).get("run_id") not in seen,
+                "prepared rebase held reservation executed model")
 
 
 def verify_native_reviewed_rebase(pinned,candidate,run,*,historical=False,depth=0):
@@ -1429,28 +1516,7 @@ def verify_native_reviewed_rebase(pinned,candidate,run,*,historical=False,depth=
             and (historical or not any(not r.get("Kind") for r in history[history.index(run)+1:])),
             "reviewed rebase history differs")
     if retry:
-        predecessor=retry.group(1)
-        heldraw=raw(Path(str(reg/("stage-rebase-history-"+suffix+".json"))+".retry-history"))
-        held=json.loads(heldraw);oldclaim=pinned.get("native_stages",{}).get(normal_stage,{})
-        require(predecessor!=host and predecessor!=prior
-                and held.get("runID")==predecessor and held.get("Identifier")==key
-                and held.get("Status")=="stage_recovery_held" and not held.get("Kind")
-                and held.get("nativePreparedRebase") is True and held.get("nativeReviewedRebase") is True
-                and held.get("nativeClaimStage")==normal_stage and held.get("nativeReviewedRebaseSourceRunID")==prior
-                and held.get("nativeReviewedRebaseReceiptSHA256")==sha(recraw)
-                and held.get("nativeOriginalRunID")==run.get("nativeOriginalRunID")
-                and held.get("branchName")==run.get("branchName")
-                and not any(held.get(k) for k in ("agentSessionID","nativeExitSessionID","PRURL","publicationPending"))
-                and all(type(held.get(k)) is int and held[k]==0 for k in ("TurnCount","TotalTokens","InputTokens","OutputTokens"))
-                and by.get(predecessor,held)==held
-                and (predecessor not in by or history.index(held)<history.index(run))
-                and held.get("repositoryRoute",{}).get("native_stages",{}).get(normal_stage)==oldclaim
-                and oldclaim.get("run_id")==predecessor and oldclaim.get("stage")==normal_stage
-                and claim==dict(oldclaim,stage=stage_key,run_id=host,prepared_rebase_predecessor_run_id=predecessor,
-                                prepared_rebase_predecessor_sha256=sha(heldraw)),
-                "prepared rebase reservation retry custody differs")
-        for file in reg.glob("model-turn-"+hashlib.sha256(uid.encode()).hexdigest()+"-*.json"):
-            require(json.loads(raw(file)).get("run_id")!=predecessor,"prepared rebase held reservation executed model")
+        verify_prepared_rebase_retry_chain(pinned,run,claim,recraw,history,reg)
     else:
         require(not any(k.startswith("prepared_rebase_predecessor_") for k in claim),
                 "prepared rebase predecessor without exact retry marker")
