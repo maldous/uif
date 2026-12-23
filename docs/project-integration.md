@@ -1,5 +1,7 @@
 # Project boundaries
 
+For the reviewed single-native-scheduler candidate, exact tracker IDs, source revisions and retained owner holds, see [shared native scheduler](operations/shared-itervox-scheduler.md). That candidate is not an activation.
+
 Source baselines come from the [environment profiles](agents/environment-profiles.json).
 Revalidate the exact Linear project, repository, branch and current grants at
 selection. Select one or more project IDs in the Linear tracker filter for team UIF. Each repository needs its own branch, permissions, provider quota and stop controls. Selection alone does not activate a project. For the documented client surfaces, configuration, lifecycle, consent and verification boundaries by product, see [Client integration boundaries by product](operations/client-capabilities.md).

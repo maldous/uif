@@ -1,0 +1,25 @@
+{
+  "purpose": "Review-only approved source mapping, no live enrollment",
+  "approval_scope": "Existing included/free ordinary public source across six named repositories; no routine paid, no auto-reload, no private CIX, sealed data, credentials, provider terms override",
+  "agent": {
+    "fresh_launch_profiles": ["public-hosted"],
+    "fresh_launch_scope": {
+      "uif": ["public-hosted"],
+      "cix-public": ["public-hosted"],
+      "offmenu": ["public-hosted"],
+      "anqr": ["public-hosted"],
+      "cq": ["public-hosted"],
+      "cloud": ["public-hosted"]
+    }
+  },
+  "route_identity": {
+    "uif": "maldous/uif",
+    "cix-public": "cix-project/cix",
+    "offmenu": "maldous/offmenu",
+    "anqr": "maldous/anqr-v3",
+    "cq": "maldous/CircularQuay",
+    "cloud": "maldous/aldous-info-platform",
+    "cix-private": "cix-project/cix-operations (not enrolled)"
+  },
+  "qualification_note": "public-hosted is a fixture label for an existing qualifying dynamic account group, not an assertion that the current gateway is released for these projects. Use the integration's exact enrolled profile ID after existing funding, data and provider entitlement checks. Other exact independently qualified transports may appear in the same global set and route subsets; no profile is created or authorized merely by appearing in a vendor catalog."
+}

@@ -1,0 +1,29 @@
+{
+  "product": "Itervox",
+  "upstream_repository": "https://github.com/vnovick/itervox",
+  "upstream_tag": "v0.3.3",
+  "upstream_commit": "507e19a30a17fbc6c0ec0dd24918bae424cda6ac",
+  "upstream_tree": "8f67ffe1817111e78bdfc6d99b03719653db0251",
+  "reviewed_native_commit": "6ec8d35e0478d2bfac532d9cdaea0cbb8b69b39b",
+  "reviewed_native_tree": "535545ab4ff46032fec70566931f89fc39857bb0",
+  "release_patch_filename": "itervox-v0.3.3-native-v6.patch",
+  "release_patch_sha256": "c402e031210929e478cd7a42ccf4ff1d602438b94c948066811889106ac8dde7",
+  "global_issue_capacity": 64,
+  "package_status": "reviewed_source_candidate_not_installed",
+  "publisher_source": "tools/delivery/protected-publisher",
+  "launcher_source": "tools/delivery/local/opencode",
+  "operator_guide": "docs/operations/shared-itervox-scheduler.md",
+  "local_linux_amd64_build": {
+    "version": "0.3.3-uif-native-v6",
+    "go": "1.26.11",
+    "node": "24.24.0",
+    "pnpm": "10.9.0",
+    "build_date": "2026-12-23T11:05:41+11:00",
+    "binary_filename": "itervox-linux-amd64",
+    "binary_sha256": "f8b8049efe020d7a26051d40c59ed486bb035bdd3dee54baf8b2ba1aaa4b1ab4",
+    "status": "built-not-installed"
+  },
+  "scope_note": "Shared-pool launcher source supports explicitly owner-enrolled sibling issue paths; existing installed scope and protected publisher remain UIF-only. No sibling enrollment file is included or installed.",
+  "common_launcher_reviewed_input_patch_sha256": "3caea912872ce94bd1df74f99b74378d26d05530ed10b65e5d9dec2d5e0ee097",
+  "launcher_source_sha256": "7630be1e55d702edb65613708fb3b5310b0bdac0342722971e45b6aad40ad83d"
+}

@@ -1,0 +1,25 @@
+model_list:
+- model_name: uif-tools
+  model_info:
+    id: openai/responses/mock-plan
+  litellm_params:
+    model: openai/responses/mock-plan
+    api_base: http://127.0.0.1:19877/v1/
+    api_key: synthetic
+- model_name: uif-tools
+  model_info:
+    id: direct:openai/responses/mock-direct
+  litellm_params:
+    model: openai/responses/mock-direct
+    api_base: http://127.0.0.1:19880/v1/
+    api_key: synthetic
+router_settings:
+  routing_strategy: simple-shuffle
+  num_retries: 0
+  timeout: 10
+litellm_settings:
+  drop_params: true
+  callbacks: [fixture_allowance.allowance]
+general_settings:
+  master_key: sk-synthetic-fixture
+  include_call_id_in_error_body: true

@@ -1,0 +1,4 @@
+# Merge this supported setting into existing general_settings, not a full pool
+# config. Existing Caddy overrides X-Litellm-Call-Id with its generated UUID.
+general_settings:
+  include_call_id_in_error_body: true
