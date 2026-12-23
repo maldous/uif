@@ -1,0 +1,49 @@
+{
+  "native_build": {
+    "binary_filename": "itervox-linux-amd64",
+    "binary_sha256": "4d1a50b88c45ba98aaa0c7b7a6112a9229b0ea01a940f57a643fc4e965cae61d",
+    "build_vcs_modified": false,
+    "flags": "go build -trimpath -o ../itervox-linux-amd64 ./cmd/itervox",
+    "go": "1.26.11"
+  },
+  "native_commit": "060cea9575c1bbf416ca730400bac2978abb4faf",
+  "native_predecessor_delta": {
+    "file": "native-next-owner-review.delta.patch",
+    "sha256": "da7923ad002314cc4632269527fd9ef80dab0c4b19947fc4be71ae150177850e"
+  },
+  "native_tree": "f1b177e0e280ae26fbb2d16e6b6218f92565d01e",
+  "preservation": {
+    "OffMenu": "validation-bound native review only, dormant; no credential or route activation",
+    "existing_routes": "unchanged eight installed routes and nine profiles",
+    "global_capacity": 64,
+    "one_scheduler": true,
+    "originals": "held original history/stages/receipts remain untouched; missing-artifact proof required, no replay",
+    "private_staging": "existing human lane and independent review retained; no external human merge authority"
+  },
+  "prior_native_commit": "292f7b72ba41e905071840ae60b7aa00b9c2c6dd",
+  "product": "Itervox",
+  "protected_develop_ancestor": "6428a6e81948f2d3a85625a7063a743025291799",
+  "protected_publisher_manifest_sha256": "15339bafe2fcb58e5e02242fd6d1615d6ee576123d9cd2f43ad7635ce4b59a86",
+  "publisher_scope": "Missing structured independent reviewer artifact only: future exact trusted host receipt, new same-source review identity; no inferred approval from text, no historical replay.",
+  "qualification": {
+    "actual_linear": "Five real owner projections accepted exact null, rejected missing/true/string/object; full authoritative UUID and owner readback retained. No issue mutation.",
+    "artifacts": "b9edd116e474d679ffe9017ba043b8552e3aadf49a7027a627de5b46b5fef08f",
+    "focused": "317d9f366dda41e5ca060de498673e2bfd5d0fdab85adb76302c18594c07adde",
+    "missing": "8de761efc842b2fc70c85c2914efb93603eec1c8aa4b2031438246a1cd840f6a",
+    "offmenu": "56c19408f4bc6d6e3a822161c3a7a6f57472865d2e5b6777fe6f68402ea4bf1b",
+    "root-scope": "70a5321ae5aa8558adfe8580b67651333299973cf5d9457ef67b1cbd0c6c8c27"
+  },
+  "qualification_manifest_sha256": "df77525714a38b55dab0287632f117d64b11ac743ea16e14726469befb4734e9",
+  "release_archive_sha256": "88ccd409d443dc267e7e4df4bf462c3bafbf3f3110bf10021470a0ef5c4aa370",
+  "source_provenance": [
+    "40d99345dfec443adb3a43dd160a799e6b3736e1",
+    "71230d63a3e653ac07d33d4b063c2b0ef3a2c81e",
+    "10e5fc8a9afff8f1ad9be12063450246a49dd1d8",
+    "08e1ee9ef614af552942414f67b66a698215e275",
+    "e406efa42383dcf33e516dd8501164e01638a7d9",
+    "15238c89dcc1543f54c88782c548635527eece24"
+  ],
+  "status": "locally qualified; production pickup proof outstanding",
+  "upstream_commit": "507e19a30a17fbc6c0ec0dd24918bae424cda6ac",
+  "upstream_tag": "v0.3.3"
+}
