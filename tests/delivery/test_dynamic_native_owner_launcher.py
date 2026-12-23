@@ -193,6 +193,8 @@ print(json.dumps(m["expanded_owner_files"](Path.cwd())))"""
         probe=subprocess.run(["bwrap","--unshare-all","--ro-bind","/usr","/usr","--symlink","usr/bin","/bin",
                               "--symlink","usr/lib","/lib","--symlink","usr/lib64","/lib64","/bin/true"],capture_output=True)
         if probe.returncode: self.skipTest("executor lacks user namespace")
+        self.route["source_paths"] += ["docs/new.md", "docs/unused.md"]
+        self.write_policy()
         sock=self.asset/"shared/pool.sock";sock.parent.mkdir(mode=0o700)
         (self.asset/"empty").mkdir()
         try:
@@ -214,6 +216,11 @@ if [ "$target" = "read-only" ] || [ "$target" = "review-only" ]; then
     fi
 else
     printf 'after\\n' > "/work/$target"
+fi
+if [ "$target" = "docs/new.md" ]; then
+    [ -n "${UIF_CREATE_SCOPE_EXACT_PENDING:-}" ]
+    if (printf 'bad\\n' >/work/docs/existing.md) 2>/dev/null; then exit 13; fi
+    if (printf 'bad\\n' >/work/docs/other.md) 2>/dev/null; then exit 14; fi
 fi
 if (printf 'bad\\n' >/work/other.txt) 2>/dev/null; then exit 9; fi
 if [ -e /work/src/AGENTS.md ]; then
@@ -305,6 +312,40 @@ m=runpy.run_path(sys.argv[1]); m["check_candidate"](sys.argv[2],sys.argv[3])"""
                 (rwork/"src/a.ts").write_text("before\n")
                 (rwork/"src/new.ts").write_bytes(b"binary\0bytes")
                 self.assertNotEqual(candidate().returncode,0,"binary added")
+                # A path-bound owner original creates only the exactly named
+                # file. Its directory, tracked neighbor and unspecified file
+                # remain readonly; unedited host reservation is not retained.
+                exactjob=self.fixture("eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee","UIF-2004",["docs/new.md","docs/unused.md"])
+                eenv,ework,_,_,_=exactjob
+                ebase=self.make_native(exactjob,"docs/existing.md")
+                eenv.update(ITERVOX_NATIVE_MODEL_HOST="1",ITERVOX_NATIVE_TRUSTED_INPUTS=json.dumps([str(p) for p in inputs]))
+                result=subprocess.run([str(self.script),"--daemon-model-turn","run","--format","json"],cwd=ework,env=eenv,input="docs/new.md",text=True,capture_output=True,timeout=30)
+                self.assertEqual(result.returncode,0,result.stderr+result.stdout)
+                self.assertEqual((ework/"docs/new.md").read_text(),"after\n")
+                self.assertEqual((ework/"docs/existing.md").read_text(),"before\n")
+                self.assertFalse((ework/"docs/unused.md").exists())
+                self.assertFalse((ework/"docs/other.md").exists())
+                def exact_candidate():
+                    self.git(ework,"add","-A")
+                    tree=self.git(ework,"write-tree")
+                    return subprocess.run(["/usr/bin/python3","-I","-c",code,str(self.script),ebase,tree],cwd=ework,env=eenv,text=True,capture_output=True,timeout=10)
+                self.assertEqual(exact_candidate().returncode,0)
+                (ework/"docs/unused.md").write_text("UIF exact new source placeholder (replace with requested content)\n")
+                self.assertNotEqual(exact_candidate().returncode,0)
+                (ework/"docs/unused.md").unlink()
+                (ework/"docs/other.md").write_text("unowned")
+                self.assertNotEqual(exact_candidate().returncode,0)
+                # A missing tracked named file is not eligible for creation.
+                badjob=self.fixture("ffffffff-ffff-4fff-8fff-ffffffffffff","UIF-2005",["docs/new.md"])
+                benv,bwork,*_=badjob
+                self.make_native(badjob,"docs/new.md",extra=("docs/existing.md",))
+                (bwork/"docs/new.md").unlink()
+                benv.update(ITERVOX_NATIVE_MODEL_HOST="1",ITERVOX_NATIVE_TRUSTED_INPUTS=json.dumps([str(p) for p in inputs]))
+                before=len(seen)
+                result=subprocess.run([str(self.script),"--daemon-model-turn","run","--format","json"],cwd=bwork,env=benv,input="docs/new.md",text=True,capture_output=True,timeout=30)
+                self.assertNotEqual(result.returncode,0)
+                self.assertEqual(len(seen),before)
+                self.assertFalse((bwork/"docs/new.md").exists())
                 before=len(seen)
                 stale=dict(env,ITERVOX_ROUTE_SOURCE_AUTHORITY=json.dumps(
                            json.loads(env["ITERVOX_ROUTE_SOURCE_AUTHORITY"])|{"description_sha256":"0"*64}))
