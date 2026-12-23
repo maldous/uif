@@ -1,11 +1,25 @@
-# Native provider transport successor (source candidate)
+# Native provider transport successor
 
-This successor preserves the original
-[exact native v6 shared scheduler package](shared-itervox-scheduler.md).
-The original package and binary are not replaced. New source candidates
-are contained in the separate provider succession package and its manifest.
-Nothing here represents a live provider enrollment, broader API access,
-deployment, or a completed production failover.
+## Ordinary UIF release installed on 23 December 2026
+
+The operator confirmed deployment at 12:18 AEDT after protected
+[PR #497](https://github.com/maldous/uif/pull/497) merged with both checks
+passing. The separate successor package and manifest preserve the original
+[exact native v6 shared scheduler package](shared-itervox-scheduler.md)
+and binary as historical qualification artifacts.
+
+- Merged UIF source: `4a8a45f97e44c3b182d7b9ab64d9c1d9f9d4e6aa`
+- Source tree: `86b1ad5fc2404cfcac774114d3d1697d614cb3b0`
+- Installed native revision: `d4426f68e1e3c28de15d856389becb8b7242526b`
+- Installed binary SHA-256: `60e29c44ec7c1f3303f731bc5948a1e12e3e231ba1a39113ac0ec5a9b5f5569d`
+
+At cutover the operator verified one scheduler (PID `3016402`), global
+capacity 64 and only the enrolled UIF repository route, using profile
+`public-uif-tools-gateway`. Gateway health returned HTTP 200 and protected
+publisher recovery exited with status 0. Dispatch resumed after the controlled
+idle restart with original receipts retained. The log reported no original
+repository route for a legacy terminal workspace, so removal was not forced.
+These observations describe the cutover, not ongoing health or configuration.
 
 ## One shared provider selection and immutable custody
 
