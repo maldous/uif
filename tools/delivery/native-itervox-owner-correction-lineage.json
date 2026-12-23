@@ -1,0 +1,273 @@
+{
+  "actual_dashboard_ring_eviction_qualified": true,
+  "compatible_publisher_target_sha256": "308fa78d83d78c8ae1de1f74610c59196af38411fa5c090cb1f57a73f1619158",
+  "critical_writes_unchanged": true,
+  "exact_b2_unprepared_review_block_correction": true,
+  "existing_write_reserve_preserved": true,
+  "external_human_merge_unchanged": true,
+  "generation_unchanged": true,
+  "native_base": "d434d64547c18287321298640142ade4d549b3b0",
+  "native_build": {
+    "binary_sha256": "bbe3b9584cb0ca41833de119d240c995535831333aa0769dde441bd35a724099",
+    "command": "go build -p 1 -o ../frozen-candidate ./cmd/itervox; Go 1.26.11, exact prior embedded web assets"
+  },
+  "native_commit": "f5bfb85e690f23134a8baa0e882e4e553bc93f87",
+  "native_source_patch_sha256": "04d92b8f104c349aca5b9cc3a3fe32996f55bc4514745f517ef6bd98045f2770",
+  "native_tree": "5238029251f8d80d963fd833d948fe1676eec18f",
+  "no_replay_of_original": true,
+  "prior_qualification": {
+    "native_commit": "d434d64547c18287321298640142ade4d549b3b0",
+    "protected_source": "1742461b7a51337c8118637aca41498dd65490f7",
+    "qualification_manifest_sha256": "a2d36d0640d84245a93ccd1732b3d5088cd2a50e3e201f7d8199239d9f996557",
+    "unchanged_existing_scope": true
+  },
+  "publisher_refreshed_base": "e355e462752641e4978ec9b910b057185ad3c9aa",
+  "publisher_source_commit": "d7feea37c8dc63770a02fb00cff3a63d10675ca1",
+  "publisher_source_delta_sha256": "579e4ebf44c11ab357ec4b7e774f69dff6cd90f17a2c2088c001f71aec94f28b",
+  "publisher_source_manifest_sha256": "ee404a046274815cb36ba0fe929c8b85a41d901f9ca8d0ab7345e83a999ac985",
+  "qualification": {
+    "fixtures": {
+      "anqr-terminal-assertion": {
+        "clean_release_binary": true,
+        "history_file": "qualification-evidence/anqr-terminal-assertion-history.json",
+        "history_sha256": "3abfe97856324fdeef259a94a47c3f92f12d89df01eb55e85db376918d78f227",
+        "log_file": "qualification-evidence/anqr-terminal-assertion.log",
+        "log_sha256": "d4494400b7bd3ba5ef44fd09561eb14e3c189eaad09f17ff40735fd5e8501d30",
+        "passed": true,
+        "synthetic_only": true
+      },
+      "b2": {
+        "clean_release_binary": true,
+        "history_file": "qualification-evidence/b2-history.json",
+        "history_sha256": "da3a075fae2c8cd099b6559e0049cb6a33c24f0b6ecb837656d57ea1d4232f41",
+        "log_file": "qualification-evidence/b2.log",
+        "log_sha256": "a5d23f8370c5d22c7cd7bc0d178e7f5a96f86f7e21a004e2967edb7e90c9cf00",
+        "passed": true,
+        "synthetic_only": true
+      },
+      "cmd-store-wiring": {
+        "log_file": "qualification-evidence/cmd-store-wiring.log",
+        "log_sha256": "107dc95f1289cd5e2955cbed13b40da8d8bb226e31dfe9acdd68e53ff4b8cf64",
+        "passed": true,
+        "synthetic_only": true
+      },
+      "corrected-report-placeholder": {
+        "clean_release_binary": true,
+        "history_file": "qualification-evidence/corrected-report-placeholder-history.json",
+        "history_sha256": "71aff74965d1e19b2540b9d866e505400869336d1902670a5b0c7cfa833c35be",
+        "log_file": "qualification-evidence/corrected-report-placeholder.log",
+        "log_sha256": "3ab7391e0ac724d494edd03b9e70915323c07d18ef2b2896aa5b94e2cbb4c096",
+        "passed": true,
+        "synthetic_only": true
+      },
+      "full-isolated": {
+        "log_file": "qualification-evidence/full-isolated.log",
+        "log_sha256": "7e2a26217b75bed445cade232b3b90573fe28cc68966b14597f17a7ab04b0eb5",
+        "passed": true,
+        "synthetic_only": true
+      },
+      "historical": {
+        "clean_release_binary": true,
+        "history_file": "qualification-evidence/historical-history.json",
+        "history_sha256": "ff78e4a874821131e81b19f1f2854bb78e478bb31908e0ee0d7a0796ed391dbc",
+        "log_file": "qualification-evidence/historical.log",
+        "log_sha256": "e985b58c003031a10e9f48eb2c7fecb9516f83badf9dbe42786a17e2a7b4da09",
+        "passed": true,
+        "synthetic_only": true
+      },
+      "installer-sterile": {
+        "log_file": "qualification-evidence/installer-sterile.log",
+        "log_sha256": "8d02458288e953e7bcb77984f200dc23de458cecac25d1de373aad1a3ec7b393",
+        "passed": true,
+        "synthetic_only": true
+      },
+      "publisher-affected-on531": {
+        "log_file": "qualification-evidence/publisher-affected-on531.log",
+        "log_sha256": "8ee4309e3275cf5aea6823ea90f0365e1801f6dbffd7b24e5cc3ba7223ee3fae",
+        "passed": true,
+        "synthetic_only": true
+      },
+      "publisher-exact-combined-cross": {
+        "log_file": "qualification-evidence/publisher-exact-combined-cross.log",
+        "log_sha256": "06bf2283573f9acbff3cecc319e9f949317561b711120908471007500409f493",
+        "passed": true,
+        "synthetic_only": true
+      },
+      "publisher-integrated-full-on531": {
+        "log_file": "qualification-evidence/publisher-integrated-full-on531.log",
+        "log_sha256": "f9bc74a740e0d1d064643b016b9250bebf2c461adfbcd689890306569832ca2d",
+        "passed": true,
+        "synthetic_only": true
+      },
+      "publisher-runtime-smoke-on531": {
+        "log_file": "qualification-evidence/publisher-runtime-smoke-on531.log",
+        "log_sha256": "8561ebf1c2ac4a78d46ed45f8a42696f7d10bb684417037c8b0c5af9754eb7da",
+        "passed": true,
+        "synthetic_only": true
+      },
+      "publisher-sterile-on531": {
+        "log_file": "qualification-evidence/publisher-sterile-on531.log",
+        "log_sha256": "77ba9162c268efa323d8d1db6ab74bda4f9b2f07dca04b05f92f38ece750d33c",
+        "passed": true,
+        "synthetic_only": true
+      },
+      "recursive": {
+        "actual_dashboard_ring_sha256": "ed8cf229bb111ba7a0cfa50f478cd7d6ab6a9fca3927eee2a3914b2ffcb7d748",
+        "actual_dashboard_rows": 200,
+        "actual_owner_rows_in_dashboard": 1,
+        "clean_release_binary": true,
+        "history_file": "qualification-evidence/recursive-history.json",
+        "history_sha256": "6eb716189950bd494537dacf2eff1593b064c691da66be055419803da59a110a",
+        "log_file": "qualification-evidence/recursive.log",
+        "log_sha256": "55056fbb4cff965ed9210038047df32ab16a3ecf2ac52aeae68be334322e6487",
+        "passed": true,
+        "private_owner_history_pin_sha256": {
+          "anqr-owner-history-02b06cbff53d95a54716f38962c798cb4342a30b7fd3a2a4263a81eb733a8076.json": "5cce093d0f46c649c9f22f634c0b377b10e23ee3370c386c3d17388ad56db024",
+          "anqr-owner-history-45308af460f437a5bcebc4b66d97985059f8300df1f94b4b1ef2f3c29426dc7a.json": "72430b6152fea0389042941c92c8ef16b33b4acec2d41a1c737b9ba5747c1bde",
+          "anqr-owner-history-7526415016ad4fdcf4ce4ddb6fbb979478d92f73742869da26ea63136e8e25b0.json": "d77cc4929b710ead16c8a5ac786b421183a9874a89d328fef44d214a6da94544",
+          "anqr-owner-history-7b585baa5abf33c88b777a19366866c54f51b22e2df1b138bb67fb9166ad82c5.json": "ced0cfe0990010a37893b8abf28b71eab9309b6da15a6d0a0a727e7c59e46852",
+          "anqr-owner-history-84946ab21866a3994d108dfaa18b384d94832e8c72bc8843b8505a8f9b23c389.json": "46b77f3e184dcf8d59d4dc32ab389c00be63a12f300a34756f9327f37c0cd8b9"
+        },
+        "private_owner_history_pins": 5,
+        "synthetic_only": true
+      },
+      "repeat": {
+        "clean_release_binary": true,
+        "history_file": "qualification-evidence/repeat-history.json",
+        "history_sha256": "5fea459f7556a3d1fc33beb7d77762006f025a7b88ff9fa9199b3c77b6f88677",
+        "log_file": "qualification-evidence/repeat.log",
+        "log_sha256": "8d2a1d70070bf823344bb0ddd18945f9c2f25feabf7d6560f4ec99fa47d7542b",
+        "passed": true,
+        "synthetic_only": true
+      },
+      "repeated": {
+        "clean_release_binary": true,
+        "history_file": "qualification-evidence/repeated-history.json",
+        "history_sha256": "4c19fb8fe58796ce13f0c5c08a6d4813ae4b3f68aa5f364cf0d1d297801bc2f3",
+        "log_file": "qualification-evidence/repeated.log",
+        "log_sha256": "e666728dcaeba5933d66b90b7af63a6679a73660033efdc6538dd5b26fd2d500",
+        "passed": true,
+        "synthetic_only": true
+      },
+      "staged-source-unqualified": {
+        "clean_release_binary": true,
+        "history_file": "qualification-evidence/staged-source-unqualified-history.json",
+        "history_sha256": "e8cfc57a72547a1bdd1058d0a940e3d127e5603fc94955a1d77df581cfe527c9",
+        "log_file": "qualification-evidence/staged-source-unqualified.log",
+        "log_sha256": "7be097e54484bf2514352860e04492d5b779877f31736a860d18debf14bfb75c",
+        "passed": true,
+        "synthetic_only": true
+      },
+      "structured-historical": {
+        "clean_release_binary": true,
+        "historical_test_only_guard_patch_sha256": "635a2f7fde9716f51b13649337627b95c5cf921077313677eb6d1e877ee09bf0",
+        "history_file": "qualification-evidence/structured-historical-history.json",
+        "history_sha256": "35fdba47443ee2fffa14b971006b65f7125e747c4264353136ce7c37e1849e37",
+        "log_file": "qualification-evidence/structured-historical.log",
+        "log_sha256": "a25770852426f896a0b1bb8c15a59364b8af5e7ad6002cb4d6fc1119bd5e023d",
+        "passed": true,
+        "synthetic_only": true
+      },
+      "terminal-dirty": {
+        "clean_release_binary": true,
+        "history_file": "qualification-evidence/terminal-dirty-history.json",
+        "history_sha256": "cbf397e83b42f66e48b626c1844d550ecf00ea017b50c3e2534b2257258c2692",
+        "log_file": "qualification-evidence/terminal-dirty.log",
+        "log_sha256": "b511fd5a66812a8bf5c2001efaf5dd706affe8c6fcb3bedce192232388b20b62",
+        "passed": true,
+        "synthetic_only": true
+      },
+      "terminal-legacy-clean": {
+        "clean_release_binary": true,
+        "history_file": "qualification-evidence/terminal-legacy-clean-history.json",
+        "history_sha256": "db4f2a8d0704d1d22801f343a239d6b25ef3bca2877cce8eba88d9d4f5a31725",
+        "log_file": "qualification-evidence/terminal-legacy-clean.log",
+        "log_sha256": "fd51a4278038c4b81a466d2f2f375cb5f5f0b81a1b062c6790bbce28d354c012",
+        "passed": true,
+        "synthetic_only": true
+      },
+      "terminal-prestage": {
+        "clean_release_binary": true,
+        "history_file": "qualification-evidence/terminal-prestage-history.json",
+        "history_sha256": "8d418e28747cd7246441c0e026a9a71078cbf102f46b9b0c6d7f81e56226811a",
+        "log_file": "qualification-evidence/terminal-prestage.log",
+        "log_sha256": "890b611d90141ebd4dd5c73849a62cc5abb75f885543ca963bfc1e8601d30be4",
+        "passed": true,
+        "synthetic_only": true
+      },
+      "terminal-runtime": {
+        "clean_release_binary": true,
+        "history_file": "qualification-evidence/terminal-runtime-history.json",
+        "history_sha256": "d0cabba10f02f52c9b2490f5e524c4318f1ad78ec0b00439fac20360c0a846f5",
+        "log_file": "qualification-evidence/terminal-runtime.log",
+        "log_sha256": "d296acf8b5d62bebfcd0e4f0a5c172bd2f5040947a190ec294f77dfcb88d002e",
+        "passed": true,
+        "synthetic_only": true
+      },
+      "triple": {
+        "clean_release_binary": true,
+        "history_file": "qualification-evidence/triple-history.json",
+        "history_sha256": "abacce1ba843ac211c32e9c410413b12159ddef35fd19f03309d4afd5e91e134",
+        "log_file": "qualification-evidence/triple.log",
+        "log_sha256": "2d49c261b0c9b17ea1149ebca9208bbf27742814e15ddfa01f9cb98e7b11f846",
+        "passed": true,
+        "synthetic_only": true
+      },
+      "unsent-missing-retry-moving-base": {
+        "clean_release_binary": true,
+        "history_file": "qualification-evidence/unsent-missing-retry-moving-base-history.json",
+        "history_sha256": "3125e64e2efc322456d1e6507572292f48dc7a7d9850eabd866052367a1f2315",
+        "log_file": "qualification-evidence/unsent-missing-retry-moving-base.log",
+        "log_sha256": "e16056d1ed09e39021b3427b727ebae875c432dae927e4269b7bd6a197ff2328",
+        "passed": true,
+        "synthetic_only": true
+      }
+    },
+    "inherited_disjoint_actual_modes": [
+      "anqr",
+      "append",
+      "crossowner",
+      "evidence-nonstart",
+      "linear",
+      "malformed",
+      "mixed",
+      "no-cost",
+      "nonstart",
+      "old-bridge",
+      "optional",
+      "prepared-cas",
+      "prepared-nonstart",
+      "prepared-normal",
+      "projection",
+      "report",
+      "structured-future",
+      "typed"
+    ],
+    "inherited_disjoint_actual_modes_note": "Exact prior d434 installed qualification only; not claimed as rerun on f5bfb85. Current exact combined full native8, two new actual custody cases and named prior affected scenarios rerun.",
+    "inherited_publisher_full_on535": {
+      "log_sha256": "8ffd0d34980813f4646fb098fe9b989a48cf7e1a41986f42348e9b15d49f7b5f",
+      "not_rerun_on_offmenu_merge": true,
+      "passed": true,
+      "source_commit": "94659e9fd97175937367dbfbca891ba7d1ce90d8"
+    },
+    "publisher_integrated_full_current": {
+      "log_sha256": "f9bc74a740e0d1d064643b016b9250bebf2c461adfbcd689890306569832ca2d",
+      "passed": true,
+      "source_commit": "d7feea37c8dc63770a02fb00cff3a63d10675ca1",
+      "tests": 364
+    },
+    "publisher_runtime_smoke_current": {
+      "log_sha256": "8561ebf1c2ac4a78d46ed45f8a42696f7d10bb684417037c8b0c5af9754eb7da",
+      "ordinary_entrypoint_verified": true,
+      "original_receipts_restored": true,
+      "passed": true,
+      "source_commit": "d7feea37c8dc63770a02fb00cff3a63d10675ca1"
+    }
+  },
+  "qualification_manifest_sha256": "f401adb88a11b261e8eabd3432ee51d38b6f1c7ce89820489a6526c21b2c0804",
+  "recursive_distinct_anqr_owner_failure_qualified": true,
+  "route_count": 9,
+  "shared_capacity": 64,
+  "source_authority_checks_unchanged": true,
+  "unknown_original_effect_held": true
+}
