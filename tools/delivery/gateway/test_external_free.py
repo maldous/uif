@@ -150,6 +150,54 @@ class ExternalFixtures(unittest.IsolatedAsyncioTestCase):
             self.assertIsNone(await allowance.async_pre_call_deployment_hook(
                 {**params,'api_base':'https://unrelated.invalid/v1/','tools':[{'type':'web_search'}]},'acompletion'))
 
+    async def test_groq_foreign_reasoning_details_at_actual_stock_wire(self):
+        from copy import deepcopy
+        from litellm.llms.custom_httpx.http_handler import AsyncHTTPHandler
+        allowance = SharedAllowance()
+        for name in ('openai/gpt-oss-20b', 'openai/gpt-oss-120b'):
+            request = {
+                'model': ext.native_model('groq', name), 'api_base': ext.BASES['groq'],
+                'messages': [
+                    {'role': 'user', 'content': 'fixture'},
+                    {'role': 'assistant', 'content': 'visible',
+                     'reasoning_details': [{'type': 'reasoning.text', 'text': 'private-fixture'}],
+                     'tool_calls': [{'id': 'call_fixture', 'type': 'function',
+                                     'function': {'name': 'local', 'arguments': '{}'}}]},
+                    {'role': 'tool', 'tool_call_id': 'call_fixture', 'content': 'result'},
+                ],
+                'tools': [{'type': 'function', 'function': {'name': 'local',
+                           'parameters': {'type': 'object', 'properties': {}}}}],
+            }
+            original = deepcopy(request)
+            calls = []
+            def transport(http_request):
+                data = json.loads(http_request.content)
+                calls.append(data)
+                assistant = data['messages'][1]
+                if 'reasoning_details' in assistant:
+                    return httpx.Response(400, json={'error': {'message':
+                        'messages: reasoning_details unsupported', 'type': 'invalid_request_error'}})
+                self.assertEqual(assistant['content'], 'visible')
+                self.assertEqual(assistant['tool_calls'][0]['id'], 'call_fixture')
+                self.assertEqual(data['messages'][2]['tool_call_id'], 'call_fixture')
+                self.assertEqual(data['messages'][2]['content'], 'result')
+                self.assertNotIn('private-fixture', json.dumps(data))
+                self.assertEqual(data['service_tier'], 'on_demand')
+                return httpx.Response(200, json={'id': 'fixture', 'object': 'chat.completion',
+                    'created': 1, 'model': name, 'choices': [{'index': 0,
+                    'message': {'role': 'assistant', 'content': 'done'}, 'finish_reason': 'stop'}],
+                    'usage': {'prompt_tokens': 5, 'completion_tokens': 2, 'total_tokens': 7}})
+            normalized = await allowance.async_pre_call_deployment_hook(request, 'acompletion')
+            async with httpx.AsyncClient(transport=httpx.MockTransport(transport)) as http_client:
+                result = await litellm.acompletion(**normalized, api_key='synthetic-not-real',
+                    client=AsyncHTTPHandler(client=http_client), timeout=4, num_retries=0)
+            self.assertEqual(result.choices[0].message.content, 'done')
+            self.assertEqual(len(calls), 1)
+            self.assertEqual(request, original)
+            self.assertIsNone(await allowance.async_pre_call_deployment_hook(
+                {**request, 'api_base': 'https://unrelated.invalid/v1/'}, 'acompletion'))
+            self.assertEqual(request, original)
+
     async def test_groq_zai_generic_rate_limit_not_unjustified_account_hold(self):
         allowance=SharedAllowance()
         error=SimpleNamespace(status_code=429,body={'error':{'message':'shared account full'}},
