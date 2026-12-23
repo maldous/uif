@@ -589,6 +589,12 @@ def main():
         if policy.exists(): required.add(policy)
         if not {p.resolve() for p in required} <= approved:
             raise SystemExit("original native model inputs not enrolled")
+    role = os.environ.get("ITERVOX_MODEL_ROLE", "edit")
+    stage = os.environ.get("ITERVOX_MODEL_STAGE", "")
+    original_role_run = os.environ.get("ITERVOX_MODEL_ORIGINAL_RUN_ID", "")
+    if role not in ("edit", "review", "read") or (role != "edit" and
+            (not os.environ.get("ITERVOX_ROUTE_KEY") or not stage or not re.fullmatch(r"run-[a-f0-9]+", original_role_run))):
+        raise SystemExit("original native model role unavailable")
     args = checked_args(sys.argv[2:] if host_model else sys.argv[1:])
     os.umask(0o077)
     work = Path.cwd()
@@ -613,6 +619,18 @@ def main():
             if options.get("headers") not in (None, {}):
                 raise SystemExit("unexpected original provider headers")
             options["headers"] = {"X-UIF-Run-Id": run_id, "X-UIF-Issue-Id": uid}
+            if role == "read":
+                config["permission"] = {"*":"deny", "read":"allow"}
+                config["agents"]["build"]["system"] = "Read the assigned source and return the requested report as final text. Do not write files, run commands or move the issue."
+            elif role == "review":
+                rel = os.environ.get("ITERVOX_NATIVE_REVIEW_VERDICT", "")
+                if not re.fullmatch(r"[.]itervox/review/UIF-[1-9][0-9]*/[A-Za-z0-9][A-Za-z0-9._-]*/verdict[.]json", rel):
+                    raise SystemExit("original review artifact unavailable")
+                config["agents"]["build"]["system"] = ("Read and review the source only. Do not edit source files, commit, push or move the issue. "
+                    "The one permitted write is the existing JSON placeholder at /work/" + rel +
+                    ". Use the edit tool to replace {} with the native verdict JSON requested in the prompt. "
+                    "Do not access other metadata or execute commands.")
+
             generated = locks.enter_context(tempfile.NamedTemporaryFile(mode="w", dir=Path.home()))
             json.dump(config, generated); generated.flush()
             provider_config = Path(generated.name)
@@ -638,14 +656,25 @@ def main():
         validate_tree(work)
         scope = None
         if work.parent == native_parent:
-            scope = patch_scope(work, resume="--session" in args)
+            if role == "edit":
+                scope = patch_scope(work, resume="--session" in args)
+            else:
+                origin = git("remote", "get-url", "--all", "origin")
+                branch = git("branch", "--show-current")
+                head = git("rev-parse", "HEAD")
+                if not native_scope(work, origin, branch) or git("rev-parse", "--show-toplevel") != str(work):
+                    raise SystemExit("original read-only role worktree unavailable")
+                scope = (head, branch, origin, head)
         elif os.environ.get("ITERVOX_AGENT") or (work / ".git").exists():
             raise SystemExit("managed work requires a scoped worktree")
         # Bind session data to this workspace instance, never a sibling checkout.
         birth = subprocess.check_output(["/usr/bin/stat", "-c", "%w", "."], env={}).strip()
         if birth == b"-":
             raise SystemExit("workspace creation time unavailable")
-        key = hashlib.sha256(f"hosted:{work}:{work.stat().st_ino}".encode() + birth).hexdigest()
+        identity = f"hosted:{work}:{work.stat().st_ino}".encode() + birth
+        if role != "edit":
+            identity += b"\0" + role.encode() + b"\0" + stage.encode() + b"\0" + original_role_run.encode()
+        key = hashlib.sha256(identity).hexdigest()
         session_root = (Path.home()/".local/share/uif-wrapper/sessions"
                         if os.environ.get("ITERVOX_ROUTE_KEY") else ROOT/"sessions")
         session_root.mkdir(parents=True,exist_ok=True)
@@ -655,7 +684,7 @@ def main():
         state.mkdir(exist_ok=True)
         sandbox.extend(["--bind", state, "/tmp/home/.local/share/opencode",
                         "--ro-bind" if scope else "--bind", work, "/work", "--chdir", "/work"])
-        if scope:
+        if scope and role == "edit":
             for directory in editable_roots():
                 sandbox.extend(["--bind", work / directory, "/work/" + directory])
             for name in editable_files():
@@ -671,7 +700,22 @@ def main():
             path = work / name
             if path.is_symlink():
                 raise SystemExit("invalid workspace metadata link")
-            if path.exists():
+            if name == ".itervox" and host_model and role == "review":
+                rel = os.environ["ITERVOX_NATIVE_REVIEW_VERDICT"]
+                actual = work / rel
+                if (not actual.is_file() or actual.resolve() != actual
+                        or actual.stat().st_nlink != 1 or actual.stat().st_uid != os.getuid()
+                        or stat.S_IMODE(actual.stat().st_mode) & 0o077):
+                    raise SystemExit("original review artifact differs")
+                # Synthetic tree exposes only the one already-existing native
+                # review artifact. Other metadata/Git remain entirely masked.
+                tree = Path(locks.enter_context(tempfile.TemporaryDirectory(dir=Path.home())))
+                placeholder = tree / Path(rel).relative_to(".itervox")
+                placeholder.parent.mkdir(parents=True)
+                placeholder.touch()
+                sandbox.extend(["--ro-bind", tree, "/work/.itervox",
+                                "--bind", actual, "/work/" + rel])
+            elif path.exists():
                 sandbox.extend(["--ro-bind", ROOT / "empty" if path.is_dir() else "/dev/null",
                                 "/work/" + name])
         command = [*sandbox, "/bin/sh", "/entry", *args]
@@ -698,8 +742,11 @@ def main():
         prompt = locks.enter_context(tempfile.TemporaryFile())
         marker = state.with_suffix(".quota")
         raw_prompt = sys.stdin.buffer.read()
-        body, interrupted = retry_input(work, scope, marker, managed_prompt(raw_prompt),
-                                        "--session" in args)
+        if role == "edit":
+            body, interrupted = retry_input(work, scope, marker, managed_prompt(raw_prompt),
+                                            "--session" in args)
+        else:
+            body, interrupted = managed_prompt(raw_prompt), None
         prompt.write(body)
         prompt.seek(0)
         if os.environ.get("ITERVOX_ROUTE_KEY"):
@@ -720,7 +767,8 @@ def main():
                 if process.poll() is None:
                     process.terminate()
         validate_tree(work)
-        commit_patch(work, scope)
+        if role == "edit":
+            commit_patch(work, scope)
         return 0
 
 
