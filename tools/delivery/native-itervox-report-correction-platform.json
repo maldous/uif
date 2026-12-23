@@ -1,0 +1,200 @@
+{
+  "compatible_publisher_target_sha256": "83a51a821432ca01abd433e90fd824d38c283861f746770d137c681c9e8894e8",
+  "existing_write_reserve_preserved": true,
+  "external_human_merge_unchanged": true,
+  "generation": {
+    "activation_separate_after_native_and_publisher": true,
+    "anqr_manifest_sha256": "ae5756165825ab19cc6e7924d1c3102e9c6251e7f874ed2ef4869fba931ac8ba",
+    "cix_manifest_sha256": "368dcf045a7a1b0cce2e3a4c10fc3b37b824b171c5652c9bc824f923451c7396",
+    "delta_sha256": "034bd7e9244229613f5d2f0a8aff86423366f55444689ed004d9360cf4539018",
+    "installer_sha256": "d27a37acdf253246ee87015b97550e9c55a988f9ff5750d6d42bf0f00d4d2561",
+    "retained_original_route_pins_unchanged": true,
+    "source_launcher_sha256": "a56dee811e373fecf833968a026ae6b8b0a37354f283a2462003dea100351366"
+  },
+  "native_base": "4cd61eed3b411695949a63ba1e475cccc4067d10",
+  "native_build": {
+    "binary_sha256": "69cd98071ec0f4d385c01b5ead7993142399ea3bc353cde7cc1330a4a57dd664",
+    "command": "go build -o ../final-candidate ./cmd/itervox (go1.26.11 offline)"
+  },
+  "native_commit": "6f003a4faa2367c5f90db2134435f4282a640dae",
+  "native_source_patch_sha256": "fa327c63e2ecb96c8714260659c333c2df06be8bda421b07afdf3aacd93dd9f6",
+  "native_tree": "ec8155fde6cfbbcce623c765923da598e5ab2b92",
+  "new_origin_report_correction_qualified": true,
+  "old_e46_pinned_report_originals_recovery_qualified": true,
+  "old_generation_historical_hold_preserved": false,
+  "publisher_refreshed_base": "6ef91d0c23ac78a707a74c88db2c4bac6b530e3c",
+  "publisher_source_commit": "fd7f97a9cfcd75839f19d87d1afc4c298b74dfb5",
+  "publisher_source_delta_sha256": "1ae668863915199009cf2fe74d94991b68312acd9a7a1492d8e56ade43cf4ed0",
+  "publisher_source_manifest_sha256": "3b4614e94ada581d4c990a1e8ccf1fb1b6f19fc7d40399621e3748c06be7c36c",
+  "qualification": {
+    "fixtures": {
+      "anqr": {
+        "history_file": "final-anqr-history.json",
+        "history_sha256": "2db873ac4f5f5adb12030836db53a7ed3d94f30a77906c3bd435289efafa8396",
+        "log_file": "final-anqr.log",
+        "log_sha256": "428f0705fbfe6bbada843939dd6f3b69d54dea095aaa22092a6e2d81154927cb",
+        "passed": true,
+        "synthetic_only": true
+      },
+      "append": {
+        "history_file": "final-append-history.json",
+        "history_sha256": "be4e3577a780dd6b8352ac5ab97c342c407900617872ecaae6132dfb428a20c7",
+        "log_file": "final-append.log",
+        "log_sha256": "4acdd435c7bbff300ea4ecda26e94c34ed65e8520f98afc4b58ebad457bf6758",
+        "passed": true,
+        "synthetic_only": true
+      },
+      "crossowner": {
+        "history_file": "final-crossowner-history.json",
+        "history_sha256": "e35b2c49a9337a66e89a7e9c04f6e61bfb4df3799aaa904db14f6318cf45e724",
+        "log_file": "final-crossowner.log",
+        "log_sha256": "9de8f45075b5e17853cbb06459c7bd530454410d6dc6db3a405c1278597aa0bc",
+        "passed": true,
+        "synthetic_only": true
+      },
+      "full_isolated": {
+        "log_file": "final-full-isolated.log",
+        "log_sha256": "bc06173be96a771c4c4daa5f953f0e8594960ca101ffe3f43a4eb217797824e4",
+        "passed": true,
+        "synthetic_only": true
+      },
+      "generation_sterile": {
+        "log_file": "generation/sterile.log",
+        "log_sha256": "9ade012c6b338d4a9953d826a9d5932cd367e13d022a60ae727df9aaa9275d77",
+        "passed": true,
+        "synthetic_only": true
+      },
+      "git_ownership": {
+        "log_file": "git-ownership-final.log",
+        "log_sha256": "655580043fc90ebfdf8cc71591c4526931abd0489f884bf9f8231261ba4c3655",
+        "passed": true,
+        "synthetic_only": true
+      },
+      "historical": {
+        "history_file": "final-historical-history.json",
+        "history_sha256": "efd5273115d0ac3ba97a52d5627591e22cb0a92981b91faf7007aa633e3e0f52",
+        "log_file": "final-historical.log",
+        "log_sha256": "6b63bbdad4e24d0fd198ca33932ce6af9568b4287a2945291a272908ed413bc6",
+        "passed": true,
+        "synthetic_only": true
+      },
+      "historical_stage_transport": {
+        "history_file": "historical-stage-transport-history.json",
+        "history_sha256": "af75a72164e4cd19b8e229f4655b754f8276bbd36fc0c279aa0fba25c3d1fdfc",
+        "log_file": "historical-stage-transport.log",
+        "log_sha256": "cf82797c0b524b423a5ca0d8059367b0ea285096f7fcc0bbc941571ac5194506",
+        "passed": true,
+        "synthetic_only": true
+      },
+      "linear": {
+        "history_file": "final-linear-history.json",
+        "history_sha256": "6b08da134bde47e411acae06b38570dacc5e1f7f963061da0916416f377eac83",
+        "log_file": "final-linear.log",
+        "log_sha256": "fe544fd9b118c336cfce332f77b507dc9141981b999594540a89a2577e026f2d",
+        "passed": true,
+        "synthetic_only": true
+      },
+      "mixed": {
+        "history_file": "final-mixed-history.json",
+        "history_sha256": "fa37a22b5e83f7ddfd960da8dbfe67f24c3bf33cd2801b692ae4c65a1c1a858e",
+        "log_file": "final-mixed.log",
+        "log_sha256": "a03fffe093dd3a7bc241ed22cde33c63e269a547a1dcb196b8e6fb616e09d2b1",
+        "passed": true,
+        "synthetic_only": true
+      },
+      "nonstart": {
+        "history_file": "final-nonstart-history.json",
+        "history_sha256": "d0d867a98aaee27bcd2ab9019bf0ac59ea27a2ace9eeaf58245b5901414828f0",
+        "log_file": "final-nonstart.log",
+        "log_sha256": "6a6a1f602616d2fe94bfcb5c1e8e0479ee1949ee1636ee0a231bbf134df58cf6",
+        "passed": true,
+        "synthetic_only": true
+      },
+      "optional": {
+        "history_file": "final-optional-history.json",
+        "history_sha256": "9c65392db6a15a464b05057cf83632376429fad61d995eb3a2c0099cf79c5601",
+        "log_file": "final-optional.log",
+        "log_sha256": "e5716f3fe2a98dd3711dfe0d6a842a040bdacf33dc8719c04cd529dc646c3439",
+        "passed": true,
+        "synthetic_only": true
+      },
+      "prepared-cas": {
+        "history_file": "final-prepared-cas-history.json",
+        "history_sha256": "2aada740d773087ac6af05c350721b19e1ace53115d4c3936ddad6aca669bda6",
+        "log_file": "final-prepared-cas.log",
+        "log_sha256": "097aaa9198965491a00443fbb9c1147242db6aa7c5d0774ed0a1ec608d05596a",
+        "passed": true,
+        "synthetic_only": true
+      },
+      "prepared-nonstart": {
+        "history_file": "final-prepared-nonstart-history.json",
+        "history_sha256": "0710afa4676052da18e329489b4229d2c6bb703897d7a710abfd61c5e88989ff",
+        "log_file": "final-prepared-nonstart.log",
+        "log_sha256": "8fa557160c27e8de9e7dd0866050c49b701eba5aff75555148d54b1e27bb1bde",
+        "passed": true,
+        "synthetic_only": true
+      },
+      "prepared-normal": {
+        "history_file": "final-prepared-normal-history.json",
+        "history_sha256": "fd4d562807986850d63eb0c15e31d676d84e138324ebe70697e758442f7199f7",
+        "log_file": "final-prepared-normal.log",
+        "log_sha256": "560ad79ccabb7bcbf2f7ce1311b69d9271a4f52f3b0e45857c8684807e4c6d69",
+        "passed": true,
+        "synthetic_only": true
+      },
+      "projection": {
+        "history_file": "final-projection-history.json",
+        "history_sha256": "e87fdf22cb9c79021e0accc5ee8b7d69cb10f9c56f38cd3116a0d72e5b11a881",
+        "log_file": "final-projection.log",
+        "log_sha256": "a69fba15e508621a3cc2ccccc29cb438278ea27529387cb5716d9afb03bd29cc",
+        "passed": true,
+        "synthetic_only": true
+      },
+      "publisher_cross": {
+        "log_file": "publisher-cross.log",
+        "log_sha256": "dbe963fdfa5f040085f00a69e68bb262aab2b8e8651a5e344bf822d4e261575f",
+        "passed": true,
+        "synthetic_only": true
+      },
+      "publisher_full": {
+        "log_file": "publisher-full.log",
+        "log_sha256": "8bfdb489a7b0c74926f2bf18bb92f16e9e3e4d2ba324466c52d22526a8a34006",
+        "passed": true,
+        "synthetic_only": true
+      },
+      "publisher_negative": {
+        "log_file": "publisher-negative.log",
+        "log_sha256": "f204a715343abf890572bbf9f9fd1d053628c909633affe2417009988c04fc26",
+        "passed": true,
+        "synthetic_only": true
+      },
+      "repeat": {
+        "history_file": "final-repeat-history.json",
+        "history_sha256": "8f4c3f104bfc29a55ce61a9e116e4e71f2e027f3e0806c7aa495301b26e55ffb",
+        "log_file": "final-repeat.log",
+        "log_sha256": "836fddfef1ec1e4430057ff9fbda438d571b5e80c1805e49170fa66c1c4a96fc",
+        "passed": true,
+        "synthetic_only": true
+      },
+      "report": {
+        "history_file": "final-report-history.json",
+        "history_sha256": "d1d007e27328b898f3dd563ea2edfece4f3cbaad20df806cd5f327cb42ef3447",
+        "log_file": "final-report.log",
+        "log_sha256": "b8322ace11de51e5ab62be68cbd953ca6352cff4b9d7891e6662076d71388364",
+        "passed": true,
+        "synthetic_only": true
+      },
+      "typed": {
+        "history_file": "final-typed-history.json",
+        "history_sha256": "9d22874c3d4eca562f8458216693f568dda82db3b5aeb15ab1c4174ff03432cd",
+        "log_file": "final-typed.log",
+        "log_sha256": "0527ec4c580bcdb044ffb1ba363d32b17b283bd98e9db392ec9a66dd14cc0446",
+        "passed": true,
+        "synthetic_only": true
+      }
+    },
+    "live_changes": false
+  },
+  "qualification_manifest_sha256": "0fab45baeba12f68e67d8caee6026a64b0c24f098d32c8037e7a274197d70cba",
+  "unqualified_historical_originals_hold_preserved": true
+}
