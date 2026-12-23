@@ -1,0 +1,124 @@
+{
+  "compatible_publisher_target_sha256": "9824aca199c7156d384c065b028ada01421b0d5b5dcf43ef83866ce2577df718",
+  "critical_writes_unchanged": true,
+  "exact_completed_log_narration_only": true,
+  "exact_genuine_projected_block_owner_correction": true,
+  "exact_retained_author_source_projection": true,
+  "existing_write_reserve_preserved": true,
+  "external_human_merge_unchanged": true,
+  "generation_unchanged": true,
+  "incumbent_required_hook_preserved": true,
+  "independent_reviewer_after_projection": true,
+  "known_pre_effect_reservation_retry": true,
+  "local_cas_append_only": true,
+  "managed_handoff_summary_proven": true,
+  "native_base": "7c87da67db05f173a888af66ab5ab957ab11598f",
+  "native_build": {
+    "binary_sha256": "cf44be85769c8b98735da7ceeb508d6b0e520ae0459af4c985764ad146602cca",
+    "command": "Go 1.26.11; normal untagged go build -p 2 -o frozen-candidate ./cmd/itervox; exact committed source"
+  },
+  "native_commit": "520cfcece6a220e8290e7a387502157c07fd3b6c",
+  "native_source_patch_sha256": "a1212fcf7ec3d441884f0b6f2a33ccbe023a5147ce7837a6bc650f2c5bcc5085",
+  "native_tree": "ef917fae413b4a5f40d83fcd48f16d7b52fe5d55",
+  "no_replay_of_original": true,
+  "no_unqualified_approval_inferred": true,
+  "original_required_hook_result_unchanged": true,
+  "prior_qualification": {
+    "native_commit": "7c87da67db05f173a888af66ab5ab957ab11598f",
+    "protected_source": "35809e4c656a53df64234f6ef5b430e8cbf46675",
+    "qualification_manifest_sha256": "95287513b12d44358646c598c989ef8b935ee48cb0b30d5ffdd6e7adb0b81e30"
+  },
+  "publisher_refreshed_base": "cd3734188154e399d959f50df8613a26336f6c13",
+  "publisher_source_commit": "3d655545935d005b9ab472c35830706dfc2f5c89",
+  "publisher_source_delta_sha256": "4529606f18638919e176b7356bf5e3291ef181e8383ae73e619d4fa4df69c210",
+  "publisher_source_manifest_sha256": "ba45ddfafd0c0acaee29ec4b96019929a3a3047e4f5ba1696150495cc8c7116c",
+  "qualification": {
+    "fixtures": {
+      "actual-block-clean": {
+        "clean_release_binary": true,
+        "log_file": "qualification-evidence/actual-block-clean.log",
+        "log_sha256": "b72f835dc982d4ce489d5cb24f16579641fd3cac89ce46132a46e3f753cef53a",
+        "passed": true,
+        "synthetic_history_sha256": "a48567287381418408da71ee511876e53e4c5e68955053db505be8c173c6b907",
+        "synthetic_only": true,
+        "tested_source_commit": "520cfcece6a220e8290e7a387502157c07fd3b6c"
+      },
+      "actual-narration": {
+        "clean_release_binary": true,
+        "log_file": "qualification-evidence/actual-narration.log",
+        "log_sha256": "a84802d37fdec013121f56a36dbe45a92ad78f7fea4954694aaf6b75e4eb6cb5",
+        "passed": true,
+        "synthetic_history_sha256": "9330ef7df90fb9342728896fcb67a684232534b658f9a5bf4370d5465a19ae50",
+        "synthetic_only": true,
+        "tested_source_commit": "520cfcece6a220e8290e7a387502157c07fd3b6c"
+      },
+      "copied-actual-and-adversarial": {
+        "log_file": "qualification-evidence/copied-actual-and-adversarial.log",
+        "log_sha256": "7c9d42ff0ea8dba71fbff26d13d618f1c08cbe9cdb355efeae66ffb01c6ea35d",
+        "passed": true,
+        "synthetic_only": true,
+        "tested_source_commit": "520cfcece6a220e8290e7a387502157c07fd3b6c"
+      },
+      "full-isolated": {
+        "log_file": "qualification-evidence/full-isolated.log",
+        "log_sha256": "1effce998388ddefcc387781d064e65d0ea92c672b78771e769cf71228455768",
+        "passed": true,
+        "synthetic_only": true,
+        "tested_source_commit": "520cfcece6a220e8290e7a387502157c07fd3b6c"
+      },
+      "installer-sterile": {
+        "log_file": "qualification-evidence/installer-sterile.log",
+        "log_sha256": "3ee65eb348f2a98b66c9609ea67cf67cf4e6e3e892739045503be0349eff011d",
+        "passed": true,
+        "synthetic_only": true,
+        "tested_source_commit": "520cfcece6a220e8290e7a387502157c07fd3b6c"
+      },
+      "publisher-actual-cross": {
+        "log_file": "qualification-evidence/publisher-actual-cross.log",
+        "log_sha256": "afde272f741923f31e990207dc8239294896466fcd7b1d9bb5eaf4490bc02a21",
+        "passed": true,
+        "synthetic_only": true,
+        "tested_source_commit": "3d655545935d005b9ab472c35830706dfc2f5c89"
+      },
+      "publisher-full": {
+        "log_file": "qualification-evidence/publisher-full.log",
+        "log_sha256": "d474131f33fd8df58be7bcf7dda2e0ae7f893ca75d4dc5c0ebc36b80d1956b87",
+        "passed": true,
+        "synthetic_only": true,
+        "tested_source_commit": "3d655545935d005b9ab472c35830706dfc2f5c89"
+      },
+      "publisher-historical-hook-preserved": {
+        "log_file": "qualification-evidence/publisher-historical-hook-preserved.log",
+        "log_sha256": "40e8f1da68617ecbdb57067ff4928f0c5325fc1162f10801ab3ad10f3e61320f",
+        "passed": true,
+        "synthetic_only": true,
+        "tested_source_commit": "3d655545935d005b9ab472c35830706dfc2f5c89"
+      },
+      "publisher-projected-block-cross": {
+        "log_file": "qualification-evidence/publisher-projected-block-cross.log",
+        "log_sha256": "071e40fd655861119ab7e16115bb30679b44b9084cca69a4f96691204306dc18",
+        "passed": true,
+        "synthetic_only": true,
+        "tested_source_commit": "3d655545935d005b9ab472c35830706dfc2f5c89"
+      },
+      "publisher-sterile": {
+        "log_file": "qualification-evidence/publisher-sterile.log",
+        "log_sha256": "9f41ffb2c03361b5599a991a2bc0fc9ee1dca78614fbd27108efca0971736a87",
+        "passed": true,
+        "synthetic_only": true,
+        "tested_source_commit": "3d655545935d005b9ab472c35830706dfc2f5c89"
+      }
+    },
+    "historical_runtime_cross_sha256": "40e8f1da68617ecbdb57067ff4928f0c5325fc1162f10801ab3ad10f3e61320f",
+    "isolation_assertion_note": "Actual production bubblewrap-capable full suite retained unchanged; prior deployed7c qualified both actual bubblewrap and Landlock masking.",
+    "runtime_source_equality": "Exact combined source qualifies both historical unqualified reviewer narrations and genuine projected source BLOCK correction. Native validates original phase/route, retained original ref/tree/candidate, exact patch and handoff, raw archive, original terminal model and required hook result, before existing fresh owner authority check; unchanged ordinary author role. Exact real current publisher cross accepts fresh correction and independent review.",
+    "superseded_fixture_diagnostic_sha256": "f109b944671f59ab01aa531a069fff532be92613cfe4e29cdd211bffbac2d2b5"
+  },
+  "qualification_manifest_sha256": "f6b25299f9f84d7a59927afeb5f33c77e57da8608092e19209d0538a1433c5fb",
+  "required_hook_failure_or_unknown_held": true,
+  "retained_original_patch_unchanged": true,
+  "route_count": 10,
+  "shared_capacity": 64,
+  "source_authority_checks_unchanged": true,
+  "unknown_original_effect_held": true
+}
