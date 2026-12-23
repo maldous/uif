@@ -412,6 +412,13 @@ def native_launch_shape(value, stage=None):
                 and all(re.fullmatch(r"[a-f0-9]{40}",value.get(k,"")) for k in ("correction_base","correction_tree","correction_head"))
                 and re.fullmatch(r"[a-f0-9]{64}",value.get("correction_failure_sha256","")),
                 "invalid committed-stage host original")
+    if stage and re.fullmatch(r"evidence-review-completion:run-[a-f0-9]+",stage):
+        required |= correction | evidence | {"correction_head","correction_failure_sha256"}
+        require(value.get("correction_author_run_id")==stage.split(":",1)[1] and not value.get("session")
+                and all(re.fullmatch(r"[a-f0-9]{40}",value.get(k,"")) for k in ("correction_base","correction_tree","correction_head"))
+                and value["correction_head"]==value["correction_base"]
+                and all(re.fullmatch(r"[a-f0-9]{64}",value.get(k,"")) for k in evidence|{"correction_failure_sha256"}),
+                "invalid structured evidence review completion marker")
     if stage and re.fullmatch(r"pre-stage-correction:run-[a-f0-9]+",stage):
         required |= correction | {"correction_head","correction_failure_sha256","correction_archive_ref"}
         require(type(value) is dict and re.fullmatch(r"run-[a-f0-9]+",value.get("correction_author_run_id",""))
@@ -1652,6 +1659,11 @@ def native_route_history(pinned, candidate, run, *, active_feedback=False):
                 "invalid native provider stage originals")
         for key,value in stages.items():
             native_launch_shape(value,key)
+            if key.startswith("evidence-review-completion:"):
+                require(pinned.get("source_authority",{}).get("evidence_only") is True
+                        and pinned.get("source_authority",{}).get("ordinary_source") is False
+                        and value.get("role_profile")==pinned["route"].get("reviewer_profile"),
+                        "structured review host custody outside enrolled report")
             if value.get("transport_launcher") or value.get("evidence_nonstart_run_id") or value.get("evidence_malformed_run_id"):
                 semantic,_=evidence_semantic_stage(key)
                 role=pinned.get("route",{}).get("reviewer_profile","")
@@ -2280,14 +2292,132 @@ def verify_report_transport(pinned,model):
     require(sha(wire.encode())==claim["transport_inputs_sha256"],"report stage successor companion input digest differs")
 
 
+def verify_structured_review_completion(pinned,reviewer,host,record,report_raw,reg,uid_hash,expected,role):
+    """A host-only completion preserves a real prior block, never approves."""
+    import datetime
+    sha=lambda b:hashlib.sha256(b).hexdigest()
+    uid=pinned["issue_id"];source=reviewer["runID"];marker_key="evidence-review-completion:"+source
+    host_id="run-"+sha((uid+"\0"+source+"\0evidence-review-completion:").encode())[:16]
+    stages=pinned["native_stages"];original=stages[expected];marker=stages.get(marker_key,{})
+    path=reg/("evidence-review-completion-"+sha((uid+"\0"+source).encode()))
+    raw=private_unsent_evidence(path.with_suffix(".json"),limit=1024*1024)
+    paths={name:private_unsent_evidence(path.with_suffix("."+name),limit=1024*1024) for name in
+           ("history","input","route","baseline","verdict","detector","comments")}
+    receipt=json.loads(raw);question=json.loads(paths["input"]);baseline=json.loads(paths["baseline"]);verdict=json.loads(paths["verdict"])
+    comments=json.loads(paths["comments"])
+    require(receipt==dict(version=1,phase="completed-structured-evidence-block",issue_id=uid,identifier=pinned["identifier"],
+                         source_run_id=source,source_stage=expected,source_session=reviewer["agentSessionID"],
+                         host_run_id=host_id,author_run_id=record["run_id"],base=record["base"],tree=record["tree"],
+                         report_sha256=record["handoff_sha256"],report_input_sha256=sha(report_raw),
+                         model_sha256=receipt.get("model_sha256"),question_key=question.get("QuestionCommentKey"),
+                         **{name+"_sha256":sha(data) for name,data in paths.items()})
+            and json.loads(paths["history"])==reviewer and json.loads(paths["route"])==reviewer["repositoryRoute"]
+            and marker==dict(stage=marker_key,run_id=host_id,role_profile=original["role_profile"],profile=original["profile"],
+                            backend=original["backend"],pool=original["pool"],host=original["host"],command_sha256=original["command_sha256"],
+                            correction_author_run_id=source,correction_base=record["base"],correction_head=record["base"],correction_tree=record["tree"],
+                            correction_failure_sha256=sha(raw),reviewed_evidence_sha=record["handoff_sha256"],reviewed_evidence_input_sha=sha(report_raw))
+            and host.get("runID")==host.get("SessionID")==host_id and host.get("nativeOriginalRunID")==source
+            and host.get("nativeEvidenceReviewRecovery") is True and host.get("nativeEvidenceReviewSourceRunID")==source
+            and host.get("nativeEvidenceReviewReceiptSHA256")==sha(raw) and host.get("Kind")=="review-completion" and host.get("Status")=="succeeded"
+            and host.get("Identifier")==pinned["identifier"] and host.get("Title")==reviewer["Title"] and host.get("branchName")==record["branch"]
+            and host.get("profileName")==reviewer.get("profileName")==role and host.get("Backend")==reviewer.get("Backend")
+            and not any(host.get(k) for k in ("agentSessionID","nativeExitSessionID","publicationPending","PRURL","evidencePending","nativeClaimStage"))
+            and all(type(host.get(k)) is int and host[k]==0 for k in ("TurnCount","TotalTokens","InputTokens","OutputTokens"))
+            and host.get("reviewVerdict")=="block" and host.get("reviewNoSourceStage") is True
+            and host.get("reviewedHead")==record["base"] and host.get("reviewedTree")==record["tree"]
+            and host.get("reviewedEvidenceSHA")==original.get("reviewed_evidence_sha")==record["handoff_sha256"]
+            and host.get("reviewedEvidenceInputSHA")==original.get("reviewed_evidence_input_sha")==sha(report_raw)
+            and host.get("reviewedVerdictSHA")==receipt["verdict_sha256"]
+            and reviewer.get("Status")=="input_required" and reviewer.get("Kind")=="reviewer" and reviewer.get("TurnCount")==1
+            and reviewer.get("agentSessionID")==reviewer.get("nativeExitSessionID")==original.get("session")
+            and not any(reviewer.get(k) for k in ("reviewVerdict","reviewNoSourceStage","reviewArtifactMissing","reviewedVerdictSHA","reviewedHead","reviewedTree",
+                                                "reviewedEvidenceSHA","reviewedEvidenceInputSHA","publicationPending","PRURL","evidencePending","CommentCount")),
+            "structured review completion original receipt differs")
+    native_route_history(pinned,host["repositoryRoute"],host,active_feedback=True)
+    require(host["repositoryRoute"].get("native_stages",{}).get(marker_key)==marker
+            and host["StartedAt"]>=reviewer["FinishedAt"] and host["FinishedAt"]>=host["StartedAt"],
+            "structured review completion host history differs")
+    require(question.get("IssueID")==uid and question.get("Identifier")==pinned["identifier"] and question.get("BranchName")==record["branch"]
+            and question.get("SessionID")==reviewer["agentSessionID"] and question.get("Reviewer") is True
+            and question.get("ProfileName")==role and question.get("Backend")==reviewer.get("Backend")
+            and question.get("WorkerHost","")==reviewer.get("WorkerHost","") and question.get("QuestionCommentKey")
+            and not any(question.get(k) for k in ("QuotaCustody","GuardrailApprovalID","NativeStageWaitRunID","NativeStageWaitSHA")),
+            "structured review completion original question differs")
+    when=lambda text:datetime.datetime.fromisoformat(text.replace("Z","+00:00"))
+    queued=when(question["QueuedAt"])
+    detector=paths["detector"].decode()
+    prefix,sep,rest=detector.partition(' level=INFO msg="worker: fallback detector queued issue for user input" ')
+    require(sep and prefix.startswith("time=") and rest=="issue_id="+uid+" issue_identifier="+pinned["identifier"]+' reason="mentions confirmation or approval; includes reply options"',
+            "structured review completion original detector differs")
+    t=when(prefix[5:]);second=datetime.timedelta(seconds=1)
+    require(when(reviewer["StartedAt"])<=t<=when(reviewer["FinishedAt"])+second and queued-second<=t<=queued+second,
+            "structured review completion original detector time differs")
+    require(type(comments) is list and all(type(c) is dict and set(c)=={"id","at","body_sha256","question"}
+            and bool(c["id"]) and re.fullmatch(r"[a-f0-9]{64}",c["body_sha256"]) and type(c["question"]) is bool for c in comments)
+            and len({c["id"] for c in comments})==len(comments)
+            and all(c["question"] or when(c["at"])<queued for c in comments)
+            and sum(c["question"] for c in comments)<=1
+            and (not question.get("QuestionCommentID") or [c["id"] for c in comments if c["question"]]==[question["QuestionCommentID"]]),
+            "structured review completion exact no-user-reply evidence differs")
+    require(baseline.get("head")==record["base"] and baseline.get("tree")==record["tree"]
+            and baseline.get("status_captured") is True and baseline.get("reflog_captured") is True
+            and not baseline.get("dirty") and type(baseline.get("remote_refs")) is dict
+            and type(baseline.get("reflog_count")) is int and baseline["reflog_count"]>=0,
+            "structured review completion original source baseline differs")
+    reasons=verdict.get("reasons");notes=verdict.get("comments") or []
+    def noninput_text(text):
+        direct=("what would you like","how would you like","what should i do","should i ","do you want me to","would you like me to",
+                "please confirm","can you confirm","could you confirm","awaiting confirmation","i need approval","please approve",
+                "need your input","need your decision","need your confirmation","need your approval","need your permission","i need permission",
+                "waiting for your","blocked on your","go-ahead to continue","go-ahead to proceed","reply to continue","reply to proceed","respond to continue","respond to proceed")
+        imperative=("pick one","choose one","select one","select an option","reply with","respond with","type '",'type "',
+                    "send the word","approve this")
+        lower=text.lower()
+        return not any(cue in lower for cue in direct) and not any(re.search(r"(?:^|[.!?:;\n])\s*"+re.escape(cue),lower) for cue in imperative)
+    require(verdict.get("verdict")=="block" and type(reasons) is list and reasons
+            and all(type(x) is str and x.strip() and "?" not in x and noninput_text(x) for x in reasons)
+            and type(notes) is list and all(type(x) is dict and type(x.get("body")) is str and x["body"].strip() and "?" not in x["body"] and noninput_text(x["body"]) for x in notes),
+            "structured review completion requires genuine block")
+    lines=[line.strip() for line in question["Context"].strip().splitlines() if line.strip()]
+    require(lines[:3]==["### Review Verdict","- **Verdict:** Block","- **Reasons:**"]
+            and "<!-- itervox:needs-input -->" not in question["Context"],"structured review completion exact narration differs")
+    idx=3
+    expected_lines=[(r,None) for r in reasons]
+    if notes:expected_lines+=[("- **Comments:**",None)]+[(n["body"],n.get("path","")) for n in notes]
+    for value,comment_path in expected_lines:
+        variants=["- "+value.strip(),"- "+value.strip()+"."]
+        if " on '" in value:
+            exact=value.strip().replace(" on '"," on the '",1)
+            variants+=["- "+exact,"- "+exact+"."]
+        if isinstance(comment_path,str) and "/tests/" in comment_path and Path(comment_path).name.startswith("integration."):
+            variants.append("- "+value.strip().removesuffix(".")+" in the integration test files.")
+        require(idx<len(lines) and (lines[idx]==value if value=="- **Comments:**" else lines[idx] in variants),
+                "structured review completion verbatim reason/comment differs")
+        idx+=1
+    if idx<len(lines) and lines[idx]=="This confirmation is now stored in the specified verdict file. If you need further assistance or have other queries, feel free to ask!":idx+=1
+    require(idx==len(lines),"structured review completion cannot hide genuine additional input")
+    models=[]
+    for file in reg.glob("model-turn-"+uid_hash+"-*.json"):
+        data=private_unsent_evidence(file);model=json.loads(data)
+        require(model.get("run_id")!=host_id,"structured review host completion executed model")
+        if model.get("run_id")==source:
+            require(model.get("issue_id")==uid and model.get("phase")=="finished" and model.get("exit")==0
+                    and model.get("role")=="review" and model.get("role_original_run")==source and model.get("stage")==expected
+                    and model.get("role_profile")==role and model.get("turn")==1 and not model.get("session")
+                    and re.fullmatch(r"[a-f0-9]{64}",model.get("stream_sha256","")),"structured review original model not completed")
+            verify_report_transport(pinned,model);models.append(sha(data))
+    require(models==[receipt["model_sha256"]],"structured review original model archive differs")
+    return marker_key,receipt["verdict_sha256"]
+
+
 def report_review_chain(pinned,history,run,reg,uid_hash):
     """Exact source-free ordered report author/block/requalification/correction chain."""
     sha=lambda b:hashlib.sha256(b).hexdigest();role=pinned["route"]["reviewer_profile"];base_stage="review:"+role
     stages=pinned.get("native_stages",{});model_runs={};used=set();sessions=set()
     require(2<=len(history) and len({r.get("runID") for r in history})==len(history),"exact independent report history unavailable")
-    def common(row,kind):
+    def common(row,kind,status="succeeded"):
         require(row.get("Identifier")==pinned["identifier"] and row.get("Title")==run["Title"] and row.get("branchName")==pinned["branch_name"]
-                and row.get("Status")=="succeeded" and bool(row.get("Kind"))==bool(kind)
+                and row.get("Status")==status and bool(row.get("Kind"))==bool(kind)
                 and re.fullmatch(r"run-[a-f0-9]+",row.get("runID",""))
                 and row.get("nativeOriginalRunID")==row["runID"] and bool(row.get("agentSessionID")) and row["agentSessionID"] not in sessions
                 and not any(row.get(k) for k in ("publicationPending","PRURL","nativeSessionMismatch","nativeResumed","nativeVerifiedUnsent")),
@@ -2328,7 +2458,9 @@ def report_review_chain(pinned,history,run,reg,uid_hash):
     i=1
     while i<len(history):
         i,expected=consume_nonstart(i,expected,"reviewer")
-        reviewer=history[i];common(reviewer,"reviewer")
+        reviewer=history[i]
+        completed_host=reviewer.get("Status")=="input_required"
+        common(reviewer,"reviewer","input_required" if completed_host else "succeeded")
         claim=stages.get(expected,{})
         require(reviewer.get("Kind")=="reviewer" and reviewer.get("nativeClaimStage")==expected and expected not in used
                 and match_native_role(claim,reviewer,role=role) and not reviewer.get("reviewArtifactMissing")
@@ -2339,6 +2471,12 @@ def report_review_chain(pinned,history,run,reg,uid_hash):
                and reviewer.get("reviewedEvidenceSHA")==claim.get("reviewed_evidence_sha")==record["handoff_sha256"]
                and reviewer.get("reviewedEvidenceInputSHA")==claim.get("reviewed_evidence_input_sha")==sha(raw)
                and re.fullmatch(r"[a-f0-9]{64}",reviewer.get("reviewedVerdictSHA","")))
+        completion_digest=None
+        if completed_host:
+            require(i+1<len(history),"structured review completion host history missing")
+            marker_key,completion_digest=verify_structured_review_completion(pinned,reviewer,history[i+1],record,raw,reg,uid_hash,expected,role)
+            require(marker_key not in used,"structured review completion repeated host")
+            used.add(marker_key);typed=True;i+=1
         if reviewer.get("reviewVerdict")=="approve":
             if typed:
                 require(i==len(history)-1 and author==run and set(stages)==used,
@@ -2384,14 +2522,14 @@ def report_review_chain(pinned,history,run,reg,uid_hash):
                     models.append(sha(data))
             require(models==[archive["model_sha256"]],"malformed report original model archive differs")
             expected=fresh;i+=1;continue
-        require(reviewer.get("reviewVerdict")=="block" and i+1<len(history),"report lacks final independent approval")
+        require((completion_digest or reviewer.get("reviewVerdict")=="block") and i+1<len(history),"report lacks final independent approval")
         block_raw=private_unsent_evidence(reg/("evidence-block-"+uid_hash+"-"+reviewer["runID"]+".json"),limit=1024*1024)
         block=json.loads(block_raw);verdict=block.get("verdict_json","").encode()
         require(block==dict(issue_id=record["issue_id"],identifier=record["identifier"],author_run=author["runID"],
                             review_run=reviewer["runID"],review_stage=expected,review_session=reviewer["agentSessionID"],
                             base=record["base"],tree=record["tree"],report_sha256=record["handoff_sha256"],input_sha256=sha(raw),
                             verdict_sha256=sha(verdict),verdict_json=verdict.decode(),qualified=bool(typed))
-                and json.loads(verdict).get("verdict")=="block" and (not typed or sha(verdict)==reviewer["reviewedVerdictSHA"]),
+                and json.loads(verdict).get("verdict")=="block" and (not typed or sha(verdict)==(completion_digest or reviewer["reviewedVerdictSHA"])),
                 "archived report block differs")
         if not typed:
             # Missing historical attribution cannot authorize correction. The
@@ -2404,7 +2542,7 @@ def report_review_chain(pinned,history,run,reg,uid_hash):
         cor=stages.get(correction,{})
         require(next_author.get("nativeClaimStage")==correction and correction not in used and not next_author.get("Kind")
                 and match_native_role(cor,next_author,role=next_author["profileName"])
-                and reviewer.get("FinishedAt","")<=next_author.get("StartedAt","")
+                and history[i].get("FinishedAt","")<=next_author.get("StartedAt","")
                 and cor.get("correction_author_run_id")==author["runID"] and cor.get("correction_base")==record["base"] and cor.get("correction_tree")==record["tree"]
                 and cor.get("correction_failure_sha256")==sha(verdict) and cor.get("correction_archive_ref")==sha(block_raw)
                 and cor.get("reviewed_evidence_sha")==record["handoff_sha256"] and cor.get("reviewed_evidence_input_sha")==sha(raw),
