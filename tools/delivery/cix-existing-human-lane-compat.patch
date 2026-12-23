@@ -1,0 +1,112 @@
+--- a/finish-document
++++ b/finish-document
+@@ -932,6 +932,22 @@
+     return result
+ 
+ 
++def cix_human_merge(item, run, staged):
++    """Preserve native highest lane and its built-in Makefile classification.
++
++    A missing/asynchronously persisted lane ledger can never downgrade the
++    known Makefile human lane. No new lane or external approval is inferred.
++    """
++    require(staged["issue_id"]==item["ID"] and staged["identifier"]==item["Identifier"]
++            and staged["run_id"]==run["runID"] and staged["branch"]==run["branchName"],
++            "human lane original identity mismatch")
++    lanes=private_original(state/"push_lanes.json",missing=True,limit=1048576) or {}
++    lane=lanes.get(item["Identifier"],{})
++    require(type(lane) is dict and (not lane or lane.get("lane") in ("human","second_opinion")),
++            "invalid native push lane")
++    return lane.get("lane")=="human" or any(Path(path).name=="Makefile" for path in staged["paths"])
++
++
+ def reconcile_public(selected,item, run, *, effect_receiver=None, observe_linear_original=None):
+     require(effect_receiver is not None and public_selected(selected,item),"public enrolled original required")
+     staged=verify_public_stage(selected,item,run)
+@@ -973,7 +989,7 @@
+             if prepared:
+                 pr=scoped["api"]("repos/"+repository+"/pulls/"+marker["pr"],timeout=4)
+                 reentry["verify_original_pr"](marker,pr,scoped["api"]("user",timeout=4)["id"],
+-                                             repository=repository)
++                                             repository=repository,merged=selected=="cix-public" and cix_human_merge(item,run,staged) and bool(pr.get("merged_at")))
+             if merged:
+                 scoped["destination_readback"]("after",marker["pr"],marker["public_branch"],
+                               marker["remote_base"],marker["remote_head"],"-",marker["tree"])
+@@ -1146,9 +1162,13 @@
+     publish_options = {"effect_receiver":effect_receiver}
+     if wake_marker is not None:
+         publish_options["wake_marker"] = wake_marker
++    if selected=="cix-public":
++        publish_options["prepare_only"]=cix_human_merge(original,run,scoped_stage)
+     receipt = transport["publish"](stage,branch,base,head,path,digest,check_scope=check_scope,run_identity=identity,
+                              **publish_options)
+     print(json.dumps(receipt),flush=True)
++    if receipt.get("awaiting_human_merge"):
++        return {"issue":key,"state":"In Review","action":"awaiting human merge","pr":receipt["pr"]}
+     url = "https://github.com/"+repository+"/pull/"+str(receipt["pr"])
+     status, links = current()
+     require(status=="In Review","reconcile post-merge state")
+@@ -1600,7 +1620,12 @@
+                                      project_slug=_CACHED_PUBLIC_PROJECT_SLUGS.get(selector),phase=original["phase"]))
+             pr=scoped["api"]("repos/"+repository+"/pulls/"+marker["pr"],timeout=4)
+             viewer=scoped["api"]("user",timeout=4)["id"]
+-            reentry["verify_original_pr"](marker,pr,viewer,repository=repository,merged=not prepared and original["phase"]=="verified")
++            human=selector=="cix-public" and cix_human_merge(item,run,staged)
++            if human and prepared and pr["state"]=="open":
++                reentry["verify_original_pr"](marker,pr,viewer,repository=repository)
++                return result
++            reentry["verify_original_pr"](marker,pr,viewer,repository=repository,
++                                merged=(human and prepared) or (not prepared and original["phase"]=="verified"))
+             if not prepared and original["phase"]=="verified":
+                 scoped["destination_readback"]("after",marker["pr"],marker["public_branch"],
+                                       marker["remote_base"],marker["remote_head"],"-",marker["tree"],timeout=4)
+--- a/publish-document
++++ b/publish-document
+@@ -169,7 +169,7 @@
+ 
+ 
+ def publish(stage, branch, base, head, path, digest, *, check_scope, run_identity=None,
+-            effect_receiver=None, wake_marker=None):
++            effect_receiver=None, wake_marker=None, prepare_only=False):
+     # The native finish-document entry requires the enrolled receiver. Direct
+     # calls without it are retained only for historical fixtures.
+     def egress():
+@@ -206,6 +206,8 @@
+         paths = sorted(git("diff-tree", "-r", "-z", "--no-renames", "--name-only", base, head)
+                        .decode().split("\0")[:-1])
+         require(paths and all(p.isprintable() for p in paths), "empty or invalid change")
++        if globals().get("PUBLIC_SELECTOR")=="cix-public" and any(Path(name).name=="Makefile" for name in paths):
++            prepare_only=True
+         titles = {title}
+         if whole and len(paths) == 1:
+             titles.add(f"{issue} Update {paths[0]}")
+@@ -334,6 +336,29 @@
+                 require(refreshed(git, stage_head, stage_base, base, head, public) == digest,
+                         "recovered tree mismatch")
+         require(pr["head"]["sha"] == head, "unexpected pull request head")
++        if prepare_only:
++            require(PUBLIC_SELECTOR == "cix-public" and can_refresh and saved is not None
++                    and base == stage_base and head == stage_head and not saved.get("pending"),
++                    "human lane must retain exact original")
++            sidecar=RECEIPTS / ("merge-"+number+".json")
++            require(not sidecar.exists() and not sidecar.is_symlink(),
++                    "human lane has an existing merge intent; reconcile without replay")
++            require(wake_marker is None or pr.get("merged_at"), "human merge not observed")
++            if pr["state"]=="open":
++                require(not pr.get("merged_at") and not pr["draft"],"human original not open")
++                wait_checks(number)
++                check_publisher()
++                check_scope()
++                require(staged(),"human original stage changed")
++                confirm = destination_readback("before",number,public,base,head,path,digest)
++                require(confirm["tree"]==digest and confirm["paths"]==paths,"human original readback differs")
++                return dict(confirm,branch=public,issue=issue,awaiting_human_merge=True)
++            require(pr["state"]=="closed" and pr.get("merged_at"),"human original not merged")
++            check_publisher()
++            check_scope()
++            receipt=destination_readback("after",number,public,base,head,path,digest)
++            require(receipt["tree"]==digest and receipt["paths"]==paths,"human merge readback differs")
++            return dict(receipt,branch=public,issue=issue)
+ 
+         def refresh_bases(tip):
+             # check_advance fetched and verified this exact tip. GitHub can

@@ -169,7 +169,7 @@ def destination_readback(phase, number, public, base, head, path, digest, **time
 
 
 def publish(stage, branch, base, head, path, digest, *, check_scope, run_identity=None,
-            effect_receiver=None, wake_marker=None):
+            effect_receiver=None, wake_marker=None, prepare_only=False):
     # The native finish-document entry requires the enrolled receiver. Direct
     # calls without it are retained only for historical fixtures.
     def egress():
@@ -206,6 +206,8 @@ def publish(stage, branch, base, head, path, digest, *, check_scope, run_identit
         paths = sorted(git("diff-tree", "-r", "-z", "--no-renames", "--name-only", base, head)
                        .decode().split("\0")[:-1])
         require(paths and all(p.isprintable() for p in paths), "empty or invalid change")
+        if globals().get("PUBLIC_SELECTOR")=="cix-public" and any(Path(name).name=="Makefile" for name in paths):
+            prepare_only=True
         titles = {title}
         if whole and len(paths) == 1:
             titles.add(f"{issue} Update {paths[0]}")
@@ -334,6 +336,29 @@ def publish(stage, branch, base, head, path, digest, *, check_scope, run_identit
                 require(refreshed(git, stage_head, stage_base, base, head, public) == digest,
                         "recovered tree mismatch")
         require(pr["head"]["sha"] == head, "unexpected pull request head")
+        if prepare_only:
+            require(PUBLIC_SELECTOR == "cix-public" and can_refresh and saved is not None
+                    and base == stage_base and head == stage_head and not saved.get("pending"),
+                    "human lane must retain exact original")
+            sidecar=RECEIPTS / ("merge-"+number+".json")
+            require(not sidecar.exists() and not sidecar.is_symlink(),
+                    "human lane has an existing merge intent; reconcile without replay")
+            require(wake_marker is None or pr.get("merged_at"), "human merge not observed")
+            if pr["state"]=="open":
+                require(not pr.get("merged_at") and not pr["draft"],"human original not open")
+                wait_checks(number)
+                check_publisher()
+                check_scope()
+                require(staged(),"human original stage changed")
+                confirm = destination_readback("before",number,public,base,head,path,digest)
+                require(confirm["tree"]==digest and confirm["paths"]==paths,"human original readback differs")
+                return dict(confirm,branch=public,issue=issue,awaiting_human_merge=True)
+            require(pr["state"]=="closed" and pr.get("merged_at"),"human original not merged")
+            check_publisher()
+            check_scope()
+            receipt=destination_readback("after",number,public,base,head,path,digest)
+            require(receipt["tree"]==digest and receipt["paths"]==paths,"human merge readback differs")
+            return dict(receipt,branch=public,issue=issue)
 
         def refresh_bases(tip):
             # check_advance fetched and verified this exact tip. GitHub can
