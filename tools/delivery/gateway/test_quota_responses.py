@@ -4,6 +4,7 @@ from copy import deepcopy
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 from litellm import RateLimitError
+import httpx
 
 from quota import SharedAllowance, DIRECT, DIRECT_URL
 
@@ -98,6 +99,27 @@ class DirectQuotaTests(unittest.TestCase):
                              [DIRECT, *self.aliases])
             self.assertTrue(all(call.args[1] is error and call.args[2] == 429
                                 for call in self.cache.add_deployment_to_cooldown.call_args_list))
+
+    def test_authenticated_original_response_restores_lost_structured_billing_code(self):
+        for code in ('project_spend_limit_exceeded','credit_balance_exhausted'):
+            self.cache.reset_mock()
+            response=httpx.Response(429,json={'error':{'code':code}},request=httpx.Request('POST',DIRECT_URL+'responses'))
+            error=RateLimitError('fixture', 'openai','gpt-4.1-mini', response=response,body=None)
+            error.litellm_provider_origin_status=429
+            self.allowance.direct_quota(self.aliases[0],error)
+            self.assertEqual([c.args[0] for c in self.cache.add_deployment_to_cooldown.call_args_list],[DIRECT,*self.aliases])
+
+    def test_no_message_only_wrong_provider_or_mapped_status_hold(self):
+        for url, origin, detail in (
+                (DIRECT_URL+'responses',429,{'message':'Your project has reached its configured enforced spend limit'}),
+                ('https://example.invalid/v1/responses',429,{'code':'project_spend_limit_exceeded'}),
+                (DIRECT_URL+'responses',400,{'code':'project_spend_limit_exceeded'}),
+                (DIRECT_URL+'responses',429,{'code':['project_spend_limit_exceeded']})):
+            response=httpx.Response(origin,json={'error':detail},request=httpx.Request('POST',url))
+            error=RateLimitError('fixture','openai','gpt-4.1-mini',response=response,body=None)
+            error.litellm_provider_origin_status=origin
+            self.allowance.direct_quota(self.aliases[0],error)
+        self.cache.add_deployment_to_cooldown.assert_not_called()
 
     def test_unrelated_or_message_only_error_does_not_hold_account(self):
         for route, error in (

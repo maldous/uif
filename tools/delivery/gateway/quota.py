@@ -15,7 +15,7 @@ from urllib3.util import Retry
 from urllib3.exceptions import InvalidHeader
 import httpx
 from litellm.integrations.custom_logger import CustomLogger
-from owner_quota_receipt import OwnerQuotaReceipt, CAP
+from owner_quota_receipt import OwnerQuotaReceipt, RetryAccountDiversity, CAP
 import external_free as external
 
 
@@ -281,6 +281,7 @@ class SharedAllowance(CustomLogger):
         self.retry = {}
         self.backoff = {}
         self.owner_quota_receipt = OwnerQuotaReceipt(Path(__file__).resolve().parent)
+        self.retry_diversity = RetryAccountDiversity(Path(__file__).resolve().parent)
 
     async def qualify(self, router, route):
         """Only a public tool example goes to a previously unseen free endpoint."""
@@ -538,21 +539,51 @@ class SharedAllowance(CustomLogger):
             and m.get('content') is None else m for m in messages
         ]}
 
+    @staticmethod
+    def route_account(route):
+        if isinstance(route, tuple):
+            return 'openrouter'
+        if not isinstance(route, str):
+            return None
+        if route.startswith(DIRECT):
+            return 'direct-openai'
+        if route.startswith('openai/responses/'):
+            return 'subscription'
+        if is_cloudflare(route):
+            return 'workers'
+        ext = external.split(route)
+        return ext[0] if ext else None
+
     def direct_quota(self, route, error):
         # LiteLLM cools individual deployments. A billing rejection covers this key.
         if not (isinstance(route, str) and route.startswith(DIRECT)
                 and getattr(error, 'status_code', None) == 429):
             return
-        body = getattr(error, 'body', None)
-        if not isinstance(body, dict):
-            return
-        detail = body.get('error', body)
-        if not isinstance(detail, dict) or detail.get('code') not in {
-                'insufficient_quota', 'credit_balance_exhausted',
-                'organization_usage_limit_exceeded', 'organization_spend_limit_exceeded',
-                'project_spend_limit_exceeded', 'api_key_spend_limit_exceeded'}:
-            return
+        codes = {'insufficient_quota', 'credit_balance_exhausted',
+                 'organization_usage_limit_exceeded', 'organization_spend_limit_exceeded',
+                 'project_spend_limit_exceeded', 'api_key_spend_limit_exceeded'}
+        def code(body):
+            detail = body.get('error', body) if isinstance(body, dict) else None
+            value = detail.get('code') if isinstance(detail, dict) else None
+            return value if isinstance(value, str) else None
         from litellm.proxy.proxy_server import llm_router
+        if code(getattr(error, 'body', None)) not in codes:
+            # Stock LiteLLM may preserve the original provider response while
+            # losing its mapped exception body. Only an authenticated exact
+            # direct endpoint's structured response can restore that code.
+            if llm_router is None or not RetryAccountDiversity.vendor_429(error):
+                return
+            exact = any(row['model_info']['id'] == route == identity(row['litellm_params'])
+                        for row in llm_router.registry().deployments('uif-tools', source='named') or ())
+            response = getattr(error, 'response', None)
+            try:
+                url = response.request.url
+                if (not exact or url.scheme != 'https' or url.host != 'api.openai.com'
+                        or url.port not in (None, 443) or url.path not in ('/v1/responses', '/v1/chat/completions')
+                        or len(response.content) > 65536 or code(response.json()) not in codes):
+                    return
+            except (AttributeError, ValueError, RuntimeError):
+                return
         from litellm.router_rust.core import retry_after_seconds
         if llm_router is None:
             return
@@ -632,20 +663,29 @@ class SharedAllowance(CustomLogger):
         # supplies the admitted deployment and authenticated plan endpoint.
         from litellm.proxy.proxy_server import llm_router
         exact_subscription = False
+        account = None
+        deployment = None
         if llm_router is not None and isinstance(info.get('id'), str):
             for row in llm_router.registry().deployments('uif-tools', source='named') or ():
                 params = row['litellm_params']
                 key = row['model_info']['id']
+                if key == info['id']:
+                    account = self.route_account(identity(params))
+                    deployment = key
                 if key == info['id'] and key == identity(params) and external.split(key):
                     self.external_quota(key, exception)
                 if key == info['id'] and key == identity(params) and key.startswith('openai/responses/'):
                     base = (params.get('api_base') or '').rstrip('/') + '/'
                     exact_subscription = bool(self.plan_key and base == os.getenv('UIF_PLAN_URL'))
                     break
+        state = self.owner_quota_receipt.state.get()
+        self.retry_diversity.deployment(state.original if state else None, request_data, exception, account, deployment)
         self.owner_quota_receipt.deployment(request_data, exception, exact_subscription=exact_subscription)
 
     async def async_post_call_failure_hook(self, request_data, original_exception, **kwargs):
         error = original_exception
+        state = self.owner_quota_receipt.state.get()
+        self.retry_diversity.finish(state.original if state else None, request_data, error)
         if self.owner_quota_receipt.finish(request_data, error):
             # Preserve the exact hard account limit for this caller. The
             # existing router selection excludes the held account for the
@@ -718,6 +758,7 @@ class SharedAllowance(CustomLogger):
     async def async_pre_call_hook(self, user_api_key_dict, cache, data, call_type):
         if data.get('model') == 'uif-tools':
             self.owner_quota_receipt.pre(data)
+            self.retry_diversity.pre()
             self.selection.set(await self.availability())
 
     async def async_filter_deployments(self, model, healthy_deployments, **kwargs):
@@ -728,8 +769,32 @@ class SharedAllowance(CustomLogger):
             eligible = {route for route in eligible if not is_cloudflare(route)}
         if self.api_key and await direct_cooling():
             eligible = {r for r in eligible if not (isinstance(r, str) and r.startswith(DIRECT))}
-        return [d for d in healthy_deployments if identity(d['litellm_params']) in eligible
+        rows = [d for d in healthy_deployments if identity(d['litellm_params']) in eligible
                 and not self.external_held(identity(d['litellm_params']))]
+        state = self.owner_quota_receipt.state.get()
+        account = self.retry_diversity.rejected_account(state.original if state else None)
+        if not account:
+            return rows
+        alternatives = [d for d in rows if (other := self.route_account(identity(d['litellm_params'])))
+                        and other != account]
+        if not alternatives:
+            return rows
+        # Confirm the same existing stock fit check, not a second policy.
+        # For Responses the stock callback carries separated input in its
+        # request-local pick scope. If that exact input isn't available, retain
+        # ordinary routing; never deny the sole fit route based on guesswork.
+        from litellm.proxy.proxy_server import llm_router
+        from litellm.router_rust.steps.callbacks import _PICK_SCOPE
+        scope = _PICK_SCOPE.get()
+        request = kwargs.get('request_kwargs')
+        if llm_router is None or scope is None or not isinstance(request, dict):
+            return rows
+        try:
+            fit = llm_router._pre_call_checks(model=model, healthy_deployments=alternatives,
+                        messages=kwargs.get('messages'), input=scope.input, request_kwargs=request)
+        except Exception:
+            return rows
+        return list(fit) if fit else rows
 
 
 allowance = SharedAllowance()
