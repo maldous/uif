@@ -256,6 +256,73 @@ def project_ordinary_stage(stage,original,fresh,*,continuation_run_id=None):
     return dict(stage,owner_source_projection=project_original(stage,original,fresh,continuation_run_id=continuation_run_id))
 
 
+def observe_historical_status_before_prepare(authorized,root,validator,publisher,*,check_scope,toolchain_generation):
+    """Only old host STATUS observation from exact existing prepared custody.
+
+    No new PR, RUN, source change or reviewer acceptance. Current source
+    authorization is still checked by the same protected owner callback
+    and every scoped validator egress. A moving develop tip cannot erase a
+    historical host result; any future effectful validator RUN must pass
+    the unchanged canonical current preparation below.
+    """
+    if toolchain_generation is None:return None
+    from offmenu_status_owner import owner_observation_path,observe_status_only,_successor_generation
+    request=request_for(authorized);key=request["operation_key"]
+    owner_path=owner_observation_path(root,key)
+    if not (owner_path.exists() or owner_path.is_symlink()):return None
+    refusal=root/f"offmenu-validation-{key}.toolchain-refusal.json"
+    positive=root/f"offmenu-validation-{key}.receipt.json"
+    if refusal.exists() or refusal.is_symlink() or positive.exists() or positive.is_symlink():
+        return None # preserve existing complete v1 / positive flow
+    original_path=root/f"offmenu-validation-{key}.json"
+    status0_path=_status_path(root,key,0)
+    prepared_path=root/f"offmenu-prepared-{key}.json"
+    # No speculative preparation. Missing original evidence stays held,
+    # never a reason to make or replace a PR.
+    require(all(p.exists() or p.is_symlink() for p in (original_path,status0_path,prepared_path)),
+            "historical status original prepared custody unavailable")
+    request=retained_request(authorized,original_path)
+    require(_retained(original_path)==request,"historical status original request differs")
+    status0=_retained(status0_path)
+    require(status0==dict(operation_key=key,sequence=0,job_id=_status_id(key,0)),
+            "historical status old reservation differs")
+    prepared=_retained(prepared_path)
+    require(type(prepared) is dict and set(prepared)=={"operation_key","original","authority","pr"}
+            and prepared["operation_key"]==key and prepared["original"]==request["identity"]
+            and prepared["authority"]==request["authority"],"historical status exact prepared original differs")
+    pr=prepared["pr"];i=request["identity"]
+    require(type(pr) is dict and set(pr)=={"awaiting_offmenu_validation","base","branch","head","issue","paths","pr","public_branch","tree"}
+            and type(pr["pr"]) is int and pr["pr"]>0 and pr["awaiting_offmenu_validation"] is True
+            and pr["issue"]==authorized["identifier"] and pr["base"]==i["base"] and pr["head"]==i["head"]
+            and pr["tree"]==i["tree"] and pr["paths"]==i["paths"]
+            and pr["public_branch"]==pr["branch"]==i["public_branch"],"historical status prepared numbered PR identity differs")
+    require(publisher.get("REPO")==OFFMENU_REPO and publisher.get("PUBLIC_SELECTOR")=="offmenu"
+            and publisher.get("ALLOW_REBASE") is False,"historical status existing owner transport differs")
+    receipt_root=Path(publisher["RECEIPTS"]);number=pr["pr"]
+    numbered=_retained(receipt_root/f"{number}.json")
+    creation=_retained(receipt_root/f'create-{i["head"]}.json')
+    binding=[i["run_id"],i["head"],i["branch"]]
+    require(numbered["binding"]==creation["binding"]==binding
+            and numbered["base"]==creation["base"]==i["base"] and numbered["head"]==i["head"]
+            and numbered["tree"]==creation["tree"]==i["tree"] and numbered["owner"]==creation["owner"]
+            and creation["repository"]==OFFMENU_REPO and bool(numbered["node"]),
+            "historical status exact protected creation/numbered receipt differs")
+    merge=receipt_root/f"merge-{number}.json"
+    require(not merge.exists() and not merge.is_symlink(),"historical status original merge effect requires reconciliation")
+    # The real ProtectedValidator separately rechecks check_scope for each
+    # egress under the incumbent receiver's lock. This explicit check keeps
+    # even a no-effect retained-proof return within current owner authority.
+    check_scope()
+    candidate=observe_status_only(authorized,root,validator,request,status0,toolchain_generation)
+    if candidate is None:
+        return dict(status="historical-validation-status-pending",pr=pr,stage=authorized,validation=None)
+    if not _successor_generation(toolchain_generation):
+        return dict(status="historical-no-test-refusal-reconciled",pr=pr,stage=authorized,validation=None)
+    # Actual next enrolled wrapper generation available: caller must still
+    # prepare original CURRENT PR before validation_step can elect a RUN.
+    return None
+
+
 def begin_ordinary_validation(stage,original,fresh,root,validator,publisher,*,check_scope,linear_read,receiver,
                               policy_sha256,capacity_policy_sha256,implementation_actors,unit_identity,
                               source_readback=local_source_readback,continuation_run_id=None,toolchain_generation=None):
@@ -269,9 +336,15 @@ def begin_ordinary_validation(stage,original,fresh,root,validator,publisher,*,ch
     authorized=project_ordinary_stage(stage,original,fresh,continuation_run_id=continuation_run_id)
     root=Path(root)
     require(str(root)==original["route"]["owner_validation_root"],"existing owner validation namespace")
-    # Existing protected publisher custody and exact canonical open PR readback
-    # must succeed before any original validation launch. Re-entry returns the
-    # same PR; an unknown GitHub effect is never replaced by another original.
+    # Read-only historical old-host observation is separate from a new
+    # validation launch. It must not be blocked by develop advancing after
+    # that original already acquired exact protected prepared custody.
+    historical=observe_historical_status_before_prepare(authorized,root,validator,publisher,
+                        check_scope=check_scope,toolchain_generation=toolchain_generation)
+    if historical is not None:return historical
+    # Existing protected publisher custody and exact canonical current open
+    # PR readback still precede every new validation RUN. Re-entry returns
+    # the same PR; an unknown GitHub effect is never replaced.
     pr=prepare_original_pr(authorized,publisher,check_scope=check_scope,linear_read=linear_read,receiver=receiver)
     request=request_for(authorized)
     retained=root/("offmenu-prepared-"+request["operation_key"]+".json")
