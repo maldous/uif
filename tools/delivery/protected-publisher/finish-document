@@ -1172,6 +1172,22 @@ def record_source_failure(selected,item,run,staged,scoped,effect_receiver,diagno
     return payload
 
 
+def cix_human_merge(item, run, staged):
+    """Preserve native highest lane and its built-in Makefile classification.
+
+    A missing/asynchronously persisted lane ledger can never downgrade the
+    known Makefile human lane. No new lane or external approval is inferred.
+    """
+    require(staged["issue_id"]==item["ID"] and staged["identifier"]==item["Identifier"]
+            and staged["run_id"]==run["runID"] and staged["branch"]==run["branchName"],
+            "human lane original identity mismatch")
+    lanes=private_original(state/"push_lanes.json",missing=True,limit=1048576) or {}
+    lane=lanes.get(item["Identifier"],{})
+    require(type(lane) is dict and (not lane or lane.get("lane") in ("human","second_opinion")),
+            "invalid native push lane")
+    return lane.get("lane")=="human" or any(Path(path).name=="Makefile" for path in staged["paths"])
+
+
 def reconcile_public(selected,item, run, *, effect_receiver=None, observe_linear_original=None):
     require(effect_receiver is not None and public_selected(selected,item),"public enrolled original required")
     staged=verify_public_stage(selected,item,run)
@@ -1219,7 +1235,7 @@ def reconcile_public(selected,item, run, *, effect_receiver=None, observe_linear
             if prepared:
                 pr=scoped["api"]("repos/"+repository+"/pulls/"+marker["pr"],timeout=4)
                 reentry["verify_original_pr"](marker,pr,scoped["api"]("user",timeout=4)["id"],
-                                             repository=repository)
+                                             repository=repository,merged=selected=="cix-public" and cix_human_merge(item,run,staged) and bool(pr.get("merged_at")))
             if merged:
                 scoped["destination_readback"]("after",marker["pr"],marker["public_branch"],
                               marker["remote_base"],marker["remote_head"],"-",marker["tree"])
@@ -1364,9 +1380,13 @@ def finish(branch, base, head, path, digest, correction=None, *, event=None,
     publish_options = {"effect_receiver":effect_receiver}
     if wake_marker is not None:
         publish_options["wake_marker"] = wake_marker
+    if selected=="cix-public":
+        publish_options["prepare_only"]=cix_human_merge(original,run,scoped_stage)
     receipt = transport["publish"](stage,branch,base,head,path,digest,check_scope=check_scope,run_identity=identity,
                              **publish_options)
     print(json.dumps(receipt),flush=True)
+    if receipt.get("awaiting_human_merge"):
+        return {"issue":key,"state":"In Review","action":"awaiting human merge","pr":receipt["pr"]}
     url = "https://github.com/"+repository+"/pull/"+str(receipt["pr"])
     status, links = current()
     require(status=="In Review","reconcile post-merge state")
@@ -1821,7 +1841,12 @@ def recover_public_sidecars(selector,receiver, *, wake=wake_native_publisher):
                                      project_slug=_CACHED_PUBLIC_PROJECT_SLUGS.get(selector),phase=original["phase"]))
             pr=scoped["api"]("repos/"+repository+"/pulls/"+marker["pr"],timeout=4)
             viewer=scoped["api"]("user",timeout=4)["id"]
-            reentry["verify_original_pr"](marker,pr,viewer,repository=repository,merged=not prepared and original["phase"]=="verified")
+            human=selector=="cix-public" and cix_human_merge(item,run,staged)
+            if human and prepared and pr["state"]=="open":
+                reentry["verify_original_pr"](marker,pr,viewer,repository=repository)
+                return result
+            reentry["verify_original_pr"](marker,pr,viewer,repository=repository,
+                                merged=(human and prepared) or (not prepared and original["phase"]=="verified"))
             if not prepared and original["phase"]=="verified":
                 scoped["destination_readback"]("after",marker["pr"],marker["public_branch"],
                                       marker["remote_base"],marker["remote_head"],"-",marker["tree"],timeout=4)

@@ -65,16 +65,31 @@ class PublicForge(fixture.ScopedForge):
             self.assertIn("head=cix-project:"+self.public,args)
         return super().api(endpoint,*args,**kw)
 
+    def human_merge(self):
+        merge=self.git("--git-dir="+str(self.remote),"commit-tree",self.tree,"-p",self.base,"-p",self.head,"-m","human merge")
+        self.git("--git-dir="+str(self.remote),"update-ref","refs/heads/develop",merge,self.base)
+        self.pr.update(state="closed",merged_at="now",merge_commit_sha=merge)
+        return merge
     def test_exact_protected_public_forge_and_scoped_linear_settlement(self):
         outcome=self.finish()
+        self.assertEqual(outcome["action"],"awaiting human merge")
+        self.assertEqual(self.effects,["push","create"])
+        self.assertEqual(self.linear_effects,[])
+        self.assertEqual(self.finish()["action"],"awaiting human merge")
+        merge=self.human_merge()
+        outcome=self.finish()
         self.assertEqual(outcome["state"],"Done")
-        self.assertEqual(self.effects,["push","create","merge"])
+        self.assertEqual(outcome["merge"],merge)
+        self.assertEqual(self.effects,["push","create"])
         self.assertEqual(self.linear_effects,["attach","done"])
-        self.assertFalse((self.temp/"receipts"/"17.json").exists())
+        self.assertFalse((self.transport["RECEIPTS"]/"merge-17.json").exists())
     def test_CIX_blank_cache_exact_slug_live_UUID_and_original(self):
         result=self.finish(cache_missing=True,project_slug="36ab0f59f007")
+        self.assertEqual(result["action"],"awaiting human merge")
+        self.human_merge()
+        result=self.finish(cache_missing=True,project_slug="36ab0f59f007")
         self.assertEqual(result["state"],"Done")
-        self.assertEqual(self.effects,["push","create","merge"])
+        self.assertEqual(self.effects,["push","create"])
         self.assertEqual(self.linear_effects,["attach","done"])
 
     def test_CIX_blank_cache_wrong_live_UUID_refuses_effects(self):

@@ -153,7 +153,7 @@ class ScopedForge(unittest.TestCase):
 
     def finish(self, *, wrong_project=False, lost_attachment=False, cache_missing=False, reconcile=False, project_slug=None,owner="owner",assignee=None):
         stage=dict(stage=str(self.stage),base=self.base,head=self.head,tree=self.tree,branch=BRANCH,
-                   issue_id=UID,identifier=ISSUE,run_id="run-anqr",repository="https://github.com/"+REPO+".git")
+                   issue_id=UID,identifier=ISSUE,run_id="run-anqr",paths=[SOURCE],repository="https://github.com/"+REPO+".git")
         item=dict(ID=UID,Identifier=ISSUE,ProjectID="" if cache_missing else PROJECT,
                   ProjectSlug=project_slug or PROJECT_SLUG,TeamKey="UIF",Title="Scoped source",Description="exact source",State="In Review")
         run=dict(Identifier=ISSUE,runID="run-anqr",Status="succeeded",Kind="",branchName=BRANCH,Title=item["Title"])
@@ -263,7 +263,7 @@ class ScopedForge(unittest.TestCase):
                   Title="Scoped source",Description="exact source",State="In Review")
         run=dict(Identifier=ISSUE,runID="run-anqr",Status="succeeded",Kind="",branchName=BRANCH,Title=item["Title"])
         stage=dict(stage=str(self.stage),base=self.base,head=self.head,tree=self.tree,branch=BRANCH,
-                   issue_id=UID,identifier=ISSUE,run_id="run-anqr",repository="https://github.com/"+REPO+".git")
+                   issue_id=UID,identifier=ISSUE,run_id="run-anqr",paths=[SOURCE],repository="https://github.com/"+REPO+".git")
         from contextlib import contextmanager
         class Readback:
             locked=False
