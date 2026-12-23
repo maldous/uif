@@ -34,6 +34,94 @@ class CheckFailure(unittest.TestCase):
                     subprocess.CompletedProcess([],2,b"foreign.ts(1,2): error TS1109: invalid",b"")):
             self.assertIsNone(m["typecheck_failure"](bad,{SOURCE}))
 
+    def test_terminal_node_assertion_only_exact_changed_test(self):
+        m=runpy.run_path(str(HERE/"anqr_owner.py"))
+        path="tests/conformance/analysis/qrdecoding.conformance.test.ts"
+        raw=("\n> @anqr/product@0.1.0 test\n> node --test 'tests/**/*.test.ts' 'packages/*/tests/**/*.test.ts'\n\n"
+             "✔ other test (0.5ms)\n✖ original (1.2ms)\n"
+             "ℹ tests 2\nℹ suites 0\nℹ pass 1\nℹ fail 1\nℹ cancelled 0\nℹ skipped 0\nℹ todo 0\nℹ duration_ms 3.6\n\n✖ failing tests:\n\n"
+             f"test at {path}:10:1\n✖ original (1.2ms)\n  AssertionError [ERR_ASSERTION]: exact assertion failed\n"
+             f"      at TestContext.<anonymous> (file:///work/{path}:12:10)\n"
+             "    code: 'ERR_ASSERTION',\n").encode()
+        check=m["assertion_failure"]
+        result=subprocess.CompletedProcess([],1,raw,b"")
+        report=check(result,{path},"test")
+        self.assertEqual(report,dict(check="test",exit_code=1,diagnostic_sha256=hashlib.sha256(raw+b"\n").hexdigest(),
+                                     diagnostic_codes=["ERR_ASSERTION"],diagnostic_paths=[path]))
+        for changed in ({SOURCE},set()):
+            self.assertIsNone(check(result,changed,"test"))
+        for bad in (subprocess.CompletedProcess([],2,raw,b""),subprocess.CompletedProcess([],124,raw,b""),
+                    subprocess.CompletedProcess([],1,raw,b"npm error"),subprocess.CompletedProcess([],1,raw.replace(b"ERR_ASSERTION",b"ERR_MODULE_NOT_FOUND"),b""),
+                    subprocess.CompletedProcess([],1,raw.replace("ℹ fail 1".encode(),"ℹ fail 2".encode()),b""),
+                    subprocess.CompletedProcess([],1,raw.replace("ℹ cancelled 0".encode(),"ℹ cancelled 1".encode()),b""),
+                    subprocess.CompletedProcess([],1,raw.replace(b"file:///work/",b"file:///elsewhere/"),b""),
+                    subprocess.CompletedProcess([],1,raw+b"\n"+raw,b"")):
+            self.assertIsNone(check(bad,{path},"test"))
+        conf=raw.replace(b" test\n> node --test 'tests/**/*.test.ts' 'packages/*/tests/**/*.test.ts'",b" test:conformance\n> node --test 'tests/conformance/**/*.conformance.test.ts'")
+        self.assertEqual(check(subprocess.CompletedProcess([],1,conf,b""),{path},"test:conformance")["check"],"test:conformance")
+        self.assertIsNone(check(result,{path},"test:conformance"))
+
+    def test_owner_assertion_receipt_requires_exact_stage_changed_test_and_no_fake_code(self):
+        m=runpy.run_path(str(HERE/"finish-document"))
+        path="tests/conformance/analysis/qrdecoding.conformance.test.ts"
+        receipt=dict(check="test",exit_code=1,diagnostic_sha256="a"*64,diagnostic_codes=["ERR_ASSERTION"],diagnostic_paths=[path])
+        check=m["owner_source_diagnostic"]
+        self.assertTrue(check(receipt,"anqr-1586",changed=[path,SOURCE]))
+        for bad in (dict(check="setup"),dict(exit_code=2),dict(diagnostic_codes=["TS1109"]),dict(diagnostic_paths=[SOURCE])):
+            with self.assertRaises(SystemExit):check(dict(receipt,**bad),"anqr-1586",changed=[path,SOURCE])
+        with self.assertRaises(SystemExit):check(receipt,"anqr-1586",changed=[SOURCE])
+        with self.assertRaises(SystemExit):check(receipt,"anqr-1586")
+        with self.assertRaises(SystemExit):check(receipt,"anqr")
+
+    def test_second_owner_correction_requires_exact_pre_stage_predecessor(self):
+        m=runpy.run_path(str(HERE/"finish-document"));verify=m["verify_native_owner_correction"];g=verify.__globals__
+        first="owner-correction:run-aaaa";pre="pre-stage-correction:run-bbbb";final="owner-correction:run-cccc"
+        failed=dict(runID="run-bbbb",nativeClaimStage=first)
+        old=dict(runID="run-cccc",Identifier=ISSUE,Status="succeeded",Kind="",nativeClaimStage=pre,
+                 agentSessionID="prior",publicationPending=dict(run_id="run-cccc",base=BASE,head=HEAD,tree=TREE))
+        old_route=dict(native_stages={first:dict(run_id="run-bbbb"),pre:dict(run_id="run-cccc")})
+        old["repositoryRoute"]=old_route
+        latest=dict(runID="run-dddd",Identifier=ISSUE,Status="succeeded",Kind="",branchName=BRANCH,agentSessionID="fresh",
+                    nativeClaimStage=final,publicationPending=dict(head="d"*40))
+        claim=dict(correction_author_run_id="run-cccc",correction_base=BASE,correction_head=HEAD,correction_tree=TREE,role_profile="worker")
+        pinned=dict(identifier=ISSUE,branch_name=BRANCH,route=dict(key="anqr-next",clone_url="https://github.com/"+REPO+".git"),
+                    native_stages=dict(old_route["native_stages"],**{final:claim}))
+        h=[old,latest];calls=[]
+        def prior(p,b,r,**kw):
+            calls.append(kw);self.assertEqual(r,old);return failed
+        with patch.dict(g,read=lambda _:h,retained_failure_author=lambda *_a:(0,old,old),
+                        match_native_role=lambda *_a,**_k:True,native_route_history=lambda *_a,**_k:None,
+                        verify_native_prestage_correction=prior):
+            self.assertTrue(verify(pinned,pinned,latest));self.assertEqual(calls,[dict(historical=True)])
+            with self.assertRaises(SystemExit):
+                verify(dict(pinned,native_stages=dict(pinned["native_stages"],foreign={})),pinned,latest)
+            saved=failed["nativeClaimStage"];failed["nativeClaimStage"]="foreign"
+            with self.assertRaises(SystemExit):verify(pinned,pinned,latest)
+            failed["nativeClaimStage"]=saved
+            latest["agentSessionID"]="prior"
+            with self.assertRaises(SystemExit):verify(pinned,pinned,latest)
+            latest["agentSessionID"]="fresh";h.insert(1,dict(runID="foreign",Identifier=ISSUE))
+            with self.assertRaises(SystemExit):verify(pinned,pinned,latest)
+
+    def test_terminal_assertion_receipt_exact_original_without_external_effect(self):
+        fixture=FailureReceipt()
+        fixture.setUp();self.addCleanup(fixture.doCleanups)
+        path="tests/conformance/analysis/qrdecoding.conformance.test.ts"
+        fixture.run["publicationPending"]=dict(fixture.stage)
+        fixture.stage["paths"]=[SOURCE,path]
+        fixture.diagnostic=dict(check="test",exit_code=1,diagnostic_sha256="d"*64,diagnostic_codes=["ERR_ASSERTION"],diagnostic_paths=[path])
+        original=fixture.stage["paths"];fixture.stage["paths"]=[SOURCE]
+        with self.assertRaises(SystemExit):fixture.produce()
+        self.assertFalse(list(fixture.receipts.iterdir()))
+        fixture.stage["paths"]=original
+        receipt=fixture.produce()
+        self.assertEqual(receipt["check"],"test")
+        self.assertEqual(receipt["diagnostic_codes"],["ERR_ASSERTION"])
+        self.assertEqual(receipt["diagnostic_paths"],[path])
+        self.assertEqual(receipt["run_id"],RUN)
+        self.assertEqual(receipt["phase"],"owner-check-failed-before-publication")
+        self.assertFalse(fixture.receiver.effects)
+
 class Receiver:
     def __init__(self):
         self.effects=[];self.pending=();self.prior=None

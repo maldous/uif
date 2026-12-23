@@ -88,8 +88,13 @@ class ReportOwner(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit,"host history missing"):
             self.m["verify_report_original"](self.item,self.run)
     def test_malformed_approval_needs_fresh_independent_structured_review(self):
+        self.unqualified_report_needs_fresh_review(False)
+    def test_normalized_missing_report_block_needs_fresh_independent_structured_review(self):
+        self.unqualified_report_needs_fresh_review(True)
+    def unqualified_report_needs_fresh_review(self,missing):
         pinned=json.loads(self.routepath.read_text());old=self.reviewer
         stage=old["nativeClaimStage"];prior=old["runID"]
+        if missing:old["reviewVerdict"]="block"
         old["nativeExitSessionID"]=old["agentSessionID"];old["FinishedAt"]="2026-12-23T01:00:02Z"
         for key in ("reviewNoSourceStage","reviewedHead","reviewedTree","reviewedEvidenceSHA","reviewedEvidenceInputSHA","reviewedVerdictSHA"):
             old.pop(key,None)
@@ -100,7 +105,7 @@ class ReportOwner(unittest.TestCase):
         model=json.loads(model_path.read_bytes())
         archive_path=self.reg/("evidence-malformed-"+uid_hash+"-"+prior+".json")
         old_path=self.reg/(archive_path.name+".history");self.write(old_path,old)
-        verdict=json.dumps(dict(verdict="approve",reasons=[]),separators=(",",":")).encode()
+        verdict=b"{}\n" if missing else json.dumps(dict(verdict="approve",reasons=[]),separators=(",",":")).encode()
         archive=dict(issue_id=UID,identifier=KEY,author_run=self.run["runID"],review_run=prior,review_stage=stage,
                      review_session=old["agentSessionID"],base=self.record["base"],tree=self.record["tree"],
                      report_sha256=self.record["handoff_sha256"],input_sha256=sha(self.evidence.read_bytes()),
@@ -111,7 +116,7 @@ class ReportOwner(unittest.TestCase):
         claim=dict(pinned["native_stages"][stage],stage=fresh,run_id=rid,session="fresh-review",
                    evidence_malformed_run_id=prior,evidence_malformed_archive_sha256=sha(archive_path.read_bytes()))
         pinned["native_stages"][fresh]=claim;self.write(self.routepath,pinned)
-        final=dict(old,runID=rid,nativeOriginalRunID=rid,nativeClaimStage=fresh,repositoryRoute=pinned,
+        final=dict(old,runID=rid,nativeOriginalRunID=rid,nativeClaimStage=fresh,repositoryRoute=pinned,reviewVerdict="approve",
                    agentSessionID=claim["session"],nativeExitSessionID=claim["session"],StartedAt="2026-12-23T01:00:03Z",
                    reviewNoSourceStage=True,reviewedHead=self.record["base"],reviewedTree=self.record["tree"],
                    reviewedEvidenceSHA=self.record["handoff_sha256"],reviewedEvidenceInputSHA=sha(self.evidence.read_bytes()),
@@ -195,7 +200,7 @@ class ReportOwner(unittest.TestCase):
         pinned=json.loads(self.routepath.read_text());route=pinned["route"]
         rootdir=Path(self.temp.name);old=rootdir/"old";new=rootdir/"new"
         wrapper=(H.parent/"local/opencode").read_bytes()
-        self.assertEqual(sha(wrapper),"59c7e0e8fe551827ec9cb626cc3976eb1bcf8232b4514bff6daa842bf25b5bf5")
+        self.assertEqual(sha(wrapper),"f6ab68079869fbc748ae3d0cf0a3b7ca2518620828c893107a656796e0b8c79d")
         policy={"asset_root":str(rootdir),"routes":{route["key"]:dict(team=route["team_id"],project=route["project_id"],repository=route["clone_url"],
                 base=route["base_branch"],root=route["root"],staging=route["staging_url"],source_owner_id=route["source_owner_id"],
                 source_registry_root=str(self.reg),source_paths=[],source_roots=[],editable_roots=[],issue_scopes={})}}
@@ -243,6 +248,10 @@ class ReportOwner(unittest.TestCase):
             with self.subTest(updates=updates),self.assertRaises(SystemExit):
                 self.m["report_route_binding"](bad,item)
     def test_blocked_report_revision_delivers_only_new_independently_approved_body(self):
+        self.corrected_report_revision(False)
+    def test_corrected_report_missing_verdict_requalifies_same_revision_only(self):
+        self.corrected_report_revision(True)
+    def corrected_report_revision(self,missing):
         key=sha(UID.encode());pinned=json.loads(self.routepath.read_text())
         self.write(self.verdict,dict(verdict="block",reasons=["missing fixture evidence"]))
         old_verdict=self.verdict.read_bytes();old=self.reviewer
@@ -276,6 +285,47 @@ class ReportOwner(unittest.TestCase):
         for mid,role,stage,profile in ((cid,"read",correction,"shared"),(rid,"review",next_stage,"cix-reviewer")):
             self.write(self.reg/("model-turn-"+key+"-"+sha(mid.encode())+".json"),dict(run_id=mid,issue_id=UID,role_original_run=mid,
                     role=role,stage=stage,role_profile=profile,phase="finished",exit=0,turn=1,session="",stream_sha256="b"*64))
+        if missing:
+            parked=dict(final,repositoryRoute=json.loads(json.dumps(final_pinned)),reviewVerdict="block",
+                        nativeExitSessionID=final["agentSessionID"],FinishedAt="2026-12-23T01:00:06Z")
+            for field in ("reviewedVerdictSHA","reviewedEvidenceSHA","reviewedEvidenceInputSHA","reviewedHead","reviewedTree","reviewNoSourceStage"):parked.pop(field,None)
+            self.write(self.history,[self.run,old,corrected,parked])
+            with self.assertRaises(SystemExit):self.m["verify_report_original"](self.item,corrected)
+            archive_path=self.reg/("evidence-malformed-"+key+"-"+rid+".json")
+            history_path=self.reg/(archive_path.name+".history");self.write(history_path,parked)
+            model_path=self.reg/("model-turn-"+key+"-"+sha(rid.encode())+".json")
+            placeholder=b"{}\n"
+            arc=dict(issue_id=UID,identifier=KEY,author_run=cid,review_run=rid,review_stage=next_stage,
+                review_session=parked["agentSessionID"],base=revision["base"],tree=revision["tree"],
+                report_sha256=revision["handoff_sha256"],input_sha256=sha(raw),verdict_sha256=sha(placeholder),
+                verdict_json=placeholder.decode(),qualified=False,history_sha256=sha(history_path.read_bytes()),
+                model_sha256=sha(model_path.read_bytes()))
+            self.write(archive_path,arc)
+            fresh_stage="review:cix-reviewer:evidence-malformed:"+rid;fresh_run="run-e5"
+            fresh_claim=dict(new_stages[next_stage],stage=fresh_stage,run_id=fresh_run,session="new-final-review",
+                             evidence_malformed_run_id=rid,evidence_malformed_archive_sha256=sha(archive_path.read_bytes()))
+            final_pinned=dict(pinned,native_stages=dict(new_stages,**{fresh_stage:fresh_claim}))
+            self.write(self.routepath,final_pinned)
+            final=dict(final,repositoryRoute=final_pinned,runID=fresh_run,nativeOriginalRunID=fresh_run,nativeClaimStage=fresh_stage,
+                       agentSessionID=fresh_claim["session"],nativeExitSessionID=fresh_claim["session"],StartedAt="2026-12-23T01:00:07Z")
+            self.write(self.history,[self.run,old,corrected,parked,final])
+            model=json.loads(model_path.read_bytes());self.write(self.reg/("model-turn-"+key+"-"+sha(fresh_run.encode())+".json"),
+                    dict(model,run_id=fresh_run,role_original_run=fresh_run,stage=fresh_stage))
+            for tampered in (archive_path,history_path,model_path):
+                data=tampered.read_bytes();tampered.write_bytes(data+b" ")
+                with self.assertRaises(SystemExit):self.m["verify_report_original"](self.item,corrected)
+                tampered.write_bytes(data)
+            self.assertEqual(self.m["verify_report_original"](self.item,corrected)["review_run"],fresh_run)
+            # Even a self-consistent new digest cannot relabel a genuine
+            # semantic block as a missing artifact.
+            archive_bytes=archive_path.read_bytes();real_block=b'{"verdict":"block","reasons":["unresolved evidence"]}'
+            self.write(archive_path,dict(arc,verdict_sha256=sha(real_block),verdict_json=real_block.decode()))
+            digest=fresh_claim["evidence_malformed_archive_sha256"]
+            fresh_claim["evidence_malformed_archive_sha256"]=sha(archive_path.read_bytes())
+            self.write(self.routepath,final_pinned);self.write(self.history,[self.run,old,corrected,parked,final])
+            with self.assertRaises(SystemExit):self.m["verify_report_original"](self.item,corrected)
+            archive_path.write_bytes(archive_bytes);fresh_claim["evidence_malformed_archive_sha256"]=digest
+            self.write(self.routepath,final_pinned);self.write(self.history,[self.run,old,corrected,parked,final])
         with self.assertRaises(SystemExit):self.m["verify_report_original"](self.item,self.run)
         self.run=corrected;self.fail="comment"
         with self.assertRaises(TimeoutError):self.settle()
@@ -283,7 +333,7 @@ class ReportOwner(unittest.TestCase):
         self.assertEqual(self.effects,["comment","state"])
         self.assertEqual(next(iter(self.comments.values()))["body"],body)
         accepted=json.loads(self.m["report_acceptance_path"](UID).read_text())
-        self.assertEqual(accepted["version"],2);self.assertEqual(len(accepted["history"]),4)
+        self.assertEqual(accepted["version"],2);self.assertEqual(len(accepted["history"]),5 if missing else 4)
         import shutil
         shutil.rmtree(self.work);self.write(self.history,[])
         self.assertEqual(self.settle()["action"],"no replay")

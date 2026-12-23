@@ -64,6 +64,7 @@ class Transport:
                 and all(isinstance(v,str) and v for v in script_hashes.values()),"approved owner script revisions")
         self._hashes=dict(script_hashes)
         self._token=token
+        self._observed={}
         self._opener=opener if opener is not None else build_opener(ProxyHandler({}),_NoRedirect())
 
     def _request(self, method, path, *, args=None, expected=200):
@@ -95,11 +96,7 @@ class Transport:
         require(uuid(result) and (job_id is None or result==job_id),"Windmill original job UUID changed")
         return result
 
-    def get_job(self,job_id,*,path,parent=None):
-        require(uuid(job_id) and path in (WRAPPER,SCRIPT,INNER) and
-                (parent is None or uuid(parent)),"exact original readback identity")
-        raw=self._request("GET","/jobs_u/get/"+job_id+"?no_logs=true&no_code=true")
-        body=json.loads(raw)
+    def _qualify(self,body,job_id,path,parent):
         require(isinstance(body,dict) and body["id"]==job_id and body["script_path"]==path
                 and body.get("script_hash")==self._hashes[path]
                 and body["job_kind"]=="script" and body.get("parent_job")==parent
@@ -113,3 +110,38 @@ class Transport:
                 and isinstance(body.get("args"),dict) and isinstance(body.get("result"),dict),
                 "original completed owner job failed, absent or truncated")
         return dict(job_id=job_id,path=path,status="success",args=body["args"],result=body["result"])
+
+    def get_job(self,job_id,*,path,parent=None):
+        require(uuid(job_id) and path in (WRAPPER,SCRIPT,INNER) and
+                (parent is None or uuid(parent)),"exact original readback identity")
+        if path!=WRAPPER:
+            # No external read beyond the dedicated token's exact scope.
+            # Only bounded observations returned by the verified wrapper
+            # parent in this continuation are available.
+            require((job_id,path,parent) in self._observed,"owner-internal child observation absent")
+            return self._observed[(job_id,path,parent)]
+        require(parent is None,"unexpected wrapper parent")
+        raw=self._request("GET","/jobs_u/get/"+job_id+"?no_logs=true&no_code=true")
+        body=json.loads(raw)
+        outer=self._qualify(body,job_id,path,parent)
+        if outer["status"]=="pending":return outer
+        result=dict(outer["result"])
+        observed=result.pop("observed",None)
+        action=result.get("action")
+        require(action in ("run","status") and type(observed) is list and len(observed)==(1 if action=="run" else 2),
+                "fixed owner-internal child observation missing")
+        middle_id=result.get("project_checks_job_id")
+        require(uuid(middle_id),"owner-internal child identity")
+        middle=self._qualify(observed[0],middle_id,SCRIPT,job_id)
+        require(middle["status"]=="success","owner internal pending child cannot certify completion")
+        additions={(middle_id,SCRIPT,job_id):middle}
+        if action=="status":
+            inner_id=middle["result"].get("windmill_job_id")
+            require(uuid(inner_id),"owner-internal root child identity")
+            inner=self._qualify(observed[1],inner_id,INNER,middle_id)
+            require(inner["status"]=="success","owner internal root child pending")
+            additions[(inner_id,INNER,middle_id)]=inner
+        for key,value in additions.items():
+            require(key not in self._observed or self._observed[key]==value,"owner-internal child observation changed")
+        self._observed.update(additions)
+        return dict(outer,result=result)

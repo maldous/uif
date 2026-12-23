@@ -230,6 +230,7 @@ TRUSTED_LAUNCHER_SHA256 = frozenset((
     "eb11c35581330106d055e47f642f19bc4907c7ec93e9add35bf432bffdb2b93f",
     "d0b02bf941184066d5fb16982ced4e1e7beee99a1888810e51df2a0b1c8fcd35",
     "59c7e0e8fe551827ec9cb626cc3976eb1bcf8232b4514bff6daa842bf25b5bf5",
+    "f6ab68079869fbc748ae3d0cf0a3b7ca2518620828c893107a656796e0b8c79d",
 ))
 
 
@@ -417,6 +418,12 @@ def native_launch_shape(value, stage=None):
                 and all(re.fullmatch(r"[a-f0-9]{40}",value.get(k,"")) for k in ("correction_base","correction_tree","correction_head"))
                 and re.fullmatch(r"[a-f0-9]{64}",value.get("correction_failure_sha256","")),
                 "invalid committed-stage host original")
+    if stage and re.fullmatch(r"source-review-unqualified:run-[a-f0-9]+",stage):
+        required |= correction | {"correction_head","correction_failure_sha256"}
+        require(value.get("correction_author_run_id")==stage.split(":",1)[1] and not value.get("session")
+                and all(re.fullmatch(r"[a-f0-9]{40}",value.get(k,"")) for k in ("correction_base","correction_tree","correction_head"))
+                and re.fullmatch(r"[a-f0-9]{64}",value.get("correction_failure_sha256","")),
+                "invalid staged unqualified review host marker")
     if stage and re.fullmatch(r"evidence-review-completion:run-[a-f0-9]+",stage):
         required |= correction | evidence | {"correction_head","correction_failure_sha256"}
         require(value.get("correction_author_run_id")==stage.split(":",1)[1] and not value.get("session")
@@ -742,21 +749,59 @@ def verify_native_owner_correction(pinned,candidate,run,*,failed_intermediate=Fa
             and claim.get("correction_author_run_id")==match[1]
             and match_native_role(claim,run,role=claim.get("role_profile"))
             and (not run.get("publicationPending") if failed_intermediate else type(run.get("publicationPending")) is dict)
-            and run.get("branchName")==pinned.get("branch_name")
-            and (failed_intermediate or len(pinned.get("native_stages",{})) in (1,2)),
+            and run.get("branchName")==pinned.get("branch_name"),
             "native owner correction stage/session differs")
     history=[r for r in read(svc/"logs/history.json") if r.get("Identifier")==pinned["identifier"]]
     pos,author,source=retained_failure_author(pinned,history,match[1]);old=author.get("publicationPending")
-    require(pos+1<len(history) and history[pos+1]==run and (failed_intermediate or pos+2==len(history))
-            and (failed_intermediate or len(pinned.get("native_stages",{}))==(2 if author.get("nativeCommittedStageRecovery") else 1)),
+    prior_role=author.get("nativeClaimStage","")
+    prestage_parent=prior_role.startswith("pre-stage-correction:")
+    require(pos+1<len(history) and history[pos+1]==run and (failed_intermediate or pos+2==len(history)),
             "native owner correction history differs")
+    if prestage_parent:
+        # A second owner correction is only the exact prior completed
+        # pre-stage correction of the original owner correction failure.
+        # This is not permission for an arbitrary retry chain.
+        require(not failed_intermediate and not author.get("nativeCommittedStageRecovery"),
+                "unsupported repeated ANQR correction predecessor")
+        old_route=author["repositoryRoute"];old_stages=old_route.get("native_stages",{})
+        native_route_history(pinned,old_route,author,active_feedback=True)
+        failed=verify_native_prestage_correction(pinned,old_route,author,historical=True)
+        failed_role=failed.get("nativeClaimStage","")
+        require(failed_role.startswith("owner-correction:") and len(old_stages)==2
+                and set(old_stages)=={failed_role,prior_role}
+                and stage not in old_stages
+                and pinned.get("native_stages")==dict(old_stages,**{stage:claim})
+                and candidate.get("native_stages")==pinned.get("native_stages"),
+                "ANQR second owner correction original chain differs")
+    else:
+        require(failed_intermediate or len(pinned.get("native_stages",{}))==(2 if author.get("nativeCommittedStageRecovery") else 1),
+                "native owner correction history differs")
     require(old.get("run_id")==match[1] and not author.get("Kind") and author.get("Status")=="succeeded"
             and not author.get("PRURL") and type(old) is dict
             and source.get("agentSessionID")!=run.get("agentSessionID")
             and (failed_intermediate or run["publicationPending"].get("head")!=old.get("head"))
             and tuple(old.get(k) for k in ("base","head","tree"))==tuple(claim.get(k) for k in ("correction_base","correction_head","correction_tree")),
             "native owner correction did not retain failed original")
-    if not author.get("nativeCommittedStageRecovery"):native_route_history(pinned,author.get("repositoryRoute"),author)
+    if not author.get("nativeCommittedStageRecovery") and not prestage_parent:native_route_history(pinned,author.get("repositoryRoute"),author)
+    return True
+
+
+def owner_source_diagnostic(receipt,selected,*,changed=None):
+    """Existing typecheck and exact terminal Node assertions only."""
+    codes=receipt.get("diagnostic_codes");paths=receipt.get("diagnostic_paths")
+    require(type(receipt.get("exit_code")) is int and re.fullmatch(r"[a-f0-9]{64}",receipt.get("diagnostic_sha256",""))
+            and type(codes) is list and bool(codes) and type(paths) is list and bool(paths)
+            and all(source_path_authorized(selected,p) for p in paths),"retained owner source diagnostic differs")
+    if receipt.get("check")=="typecheck":
+        require(receipt["exit_code"] in (1,2) and all(re.fullmatch(r"TS[0-9]+",v) for v in codes),
+                "retained owner typecheck diagnostic differs")
+    else:
+        check=receipt.get("check")
+        require(check in ("test","test:conformance") and receipt["exit_code"]==1 and codes==["ERR_ASSERTION"]
+                and paths==sorted(set(paths)) and len(paths)<=64 and changed is not None and set(paths)<=set(changed)
+                and all(re.fullmatch(r"(?:tests/|packages/[A-Za-z0-9_-]+/tests/)[A-Za-z0-9_./-]+[.]test[.]ts",v) for v in paths)
+                and (check!="test:conformance" or all(re.fullmatch(r"tests/conformance/[A-Za-z0-9_./-]+[.]conformance[.]test[.]ts",v) for v in paths)),
+                "retained owner terminal assertion diagnostic differs")
     return True
 
 
@@ -793,14 +838,16 @@ def verify_owner_failure_archive(selected,item,run,pinned,git,*,failed_intermedi
     if author.get("nativeCommittedStageRecovery"):
         expected.update(host_run_id=author["runID"],host_evidence_sha256=author["nativeCommittedStageEvidenceSHA256"])
     require(type(receipt) is dict and set(receipt)==set(expected)|{"check","exit_code","diagnostic_sha256","diagnostic_codes","diagnostic_paths"}
-            and all(receipt[k]==v for k,v in expected.items()) and receipt["check"]=="typecheck"
-            and type(receipt["exit_code"]) is int and receipt["exit_code"] in (1,2)
-            and re.fullmatch(r"[a-f0-9]{64}",receipt["diagnostic_sha256"])
-            and type(receipt["diagnostic_codes"]) is list and bool(receipt["diagnostic_codes"])
-            and all(re.fullmatch(r"TS[0-9]+",v) for v in receipt["diagnostic_codes"])
-            and type(receipt["diagnostic_paths"]) is list and bool(receipt["diagnostic_paths"])
-            and all(source_path_authorized(selected,p) for p in receipt["diagnostic_paths"]),
+            and all(receipt[k]==v for k,v in expected.items()),
             "retained owner source failure receipt differs")
+    changed=None
+    if receipt.get("check") in ("test","test:conformance"):
+        changed=git("diff-tree","-r","--no-renames","--name-only","-z",old["base"],head).decode("utf-8").strip("\0").split("\0")
+    owner_source_diagnostic(receipt,selected,changed=changed)
+    if str(author.get("nativeClaimStage","")).startswith("pre-stage-correction:"):
+        require(receipt["check"] in ("test","test:conformance") and not failed_intermediate,
+                "ANQR second owner correction is not a terminal assertion")
+        verify_prestage_failure_archive(selected,item,author,pinned,git,historical=True)
     return True
 
 
@@ -1730,6 +1777,13 @@ def native_route_history(pinned, candidate, run, *, active_feedback=False):
                 "invalid native provider stage originals")
         for key,value in stages.items():
             native_launch_shape(value,key)
+            if key.startswith("source-review-unqualified:") or key.startswith("review:cix-reviewer:source-unqualified:"):
+                require(pinned.get("route",{}).get("key") in ("cix-public","cix-public-general")
+                        and pinned.get("route",{}).get("clone_url")=="https://github.com/cix-project/cix.git"
+                        and pinned.get("route",{}).get("reviewer_profile")=="cix-reviewer"
+                        and pinned.get("source_authority",{}).get("ordinary_source") is True
+                        and not pinned.get("source_authority",{}).get("evidence_only"),
+                        "staged unqualified reviewer outside original CIX source")
             if key.startswith("evidence-review-completion:"):
                 require(pinned.get("source_authority",{}).get("evidence_only") is True
                         and pinned.get("source_authority",{}).get("ordinary_source") is False
@@ -2164,7 +2218,7 @@ def source_creation_scope(selected, run=None):
     return auth.get("ordinary_source") is True and (generation in (
            "68906d34474432bdb30e7cacfe04b69d46792a1035499088c0b9b1b5373ed479",
            "e46d2a485c20e851825810cd62ce833d5d6dbbe73835f2d482c20db5bdcb48f5",
-           "a56dee811e373fecf833968a026ae6b8b0a37354f283a2462003dea100351366","eb11c35581330106d055e47f642f19bc4907c7ec93e9add35bf432bffdb2b93f","d0b02bf941184066d5fb16982ced4e1e7beee99a1888810e51df2a0b1c8fcd35","59c7e0e8fe551827ec9cb626cc3976eb1bcf8232b4514bff6daa842bf25b5bf5") or (
+           "a56dee811e373fecf833968a026ae6b8b0a37354f283a2462003dea100351366","eb11c35581330106d055e47f642f19bc4907c7ec93e9add35bf432bffdb2b93f","d0b02bf941184066d5fb16982ced4e1e7beee99a1888810e51df2a0b1c8fcd35","59c7e0e8fe551827ec9cb626cc3976eb1bcf8232b4514bff6daa842bf25b5bf5","f6ab68079869fbc748ae3d0cf0a3b7ca2518620828c893107a656796e0b8c79d") or (
            generation=="fbc38366b87dc86f42ae111b586c9748c1d04dc51afe4371f6b3ee354892ea87" and bool(auth.get("roots"))))
 
 def exact_original_scope(selected):
@@ -2345,7 +2399,7 @@ def verify_report_transport(pinned,model):
     require(new.name==old.name and new.parent!=old.parent and new.parent not in old.parent.parents and old.parent not in new.parent.parents,
             "report stage successor companion layout differs")
     new_digest=sha(evidence_transport_file(new));new_config,new_policy=evidence_transport_config(new)
-    require(new_digest in ("a56dee811e373fecf833968a026ae6b8b0a37354f283a2462003dea100351366","eb11c35581330106d055e47f642f19bc4907c7ec93e9add35bf432bffdb2b93f","d0b02bf941184066d5fb16982ced4e1e7beee99a1888810e51df2a0b1c8fcd35","59c7e0e8fe551827ec9cb626cc3976eb1bcf8232b4514bff6daa842bf25b5bf5")
+    require(new_digest in ("a56dee811e373fecf833968a026ae6b8b0a37354f283a2462003dea100351366","eb11c35581330106d055e47f642f19bc4907c7ec93e9add35bf432bffdb2b93f","d0b02bf941184066d5fb16982ced4e1e7beee99a1888810e51df2a0b1c8fcd35","59c7e0e8fe551827ec9cb626cc3976eb1bcf8232b4514bff6daa842bf25b5bf5","f6ab68079869fbc748ae3d0cf0a3b7ca2518620828c893107a656796e0b8c79d")
             and new_digest==claim["transport_launcher_sha256"]==model.get("launcher_sha256")
             and new_config==claim["transport_config_sha256"]==model.get("config_sha256")
             and new_policy["asset_root"]==old_policy["asset_root"] and new_policy["routes"].get(key)==entry,
@@ -2548,14 +2602,17 @@ def report_review_chain(pinned,history,run,reg,uid_hash):
             marker_key,completion_digest=verify_structured_review_completion(pinned,reviewer,history[i+1],record,raw,reg,uid_hash,expected,role)
             require(marker_key not in used,"structured review completion repeated host")
             used.add(marker_key);typed=True;i+=1
-        if reviewer.get("reviewVerdict")=="approve":
+        malformed_stage=base_stage+":evidence-malformed:"+reviewer["runID"]
+        missing_artifact=(reviewer.get("reviewVerdict")=="block" and not typed
+                          and not completed_host and malformed_stage in stages)
+        if reviewer.get("reviewVerdict")=="approve" or missing_artifact:
             if typed:
-                require(i==len(history)-1 and author==run and set(stages)==used,
+                require(reviewer.get("reviewVerdict")=="approve" and i==len(history)-1 and author==run and set(stages)==used,
                         "latest independently approved report chain differs")
                 return record,raw,reviewer,model_runs
-            # A completed reviewer with malformed approval cannot settle or
-            # be relabelled as a block or as a pre-model nonstart. Only its
-            # exact typed archive may elect a fresh independent review.
+            # A malformed approval or exactly retained host placeholder is
+            # neither semantic approval nor semantic block. Only its exact
+            # terminal archive may elect a fresh independent reviewer.
             require(i+1<len(history) and ":evidence-malformed:" not in expected
                     and not reviewer.get("reviewNoSourceStage") and not any(reviewer.get(k) for k in
                     ("reviewedHead","reviewedTree","reviewedEvidenceSHA","reviewedEvidenceInputSHA","reviewedVerdictSHA"))
@@ -2572,14 +2629,18 @@ def report_review_chain(pinned,history,run,reg,uid_hash):
                                 base=record["base"],tree=record["tree"],report_sha256=record["handoff_sha256"],input_sha256=sha(raw),
                                 verdict_sha256=sha(verdict),verdict_json=verdict.decode(),qualified=False,
                                 history_sha256=sha(history_raw),model_sha256=archive.get("model_sha256"))
-                    and json.loads(history_raw)==reviewer and v.get("verdict")=="approve"
-                    and type(reasons) is list and all(type(x) is str for x in reasons) and (not reasons or any(not x.strip() for x in reasons))
-                    and not v.get("findings") and not v.get("comments")
+                    and json.loads(history_raw)==reviewer
+                    and ((missing_artifact and reviewer.get("reviewVerdict")=="block" and verdict==b"{}\n"
+                          and not reviewer.get("CommentCount") and not reviewer.get("reviewArtifactMissing"))
+                         or (not missing_artifact and reviewer.get("reviewVerdict")=="approve"
+                             and v.get("verdict")=="approve" and type(reasons) is list
+                             and all(type(x) is str for x in reasons) and (not reasons or any(not x.strip() for x in reasons))
+                             and not v.get("findings") and not v.get("comments")))
                     and fresh_claim.get("evidence_malformed_run_id")==reviewer["runID"]
                     and fresh_claim.get("evidence_malformed_archive_sha256")==sha(archive_raw)
                     and fresh_claim.get("reviewed_evidence_sha")==claim.get("reviewed_evidence_sha")==record["handoff_sha256"]
                     and fresh_claim.get("reviewed_evidence_input_sha")==claim.get("reviewed_evidence_input_sha")==sha(raw),
-                    "malformed report historical approval archive differs")
+                    "malformed or missing historical report verdict archive differs")
             models=[]
             for file in reg.glob("model-turn-"+uid_hash+"-*.json"):
                 data=private_unsent_evidence(file);old_model=json.loads(data)
@@ -3580,6 +3641,8 @@ def record_prepared_review_block(selected,item,run,staged,scoped,receiver,diagno
 def record_source_failure(selected,item,run,staged,scoped,effect_receiver,diagnostic,*,review=None):
     """Retain deterministic owner check failure before any GitHub send."""
     require(_PUBLIC_TRANSPORTS.get(selected)==("cix-public" if review else "anqr"),"unapproved owner correction")
+    if not review and diagnostic.get("check") in ("test","test:conformance"):
+        owner_source_diagnostic(diagnostic,selected,changed=staged.get("paths"))
     if review and run.get("nativePreparedRebase"):
         return record_prepared_review_block(selected,item,run,staged,scoped,effect_receiver,diagnostic,review)
     require(not (review and (run.get("nativeStageRecovery") or run.get("nativeReviewedRebase"))),"recovered source block awaits exact source-bound native correction support")
@@ -4084,7 +4147,7 @@ def reconcile_public(selected,item, run, *, effect_receiver=None, observe_linear
                 "public checked tree differs")
     except scoped.get("SOURCE_CHECK_FAILURE",()) as failure:
         record_source_failure(selected,item,run,staged,scoped,effect_receiver,failure.diagnostic)
-        raise SystemExit("owner source typecheck failure retained") from None
+        raise SystemExit("owner source "+failure.diagnostic["check"]+" failure retained") from None
     if tip!=staged["base"] and _PUBLIC_TRANSPORTS[selected]=="cix-public" and not run.get("nativePreparedRebase"):
         if record_reviewed_base_advance(selected,item,run,staged,scoped,effect_receiver,tip):
             raise SystemExit("CIX independent reviewed base advanced; exact host rebase retained")
@@ -4828,6 +4891,107 @@ def cix_reviewer(item,run,*,verdict="approve"):
         else:rebased=run["runID"]
     return validate_cix_reviewer(pinned,source,reviewer,staged,verdict=verdict,committed_host=host,rebased_host=rebased,prepared_host=prepared)
 
+def verify_unqualified_staged_reviewer(pinned,run,reviewer,staged,expected,*,committed_host=None,rebased_host=None,prepared_host=None):
+    """Only the proven parked review, not an approval, elects a fresh reviewer."""
+    import datetime
+    sha=lambda b:hashlib.sha256(b).hexdigest()
+    uid=pinned["issue_id"];key=pinned["identifier"];role="cix-reviewer"
+    stage=reviewer["nativeClaimStage"];match=re.fullmatch(r"review:cix-reviewer:source-unqualified:(run-[a-f0-9]+)",stage)
+    require(match is not None,"staged unqualified reviewer role differs")
+    prior=match[1];slot="source-review-unqualified:"+prior
+    host_id="run-"+sha((uid+"\0"+prior+"\0source-review-unqualified:").encode())[:16]
+    stages=pinned["native_stages"];oldclaim=stages[expected];marker=stages[slot]
+    history=[r for r in read(svc/"logs/history.json") if r.get("Identifier")==key]
+    ids=[r.get("runID") for r in history];author_id=committed_host or rebased_host or prepared_host or run["runID"]
+    require(len(ids)==len(set(ids)) and all(x in ids for x in (author_id,prior,host_id,reviewer["runID"])),
+            "staged unqualified review history missing")
+    a,b,c,d=(ids.index(x) for x in (author_id,prior,host_id,reviewer["runID"]))
+    require(b==a+1 and c==b+1 and d==c+1 and history[d]==reviewer,"staged unqualified review history is not consecutive")
+    old=history[b];host=history[c]
+    reg=state/"repository-routes";stem=reg/("source-review-unqualified-"+sha((uid+"\0"+prior).encode()))
+    raw=private_unsent_evidence(stem.with_suffix(".json"),limit=1024*1024)
+    paths={name:private_unsent_evidence(stem.with_suffix("."+name),limit=1024*1024) for name in
+           ("history","input","route","baseline","verdict","detector","comments","stage")}
+    receipt=json.loads(raw);question=json.loads(paths["input"]);baseline=json.loads(paths["baseline"]);v=json.loads(paths["verdict"])
+    comments=json.loads(paths["comments"]);intent=json.loads(paths["stage"])
+    expected_intent={k:staged[k] for k in ("issue_id","identifier","route_key","repository","stage","branch","run_id","head","base","tree","handoff_sha256")}
+    require(intent==expected_intent and receipt==dict(version=1,phase="completed-unqualified-staged-review",
+           issue_id=uid,identifier=key,source_run_id=prior,source_stage=expected,source_session=old["agentSessionID"],
+           host_run_id=host_id,author_run_id=author_id,stage_run_id=staged["run_id"],base=staged["base"],head=staged["head"],tree=staged["tree"],
+           stage_intent_sha256=sha(paths["stage"]),model_sha256=receipt.get("model_sha256"),question_key=question.get("QuestionCommentKey"),
+           **{name+"_sha256":sha(data) for name,data in paths.items() if name!="stage"})
+            and json.loads(paths["history"])==old and json.loads(paths["route"])==old["repositoryRoute"]
+            and marker==dict(stage=slot,run_id=host_id,role_profile=oldclaim["role_profile"],profile=oldclaim["profile"],
+                     backend=oldclaim["backend"],pool=oldclaim["pool"],host=oldclaim["host"],command_sha256=oldclaim["command_sha256"],
+                     correction_author_run_id=prior,correction_base=staged["base"],correction_head=staged["head"],correction_tree=staged["tree"],
+                     correction_failure_sha256=sha(raw)), "staged unqualified original raw archive differs")
+    native_route_history(pinned,old["repositoryRoute"],old,active_feedback=True)
+    native_route_history(pinned,host["repositoryRoute"],host,active_feedback=True)
+    no_verdict=("reviewVerdict","reviewNoSourceStage","reviewArtifactMissing","reviewedVerdictSHA","reviewedHead","reviewedTree",
+                "reviewedEvidenceSHA","reviewedEvidenceInputSHA","publicationPending","PRURL","evidencePending","CommentCount")
+    require(old.get("Kind")=="reviewer" and old.get("Status")=="input_required" and old.get("nativeClaimStage")==expected
+            and match_native_role(oldclaim,old,role=role) and old.get("nativeExitSessionID")==old["agentSessionID"] and old.get("TurnCount")==1
+            and old.get("TotalTokens",0)>0 and len({run.get("agentSessionID"),old.get("agentSessionID"),reviewer.get("agentSessionID")})==3
+            and not any(old.get(k) for k in no_verdict),"staged unqualified prior reviewer identity differs")
+    require(host.get("runID")==host.get("SessionID")==host_id and host.get("nativeOriginalRunID")==prior
+            and host.get("nativeSourceReviewRecovery") is True and host.get("nativeSourceReviewSourceRunID")==prior
+            and host.get("nativeSourceReviewReceiptSHA256")==sha(raw) and host.get("Kind")=="review-unqualified" and host.get("Status")=="succeeded"
+            and host.get("Identifier")==key and host.get("Title")==old["Title"]==reviewer["Title"] and host.get("branchName")==staged["branch"]
+            and host.get("profileName")==old.get("profileName")==role and host.get("Backend")==old.get("Backend")
+            and host["repositoryRoute"].get("native_stages",{}).get(slot)==marker
+            and not any(host.get(k) for k in no_verdict+("agentSessionID","nativeExitSessionID","nativeClaimStage"))
+            and all(type(host.get(k)) is int and host[k]==0 for k in ("TurnCount","TotalTokens","InputTokens","OutputTokens")),
+            "staged unqualified host may not infer verdict or run model")
+    when=lambda text:datetime.datetime.fromisoformat(text.replace("Z","+00:00"))
+    require(when(old["FinishedAt"])<=when(host["StartedAt"])<=when(host["FinishedAt"])<=when(reviewer["StartedAt"]),
+            "staged unqualified review timing differs")
+    require(question.get("IssueID")==uid and question.get("Identifier")==key and question.get("BranchName")==staged["branch"]
+            and question.get("SessionID")==old["agentSessionID"] and question.get("Reviewer") is True
+            and question.get("ProfileName")==role and question.get("Backend")==old.get("Backend")
+            and question.get("WorkerHost","")==old.get("WorkerHost","") and question.get("QuestionCommentKey")
+            and not any(question.get(k) for k in ("QuotaCustody","GuardrailApprovalID","NativeStageWaitRunID","NativeStageWaitSHA")),
+            "staged unqualified archived queue differs")
+    queued=when(question["QueuedAt"]);second=datetime.timedelta(seconds=1)
+    prefix,sep,rest=paths["detector"].decode().partition(' level=INFO msg="worker: fallback detector queued issue for user input" ')
+    require(sep and prefix.startswith("time=") and rest=="issue_id="+uid+" issue_identifier="+key+' reason="mentions confirmation or approval; includes reply options"',
+            "staged unqualified exact detector differs")
+    t=when(prefix[5:])
+    require(when(old["StartedAt"])<=t<=when(old["FinishedAt"])+second and queued-second<=t<=queued+second,
+            "staged unqualified detector timestamp differs")
+    require(type(comments) is list and all(type(c) is dict and set(c)=={"id","at","body_sha256","question"}
+            and bool(c["id"]) and re.fullmatch(r"[a-f0-9]{64}",c["body_sha256"]) and type(c["question"]) is bool for c in comments)
+            and len({c["id"] for c in comments})==len(comments) and all(c["question"] or when(c["at"])<queued for c in comments)
+            and sum(c["question"] for c in comments)<=1
+            and (not question.get("QuestionCommentID") or [c["id"] for c in comments if c["question"]]==[question["QuestionCommentID"]]),
+            "staged unqualified exact no-user-reply evidence differs")
+    require(baseline.get("head")==staged["head"] and baseline.get("tree")==staged["tree"]
+            and baseline.get("status_captured") is True and baseline.get("reflog_captured") is True and not baseline.get("dirty")
+            and type(baseline.get("remote_refs")) is dict and type(baseline.get("reflog_count")) is int and baseline["reflog_count"]>=0,
+            "staged unqualified original source baseline differs")
+    require(v=={"verdict":"approve","reasons":[],"comments":[]},"staged unqualified raw verdict is not incomplete")
+    lines=question["Context"].strip().split("\n")
+    direct=("please ","you ","your ","reply ","waiting for","would you","choose ","select ","need your","confirm that you")
+    first=re.fullmatch(r"- Reviewed change: `([^`]+)` [^\n]+",lines[0]) if len(lines)==3 else None
+    require(first and first[1] in staged["paths"] and lines[1].startswith("- Findings: ")
+            and lines[2]=="- Verdict written and verified at: `/work/.itervox/review/"+key+"/"+role+"/verdict.json` (`approve`)."
+            and "?" not in question["Context"] and "<!-- itervox:needs-input -->" not in question["Context"]
+            and not any(cue in " ".join(lines[:2]).lower() for cue in direct),
+            "staged unqualified context includes genuine or unknown input")
+    models=[]
+    for file in reg.glob("model-turn-"+sha(uid.encode())+"-*.json"):
+        data=private_unsent_evidence(file);model=json.loads(data)
+        require(model.get("run_id")!=host_id,"staged unqualified host executed model")
+        if model.get("run_id")==prior:
+            require(model.get("issue_id")==uid and model.get("phase")=="finished" and model.get("exit")==0
+                    and model.get("role")=="review" and model.get("role_original_run")==prior and model.get("stage")==expected
+                    and model.get("role_profile")==role and model.get("turn")==1 and not model.get("session")
+                    and re.fullmatch(r"[a-f0-9]{64}",model.get("stream_sha256","")),
+                    "staged unqualified original reviewer model not finished")
+            models.append(sha(data))
+    require(models==[receipt["model_sha256"]],"staged unqualified original reviewer model archive differs")
+    return stage
+
+
 def validate_cix_reviewer(pinned,run,reviewer,staged,*,verdict,missing_retry=False,committed_host=None,rebased_host=None,prepared_host=None):
     native_route_history(pinned,reviewer.get("repositoryRoute"),reviewer,active_feedback=True)
     stage=reviewer.get("nativeClaimStage","")
@@ -4840,6 +5004,17 @@ def validate_cix_reviewer(pinned,run,reviewer,staged,*,verdict,missing_retry=Fal
     if prepared_host:
         expected_stage="review:cix-reviewer:prepared-rebase:"+prepared_host
     claim=pinned.get("native_stages",{}).get(stage,{})
+    if re.fullmatch(r"review:cix-reviewer:source-unqualified:run-[a-f0-9]+",stage):
+        require(not missing_retry,"unqualified reviewer cannot represent prior missing retry")
+        expected_stage=verify_unqualified_staged_reviewer(pinned,run,reviewer,staged,expected_stage,
+            committed_host=committed_host,rebased_host=rebased_host,prepared_host=prepared_host)
+        verdict_path=Path(pinned["route"]["root"])/"issues"/hashlib.sha256(pinned["issue_id"].encode()).hexdigest()/"worktrees"/pinned["identifier"]/".itervox"/"review"/pinned["identifier"]/"cix-reviewer"/"verdict.json"
+        raw=private_unsent_evidence(verdict_path,limit=65536);document=json.loads(raw)
+        require(re.fullmatch(r"[a-f0-9]{64}",reviewer.get("reviewedVerdictSHA",""))
+                and hashlib.sha256(raw).hexdigest()==reviewer["reviewedVerdictSHA"] and document.get("verdict")==verdict
+                and type(document.get("reasons")) is list and document["reasons"]
+                and all(type(reason) is str and reason.strip() for reason in document["reasons"]),
+                "fresh staged reviewer exact meaningful structured verdict absent")
     retry=re.fullmatch(r"review:cix-reviewer:retry:(run-[a-f0-9]+)",stage)
     if retry:
         require(not missing_retry,"nested missing-artifact retry not authorized")

@@ -12,9 +12,14 @@ import hashlib
 import json
 import os
 import re
+import time
 from uuid import UUID, NAMESPACE_URL, uuid5
 
 SCRIPT = "u/admin/project_checks"
+INNER = "u/admin/foo_root_jobs"
+# Existing authenticated owner reviewed deployed Windmill versions, not source SHA256.
+CHILD_HASHES={SCRIPT:"2e00349136840dcb",INNER:"0328c4f464b29cce"}
+MAX_OBSERVATION = 1024*1024
 REPO = "maldous/offmenu"
 SCOPE = {
     "cefa6f67-3694-4bf6-b7bf-2bddc4c8fa9e": ("UIF-1614", ("scripts/mobile-preflight.mjs","tests/web/mobile-preflight.test.mjs")),
@@ -139,6 +144,44 @@ def prepare(action, original, operation_id, authority=None):
     return args
 
 
+def _uuid(value):
+    require(isinstance(value,str))
+    require(str(UUID(value))==value)
+    return value
+
+
+def _completed_child(wmill, job_id, path, parent, expected_args):
+    """Owner-internal exact observation, never a caller-selected child ID.
+
+    The dedicated external credential is wrapper-only. Its status API cannot
+    read either child script. Expose only the fixed authenticated observation
+    through this wrapper result, not job source/logs or arbitrary metadata.
+    No cancellation/retry: a failed or uncertain child remains held.
+    """
+    _uuid(job_id);_uuid(parent)
+    deadline=time.monotonic()+30
+    while True:
+        try:body=wmill.get_job(job_id)
+        except Exception:raise RuntimeError("OffMenu owner child observation unavailable; reconcile only") from None
+        require(type(body) is dict and body.get("id")==job_id
+                and body.get("script_path")==path and body.get("job_kind")=="script"
+                and body.get("parent_job")==parent and body.get("workspace_id","foo")=="foo"
+                and body.get("permissioned_as")=="u/admin"
+                and body.get("script_hash")==CHILD_HASHES[path])
+        if body.get("type")=="CompletedJob":break
+        require(body.get("type")=="QueuedJob" and time.monotonic()<deadline)
+        time.sleep(.2)
+    require(body.get("success") is True and body.get("canceled") is False
+            and body.get("is_skipped") is False and body.get("deleted") is not True
+            and body.get("is_retry") is not True and body.get("args")==expected_args
+            and type(body.get("result")) is dict)
+    result=dict(id=job_id,script_path=path,script_hash=body["script_hash"],job_kind="script",
+                parent_job=parent,workspace_id="foo",permissioned_as="u/admin",type="CompletedJob",
+                success=True,canceled=False,is_skipped=False,args=body["args"],result=body["result"])
+    require(len(json.dumps(result,separators=(",",":"),allow_nan=False).encode())<=MAX_OBSERVATION)
+    return result
+
+
 def main(action: str, original: dict, operation_id: str, authority: dict = None):
     # Existing deployed project_checks executes as the verified admin owner.
     # New script must be explicitly bound to this same owner identity; a
@@ -158,5 +201,20 @@ def main(action: str, original: dict, operation_id: str, authority: dict = None)
     require(isinstance(job_id,str))
     job_id=job_id.strip().strip('"')
     require(str(UUID(job_id))==job_id)
-    return dict(version="offmenu-native-validation/1",operation_id=operation_id,
-                project_checks_job_id=job_id,action=action)
+    parent=_uuid(os.environ["WM_JOB_ID"])
+    middle=_completed_child(wmill,job_id,SCRIPT,parent,args)
+    mapped=middle["result"]
+    host_job_id="pc1-offmenu-"+operation_id
+    require(mapped.get("version")=="project-checks/1" and mapped.get("project")=="offmenu"
+            and mapped.get("transport")==INNER and mapped.get("operation_id")==operation_id
+            and mapped.get("host_job_id")==host_job_id)
+    child_id=_uuid(mapped.get("windmill_job_id"))
+    observed=[middle]
+    if action=="status":
+        inner=_completed_child(wmill,child_id,INNER,job_id,dict(action="status",job_id=host_job_id))
+        require(inner["result"].get("job_id")==host_job_id)
+        observed.append(inner)
+    result=dict(version="offmenu-native-validation/1",operation_id=operation_id,
+                project_checks_job_id=job_id,action=action,observed=observed)
+    require(len(json.dumps(result,separators=(",",":"),allow_nan=False).encode())<=MAX_OBSERVATION)
+    return result
