@@ -2,6 +2,9 @@
 """Run one local OpenCode turn inside a disposable, loopback-only namespace."""
 from contextlib import ExitStack
 import fcntl
+import base64
+from urllib.request import Request, build_opener, ProxyHandler, HTTPRedirectHandler
+from urllib.parse import urlparse
 import hashlib
 import json
 import os
@@ -493,7 +496,7 @@ def reserve_workspace(locks):
     fcntl.flock(work_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
 
 
-def shared_socket(locks, root):
+def shared_socket(locks, root, *, reserve=True):
     directory = root / "shared"
     sock = directory / "pool.sock"
     info = directory.lstat()
@@ -502,12 +505,91 @@ def shared_socket(locks, root):
             or stat.S_IMODE(info.st_mode) != 0o700 or not stat.S_ISDIR(info.st_mode)
             or not stat.S_ISSOCK(endpoint.st_mode) or endpoint.st_uid != os.getuid()):
         raise SystemExit("expected a private local model socket")
-    reserve_workspace(locks)
+    if reserve:
+        reserve_workspace(locks)
     return sock
 
 
+class NativeModelNoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+class NativeModelTurn:
+    """Typed single original native action; model receives only its prompt."""
+    def __init__(self, prompt, args):
+        self.url = os.environ.get("ITERVOX_MODEL_TURN_URL", "")
+        self.token = os.environ.get("ITERVOX_MODEL_TURN_TOKEN", "")
+        endpoint = urlparse(self.url)
+        if (endpoint.scheme != "http" or endpoint.hostname not in {"127.0.0.1", "::1"}
+                or not endpoint.port or endpoint.username or endpoint.password
+                or endpoint.query or endpoint.fragment
+                or not re.fullmatch(r"/api/v1/agent-actions/UIF-[1-9][0-9]*/trusted-model-turn", endpoint.path)
+                or not self.token):
+            raise SystemExit("original native model action unavailable")
+        self.body = json.dumps({"prompt": prompt.decode(),
+            "session": args[-1] if "--session" in args else ""}).encode()
+        self.response = None
+        self.code = None
+        self.stdout = self
+        self.pending = b""
+    def __enter__(self):
+        req = Request(self.url, data=self.body, method="POST",
+            headers={"Authorization": "Bearer " + self.token, "Content-Type": "application/json"})
+        self.response = build_opener(ProxyHandler({}), NativeModelNoRedirect()).open(req)
+        if self.response.headers.get("Content-Type", "").split(";")[0] != "application/x-ndjson":
+            self.response.close()
+            raise SystemExit("unexpected native model response")
+        return self
+    def __iter__(self): return self
+    def __next__(self):
+        if self.pending:
+            data, self.pending = self.pending, b""
+            return data
+        if self.code is not None: raise StopIteration
+        raw = self.response.readline(24*1024*1024)
+        if not raw or not raw.endswith(b"\n"):
+            raise SystemExit("original native model response incomplete")
+        frame = json.loads(raw)
+        if set(frame) == {"output"}:
+            return base64.b64decode(frame["output"], validate=True)
+        if set(frame) == {"exit", "failed"} and type(frame["exit"]) is int and type(frame["failed"]) is bool:
+            self.code = frame["exit"] if not frame["failed"] else 1
+            raise StopIteration
+        raise SystemExit("unexpected native model response frame")
+    def read(self, number):
+        try:
+            value = next(self)
+            if number < 0: return value + b"".join(self)
+            result, self.pending = value[:number], value[number:]
+            return result
+        except StopIteration:
+            return b""
+    def wait(self):
+        for _ in self: pass
+        return self.code
+    def poll(self): return self.code
+    def terminate(self):
+        if self.response is not None: self.response.close()
+    def __exit__(self, *args): self.terminate()
+
 def main():
-    args = checked_args(sys.argv[1:])
+    host_model = sys.argv[1:2] == ["--daemon-model-turn"]
+    if host_model and (os.environ.get("ITERVOX_NATIVE_MODEL_HOST") != "1"
+                       or not os.environ.get("ITERVOX_ROUTE_KEY")):
+        raise SystemExit("native model recipient unavailable")
+    if host_model:
+        inputs = json.loads(os.environ.get("ITERVOX_NATIVE_TRUSTED_INPUTS", "[]"))
+        if not isinstance(inputs, list) or any(not isinstance(p, str) for p in inputs):
+            raise SystemExit("original native model inputs unavailable")
+        approved = {Path(p).resolve() for p in inputs}
+        required = {ROOT / "opencode", ROOT / "SHA256SUMS.opencode", ROOT / "shared",
+                    ROOT / "empty", HERE / "entry", HERE / "create-only", HERE / "local-provider.json"}
+        policy = HERE / "native-launcher-routes.json"
+        if policy.exists(): required.add(policy)
+        if not {p.resolve() for p in required} <= approved:
+            raise SystemExit("original native model inputs not enrolled")
+    args = checked_args(sys.argv[2:] if host_model else sys.argv[1:])
     os.umask(0o077)
     work = Path.cwd()
     native_parent = native_workspace_parent() if args != ["--version"] else ROOT/"workspaces/worktrees"
@@ -518,9 +600,25 @@ def main():
                                     else work.parent not in (ROOT / "workspaces", native_parent)):
         raise SystemExit("expected a dedicated local workspace")
     with ExitStack() as locks:
+        provider_config = HERE / "local-provider.json"
+        if host_model:
+            # Nonsecret receipt attribution comes only from the native original,
+            # never from the request body, model prompt, or caller headers.
+            uid = os.environ.get("ITERVOX_ROUTE_ISSUE_ID", "")
+            run_id = os.environ.get("ITERVOX_ROUTE_RUN_ID", "")
+            if not re.fullmatch(UUID, uid) or not re.fullmatch(r"run-[a-f0-9]+", run_id):
+                raise SystemExit("original model receipt identity unavailable")
+            config = json.loads(provider_config.read_bytes())
+            options = config["provider"]["pool"]["options"]
+            if options.get("headers") not in (None, {}):
+                raise SystemExit("unexpected original provider headers")
+            options["headers"] = {"X-UIF-Run-Id": run_id, "X-UIF-Issue-Id": uid}
+            generated = locks.enter_context(tempfile.NamedTemporaryFile(mode="w", dir=Path.home()))
+            json.dump(config, generated); generated.flush()
+            provider_config = Path(generated.name)
         mounts = []
         if args != ["--version"]:
-            mounts = ["--ro-bind", shared_socket(locks, ROOT), "/pool.sock"]
+            mounts = ["--ro-bind", shared_socket(locks, ROOT, reserve=not host_model), "/pool.sock"]
         subprocess.run(["/usr/bin/sha256sum", "--strict", "--quiet", "-c", "SHA256SUMS.opencode"],
                        cwd=ROOT, env={}, stdout=subprocess.DEVNULL, check=True)
         sandbox = ["/usr/bin/bwrap", "--unshare-all", "--die-with-parent", "--new-session",
@@ -531,7 +629,7 @@ def main():
                    *mounts,
                    "--ro-bind", HERE / "entry", "/entry",
                    "--ro-bind", HERE / "create-only", "/opt/create-only",
-                   "--ro-bind", HERE / "local-provider.json", "/tmp/home/.config/opencode/opencode.json"]
+                   "--ro-bind", provider_config, "/tmp/home/.config/opencode/opencode.json"]
         env = dict(PATH="/usr/bin:/bin", HOME="/tmp/home", LANG="C.UTF-8",
                    OPENCODE_DISABLE_PROJECT_CONFIG="1",
                    OPENCODE_DISABLE_AUTOUPDATE="1", OPENCODE_DISABLE_MODELS_FETCH="1")
@@ -577,15 +675,38 @@ def main():
                 sandbox.extend(["--ro-bind", ROOT / "empty" if path.is_dir() else "/dev/null",
                                 "/work/" + name])
         command = [*sandbox, "/bin/sh", "/entry", *args]
+        if host_model:
+            if not scope or args == ["--version"]:
+                raise SystemExit("native model original unavailable")
+            # The native daemon owns the authenticated single operation.
+            # Only this child sandbox receives model input. No Git write or
+            # host action token is passed to the model.
+            raw_prompt = sys.stdin.buffer.read()
+            prompt = managed_prompt(raw_prompt)
+            first, _, body = prompt.partition(b"\n")
+            match = re.fullmatch(rb"UIF-RETRY ([a-f0-9-]{36} UIF-[1-9][0-9]* [^ ]+ [^ ]+) ([0-9]+)", first)
+            if first.startswith(b"UIF-RETRY ") and not match:
+                raise SystemExit("invalid original model prompt")
+            if match:
+                identity = match.group(1).split()
+                if identity[1].decode() != work.name or identity[-1].decode() != scope[1]:
+                    raise SystemExit("original model retry identity differs")
+                prompt = body
+            return subprocess.run(command, env=env, input=prompt).returncode
         if not scope:
             return subprocess.call(command, env=env)
         prompt = locks.enter_context(tempfile.TemporaryFile())
         marker = state.with_suffix(".quota")
-        body, interrupted = retry_input(work, scope, marker, managed_prompt(sys.stdin.buffer.read()),
+        raw_prompt = sys.stdin.buffer.read()
+        body, interrupted = retry_input(work, scope, marker, managed_prompt(raw_prompt),
                                         "--session" in args)
         prompt.write(body)
         prompt.seek(0)
-        with subprocess.Popen(command, env=env, stdin=prompt, stdout=subprocess.PIPE) as process:
+        if os.environ.get("ITERVOX_ROUTE_KEY"):
+            process_context = NativeModelTurn(raw_prompt, args)
+        else:
+            process_context = subprocess.Popen(command, env=env, stdin=prompt, stdout=subprocess.PIPE)
+        with process_context as process:
             try:
                 expected = args[-1] if "--session" in args else None
                 quota = []
