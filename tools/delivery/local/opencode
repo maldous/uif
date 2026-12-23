@@ -91,8 +91,8 @@ def owner_bound_paths(route, uid):
         raise SystemExit("original owner source authority unavailable")
     authority = unique_json(raw)
     if (not isinstance(authority, dict)
-            or set(authority) not in (AUTHORITY_FIELDS, AUTHORITY_FIELDS | {"roots"})
-            or authority.get("roots", []) != []
+            or set(authority) - AUTHORITY_FIELDS - {"roots"}
+            or not (AUTHORITY_FIELDS - {"paths"}) <= set(authority)
             or authority["owner_id"] != route["source_owner_id"]
             or authority["issue_id"] != uid
             or not isinstance(uid, str) or not re.fullmatch(UUID, uid)
@@ -102,10 +102,14 @@ def owner_bound_paths(route, uid):
             or authority["public"] is not True or authority["ordinary_source"] is not True
             or not isinstance(authority["description_sha256"], str)
             or not re.fullmatch(r"[a-f0-9]{64}", authority["description_sha256"])
-            or not source_paths(authority["paths"]) or not authority["paths"]
-            or sorted(authority["paths"]) != authority["paths"]):
+            or not source_paths(authority.get("paths", []))
+            or not source_paths(authority.get("roots", []))
+            or not (authority.get("paths") or authority.get("roots"))
+            or sorted(authority.get("paths", [])) != authority.get("paths", [])
+            or sorted(authority.get("roots", [])) != authority.get("roots", [])
+            or not set(authority.get("roots", [])) <= set(route["source_roots"])):
         raise SystemExit("original owner source authority differs")
-    for name in authority["paths"]:
+    for name in authority.get("paths", []):
         if (not ordinary_source_path(name)
                 or not (name in route["source_paths"] or any(
                     name.startswith(root + "/") for root in route["source_roots"]))):
@@ -221,7 +225,7 @@ def enrolled_route():
         if any(a == registry or a in registry.parents or registry in a.parents for a in (root, stage, asset)):
             raise SystemExit("original source registry overlaps worker state")
         if route["project"] == UIF_PROJECT and any(
-                not any(name.startswith(base + "/") for base in EDIT_ROOTS) for name in authority["paths"]):
+                not any(name.startswith(base + "/") for base in EDIT_ROOTS) for name in authority.get("paths", [])):
             raise SystemExit("UIF issue file scope exceeds existing edit roots")
     elif os.environ.get("ITERVOX_ROUTE_SOURCE_AUTHORITY"):
         raise SystemExit("legacy original cannot take a new source authority")
@@ -242,9 +246,9 @@ def enrolled_route():
                    for v in roots)
             or any(a != b and a.startswith(b+"/") for a in roots for b in roots)):
         raise SystemExit("invalid enrolled source roots")
-    files = authority["paths"] if dynamic else scopes.get(uid, [])
+    files = authority.get("paths", []) if dynamic else scopes.get(uid, [])
     if (not isinstance(files, list) or len(files) != len(set(files))
-            or (route["project"] != UIF_PROJECT and not files)
+            or (route["project"] != UIF_PROJECT and not files and not (dynamic and authority.get("roots")))
             or any(not isinstance(v,str) or not re.fullmatch(r"[A-Za-z0-9_-]+(?:[.][A-Za-z0-9_-]+)*(?:/[A-Za-z0-9_-]+(?:[.][A-Za-z0-9_-]+)*)*",v)
                    for v in files)):
         raise SystemExit("invalid enrolled source files")
@@ -286,6 +290,28 @@ def editable_roots():
 
 def editable_files():
     return ROUTE["editable_files"] if ROUTE else ()
+
+
+def owner_source_roots():
+    return tuple(ROUTE.get("source_authority", {}).get("roots", [])) if ROUTE else ()
+
+
+def expanded_owner_files(work):
+    """Use current tracked ordinary files only; never mount a dynamic directory."""
+    allowed = set(editable_files())
+    roots = owner_source_roots()
+    if roots:
+        for entry in git("ls-files", "--stage", "-z").split("\0"):
+            if not entry: continue
+            meta, name = entry.split("\t", 1)
+            if meta.split()[0] not in ("100644", "100755"): continue
+            if not name or not ordinary_source_path(name):
+                continue
+            if any(name.startswith(root + "/") for root in roots):
+                path = work / name
+                if path.is_file() and path.resolve() == path:
+                    allowed.add(name)
+    return sorted(allowed)
 
 
 def checked_args(args):
@@ -360,7 +386,7 @@ def push_destination(origin):
 
 def check_path(name):
     path = Path(name)
-    if (not name.isprintable() or not (name in editable_files() or any(name.startswith(root + "/") for root in editable_roots()))
+    if (not name.isprintable() or not (name in editable_files() or any(name.startswith(root + "/") for root in (*editable_roots(), *owner_source_roots())))
             or any(part.startswith(".") for part in path.parts)
             or path.name.lower() in {"agents.md", "claude.md", "gemini.md", "workflow.md",
                                      "opencode.json", "opencode.jsonc", "credentials",
@@ -377,6 +403,8 @@ def check_candidate(base, revision):
     for meta, name in zip(fields[:-1:2], fields[1::2], strict=True):
         check_path(name)
         old, new, _, _, kind = meta[1:].split()
+        if ROUTE and ROUTE.get("source_authority") and kind != "M":
+            raise SystemExit("ordinary owner scope permits existing source files only")
         if not ((kind == "A" and new == "100644")
                 or (kind == "D" and old in {"100644", "100755"})
                 or (kind == "M" and old == new and new in {"100644", "100755"})):
@@ -767,9 +795,10 @@ def main():
                 # The exact permitted paths are task context; never disclose
                 # owner identity, registry, receipt digest or authority token.
                 files = ", ".join(ROUTE["editable_files"])
+                roots = ", ".join(owner_source_roots())
                 config["agents"]["build"]["system"] += (
                     " The native owner scoped this ordinary task to the following existing files: "
-                    + files + ". Those are the only writable source files; all other files are read-only. "
+                    + files + (". Existing ordinary tracked files within these source roots may also be edited: " + roots if roots else "") + ". Those are the only writable source files; all other files are read-only. "
                     "Do not create, delete, rename or edit any other path, regardless of generic workflow examples.")
             if role == "read":
                 config["permission"] = {"*":"deny", "read":"allow"}
@@ -853,7 +882,7 @@ def main():
         if scope and role == "edit":
             for directory in editable_roots():
                 sandbox.extend(["--bind", work / directory, "/work/" + directory])
-            for name in editable_files():
+            for name in expanded_owner_files(work):
                 # Existing issue-bound files only; no directory-wide edit
                 # exposure for sibling projects. Reject protected metadata
                 # using the same pre-existing path policy before mounting.

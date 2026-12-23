@@ -97,6 +97,25 @@ print(json.dumps({"files":m["editable_files"](),"roots":m["editable_roots"]()}))
         self.assertEqual(json.loads(result.stdout),{"files":["src/a.ts"],"roots":[]})
         self.assertNotEqual(self.read_scope(a[0],a[1]).returncode,0,"old original accepts invented authority")
 
+    def test_root_owner_authority_only_existing_tracked_files(self):
+        env,work,home,record,filename=self.fixture("bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb","UIF-2001",[])
+        record["source_authority"].pop("paths")
+        record["source_authority"]["roots"]=["src"]
+        filename.write_text(json.dumps(record))
+        env["ITERVOX_ROUTE_SOURCE_AUTHORITY"]=json.dumps(record["source_authority"])
+        for f in ("src/a.ts","src/AGENTS.md","src/.hidden","other.txt"):
+            target=work/f; target.parent.mkdir(exist_ok=True); target.write_text("source")
+        for args in (["init","-q"],["add","."]):
+            subprocess.run(["/usr/bin/git",*args],cwd=work,env={"HOME":str(home),"PATH":"/usr/bin:/bin","GIT_CONFIG_NOSYSTEM":"1","GIT_CONFIG_GLOBAL":"/dev/null"},check=True)
+        (work/"src/untracked.ts").write_text("not tracked")
+        code = """import json,runpy,sys
+from pathlib import Path
+m=runpy.run_path(sys.argv[1]); m["verify_owner_original"](m["ROUTE"],m["ROUTE"]["source_authority"])
+print(json.dumps(m["expanded_owner_files"](Path.cwd())))"""
+        result=subprocess.run(["/usr/bin/python3","-I","-c",code,str(self.script)],cwd=work,env=env,text=True,capture_output=True,timeout=10)
+        self.assertEqual(result.returncode,0,result.stderr)
+        self.assertEqual(json.loads(result.stdout),["src/a.ts"])
+
     def test_wrong_missing_stale_ambiguous_and_unsafe_authority(self):
         env,work,_,record,filename=self.fixture("bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb","UIF-2001",["src/a.ts"])
         original=json.loads(env["ITERVOX_ROUTE_SOURCE_AUTHORITY"])
@@ -104,7 +123,7 @@ print(json.dumps({"files":m["editable_files"](),"roots":m["editable_roots"]()}))
             {"owner_id":"other"},{"issue_id":"cccccccc-cccc-4ccc-8ccc-cccccccccccc"},
             {"team_id":"wrong"},{"project_id":"wrong"},{"repository":"https://github.com/cix-project/cix-operations.git"},
             {"ordinary_source":False},{"public":1},{"paths":["outside.txt"]},{"paths":["src/../outside.txt"]},
-            {"paths":["src/.hidden"]},{"paths":["src/credentials.json"]},{"roots":["src"]},
+            {"paths":["src/.hidden"]},{"paths":["src/credentials.json"]},{"roots":["outside"]},
             {"paths":["src/a.ts","src/a.ts"]},{"paths":[]},{"description_sha256":"invalid"},
         )
         no=dict(env);no.pop("ITERVOX_ROUTE_SOURCE_AUTHORITY")
