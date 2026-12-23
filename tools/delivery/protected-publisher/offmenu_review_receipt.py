@@ -61,7 +61,7 @@ def _route(record, stage, pinned):
     return route
 
 
-def review_receipt(stage, validation, history, pinned, verdict_raw, *, implementation_actors, continuation_run_id=None):
+def review_receipt(stage, validation, history, pinned, verdict_raw, *, implementation_actors, continuation_run_id=None,host_source=None):
     """Inputs are owner-read native history, pinned route and actual verdict.
 
     Native stage must have captured both owner hashes *before* its review
@@ -82,7 +82,8 @@ def review_receipt(stage, validation, history, pinned, verdict_raw, *, implement
         require(pinned.get("source_authority")==stage["owner_source_projection"]["source_authority"],
                 "pinned OffMenu owner source authority changed")
     original=[(i,a) for i,a in enumerate(history) if a.get("Identifier")==stage["identifier"]
-              and a.get("runID")==stage["run_id"] and not a.get("Kind") and a.get("Status")=="succeeded"]
+              and (a.get("runID")==stage["run_id"] if host_source is None else a.get("nativeCommittedStageRecovery") is True
+                   and a.get("nativeCommittedStageSourceRunID")==stage["run_id"]) and not a.get("Kind") and a.get("Status")=="succeeded"]
     require(len(original)==1,"exact original author history")
     index,author=original[0]
     source=author["publicationPending"]
@@ -90,12 +91,18 @@ def review_receipt(stage, validation, history, pinned, verdict_raw, *, implement
             and source["repository"]==REPO,"immutable original author source")
     ar=_route(author,stage,pinned)
     launch=pinned["native_launch"]
-    require(ar["native_launch"]==launch and (launch["run_id"]==stage["run_id"] if continuation_run_id is None
-            else continuation_run_id==stage["run_id"]==author["runID"] and continuation_run_id!=launch["run_id"]
-            and author.get("nativeVerifiedUnsent") is True and author.get("nativeOriginalRunID")==launch["run_id"]
-            and not author.get("nativeResumed") and "native:"+author["runID"]+":"+launch["session"] in implementation_actors)
-            and bool(launch["session"]) and author["agentSessionID"]==launch["session"]
-            and author["nativeProviderProfile"]==launch["profile"],"exact author identity")
+    if host_source is not None:
+        from offmenu_enrollment import actor_for
+        require(actor_for(stage,pinned,author,host_source=host_source)==implementation_actors
+                and ar["native_launch"]==launch and continuation_run_id is None
+                and any(a==host_source for a in history[:index]),"exact OffMenu committed source/host author")
+    else:
+        require(ar["native_launch"]==launch and (launch["run_id"]==stage["run_id"] if continuation_run_id is None
+                else continuation_run_id==stage["run_id"]==author["runID"] and continuation_run_id!=launch["run_id"]
+                and author.get("nativeVerifiedUnsent") is True and author.get("nativeOriginalRunID")==launch["run_id"]
+                and not author.get("nativeResumed") and "native:"+author["runID"]+":"+launch["session"] in implementation_actors)
+                and bool(launch["session"]) and author["agentSessionID"]==launch["session"]
+                and author["nativeProviderProfile"]==launch["profile"],"exact author identity")
     reviews=[a for a in history[index+1:] if a.get("Identifier")==stage["identifier"]
              and a.get("Kind")=="reviewer"]
     require(bool(reviews),"no native post-validation review")
@@ -103,6 +110,13 @@ def review_receipt(stage, validation, history, pinned, verdict_raw, *, implement
     rr=_route(review,stage,pinned)
     stage_key="review:"+route["reviewer_profile"]
     claim=pinned["native_stages"][stage_key]
+    if host_source is not None:
+        require(claim.get("reviewed_validation_host_run_id")==author["runID"]
+                and claim.get("reviewed_validation_host_evidence_sha256")==author.get("nativeCommittedStageEvidenceSHA256")
+                and hexsha(claim["reviewed_validation_host_evidence_sha256"],64),"review launched with exact committed host evidence")
+    else:
+        require(not any(claim.get(k) for k in ("reviewed_validation_host_run_id","reviewed_validation_host_evidence_sha256")),
+                "ordinary review cannot claim committed host")
     require((not claim.get("reviewed_validation_source_run_id") if continuation_run_id is None
             else claim.get("reviewed_validation_source_run_id")==continuation_run_id==author["runID"])
             and rr["native_stages"][stage_key]==claim
