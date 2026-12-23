@@ -12,6 +12,9 @@ from offmenu_validation import WRAPPER, SCRIPT, INNER, MAX, require, uuid
 from offmenu_source_authority import verify_projection
 
 ORIGIN = "https://windmill.aldous.info/api/w/foo"
+# Identify this machine client truthfully, per Cloudflare's Browser Integrity
+# Check guidance. This is not a browser impersonation or a policy exemption.
+USER_AGENT = "UIF-OffMenu-Owner-Validator/1.0"
 SCOPES = ("jobs:run:scripts:"+WRAPPER, "jobs:read:"+WRAPPER)
 # Existing owner-only credential directory; never copy the historical broad
 # Windmill, root or connector token. The dedicated owner-issued token is stored
@@ -71,7 +74,7 @@ class Transport:
         require(path.startswith("/") and not path.startswith("//"),"fixed Windmill path")
         req=Request(ORIGIN+path,data=None if args is None else json.dumps(args,separators=(",",":")).encode(),
                     headers={"Authorization":"Bearer "+self._token,"Content-Type":"application/json",
-                             "Accept":"application/json, text/plain"},method=method)
+                             "Accept":"application/json, text/plain","User-Agent":USER_AGENT},method=method)
         # urllib does not auto-retry; redirect and proxy disabled to prevent
         # scope credential egress. Never expose response error content.
         try:
