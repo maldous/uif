@@ -114,6 +114,62 @@ class RemoteEvidence(unittest.TestCase):
                 self.assertEqual(result['observations'], [])
                 self.assertEqual(result['failed_read_kind'], 'linear.issue')
 
+    def test_explicit_null_and_empty_description_are_distinct(self):
+        for explicit in (False, True):
+            with self.subTest(explicit=explicit):
+                hashes = {}
+                for description in (None, '', 'Private prose'):
+                    reader = self.explicit_reader() if explicit else Fake()
+                    target = self.explicit_target() if explicit else self.target
+                    reader.responses['linear.issue']['description'] = description
+                    result = reconstruct(target, reader, lambda: NOW)
+                    self.assertEqual(result['status'], 'observed')
+                    hashes[description] = result['work']['scope_sha256']
+                    self.assertEqual(hashes[description],
+                                     sha({'title': 'Scope', 'description': description}))
+                    self.assertFalse(result['execution_authorized'])
+                    self.assertNotIn('description', result['work'])
+                self.assertEqual(len(set(hashes.values())), 3)
+
+    def test_missing_or_invalid_description_and_title_remain_inconclusive(self):
+        for field, invalid in [('description', 0), ('description', False),
+                               ('description', []), ('description', {}),
+                               ('title', None), ('title', 0)]:
+            with self.subTest(field=field, invalid=invalid):
+                self.reader = Fake()
+                self.reader.responses['linear.issue'][field] = invalid
+                result = self.inconclusive()
+                self.assertEqual(result['failed_read_kind'], 'linear.issue')
+                self.assertNotIn('work', result)
+        for field in ('description', 'title'):
+            with self.subTest(missing=field):
+                self.reader = Fake()
+                del self.reader.responses['linear.issue'][field]
+                self.inconclusive()
+
+    def test_null_empty_movement_refuses_work_and_dependency_snapshot(self):
+        for initial, later in [(None, ''), ('', None)]:
+            for dependency in (False, True):
+                with self.subTest(initial=initial, later=later, dependency=dependency):
+                    self.reader = Fake()
+                    key = 'UIF-248' if dependency else self.target.issue
+                    if dependency:
+                        self.reader.responses['linear.issue']['relations']['blockedBy'] = [{'id': key}]
+                    def change(kind, target, data, calls):
+                        if kind == 'linear.issue' and target['id'] == key:
+                            if dependency:
+                                data = work(key)
+                            count = sum(k == kind and t['id'] == key for k, t in calls)
+                            data['description'] = initial if count == 1 else later
+                        return data
+                    self.reader.change = change
+                    result = self.inconclusive()
+                    self.assertEqual(sum(k == 'linear.issue' and t['id'] == key
+                                         for k, t in self.reader.calls), 2)
+                    self.assertNotIn('work', result)
+                    self.assertNotIn('dependencies', result)
+                    self.assertFalse(result['execution_authorized'])
+
     def test_wrong_caller_target_refused_before_read(self):
         for field,value in [('repository','maldous/offmenu'),('profile','foo'),('project','cix'),('ref','main'),('issue','CIX-3'),('acceptance_pr',True)]:
             target=copy.copy(self.target);object.__setattr__(target,field,value)
