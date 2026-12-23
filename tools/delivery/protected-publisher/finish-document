@@ -737,21 +737,59 @@ def verify_native_owner_correction(pinned,candidate,run,*,failed_intermediate=Fa
             and claim.get("correction_author_run_id")==match[1]
             and match_native_role(claim,run,role=claim.get("role_profile"))
             and (not run.get("publicationPending") if failed_intermediate else type(run.get("publicationPending")) is dict)
-            and run.get("branchName")==pinned.get("branch_name")
-            and (failed_intermediate or len(pinned.get("native_stages",{})) in (1,2)),
+            and run.get("branchName")==pinned.get("branch_name"),
             "native owner correction stage/session differs")
     history=[r for r in read(svc/"logs/history.json") if r.get("Identifier")==pinned["identifier"]]
     pos,author,source=retained_failure_author(pinned,history,match[1]);old=author.get("publicationPending")
-    require(pos+1<len(history) and history[pos+1]==run and (failed_intermediate or pos+2==len(history))
-            and (failed_intermediate or len(pinned.get("native_stages",{}))==(2 if author.get("nativeCommittedStageRecovery") else 1)),
+    prior_role=author.get("nativeClaimStage","")
+    prestage_parent=prior_role.startswith("pre-stage-correction:")
+    require(pos+1<len(history) and history[pos+1]==run and (failed_intermediate or pos+2==len(history)),
             "native owner correction history differs")
+    if prestage_parent:
+        # A second owner correction is only the exact prior completed
+        # pre-stage correction of the original owner correction failure.
+        # This is not permission for an arbitrary retry chain.
+        require(not failed_intermediate and not author.get("nativeCommittedStageRecovery"),
+                "unsupported repeated ANQR correction predecessor")
+        old_route=author["repositoryRoute"];old_stages=old_route.get("native_stages",{})
+        native_route_history(pinned,old_route,author,active_feedback=True)
+        failed=verify_native_prestage_correction(pinned,old_route,author,historical=True)
+        failed_role=failed.get("nativeClaimStage","")
+        require(failed_role.startswith("owner-correction:") and len(old_stages)==2
+                and set(old_stages)=={failed_role,prior_role}
+                and stage not in old_stages
+                and pinned.get("native_stages")==dict(old_stages,**{stage:claim})
+                and candidate.get("native_stages")==pinned.get("native_stages"),
+                "ANQR second owner correction original chain differs")
+    else:
+        require(failed_intermediate or len(pinned.get("native_stages",{}))==(2 if author.get("nativeCommittedStageRecovery") else 1),
+                "native owner correction history differs")
     require(old.get("run_id")==match[1] and not author.get("Kind") and author.get("Status")=="succeeded"
             and not author.get("PRURL") and type(old) is dict
             and source.get("agentSessionID")!=run.get("agentSessionID")
             and (failed_intermediate or run["publicationPending"].get("head")!=old.get("head"))
             and tuple(old.get(k) for k in ("base","head","tree"))==tuple(claim.get(k) for k in ("correction_base","correction_head","correction_tree")),
             "native owner correction did not retain failed original")
-    if not author.get("nativeCommittedStageRecovery"):native_route_history(pinned,author.get("repositoryRoute"),author)
+    if not author.get("nativeCommittedStageRecovery") and not prestage_parent:native_route_history(pinned,author.get("repositoryRoute"),author)
+    return True
+
+
+def owner_source_diagnostic(receipt,selected,*,changed=None):
+    """Existing typecheck and exact terminal Node assertions only."""
+    codes=receipt.get("diagnostic_codes");paths=receipt.get("diagnostic_paths")
+    require(type(receipt.get("exit_code")) is int and re.fullmatch(r"[a-f0-9]{64}",receipt.get("diagnostic_sha256",""))
+            and type(codes) is list and bool(codes) and type(paths) is list and bool(paths)
+            and all(source_path_authorized(selected,p) for p in paths),"retained owner source diagnostic differs")
+    if receipt.get("check")=="typecheck":
+        require(receipt["exit_code"] in (1,2) and all(re.fullmatch(r"TS[0-9]+",v) for v in codes),
+                "retained owner typecheck diagnostic differs")
+    else:
+        check=receipt.get("check")
+        require(check in ("test","test:conformance") and receipt["exit_code"]==1 and codes==["ERR_ASSERTION"]
+                and paths==sorted(set(paths)) and len(paths)<=64 and changed is not None and set(paths)<=set(changed)
+                and all(re.fullmatch(r"(?:tests/|packages/[A-Za-z0-9_-]+/tests/)[A-Za-z0-9_./-]+[.]test[.]ts",v) for v in paths)
+                and (check!="test:conformance" or all(re.fullmatch(r"tests/conformance/[A-Za-z0-9_./-]+[.]conformance[.]test[.]ts",v) for v in paths)),
+                "retained owner terminal assertion diagnostic differs")
     return True
 
 
@@ -788,14 +826,16 @@ def verify_owner_failure_archive(selected,item,run,pinned,git,*,failed_intermedi
     if author.get("nativeCommittedStageRecovery"):
         expected.update(host_run_id=author["runID"],host_evidence_sha256=author["nativeCommittedStageEvidenceSHA256"])
     require(type(receipt) is dict and set(receipt)==set(expected)|{"check","exit_code","diagnostic_sha256","diagnostic_codes","diagnostic_paths"}
-            and all(receipt[k]==v for k,v in expected.items()) and receipt["check"]=="typecheck"
-            and type(receipt["exit_code"]) is int and receipt["exit_code"] in (1,2)
-            and re.fullmatch(r"[a-f0-9]{64}",receipt["diagnostic_sha256"])
-            and type(receipt["diagnostic_codes"]) is list and bool(receipt["diagnostic_codes"])
-            and all(re.fullmatch(r"TS[0-9]+",v) for v in receipt["diagnostic_codes"])
-            and type(receipt["diagnostic_paths"]) is list and bool(receipt["diagnostic_paths"])
-            and all(source_path_authorized(selected,p) for p in receipt["diagnostic_paths"]),
+            and all(receipt[k]==v for k,v in expected.items()),
             "retained owner source failure receipt differs")
+    changed=None
+    if receipt.get("check") in ("test","test:conformance"):
+        changed=git("diff-tree","-r","--no-renames","--name-only","-z",old["base"],head).decode("utf-8").strip("\0").split("\0")
+    owner_source_diagnostic(receipt,selected,changed=changed)
+    if str(author.get("nativeClaimStage","")).startswith("pre-stage-correction:"):
+        require(receipt["check"] in ("test","test:conformance") and not failed_intermediate,
+                "ANQR second owner correction is not a terminal assertion")
+        verify_prestage_failure_archive(selected,item,author,pinned,git,historical=True)
     return True
 
 
@@ -3243,6 +3283,8 @@ def record_prepared_review_block(selected,item,run,staged,scoped,receiver,diagno
 def record_source_failure(selected,item,run,staged,scoped,effect_receiver,diagnostic,*,review=None):
     """Retain deterministic owner check failure before any GitHub send."""
     require(_PUBLIC_TRANSPORTS.get(selected)==("cix-public" if review else "anqr"),"unapproved owner correction")
+    if not review and diagnostic.get("check") in ("test","test:conformance"):
+        owner_source_diagnostic(diagnostic,selected,changed=staged.get("paths"))
     if review and run.get("nativePreparedRebase"):
         return record_prepared_review_block(selected,item,run,staged,scoped,effect_receiver,diagnostic,review)
     require(not (review and (run.get("nativeStageRecovery") or run.get("nativeReviewedRebase"))),"recovered source block awaits exact source-bound native correction support")
@@ -3747,7 +3789,7 @@ def reconcile_public(selected,item, run, *, effect_receiver=None, observe_linear
                 "public checked tree differs")
     except scoped.get("SOURCE_CHECK_FAILURE",()) as failure:
         record_source_failure(selected,item,run,staged,scoped,effect_receiver,failure.diagnostic)
-        raise SystemExit("owner source typecheck failure retained") from None
+        raise SystemExit("owner source "+failure.diagnostic["check"]+" failure retained") from None
     if tip!=staged["base"] and _PUBLIC_TRANSPORTS[selected]=="cix-public" and not run.get("nativePreparedRebase"):
         if record_reviewed_base_advance(selected,item,run,staged,scoped,effect_receiver,tip):
             raise SystemExit("CIX independent reviewed base advanced; exact host rebase retained")
