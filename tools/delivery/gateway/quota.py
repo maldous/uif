@@ -486,8 +486,17 @@ class SharedAllowance(CustomLogger):
             # the provider's auto-upgrade path. Groq's native chat and
             # Responses wire have different names for their standard tier.
             if direct_free == 'groq':
-                return {**kwargs, 'service_tier': 'default' if call_type in
-                        ('aresponses', 'responses') else 'on_demand'}
+                result = {**kwargs, 'service_tier': 'default' if call_type in
+                          ('aresponses', 'responses') else 'on_demand'}
+                # Groq chat rejects OpenRouter's response-only reasoning_details
+                # in prior assistant messages. Keep visible content, tool IDs
+                # and all other providers' original request history unchanged.
+                if isinstance(kwargs.get('messages'), list):
+                    result['messages'] = [
+                        {k: v for k, v in message.items() if k != 'reasoning_details'}
+                        if isinstance(message, dict) and message.get('role') == 'assistant'
+                        else message for message in kwargs['messages']]
+                return result
             if 'service_tier' in kwargs:
                 return {k: v for k, v in kwargs.items() if k != 'service_tier'}
             return
