@@ -73,6 +73,76 @@ class ReportOwner(unittest.TestCase):
         if self.fail=="state":self.fail=None;raise TimeoutError("lost response")
         return dict(success=True)
     def settle(self):return self.m["settle_report"](self.item,self.run,effect_receiver=self.receiver)
+    def test_anqr_report_route_is_distinct_and_not_ordinary_source(self):
+        route,authority=self.m["report_route_binding"](json.loads(self.routepath.read_text()),self.item)
+        candidate=json.loads(self.routepath.read_text())
+        root=self.svc/"home/.local/share/uif/local-inference/project-routes/anqr-report"
+        project="e780fce4-7412-4060-90bc-68b1fc000502"
+        repo="https://github.com/maldous/anqr-v3.git"
+        candidate["route"].update(key="anqr-report",project_id=project,clone_url=repo,reviewer_profile="anqr-reviewer",
+                                  source_evidence_only=True,root=str(root/"workspaces"),staging_url=str(root/"outgoing.git"))
+        candidate["source_authority"].update(project_id=project,repository=repo)
+        item=dict(self.item,ProjectID=project)
+        self.assertEqual(self.m["report_route_binding"](candidate,item)[0]["reviewer_profile"],"anqr-reviewer")
+        for updates in (dict(key="anqr-general"),dict(reviewer_profile="cix-reviewer"),
+                        dict(source_evidence_only=False),dict(source_roots=["src"])):
+            bad=json.loads(json.dumps(candidate));bad["route"].update(updates)
+            with self.subTest(updates=updates),self.assertRaises(SystemExit):
+                self.m["report_route_binding"](bad,item)
+    def test_blocked_report_revision_delivers_only_new_independently_approved_body(self):
+        key=sha(UID.encode());pinned=json.loads(self.routepath.read_text())
+        self.write(self.verdict,dict(verdict="block",reasons=["missing fixture evidence"]))
+        old_verdict=self.verdict.read_bytes();old=self.reviewer
+        old.update(reviewVerdict="block",reviewedVerdictSHA=sha(old_verdict),FinishedAt="2026-12-23T01:00:02Z")
+        archive=dict(issue_id=UID,identifier=KEY,author_run=self.run["runID"],review_run=old["runID"],
+                     review_stage=old["nativeClaimStage"],review_session=old["agentSessionID"],base=self.record["base"],tree=self.record["tree"],
+                     report_sha256=self.record["handoff_sha256"],input_sha256=sha(self.evidence.read_bytes()),
+                     verdict_sha256=sha(old_verdict),verdict_json=old_verdict.decode(),qualified=True)
+        archive_path=self.reg/("evidence-block-"+key+"-"+old["runID"]+".json");self.write(archive_path,archive)
+        correction="evidence-correction:"+old["runID"];cid="run-c3";rid="run-d4";next_stage="review:cix-reviewer:evidence:"+cid
+        body="Corrected source-free report with missing fixture evidence included."
+        revision=dict(self.record,run_id=cid,handoff_sha256=sha(body.encode()),contents=body)
+        raw=json.dumps(revision,separators=(",",":")).encode()
+        p=self.reg/("evidence-revision-"+key+"-"+cid+".json");p.write_bytes(raw);p.chmod(0o600)
+        cor=dict(pinned["native_launch"],stage=correction,role_profile="shared",run_id=cid,session="correction-session",
+                 correction_author_run_id=self.run["runID"],correction_base=self.record["base"],correction_tree=self.record["tree"],
+                 correction_failure_sha256=sha(old_verdict),correction_archive_ref=sha(archive_path.read_bytes()),
+                 reviewed_evidence_sha=self.record["handoff_sha256"],reviewed_evidence_input_sha=sha(self.evidence.read_bytes()))
+        new_stages=dict(pinned["native_stages"]);new_stages[correction]=cor
+        corrected=dict(self.run,repositoryRoute=dict(pinned,native_stages=dict(new_stages)),runID=cid,nativeOriginalRunID=cid,
+                       nativeClaimStage=correction,agentSessionID="correction-session",StartedAt="2026-12-23T01:00:03Z",FinishedAt="2026-12-23T01:00:04Z",
+                       evidencePending={k:v for k,v in revision.items() if k!="contents"})
+        new_stages[next_stage]=dict(pinned["native_stages"]["review:cix-reviewer"],stage=next_stage,run_id=rid,session="final-review-session",
+                                    reviewed_evidence_sha=revision["handoff_sha256"],reviewed_evidence_input_sha=sha(raw))
+        final_pinned=dict(pinned,native_stages=new_stages);self.write(self.routepath,final_pinned)
+        self.write(self.verdict,dict(verdict="approve",reasons=["fixture corrected evidence independently verified"]))
+        final=dict(old,repositoryRoute=final_pinned,reviewVerdict="approve",runID=rid,nativeOriginalRunID=rid,nativeClaimStage=next_stage,
+                   agentSessionID="final-review-session",StartedAt="2026-12-23T01:00:05Z",reviewedVerdictSHA=sha(self.verdict.read_bytes()),
+                   reviewedEvidenceSHA=revision["handoff_sha256"],reviewedEvidenceInputSHA=sha(raw))
+        self.write(self.history,[self.run,old,corrected,final])
+        for mid,role,stage,profile in ((cid,"read",correction,"shared"),(rid,"review",next_stage,"cix-reviewer")):
+            self.write(self.reg/("model-turn-"+key+"-"+sha(mid.encode())+".json"),dict(run_id=mid,issue_id=UID,role_original_run=mid,
+                    role=role,stage=stage,role_profile=profile,phase="finished",exit=0,turn=1,session="",stream_sha256="b"*64))
+        with self.assertRaises(SystemExit):self.m["verify_report_original"](self.item,self.run)
+        self.run=corrected;self.fail="comment"
+        with self.assertRaises(TimeoutError):self.settle()
+        self.assertEqual(self.settle()["state"],"Done")
+        self.assertEqual(self.effects,["comment","state"])
+        self.assertEqual(next(iter(self.comments.values()))["body"],body)
+        accepted=json.loads(self.m["report_acceptance_path"](UID).read_text())
+        self.assertEqual(accepted["version"],2);self.assertEqual(len(accepted["history"]),4)
+        import shutil
+        shutil.rmtree(self.work);self.write(self.history,[])
+        self.assertEqual(self.settle()["action"],"no replay")
+        self.assertEqual(self.effects,["comment","state"])
+
+    def test_unqualified_block_cannot_become_accepted_report(self):
+        self.reviewer.update(reviewVerdict="block")
+        self.write(self.history,[self.run,self.reviewer])
+        self.write(self.verdict,dict(verdict="block",reasons=["fixture insufficiency"]))
+        with self.assertRaises(SystemExit):self.settle()
+        self.assertEqual(self.effects,[])
+
     def test_reviewed_report_comment_then_done_same_original(self):
         proof=self.m["verify_report_original"](self.item,self.run);key=self.m["report_operation"](proof,"comment")[-1]
         self.assertEqual(self.settle()["comment_id"],key);self.assertEqual(self.settle()["action"],"no replay")

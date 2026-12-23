@@ -48,6 +48,7 @@ SOURCE_PATH = r"[A-Za-z0-9_-]+(?:[.][A-Za-z0-9_-]+)*(?:/[A-Za-z0-9_-]+(?:[.][A-Z
 ROUTE_FIELDS = {"team", "project", "repository", "base", "root", "staging",
                 "editable_roots", "issue_scopes"}
 OWNER_FIELDS = {"source_owner_id", "source_paths", "source_roots", "source_registry_root"}
+EVIDENCE_ROUTE_FIELDS = {"source_evidence_only"}
 AUTHORITY_FIELDS = {"owner_id", "issue_id", "team_id", "project_id", "repository", "public",
                     "ordinary_source", "description_sha256", "paths"}
 
@@ -86,7 +87,9 @@ def owner_bound_paths(route, uid):
             or not isinstance(route["source_owner_id"], str)
             or not re.fullmatch(UUID, route["source_owner_id"])
             or not source_paths(route["source_paths"]) or not source_paths(route["source_roots"])
-            or not (route["source_paths"] or route["source_roots"])
+            or bool(route["source_paths"] or route["source_roots"]) == route.get("source_evidence_only", False)
+            or type(route.get("source_evidence_only", False)) is not bool
+            or (route.get("source_evidence_only", False) and (route["project"] != "e780fce4-7412-4060-90bc-68b1fc000502" or route["repository"] != "https://github.com/maldous/anqr-v3.git"))
             or route["repository"] == "https://github.com/cix-project/cix-operations.git"):
         raise SystemExit("invalid ordinary public source owner enrollment")
     raw = os.environ.get("ITERVOX_ROUTE_SOURCE_AUTHORITY", "")
@@ -106,6 +109,7 @@ def owner_bound_paths(route, uid):
             or type(authority["ordinary_source"]) is not bool
             or type(authority.get("evidence_only", False)) is not bool
             or authority["ordinary_source"] == authority.get("evidence_only", False)
+            or (route.get("source_evidence_only", False) and authority.get("evidence_only") is not True)
             or not isinstance(authority["description_sha256"], str)
             or not re.fullmatch(r"[a-f0-9]{64}", authority["description_sha256"])
             or not source_paths(authority.get("paths", []))
@@ -168,6 +172,8 @@ def verify_owner_original(route, authority):
             or original.get("source_authority") != authority
             or any(binding.get(key) != value for key,value in expected.items())
             or binding.get("issue_ids", []) != []
+            or binding.get("source_evidence_only", False) != route.get("source_evidence_only", False)
+            or (route.get("source_evidence_only", False) and (binding.get("key") != "anqr-report" or binding.get("reviewer_profile") != "anqr-reviewer" or binding.get("source_explicit_repository") is not True))
             or (route["project"] == CIX_PROJECT and binding.get("source_explicit_repository") is not True)
             or sorted(binding.get("source_paths", [])) != sorted(route["source_paths"])
             or sorted(binding.get("source_roots", [])) != sorted(route["source_roots"])):
@@ -197,7 +203,7 @@ def enrolled_route():
     if set(data) != {"asset_root", "routes"} or not isinstance(data["routes"], dict):
         raise SystemExit("invalid route enrollment")
     route = data["routes"].get(key)
-    if not isinstance(route, dict) or set(route) not in (ROUTE_FIELDS, ROUTE_FIELDS | OWNER_FIELDS):
+    if not isinstance(route, dict) or set(route) not in (ROUTE_FIELDS, ROUTE_FIELDS | OWNER_FIELDS, ROUTE_FIELDS | OWNER_FIELDS | EVIDENCE_ROUTE_FIELDS):
         raise SystemExit("route not enrolled")
     if (route["team"] != TEAM_ID
             or route["repository"] not in PROJECT_REPOS.get(route["project"], set())
@@ -214,6 +220,8 @@ def enrolled_route():
     if root == asset or stage == asset or root == stage or root in stage.parents or stage in root.parents:
         raise SystemExit("route paths overlap")
     dynamic = OWNER_FIELDS <= route.keys()
+    if route.get("source_evidence_only", False) and key != "anqr-report":
+        raise SystemExit("evidence-only route identity differs")
     if dynamic:
         unique_json(raw_manifest)  # malformed/duplicate generic authority remains ambiguous
     if route["project"] == UIF_PROJECT and not dynamic and tuple(route["editable_roots"]) != EDIT_ROOTS:
@@ -836,26 +844,45 @@ def verify_model_role(route, role, stage, original_role_run, owner_original=None
         raise SystemExit("original native model role unavailable")
     evidence = bool(route and route.get("source_authority", {}).get("evidence_only"))
     if evidence:
+        correction = role == "read" and re.fullmatch(r"evidence-correction:run-[a-f0-9]+", stage)
         author = role == "read" and stage == "evidence"
-        reviewer = role == "review" and re.fullmatch(r"review:[A-Za-z0-9][A-Za-z0-9._-]*", stage)
-        if (not (author or reviewer) or route.get("editable_files") or route.get("editable_roots")
+        reviewer = role == "review" and re.fullmatch(r"review:[A-Za-z0-9][A-Za-z0-9._-]*(?::evidence(?:-requal)?:run-[a-f0-9]+)?", stage)
+        if (not (author or correction or reviewer) or route.get("editable_files") or route.get("editable_roots")
                 or original_role_run != os.environ.get("ITERVOX_ROUTE_RUN_ID")):
             raise SystemExit("original evidence authority is read-only")
         if owner_original is not None:
             launch = owner_original.get("native_launch") or {}
+            stages = owner_original.get("native_stages", {})
             if author and launch.get("run_id") != original_role_run:
                 raise SystemExit("original evidence author run differs")
+            if correction:
+                selected = stages.get(stage) or {}
+                prior = [v for k,v in stages.items() if k.startswith("review:") and v.get("run_id")==stage.split(":")[1]]
+                if (selected.get("run_id")!=original_role_run or selected.get("stage")!=stage or len(prior)!=1
+                        or not prior[0].get("session") or prior[0].get("role_profile")!=owner_original.get("route", {}).get("reviewer_profile")
+                        or any(not re.fullmatch(r"[a-f0-9]{64}",selected.get(k,"")) for k in ("correction_failure_sha256","correction_archive_ref","reviewed_evidence_sha","reviewed_evidence_input_sha"))
+                        or any(selected.get(k)!=prior[0].get(k) for k in ("reviewed_evidence_sha","reviewed_evidence_input_sha"))):
+                    raise SystemExit("original evidence correction binding differs")
             if reviewer:
-                selected = owner_original.get("native_stages", {}).get(stage) or {}
-                role_profile = stage.removeprefix("review:")
+                selected = stages.get(stage) or {}
+                role_profile = stage.split(":")[1]
+                author_claim = launch
+                if ":evidence:" in stage:
+                    candidates=[v for k,v in stages.items() if k.startswith("evidence-correction:") and v.get("run_id")==stage.split(":")[-1]]
+                    if len(candidates)!=1:raise SystemExit("original evidence revision author differs")
+                    author_claim=candidates[0]
+                if ":evidence-requal:" in stage:
+                    prior=stages.get("review:"+role_profile) or {}
+                    if prior.get("run_id")!=stage.split(":")[-1] or not prior.get("session"):
+                        raise SystemExit("original unqualified reviewer differs")
                 if (selected.get("run_id") != original_role_run or selected.get("stage") != stage
                         or selected.get("role_profile") != role_profile
                         or owner_original.get("route", {}).get("reviewer_profile") != role_profile
-                        or launch.get("run_id") == original_role_run or not launch.get("session")
+                        or author_claim.get("run_id") == original_role_run or not author_claim.get("session")
                         or not re.fullmatch(r"[a-f0-9]{64}", selected.get("reviewed_evidence_sha", ""))
                         or not re.fullmatch(r"[a-f0-9]{64}", selected.get("reviewed_evidence_input_sha", ""))):
                     raise SystemExit("original independent evidence reviewer differs")
-    elif stage == "evidence":
+    elif stage == "evidence" or stage.startswith("evidence-correction:") or ":evidence:" in stage or ":evidence-requal:" in stage:
         raise SystemExit("original evidence authority unavailable")
 
 
@@ -921,7 +948,7 @@ def main():
             if role == "read":
                 config["permission"] = {"*":"deny", "read":"allow"}
                 config["agents"]["build"]["system"] = "Read the assigned source and return the requested report as final text. Do not write files, run commands or move the issue."
-                if stage == "evidence":
+                if stage == "evidence" or stage.startswith("evidence-correction:"):
                     config["permission"].update(glob="allow", grep="allow")
                     config["agents"]["build"]["system"] = "Read the assigned public source and return the requested report as final text with exact source references, and explicitly identify missing or unresolved evidence. Do not write files, run commands, access private source or move the issue."
             elif role == "review":
