@@ -1357,6 +1357,97 @@ def verify_retained_projection_git(pinned,run,source_id,plan,proof,patch,index=N
     return paths
 
 
+def verify_retained_projection_comments(pinned,source,question,observations,proof,reg,when,dirty):
+    """Only a native-generated exact managed summary may follow the old queue.
+    Do not interpret an arbitrary owner comment as a non-reply."""
+    import datetime
+    sha=lambda b:hashlib.sha256(b).hexdigest()
+    fields={'id','at','body_sha256','question'}
+    require(type(observations) is list and all(type(x) is dict and fields<=set(x)<=fields|{'managed_summary','author_id_sha256'} and type(x['id']) is str and x['id'] and re.fullmatch(r'[a-f0-9]{64}',x['body_sha256']) and type(x['question']) is bool for x in observations) and len({x['id'] for x in observations})==len(observations),'retained projection comment observation differs')
+    known=[x for x in observations if x['question']]
+    extended=any(set(x)!=fields for x in observations)
+    if not extended:
+        require(not known and all(when(x['at'])<=when(source['FinishedAt']) for x in observations) if dirty else len(known)<=1 and all(when(x['at'])<when(question['QueuedAt']) for x in observations if not x['question']) and (not question.get('QuestionCommentID') or len(known)==1 and known[0]['id']==question['QuestionCommentID']),'retained projection original has intervening reply')
+        return
+    require(not dirty and question is not None and len(observations)>=2 and len(known)==1 and known[0]==observations[-1],'retained projection managed summary has no exact keyed question')
+    summary,last=observations[-2:];older=observations[:-2];owner=pinned['source_authority']['owner_id'];actor=sha(owner.encode())
+    require(set(summary)==fields|{'managed_summary','author_id_sha256'} and summary['managed_summary'] is True and summary['question'] is False and summary.get('author_id_sha256')==actor and set(last)==fields|{'author_id_sha256'} and last['author_id_sha256']==actor and all(set(x)==fields and not x['question'] for x in older) and (not question.get('QuestionCommentID') or last['id']==question['QuestionCommentID']),'retained projection managed summary actor or position differs')
+    times=[when(x['at']) for x in observations];queued=when(question['QueuedAt']);start=when(source['StartedAt']);finish=when(source['FinishedAt']);endplus=(finish[0]+datetime.timedelta(seconds=1),finish[1])
+    require(all(a<b for a,b in zip(times,times[1:])) and all(t<queued for t in times[:-2]) and max(queued,start)<=times[-2]<=endplus and times[-2]<times[-1] and queued<=times[-1],'retained projection managed summary timing differs')
+    uid=pinned['issue_id'];source_id=source['runID'];raw=private_unsent_evidence(reg/('handoff-'+sha((uid+'\0'+source_id).encode())+'.json'),limit=8*1024*1024)
+    handoff=json.loads(raw);contents=base64.b64decode(handoff['contents'],validate=True)
+    require(set(handoff)=={'issue_id','run_id','sha256','contents'} and handoff['issue_id']==uid and handoff['run_id']==source_id and sha(contents)==handoff['sha256']==proof['handoff_sha256'],'retained projection managed summary original handoff differs')
+    header='> **Synthesized handoff** — the agent exited successfully without writing its handoff deliverable. The orchestrator captured the session summary instead (spec F2: updating shared state is part of the definition of done).\n\n'
+    text=contents.decode();require(text.startswith(header),'retained projection original summary was not daemon-synthesized')
+    body=text[len(header):].strip();marker='<!-- itervox:managed -->'
+    require(body and text==header+body+'\n' and body.startswith('## Itervox Agent Session — '+pinned['identifier']+'\n\n'),'retained projection synthesized summary shape differs')
+    managed=body if marker in body else body+'\n\n'+marker
+    require(sha(managed.encode())==summary['body_sha256'] and not any(x['body_sha256']==summary['body_sha256'] for x in older),'retained projection managed summary body differs')
+
+# Exact producer generations already independently qualified. A current
+# successor is proven from its owner's installed full private roster, not a
+# self-referential hardcoded hash of this verifier. Old generations retain
+# only these exact immutable hook/script pairs.
+_RETAINED_HOOK_PAIRS={
+ ('a04c9c598dce31bb3990157368b5595be82c685bf03ea1d95e467b207a4a0a45','86eb06efd3acbd9cf3a1412644eec21e4d96a030f1745e7762609eb1c47c6411'),
+ ('c3a80410fcab48db2125c16b272076bb603d42f05e7a0eb7073a8ec3a3b6db7c','65a581ac4d6443e44b6ab7d5d89e7be03b8cbdc09a57760122abc394aaf5a127'),
+}
+_RETAINED_HOOK_DEPENDENCIES={'historical_launcher_sha256':'0d73bd904ad8c83fd1807b15af9fe65121a3f32a6c024853d3dc2a969def4cd6','historical_evidence_index_sha256':'99d5124e6586e1c62024c948469226b9d8c0e1b225504cd34a926c8738d1a9a1'}
+def retained_hook_owner_file(path,mode=None):
+    st=path.lstat()
+    def private(s):return stat.S_ISREG(s.st_mode) and s.st_uid==os.geteuid() and s.st_nlink==1 and stat.S_IMODE(s.st_mode) in ((mode,) if mode is not None else (0o600,0o700)) and 0<s.st_size<=16*1024*1024
+    require(path.resolve()==path and private(st),'retained required hook owner file differs')
+    fd=os.open(path,os.O_RDONLY|os.O_NOFOLLOW|os.O_CLOEXEC)
+    with os.fdopen(fd,'rb') as f:
+        before=os.fstat(f.fileno());require(os.path.samestat(st,before) and private(before),'retained required hook owner file changed')
+        raw=f.read(16*1024*1024+1);after=os.fstat(f.fileno());current=path.lstat()
+        require(os.path.samestat(before,after) and os.path.samestat(after,current) and private(after) and private(current) and before.st_size==after.st_size==current.st_size==len(raw) and before.st_mtime_ns==after.st_mtime_ns==current.st_mtime_ns,'retained required hook owner bytes changed')
+    return raw
+
+def verify_retained_hook_generation(plan):
+    sha=lambda b:hashlib.sha256(b).hexdigest()
+    pair=(plan['runtime_manifest_sha256'],plan['script_sha256'])
+    if pair in _RETAINED_HOOK_PAIRS:
+        require(all(plan.get(k)==v for k,v in _RETAINED_HOOK_DEPENDENCIES.items()),'retained required hook historical dependencies differ')
+        return
+    publisher=svc.parent/'publish-next'
+    # The running protected verifier must actually be the current trusted
+    # installed hook; a source checkout cannot grant a new runtime identity.
+    require(here==publisher and here.resolve()==here,'retained required hook runtime generation not reviewed')
+    manifest=retained_hook_owner_file(publisher/'SHA256SUMS',0o600)
+    script=retained_hook_owner_file(publisher/'finish-document',0o700)
+    require((sha(manifest),sha(script))==pair,'retained required hook installed generation differs')
+    roster={}
+    for line in manifest.decode().splitlines():
+        fields=line.split();require(len(fields)==2 and re.fullmatch(r'[a-f0-9]{64}',fields[0]) and re.fullmatch(r'[A-Za-z0-9._@-]+',fields[1]) and fields[1] not in ('.','..','SHA256SUMS') and fields[1] not in roster and len(roster)<128,'retained required hook private roster differs')
+        digest,name=fields;roster[name]=digest;require(sha(retained_hook_owner_file(publisher/name))==digest,'retained required hook installed roster changed')
+    require(roster.get('finish-document')==pair[1],'retained required hook missing installed script')
+    if b'candidate/source-2bd9911d6f29b4071c23d401a766fc79b6c8858d/src/uif/evidence_index.py' in script:
+        root=svc.parent/'candidate/source-2bd9911d6f29b4071c23d401a766fc79b6c8858d'
+        require(all(plan.get(k)==v for k,v in _RETAINED_HOOK_DEPENDENCIES.items()) and sha(retained_hook_owner_file(root/'tools/delivery/local/opencode'))==plan['historical_launcher_sha256'] and sha(retained_hook_owner_file(root/'src/uif/evidence_index.py',0o600))==plan['historical_evidence_index_sha256'],'retained required hook installed historical dependencies differ')
+    else:
+        require(not any(k in plan for k in _RETAINED_HOOK_DEPENDENCIES),'unexpected retained required hook historical dependencies')
+
+def verify_retained_projection_hook(pinned,run,receipt,effective_raw,candidate_run,when,reg):
+    sha=lambda b:hashlib.sha256(b).hexdigest()
+    uid=pinned['issue_id'];key=pinned['identifier'];source_id=receipt['source_run_id'];host=run['runID'];proof=receipt['proof'];plan=receipt.get('projection_hook')
+    def path(run_id,kind):return reg/('retained-projection-hook-'+sha((uid+'\0'+source_id+'\0'+run_id).encode())+'.'+kind+'.json')
+    if host!=candidate_run:
+        require(not any(path(candidate_run,k).exists() or path(candidate_run,k).is_symlink() for k in ('intent','result')),'retained projection prior required hook effect is not provably unstarted')
+    if plan is None:
+        require(not run.get('nativeRetainedProjectionHookSHA256') and not any(path(host,k).exists() or path(host,k).is_symlink() for k in ('intent','result')),'unexpected retained required hook effect')
+        return
+    fields={'version','command_sha256','script_sha256','runtime_manifest_sha256','timeout_ms'}
+    require(type(plan) is dict and (set(plan)==fields or set(plan)==fields|set(_RETAINED_HOOK_DEPENDENCIES)) and type(plan['version']) is int and plan['version']==1 and all(re.fullmatch(r'[a-f0-9]{64}',plan[k]) for k in ('command_sha256','script_sha256','runtime_manifest_sha256')) and type(plan['timeout_ms']) is int and plan['timeout_ms']==60000,'retained required hook plan differs from incumbent')
+    expected='exec /usr/bin/env -i HOME='+str(svc/'home')+' PATH=/usr/bin:/bin LANG=C.UTF-8 '+str(svc.parent/'publish-next/finish-document')+' --required-feedback'
+    require(not any(c.isspace() for c in str(svc)) and plan['command_sha256']==sha(expected.encode()),'retained required hook incumbent command differs')
+    verify_retained_hook_generation(plan)
+    ir=private_unsent_evidence(path(host,'intent'));rr=private_unsent_evidence(path(host,'result'));intent=json.loads(ir);result=json.loads(rr)
+    exact=dict(version=1,phase='retained-author-required-hook-intent',issue_id=uid,identifier=key,source_run_id=source_id,host_run_id=host,route_key=pinned['route']['key'],head=proof['head'],base=proof['base'],tree=proof['tree'],projection_receipt_sha256=sha(effective_raw),hook=plan,started_at=intent.get('started_at'))
+    expected_result=dict(version=1,phase='retained-author-required-hook-completed',intent_sha256=sha(ir),issue_id=uid,source_run_id=source_id,host_run_id=host,head=proof['head'],base=proof['base'],tree=proof['tree'],exit_code=0,finished_at=result.get('finished_at'))
+    require(intent==exact and ir==json.dumps(exact,separators=(',',':')).encode() and type(intent.get('version')) is int and result==expected_result and rr==json.dumps(expected_result,separators=(',',':')).encode() and type(result.get('version')) is int and type(result.get('exit_code')) is int and sha(rr)==run.get('nativeRetainedProjectionHookSHA256') and when(run['StartedAt'])<=when(intent['started_at'])<=when(result['finished_at'])<=when(run['FinishedAt']),'retained required hook terminal exact intent/result differs')
+
+
 def verify_retained_author_projection(pinned,candidate,run,raw,receipt,readproof,*,historical):
     """Only host-generated projection of one finished ordinary original.
     The archived original is never relabelled as a completed author turn."""
@@ -1366,7 +1457,7 @@ def verify_retained_author_projection(pinned,candidate,run,raw,receipt,readproof
     reg=state/'repository-routes';scope=readproof('.scope');patch=readproof('.patch');diagnostic=readproof('.diagnostic');comments=readproof('.comments');hr=readproof('.history');ir=readproof('.input');rr=readproof('.route')
     source=json.loads(hr);question=json.loads(ir);old=json.loads(rr);observations=json.loads(comments);dirty=plan['shape']=='native-staged-fast-forward'
     fields={'version','phase','issue_id','identifier','source_run_id','source_stage','source_session','host_run_id','route_sha256','model_sha256','history_sha256','input_sha256','question_key','proof','projection','projection_diagnostic_sha256','projection_comments_sha256'}
-    require(set(receipt)==fields and receipt['version']==1 and receipt['phase']==phase and receipt['issue_id']==uid and receipt['identifier']==key and receipt['source_stage']=='' and source_id==native_stage_source_run(run),'retained projection receipt identity differs')
+    require((set(receipt)==fields or set(receipt)==fields|{'projection_hook'} and type(receipt['projection_hook']) is dict) and receipt['version']==1 and receipt['phase']==phase and receipt['issue_id']==uid and receipt['identifier']==key and receipt['source_stage']=='' and source_id==native_stage_source_run(run),'retained projection receipt identity differs')
     require((sha(hr),sha(ir),sha(rr),sha(scope),sha(patch),sha(diagnostic),sha(comments))==(receipt['history_sha256'],receipt['input_sha256'],receipt['route_sha256'],plan['scope_sha256'],plan['patch_sha256'],receipt['projection_diagnostic_sha256'],receipt['projection_comments_sha256']),'retained projection immutable archive digest differs')
     require(old.get('native_stages',{})=={} and source.get('repositoryRoute')==old and source.get('runID')==source.get('nativeOriginalRunID')==source_id and source.get('Identifier')==key and source.get('branchName')==run.get('branchName')==pinned['branch_name'] and source.get('Status')==('failed' if dirty else 'input_required') and source.get('TurnCount')==(1 if dirty else 2) and source.get('TotalTokens',0)>0 and source.get('agentSessionID')==source.get('nativeExitSessionID')==receipt['source_session'] and bool(receipt['source_session']) and not any(source.get(k) for k in ('Kind','nativeClaimStage','nativeResumed','nativeVerifiedUnsent','nativeSessionMismatch','publicationPending','PRURL','evidencePending')),'retained projection original history differs')
     oldclaim=old['native_launch'];require(oldclaim['run_id']==source_id and oldclaim.get('session')==receipt['source_session'] and source.get('profileName')==oldclaim.get('profile') and all(source.get(k,'')==oldclaim.get(v,'')==run.get(k,'') for k,v in (('nativeProviderProfile','profile'),('Backend','backend'),('pool','pool'),('WorkerHost','host'))),'retained projection original model binding differs')
@@ -1384,9 +1475,7 @@ def verify_retained_author_projection(pinned,candidate,run,raw,receipt,readproof
         reason='original source authority unavailable; preserve original custody' if plan['shape']=='old-single-parent' else 'source candidate lacks publisher single-parent shape'
         expected='"worker: daemon push refused (push: daemon)" issue_identifier='+key+' branch='+pinned['branch_name']+' reason='+json.dumps(reason)
         require(rest==expected and question.get('IssueID')==uid and question.get('Identifier')==key and question.get('SessionID')==receipt['source_session'] and question.get('BranchName')==pinned['branch_name'] and question.get('Reviewer') is False and question.get('QuestionCommentKey')==receipt['question_key'] and bool(receipt['question_key']) and not any(question.get(k) for k in ('GuardrailApprovalID','NativeStageWaitRunID','NativeStageWaitSHA','QuotaCustody')) and question.get('Context')=="Patches only (push: daemon): Itervox did not push this run's branch.\n- "+reason+"\n\nFix the cause (or ask the agent to), then reply to resume; Itervox runs its checks again and pushes when the run ends.",'retained projection original queue differs')
-    require(type(observations) is list and all(type(x) is dict and set(x)=={'id','at','body_sha256','question'} and x['id'] and re.fullmatch(r'[a-f0-9]{64}',x['body_sha256']) and type(x['question']) is bool for x in observations) and len({x['id'] for x in observations})==len(observations),'retained projection comment observation differs')
-    known=[x for x in observations if x['question']]
-    require(not known and all(when(x['at'])<=end for x in observations) if dirty else len(known)<=1 and all(when(x['at'])<when(question['QueuedAt']) for x in observations if not x['question']) and (not question.get('QuestionCommentID') or len(known)==1 and known[0]['id']==question['QuestionCommentID']),'retained projection original has intervening reply')
+    verify_retained_projection_comments(pinned,source,question,observations,proof,reg,when,dirty)
     # Reconstruct exact scope from immutable owner route and original title;
     # current owner authority is independently revalidated at publication.
     a=old['source_authority'];s=json.loads(scope);policy=s['Scope']
@@ -1413,6 +1502,7 @@ def verify_retained_author_projection(pinned,candidate,run,raw,receipt,readproof
     require(models==[receipt['model_sha256']],'retained projection exact model journal differs')
     require(set(proof)=={'head','base','tree','patch_sha256','handoff_sha256'} and all(re.fullmatch(r'[a-f0-9]{40}',proof[k]) for k in ('head','base','tree')) and all(re.fullmatch(r'[a-f0-9]{64}',proof[k]) for k in ('patch_sha256','handoff_sha256')) and run.get('publicationPending')==dict(issue_id=uid,identifier=key,route_key=pinned['route']['key'],repository=pinned['route']['clone_url'],stage=pinned['route']['staging_url'],branch=pinned['branch_name'],run_id=source_id,**{k:proof[k] for k in ('head','base','tree','handoff_sha256')}),'retained projection exact publication intent differs')
     verify_retained_projection_git(pinned,run,source_id,plan,proof,patch,readproof('.index') if dirty else None,candidate_run=candidate_run)
+    verify_retained_projection_hook(pinned,run,receipt,effective,candidate_run,when,reg)
     if dirty:
         handoff=json.loads(private_unsent_evidence(reg/('handoff-'+sha((uid+'\0'+source_id).encode())+'.json'),limit=65536));text=('Native host retained the original finished author source. Exact scoped patch SHA256: '+plan['patch_sha256']+'. Original model run: '+source_id+'. Independent review and normal checks remain required.\n').encode();require(handoff==dict(issue_id=uid,run_id=source_id,sha256=sha(text),contents=base64.b64encode(text).decode()) and sha(text)==proof['handoff_sha256'],'retained projection neutral original handoff differs')
     return source,proof
