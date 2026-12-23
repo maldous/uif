@@ -1,0 +1,112 @@
+{
+  "compatible_publisher_target_sha256": "49fb87d014551b174c51425fb54cff94abb5be319562854cd6adb71bd939e2d2",
+  "critical_writes_unchanged": true,
+  "distinct_verified_unsent_continuation": true,
+  "existing_due_incremental_sync_order": true,
+  "existing_write_reserve_preserved": true,
+  "external_human_merge_unchanged": true,
+  "generation_unchanged_by_native": true,
+  "native_base": "520cfcece6a220e8290e7a387502157c07fd3b6c",
+  "native_build": {
+    "binary_sha256": "e71792d3069d4a5ff1147f90fd26318083a20d61ded6bf0df18932ac8faf85a7",
+    "command": "Go 1.26.11; normal untagged go build -p 2 -o candidate-3 ./cmd/itervox; exact committed source"
+  },
+  "native_commit": "bc8e4d858e18aad1a6308b8d11a0b79a3e88ef6d",
+  "native_source_patch_sha256": "75926438b2c536dd69ecc4b58a20a90318a7804d5bffd494adaab0202b8be3ce",
+  "native_tree": "0b5751c3b2f77c42be89dd15f573437e84f94259",
+  "no_replay_of_original": true,
+  "offmenu_independent_owner_validation_and_review_preserved": true,
+  "ordinary_source_delta_required": true,
+  "prior_qualification": {
+    "native_commit": "520cfcece6a220e8290e7a387502157c07fd3b6c",
+    "protected_source": "c45084cf33966401aa25cb2cd2195ab891b8bde0",
+    "qualification_manifest_sha256": "f6b25299f9f84d7a59927afeb5f33c77e57da8608092e19209d0538a1433c5fb"
+  },
+  "publisher_refreshed_base": "0c2f1f47a3d7369e93984bbdf83fce074fc52131",
+  "publisher_source_commit": "bf1241217af56ecdfb14d286ca24e9df6acb2078",
+  "publisher_source_delta_sha256": "9d7b322faa618fd8c19d0e8a785228c210cb86a7fc6b0ee5ca9ee2b32d29200e",
+  "publisher_source_manifest_sha256": "0b6e07c685346ccf094c262f29a30cfffba76633ce3f5a8c0663a24904a8bcb4",
+  "qualification": {
+    "fixtures": {
+      "actual-prehost-offmenu-validation-review": {
+        "clean_release_binary": true,
+        "log_file": "qualification-evidence/actual-prehost-offmenu-validation-review.log",
+        "log_sha256": "dbaa5a18e257233bc753253acd6ad46312bc0032e8e22bed51938073f8524f03",
+        "passed": true,
+        "synthetic_history_sha256": "f10c78e4b4a87a3ba95e47e2c387923bb04dee343090e8cd755e58323cbbca9b",
+        "synthetic_only": true,
+        "tested_source_commit": "bc8e4d858e18aad1a6308b8d11a0b79a3e88ef6d"
+      },
+      "copied11-and-focused": {
+        "log_file": "qualification-evidence/copied11-and-focused.log",
+        "log_sha256": "275a96d1a058602ee08ea508d43fd309d4f13e4ac57e95ce52a388249c0f67de",
+        "passed": true,
+        "synthetic_only": true,
+        "tested_source_commit": "faab130d1d47999aa01097a898c8176c18451b52"
+      },
+      "full-isolated": {
+        "log_file": "qualification-evidence/full-isolated.log",
+        "log_sha256": "629a00078054cb4d3bf72abdb73f63a48f04deb981d2d517ede36d52993826a0",
+        "passed": true,
+        "synthetic_only": true,
+        "tested_source_commit": "bc8e4d858e18aad1a6308b8d11a0b79a3e88ef6d"
+      },
+      "installer-sterile": {
+        "log_file": "qualification-evidence/installer-sterile.log",
+        "log_sha256": "a05396bddd16d403fec29a26c2eb229ca18f5901bb6c0ff35d35acbd0d17c636",
+        "passed": true,
+        "synthetic_only": true,
+        "tested_source_commit": "bc8e4d858e18aad1a6308b8d11a0b79a3e88ef6d"
+      },
+      "publisher-actual-wrapper-cross": {
+        "log_file": "qualification-evidence/publisher-actual-wrapper-cross.log",
+        "log_sha256": "1dfe00429d67f8f45da7b95986442615bae386b95c6fe9a38f712919c842a710",
+        "passed": true,
+        "synthetic_only": true,
+        "tested_source_commit": "bf1241217af56ecdfb14d286ca24e9df6acb2078"
+      },
+      "publisher-focus": {
+        "log_file": "qualification-evidence/publisher-focus.log",
+        "log_sha256": "cc71c0df990eb8988ba8bb9a4202c86dc0a9c2b96db38f8cec1084b7ad445caa",
+        "passed": true,
+        "synthetic_only": true,
+        "tested_source_commit": "bf1241217af56ecdfb14d286ca24e9df6acb2078"
+      },
+      "publisher-full": {
+        "log_file": "qualification-evidence/publisher-full.log",
+        "log_sha256": "b6aeed3a4d55edef5a4180c00e62912ff5e22e90c8ad3b4b5dd908961edc48aa",
+        "passed": true,
+        "synthetic_only": true,
+        "tested_source_commit": "bf1241217af56ecdfb14d286ca24e9df6acb2078"
+      },
+      "publisher-prehost-actual-cross": {
+        "log_file": "qualification-evidence/publisher-prehost-actual-cross.log",
+        "log_sha256": "f00ad99ae2e6e166f2d9fabd763f4387585af5e5181993dba0f5d036bedd4b81",
+        "passed": true,
+        "synthetic_only": true,
+        "tested_source_commit": "bf1241217af56ecdfb14d286ca24e9df6acb2078"
+      },
+      "publisher-sterile": {
+        "log_file": "qualification-evidence/publisher-sterile.log",
+        "log_sha256": "6e7dd2d61f669ffd6a0c2d6d678ab20ad7e1489f3c251a6acd3141e0fe5cd1f3",
+        "passed": true,
+        "synthetic_only": true,
+        "tested_source_commit": "bf1241217af56ecdfb14d286ca24e9df6acb2078"
+      }
+    },
+    "runtime_source_equality": "Native owner-private exact typed prehost diagnostic and pristine retained bare/worktree/no model or external effect proof; fresh current scoped authority and exclusive one-use receipt only. Original remains immutable, new continuation source must change authorized tracked source, due incremental sync preserves existing reserve. OffMenu exact current owner validator and independent reviewer source/receipt, no external human merge bypass.",
+    "superseded_fixture_diagnostics": {
+      "actual_adapter_diagnostic_envelope": "7c37a3011f3d165c1263d658735c1414d8c24f20a7c8dfb7804cbad1639ef431",
+      "actual_reviewer_original_identity": "b5a06d8ca8f8d2deab218c94eee51d6e95020f0e210ce09ecce28365ed4d89aa",
+      "missing_embed_fixture": "71fa5993836a880213972c2b657163798a62501d37baead05102776e55ee8af3",
+      "workspace_home_fixture": "e3a72a3abc4185da7f5e75ef14b45d420571af7fa126e6d283ac3cbaaf8bc406"
+    }
+  },
+  "qualification_manifest_sha256": "ad8a6b05d123b91c2192aaad3d609cd25637fc435fcbaecd8c0db10848e9842b",
+  "retained_original_bare_refs_unchanged": true,
+  "route_count": 11,
+  "shared_capacity": 64,
+  "source_authority_checks_unchanged": true,
+  "unknown_original_effect_held": true,
+  "verified_daemon_prehost_only": true
+}

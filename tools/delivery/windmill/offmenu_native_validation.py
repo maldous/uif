@@ -18,7 +18,15 @@ from uuid import UUID, NAMESPACE_URL, uuid5
 SCRIPT = "u/admin/project_checks"
 INNER = "u/admin/foo_root_jobs"
 # Existing authenticated owner reviewed deployed Windmill versions, not source SHA256.
-CHILD_HASHES={SCRIPT:"2e00349136840dcb",INNER:"0328c4f464b29cce"}
+WRAPPER = "u/admin/offmenu_native_validation"
+OLD_HASHES={WRAPPER:"f5deb8a374795097",SCRIPT:"2e00349136840dcb",INNER:"0328c4f464b29cce"}
+# Draft remains deliberately unqualified for successor RUN/STATUS until the
+# authenticated owner pins the actual newly deployed project_checks hash.
+# Historical readback always uses the exact immutable OLD_HASHES tuple.
+CHILD_HASHES={SCRIPT:"11f4d4ab38fdd44e",INNER:"0328c4f464b29cce"}
+REPAIRED_HELPER_SHA="d5c17be409e307a736a15cd79f61fcc476b2e019ef5ecf30ece557c51668035e"
+CONTINUATION_FIELDS={"version","logical_operation_key","prior_host_sha256","prior_run_wrapper_job_id",
+                     "prior_status_wrapper_job_id","helper_sha256","project_checks_hash","attempt_key"}
 MAX_OBSERVATION = 1024*1024
 REPO = "maldous/offmenu"
 SCOPE = {
@@ -114,7 +122,7 @@ def verify_projection(identity, projection):
 # END identical protected owner projection verifier
 
 
-def prepare(action, original, operation_id, authority=None):
+def prepare(action, original, operation_id, authority=None, continuation=None):
     require(action in ("run","status") and isinstance(original,dict) and set(original)==FIELDS)
     require(original["repository"]==REPO)
     if authority is None:
@@ -136,7 +144,25 @@ def prepare(action, original, operation_id, authority=None):
     legacy=key.lower()+"-"+original["head"][:12]+"-"+operation_key[:12]+"-test"
     # Never launch a historical long ID anew. Status is reserved solely for
     # the actual owner-authenticated retained original operation.
-    require(operation_id==current or (action=="status" and operation_id==legacy))
+    if continuation is None:
+        require(operation_id==current or (action=="status" and operation_id==legacy))
+    else:
+        # Shape and deterministic identity; independent historical refusal
+        # observations are read below before invoking the current child.
+        require(authority is not None and type(continuation) is dict and set(continuation)==CONTINUATION_FIELDS
+                and type(continuation["version"]) is int and continuation["version"]==1
+                and continuation["logical_operation_key"]==operation_key
+                and hexsha(continuation["prior_host_sha256"],64)
+                and continuation["prior_run_wrapper_job_id"]==str(uuid5(NAMESPACE_URL,"uif:offmenu-validation:run:"+operation_key))
+                and continuation["prior_status_wrapper_job_id"]==str(uuid5(NAMESPACE_URL,"uif:offmenu-validation:status:"+operation_key+":0"))
+                and continuation["helper_sha256"]==REPAIRED_HELPER_SHA
+                and hexsha(CHILD_HASHES[SCRIPT],16) and CHILD_HASHES[SCRIPT]!=OLD_HASHES[SCRIPT]
+                and CHILD_HASHES[INNER]==OLD_HASHES[INNER]
+                and continuation["project_checks_hash"]==CHILD_HASHES[SCRIPT])
+        core={k:v for k,v in continuation.items() if k!="attempt_key"}
+        require(continuation["attempt_key"]==fingerprint(core)
+                and operation_id=="uif-"+continuation["attempt_key"][:26]+"-test"
+                and operation_id!=current)
     args=dict(action=action,project="offmenu",operation_id=operation_id)
     if action=="run":
         args.update(source_branch=original["public_branch"],expected_commit=original["head"],
@@ -150,7 +176,7 @@ def _uuid(value):
     return value
 
 
-def _completed_child(wmill, job_id, path, parent, expected_args):
+def _completed_child(wmill, job_id, path, parent, expected_args, *, historical=False):
     """Owner-internal exact observation, never a caller-selected child ID.
 
     The dedicated external credential is wrapper-only. Its status API cannot
@@ -158,7 +184,10 @@ def _completed_child(wmill, job_id, path, parent, expected_args):
     through this wrapper result, not job source/logs or arbitrary metadata.
     No cancellation/retry: a failed or uncertain child remains held.
     """
-    _uuid(job_id);_uuid(parent)
+    _uuid(job_id)
+    if parent is not None:_uuid(parent)
+    else:require(historical and path==WRAPPER)
+    expected_hash=(OLD_HASHES if historical else CHILD_HASHES)[path]
     deadline=time.monotonic()+30
     while True:
         try:body=wmill.get_job(job_id)
@@ -167,9 +196,9 @@ def _completed_child(wmill, job_id, path, parent, expected_args):
                 and body.get("script_path")==path and body.get("job_kind")=="script"
                 and body.get("parent_job")==parent and body.get("workspace_id","foo")=="foo"
                 and body.get("permissioned_as")=="u/admin"
-                and body.get("script_hash")==CHILD_HASHES[path])
+                and body.get("script_hash")==expected_hash)
         if body.get("type")=="CompletedJob":break
-        require(body.get("type")=="QueuedJob" and time.monotonic()<deadline)
+        require(not historical and body.get("type")=="QueuedJob" and time.monotonic()<deadline)
         time.sleep(.2)
     require(body.get("success") is True and body.get("canceled") is False
             and body.get("is_skipped") is False and body.get("deleted") is not True
@@ -182,21 +211,69 @@ def _completed_child(wmill, job_id, path, parent, expected_args):
     return result
 
 
-def main(action: str, original: dict, operation_id: str, authority: dict = None):
+def _verify_prior_toolchain_refusal(wmill, original, authority, continuation):
+    """Read only exact deterministic historical RUN and first STATUS0.
+    Unknown/absent/pending/wrong parent or generation never elects a successor.
+    No caller-selected job, child, command or raw observation is accepted.
+    """
+    logical=continuation["logical_operation_key"]
+    legacy_op="uif-"+logical[:26]+"-test"
+    legacy_host="pc1-offmenu-"+legacy_op
+    def old_parent(action, parent_id):
+        expected_outer=dict(action=action,original=original,operation_id=legacy_op,authority=authority)
+        outer=_completed_child(wmill,parent_id,WRAPPER,None,expected_outer,historical=True)
+        outer_result=outer["result"]
+        child_id=_uuid(outer_result.get("project_checks_job_id"))
+        expected_child=prepare(action,original,legacy_op,authority)
+        middle=_completed_child(wmill,child_id,SCRIPT,parent_id,expected_child,historical=True)
+        mapped=middle["result"]
+        require(mapped.get("version")=="project-checks/1" and mapped.get("project")=="offmenu"
+                and mapped.get("transport")==INNER and mapped.get("operation_id")==legacy_op
+                and mapped.get("host_job_id")==legacy_host)
+        inner_id=_uuid(mapped.get("windmill_job_id"))
+        observed=[middle]
+        inner=None
+        if action=="status":
+            inner=_completed_child(wmill,inner_id,INNER,child_id,
+                        dict(action="status",job_id=legacy_host),historical=True)
+            observed.append(inner)
+        require(outer_result==dict(version="offmenu-native-validation/1",operation_id=legacy_op,
+                    project_checks_job_id=child_id,action=action,observed=observed))
+        return inner
+    old_parent("run",continuation["prior_run_wrapper_job_id"])
+    inner=old_parent("status",continuation["prior_status_wrapper_job_id"])
+    host=inner["result"]
+    require(host.get("unit")=="uif-foo-"+hashlib.sha256(legacy_host.encode()).hexdigest()+".service"
+            and host.get("job_id")==legacy_host and host.get("status")=="succeeded"
+            and type(host.get("exit_code")) is int and host["exit_code"]==0
+            and host.get("output_truncated") is False and fingerprint(host)==continuation["prior_host_sha256"])
+    body=host.get("output")
+    if isinstance(body,str):
+        require(len(body)<=MAX_OBSERVATION)
+        body=json.loads(body)
+    require(type(body) is dict and body==dict(status="unavailable_toolchain",
+                identity=dict(repository=original["repository"],branch=original["public_branch"],
+                              commit=original["head"],tree=original["tree"]),
+                clean_checkout=True,required_node="v24.22.3",required_npm="11.19.1"))
+
+def main(action: str, original: dict, operation_id: str, authority: dict = None, continuation: dict = None):
     # Existing deployed project_checks executes as the verified admin owner.
     # New script must be explicitly bound to this same owner identity; a
     # separate service token only triggers this narrowly scoped wrapper.
     require(os.environ.get("WM_WORKSPACE")=="foo" and os.environ.get("WM_USERNAME")=="admin"
             and bool(os.environ.get("WM_JOB_ID")))
-    args=prepare(action,original,operation_id,authority)
+    args=prepare(action,original,operation_id,authority,continuation)
     # Existing stock Windmill API accepts a caller-reserved job UUID. Reject
     # a fresh UUID for the same RUN even if someone invokes this fixed token
     # again. Status is read-only reconciliation and may use a new job UUID.
     if action=="run":
-        operation_key=hashlib.sha256(json.dumps(dict(original,target="test"),sort_keys=True,
-            separators=(",",":"),allow_nan=False).encode()).hexdigest()
+        operation_key=(continuation["attempt_key"] if continuation is not None else
+            hashlib.sha256(json.dumps(dict(original,target="test"),sort_keys=True,
+            separators=(",",":"),allow_nan=False).encode()).hexdigest())
         require(os.environ["WM_JOB_ID"]==str(uuid5(NAMESPACE_URL,"uif:offmenu-validation:run:"+operation_key)))
     import wmill
+    if continuation is not None:
+        _verify_prior_toolchain_refusal(wmill,original,authority,continuation)
     job_id=wmill.run_script_by_path_async(SCRIPT,args=args)
     require(isinstance(job_id,str))
     job_id=job_id.strip().strip('"')

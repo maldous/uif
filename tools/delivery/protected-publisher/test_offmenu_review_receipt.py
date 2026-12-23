@@ -82,6 +82,23 @@ class ReviewTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,"exact native original route"):
             review_receipt(stage,v,history,pinned,json.dumps(verdict).encode(),implementation_actors=[])
 
+    def test_distinct_verified_premodel_continuation_keeps_actual_implementation_actor(self):
+        stage,v,h,p,verdict=self.setup_original(next(iter(SCOPE)))
+        current=stage["run_id"];original="run-"+"f"*16
+        p["native_launch"]["run_id"]=original
+        for row in h:row["repositoryRoute"]["native_launch"]["run_id"]=original
+        h[0].update(nativeVerifiedUnsent=True,nativeOriginalRunID=original)
+        for row in h:row["repositoryRoute"]["native_stages"]["review:offmenu-reviewer"]["reviewed_validation_source_run_id"]=current
+        p["native_stages"]["review:offmenu-reviewer"]["reviewed_validation_source_run_id"]=current
+        actors=["native:"+current+":"+p["native_launch"]["session"]]
+        raw=json.dumps(verdict).encode()
+        with self.assertRaises(ValueError):review_receipt(stage,v,h,p,raw,implementation_actors=actors)
+        self.assertEqual(review_receipt(stage,v,h,p,raw,implementation_actors=actors,continuation_run_id=current)["verdict"],"accept")
+        for wrong in (original,"run-if-wrong"):
+            with self.assertRaises(ValueError):review_receipt(stage,v,h,p,raw,implementation_actors=actors,continuation_run_id=wrong)
+        with self.assertRaises(ValueError):review_receipt(stage,v,h,p,raw,implementation_actors=["native:"+original+":"+p["native_launch"]["session"]],continuation_run_id=current)
+        h[0]["nativeVerifiedUnsent"]=False
+        with self.assertRaises(ValueError):review_receipt(stage,v,h,p,raw,implementation_actors=actors,continuation_run_id=current)
     def test_reject_prevalidation_wrong_hash_actor_or_verdict(self):
         field_values=[("reviewedValidationSHA","0"*64),("reviewedValidationInputSHA","0"*64),
                       ("reviewedVerdictSHA","0"*64),("agentSessionID","author-session"),

@@ -61,7 +61,7 @@ def _route(record, stage, pinned):
     return route
 
 
-def review_receipt(stage, validation, history, pinned, verdict_raw, *, implementation_actors):
+def review_receipt(stage, validation, history, pinned, verdict_raw, *, implementation_actors, continuation_run_id=None):
     """Inputs are owner-read native history, pinned route and actual verdict.
 
     Native stage must have captured both owner hashes *before* its review
@@ -90,7 +90,10 @@ def review_receipt(stage, validation, history, pinned, verdict_raw, *, implement
             and source["repository"]==REPO,"immutable original author source")
     ar=_route(author,stage,pinned)
     launch=pinned["native_launch"]
-    require(ar["native_launch"]==launch and launch["run_id"]==stage["run_id"]
+    require(ar["native_launch"]==launch and (launch["run_id"]==stage["run_id"] if continuation_run_id is None
+            else continuation_run_id==stage["run_id"]==author["runID"] and continuation_run_id!=launch["run_id"]
+            and author.get("nativeVerifiedUnsent") is True and author.get("nativeOriginalRunID")==launch["run_id"]
+            and not author.get("nativeResumed") and "native:"+author["runID"]+":"+launch["session"] in implementation_actors)
             and bool(launch["session"]) and author["agentSessionID"]==launch["session"]
             and author["nativeProviderProfile"]==launch["profile"],"exact author identity")
     reviews=[a for a in history[index+1:] if a.get("Identifier")==stage["identifier"]
@@ -100,7 +103,9 @@ def review_receipt(stage, validation, history, pinned, verdict_raw, *, implement
     rr=_route(review,stage,pinned)
     stage_key="review:"+route["reviewer_profile"]
     claim=pinned["native_stages"][stage_key]
-    require(rr["native_stages"][stage_key]==claim
+    require((not claim.get("reviewed_validation_source_run_id") if continuation_run_id is None
+            else claim.get("reviewed_validation_source_run_id")==continuation_run_id==author["runID"])
+            and rr["native_stages"][stage_key]==claim
             and claim["stage"]==stage_key and claim["role_profile"]==route["reviewer_profile"]
             and claim["reviewed_validation_sha"]==receipt_sha
             and claim["reviewed_validation_input_sha"]==input_sha
@@ -114,7 +119,7 @@ def review_receipt(stage, validation, history, pinned, verdict_raw, *, implement
             and review["nativeProviderProfile"]==claim["profile"]
             and review["nativeOriginalRunID"]==claim["run_id"]
             and bool(claim["session"]) and review["agentSessionID"]==claim["session"]
-            and review["agentSessionID"]!=launch["session"] and claim["run_id"]!=launch["run_id"]
+            and review["agentSessionID"]!=launch["session"] and claim["run_id"] not in (launch["run_id"],author["runID"])
             and review["runID"]!=author["runID"] and review["branchName"]==stage["branch"],
             "independent source-bound reviewer")
     # Capture actual intended transport/alias from the reviewed native stage.
