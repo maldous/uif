@@ -171,3 +171,36 @@ class FailureReceipt(unittest.TestCase):
                 with self.assertRaises(SystemExit):self.produce()
             finally:setattr(obj,field,prior)
         self.assertEqual(list(self.receipts.iterdir()),[])
+
+class UnsentRebaseBlockReceipt(unittest.TestCase):
+    setUp=FailureReceipt.setUp
+    def test_unprepared_rebased_block_requires_exact_owner_source_proof(self):
+        self.run.update(nativeReviewedRebase=True,nativeReviewedRebaseReceiptSHA256="e"*64)
+        self.stage["route_key"]="cix-public"
+        self.item.update(ProjectID="9015ca89",Identifier=ISSUE)
+        source=self.registry/("stage-"+hashlib.sha256(UID.encode()).hexdigest()+".json")
+        source.write_text(json.dumps(self.stage))
+        proof={}
+        review=dict(review_run_id="run-review")
+        calls=[]
+        def verified(pinned,run,item,raw,root):
+            self.assertEqual((pinned,run,item,json.loads(raw),root),(proof,self.run,self.item,self.stage,self.receipts))
+            calls.append(True)
+        g=self.record.__globals__
+        with patch.dict(g,private_original=lambda *a,**kw:proof,cix_reviewer=lambda *a,**kw:review,
+                        verify_unsent_rebase_block_source=verified):
+            r=self.record("cix-public",self.item,self.run,self.stage,self.scoped,self.receiver,
+                          dict(check="independent-review",**review),review=review)
+            self.assertEqual(r["phase"],"owner-review-blocked-before-publication")
+            self.assertEqual(r["host_run_id"],RUN)
+            self.assertEqual(r["host_evidence_sha256"],"e"*64)
+            self.assertEqual(calls,[True]);self.assertFalse(self.receiver.effects)
+        # A stale/unavailable owner source must not emit a fresh typed receipt.
+        path=self.receipts/("review-blocked-"+HEAD+".json")
+        original=path.read_bytes();path.unlink()
+        with patch.dict(g,private_original=lambda *a,**kw:proof,cix_reviewer=lambda *a,**kw:review,
+                        verify_unsent_rebase_block_source=lambda *_:g["require"](False,"owner proof unavailable")):
+            with self.assertRaises(SystemExit):
+                self.record("cix-public",self.item,self.run,self.stage,self.scoped,self.receiver,
+                            dict(check="independent-review",**review),review=review)
+        self.assertFalse(path.exists());self.assertTrue(original);self.assertFalse(self.receiver.effects)

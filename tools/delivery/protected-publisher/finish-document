@@ -623,8 +623,8 @@ def retained_failure_author(pinned, history, prior):
         require(row.get("nativeCommittedStageSourceRunID")==prior,"retained host stage source differs")
         source,_=verify_native_committed_stage(pinned,row["repositoryRoute"],row,historical=True)
         return i,row,source
-    if row.get("nativePreparedRebase"):
-        require(row.get("runID")==prior,"retained prepared stage source differs")
+    if row.get("nativeReviewedRebase"):
+        require(row.get("runID")==prior,"retained reviewed stage source differs")
         return i,row,verify_native_reviewed_rebase(pinned,row["repositoryRoute"],row,historical=True)
     require(row.get("runID")==prior,"retained original stage author differs")
     return i,row,row
@@ -661,8 +661,8 @@ def verify_native_review_correction(pinned,candidate,run,*,historical=False,park
             and (failed_intermediate or (parked_stage if held_source else run["publicationPending"])["head"]!=stage["head"])
             and len({source.get("agentSessionID"),review.get("agentSessionID"),run.get("agentSessionID")})==3,
             "native review correction old source changed")
-    if old.get("nativePreparedRebase"):
-        require(source["runID"]!=old["runID"],"prepared blocked source is not independent host adoption")
+    if old.get("nativeReviewedRebase"):
+        require(source["runID"]!=old["runID"],"rebased blocked source is not independent host adoption")
     elif old.get("nativeCommittedStageRecovery"):
         require(not old_claim,"unsupported recovered host review correction role")
     elif old_claim.startswith("correction:"):
@@ -672,8 +672,38 @@ def verify_native_review_correction(pinned,candidate,run,*,historical=False,park
     else:
         require(not old_claim,"unsupported previous CIX correction role")
         native_route_history(pinned,old.get("repositoryRoute"),old)
-    validate_cix_reviewer(pinned,source,review,stage,verdict="block",committed_host=old["runID"] if old.get("nativeCommittedStageRecovery") else None,prepared_host=old["runID"] if old.get("nativePreparedRebase") else None)
+    validate_cix_reviewer(pinned,source,review,stage,verdict="block",committed_host=old["runID"] if old.get("nativeCommittedStageRecovery") else None,prepared_host=old["runID"] if old.get("nativePreparedRebase") else None,
+                          rebased_host=old["runID"] if old.get("nativeReviewedRebase") and not old.get("nativePreparedRebase") else None)
     return True
+
+
+def verify_unsent_rebase_block_source(pinned,run,item,stage_raw,root,*,historical=False):
+    """Re-read the incumbent B1 owner proof and immutable B2 host source.
+
+    The current B2 remote absence is checked separately under the owner lock.
+    This is never a prepared-original or an uncertain publication recovery.
+    """
+    require(run.get("nativeReviewedRebase") is True and not run.get("nativePreparedRebase")
+            and not run.get("nativeStageRecovery") and not run.get("nativeCommittedStageRecovery"),
+            "unsent rebase block host role differs")
+    stage=json.loads(stage_raw);uid=item["ID"];key=item["Identifier"];host=run["runID"]
+    source=verify_native_reviewed_rebase(pinned,run["repositoryRoute"],run,historical=historical)
+    require(source.get("runID")!=host and stage==run["publicationPending"] and stage["run_id"]==host,
+            "unsent rebase block B2 source differs")
+    reg=state/"repository-routes";suffix=hashlib.sha256((uid+"\0"+host).encode()).hexdigest()
+    plan=reg/("stage-rebase-plan-"+suffix+".json")
+    original=json.loads(private_unsent_evidence(plan))["old_stage"]
+    owner=root/("base-advanced-"+original["head"]+".json")
+    prior_raw=private_unsent_evidence(Path(str(plan)+".receipt"))
+    proof_raw=private_unsent_evidence(Path(str(plan)+".unsent"))
+    require(private_unsent_evidence(owner)==prior_raw
+            and private_unsent_evidence(Path(str(owner)+".unsent"))==proof_raw
+            and private_unsent_evidence(Path(str(plan)+".stage"))==stage_raw,
+            "unsent rebase block retained owner or B2 stage differs")
+    archive=json.loads(private_unsent_evidence(reg/("stage-rebase-history-"+suffix+".json"),limit=12*1024*1024))
+    previous=archive[0]
+    identity=hashlib.sha256(json.dumps([(key,previous["runID"],uid,item["Description"]),previous["Title"]]).encode()).hexdigest()
+    require(json.loads(proof_raw)["run_identity"]==identity,"unsent rebase block B1 publication identity differs")
 
 
 def verify_review_failure_archive(selected,item,run,pinned,git):
@@ -727,9 +757,90 @@ def verify_review_failure_archive(selected,item,run,pinned,git):
         actual=json.loads(evidence)
         if "exit_code" in actual:
             expected.update(exit_code=0,diagnostic_sha256="",diagnostic_codes=None,diagnostic_paths=None)
+    elif author.get("nativeReviewedRebase"):
+        verify_unsent_rebase_block_source(pinned,author,item,raw,path.parent,historical=True)
+        expected.update(host_run_id=author["runID"],host_evidence_sha256=author["nativeReviewedRebaseReceiptSHA256"])
+        if "exit_code" in json.loads(evidence):
+            expected.update(exit_code=0,diagnostic_sha256="",diagnostic_codes=None,diagnostic_paths=None)
     elif author.get("nativeCommittedStageRecovery"):
         expected.update(host_run_id=author["runID"],host_evidence_sha256=author["nativeCommittedStageEvidenceSHA256"])
     require(json.loads(evidence)==expected,"review failure receipt differs from exact original")
+
+
+def anqr_owner_recursive(pinned):
+    stages=pinned.get("native_stages",{})
+    if not pinned.get("issue_id") or not pinned.get("native_launch") or pinned.get("route",{}).get("key") not in ("anqr","anqr-next","anqr-general") or not stages or not all(re.fullmatch(r"(?:owner-correction|pre-stage-correction):run-[a-f0-9]+",k) for k in stages):
+        return False
+    # Existing fixed legacy chains remain valid; any additional exact
+    # owner/pre-stage lineage is resolved from the original run markers.
+    ids={c.get("run_id"):k for k,c in stages.items()}
+    if len(stages)>3 or any(k.startswith("owner-correction:") and ids.get(c.get("correction_author_run_id"),"").startswith("owner-correction:") for k,c in stages.items()):
+        return True
+    reg=state/"repository-routes"
+    for c in stages.values():
+        path=reg/("anqr-owner-history-"+hashlib.sha256((pinned["issue_id"]+"\0"+c["run_id"]).encode()).hexdigest()+".json")
+        try:path.lstat()
+        except FileNotFoundError:continue
+        return True
+    return False
+
+def anqr_owner_history(pinned):
+    """Use exact owner pins for dashboard-evicted rows; never synthesize a run."""
+    rows=[r for r in read(svc/"logs/history.json") if r.get("Identifier")==pinned["identifier"]]
+    if not anqr_owner_recursive(pinned):return rows
+    ids=[pinned["native_launch"]["run_id"]]+[c["run_id"] for c in pinned["native_stages"].values()]
+    require(len(ids)==len(set(ids)) and len(rows)==len({r.get("runID") for r in rows}),"ANQR owner history identities ambiguous")
+    by={r["runID"]:r for r in rows}
+    for id in ids:
+        require(re.fullmatch(r"run-[a-f0-9]+",id),"invalid ANQR owner history identity")
+        path=state/"repository-routes"/("anqr-owner-history-"+hashlib.sha256((pinned["issue_id"]+"\0"+id).encode()).hexdigest()+".json")
+        try:path.lstat()
+        except FileNotFoundError:continue
+        value=json.loads(private_unsent_evidence(path,limit=12*1024*1024))
+        r=value.get("run",{})
+        require(set(value)=={"version","issue_id","run_id","run"} and value["version"]==1 and value["issue_id"]==pinned["issue_id"]
+                and value["run_id"]==id==r.get("runID") and r.get("Identifier")==pinned["identifier"] and r.get("branchName")==pinned["branch_name"]
+                and (id not in by or by[id]==r),"immutable ANQR owner history differs")
+        by[id]=r
+    require(set(by)==set(ids),"ANQR owner history incomplete or unrelated")
+    import datetime
+    return sorted(by.values(),key=lambda r:(datetime.datetime.fromisoformat(r["FinishedAt"]),r["FinishedAt"],r["runID"]))
+
+
+def verify_anqr_recursive_lineage(pinned,candidate,run,*,failed_intermediate=False):
+    history=anqr_owner_history(pinned)
+    stages=pinned["native_stages"];launch=pinned["native_launch"];seen={};sessions=set()
+    require(len(history)==len(stages)+1 and history and history[0].get("runID")==launch["run_id"],"ANQR owner chain history length differs")
+    for i,row in enumerate(history):
+        role=row.get("nativeClaimStage","");mark=launch if i==0 else stages.get(role,{})
+        require(not row.get("Kind") and not any(row.get(k) for k in ("PRURL","nativeCommittedStageRecovery","nativeReviewedRebase","nativeResumed","nativeVerifiedUnsent","nativeSessionMismatch"))
+                and row.get("branchName")==pinned["branch_name"] and match_native_role(dict(mark,role_profile=mark.get("role_profile",mark.get("profile"))),row,role=mark.get("role_profile",mark.get("profile")))
+                and row.get("agentSessionID") not in sessions and row.get("nativeOriginalRunID")==row["runID"],"ANQR owner chain model identity differs")
+        sessions.add(row["agentSessionID"])
+        snapshot=row.get("repositoryRoute",{})
+        native_route_history(pinned,snapshot,row,active_feedback=True)
+        if i:
+            prev=history[i-1];prior=prev["runID"]
+            require(role not in seen and mark.get("correction_author_run_id")==prior and row.get("StartedAt")>=prev.get("FinishedAt"),"ANQR owner chain predecessor differs")
+            if role=="owner-correction:"+prior:
+                old=prev.get("publicationPending",{})
+                require(prev["Status"]=="succeeded" and old.get("run_id")==prior
+                        and mark.get("correction_archive_ref")=="refs/itervox/failed/"+prior
+                        and tuple(old.get(k) for k in ("base","head","tree"))==tuple(mark.get("correction_"+k) for k in ("base","head","tree"))
+                        and (row.get("Status")=="failed" or (row.get("publicationPending") or {}).get("head")!=old.get("head")),"ANQR owner chain archived stage differs")
+            else:
+                require(role=="pre-stage-correction:"+prior and prev["Status"]=="failed" and not prev.get("publicationPending")
+                        and prev.get("TurnCount")==1 and prev.get("TotalTokens",0)>0 and mark.get("correction_archive_ref")=="refs/itervox/prestage-failed/"+prior,
+                        "ANQR owner chain pre-stage predecessor differs")
+            seen[role]=mark
+        else:require(not role,"ANQR owner chain original role differs")
+        require(snapshot.get("native_stages",{})==seen,"ANQR owner chain snapshot differs")
+        if row.get("Status")=="succeeded":
+            require((row.get("publicationPending") or {}).get("run_id")==row["runID"],"ANQR owner chain staged source absent")
+        else:require(row.get("Status")=="failed" and not row.get("publicationPending") and row.get("TurnCount")==1 and row.get("TotalTokens",0)>0,"ANQR owner chain failure differs")
+    require(seen==stages and run in history and candidate==run.get("repositoryRoute")
+            and (failed_intermediate or run["Status"]=="succeeded" and run==history[-1]),"ANQR owner chain current source differs")
+    return history
 
 
 def verify_native_owner_correction(pinned,candidate,run,*,failed_intermediate=False):
@@ -746,6 +857,9 @@ def verify_native_owner_correction(pinned,candidate,run,*,failed_intermediate=Fa
             and (not run.get("publicationPending") if failed_intermediate else type(run.get("publicationPending")) is dict)
             and run.get("branchName")==pinned.get("branch_name"),
             "native owner correction stage/session differs")
+    if anqr_owner_recursive(pinned):
+        verify_anqr_recursive_lineage(pinned,candidate,run,failed_intermediate=failed_intermediate)
+        return True
     history=[r for r in read(svc/"logs/history.json") if r.get("Identifier")==pinned["identifier"]]
     pos,author,source=retained_failure_author(pinned,history,match[1]);old=author.get("publicationPending")
     prior_role=author.get("nativeClaimStage","")
@@ -800,13 +914,28 @@ def owner_source_diagnostic(receipt,selected,*,changed=None):
     return True
 
 
-def verify_owner_failure_archive(selected,item,run,pinned,git,*,failed_intermediate=False):
+def verify_owner_failure_archive(selected,item,run,pinned,git,*,failed_intermediate=False,_single=False):
+    if anqr_owner_recursive(pinned) and not _single:
+        history=verify_anqr_recursive_lineage(pinned,run["repositoryRoute"],run,failed_intermediate=failed_intermediate)
+        fingerprints=set();trees=set();digests=set()
+        # Each earlier exact stage has a strictly earlier retained row. Walk
+        # once rather than recursively re-opening the same accumulated chain.
+        for row in history[1:history.index(run)+1]:
+            if row["nativeClaimStage"].startswith("owner-correction:"):
+                proof=verify_owner_failure_archive(selected,item,row,pinned,git,failed_intermediate=True,_single=True)
+                fingerprint,tree,digest=proof
+                require(fingerprint not in fingerprints and tree not in trees and digest not in digests,
+                        "same ANQR terminal failure already has a retained correction")
+                fingerprints.add(fingerprint);trees.add(tree);digests.add(digest)
+            else:
+                verify_prestage_failure_archive(selected,item,row,pinned,git,historical=True,_single=True)
+        return True
     claim=pinned["native_stages"][run["nativeClaimStage"]]
     prior=claim["correction_author_run_id"];uid=item["ID"];key=item["Identifier"]
     archive=state/"repository-routes"/("stage-failed-"+hashlib.sha256(uid.encode()).hexdigest()+"-"+prior+".json")
     raw=private_unsent_evidence(archive)
     old=json.loads(raw)
-    history=[r for r in read(svc/"logs/history.json") if r.get("Identifier")==key]
+    history=anqr_owner_history(pinned)
     pos,author,_=retained_failure_author(pinned,history,prior)
     require(pos+1<len(history) and history[pos+1]==run and (failed_intermediate or pos+2==len(history)) and author.get("publicationPending")==old,
             "retained owner failure stage history changed")
@@ -839,6 +968,13 @@ def verify_owner_failure_archive(selected,item,run,pinned,git,*,failed_intermedi
     if receipt.get("check") in ("test","test:conformance"):
         changed=git("diff-tree","-r","--no-renames","--name-only","-z",old["base"],head).decode("utf-8").strip("\0").split("\0")
     owner_source_diagnostic(receipt,selected,changed=changed)
+    if _single:
+        blobs=[]
+        for path in sorted(receipt["diagnostic_paths"]):
+            entry=git("ls-tree",head,"--",path).decode("utf-8").strip()
+            require(re.fullmatch(r"100644 blob [a-f0-9]{40}\t"+re.escape(path),entry),"ANQR diagnostic source unavailable")
+            blobs.append(entry)
+        return ((receipt["check"],receipt["exit_code"],tuple(sorted(receipt["diagnostic_codes"])),tuple(blobs)),old["tree"],hashlib.sha256(evidence).hexdigest())
     if str(author.get("nativeClaimStage","")).startswith("pre-stage-correction:"):
         require(receipt["check"] in ("test","test:conformance") and not failed_intermediate,
                 "ANQR second owner correction is not a terminal assertion")
@@ -861,7 +997,7 @@ def verify_native_prestage_correction(pinned,candidate,run,*,held_host=None,hist
                  if held_host else type(run.get("publicationPending")) is dict)
             and run.get("branchName")==pinned["branch_name"],
             "native pre-stage correction stage/session differs")
-    history=[r for r in read(svc/"logs/history.json") if r.get("Identifier")==pinned["identifier"]]
+    history=anqr_owner_history(pinned)
     prior=[(i,r) for i,r in enumerate(history) if r.get("runID")==match[1]]
     current=[(i,r) for i,r in enumerate(history) if r.get("runID")==run.get("runID")]
     require(len(prior)==len(current)==1 and current[0][0]==prior[0][0]+1 and current[0][1]==run
@@ -989,7 +1125,7 @@ def verify_terminal_clean_failure_archive(selected,item,run,pinned,failed,path,r
     return True
 
 
-def verify_prestage_failure_archive(selected,item,run,pinned,stage_git,*,held_host=None,historical=False):
+def verify_prestage_failure_archive(selected,item,run,pinned,stage_git,*,held_host=None,historical=False,_single=False):
     failed=verify_native_prestage_correction(pinned,run["repositoryRoute"],run,held_host=held_host,historical=historical)
     uid=item["ID"];key=item["Identifier"];prior=failed["runID"];reg=state/"repository-routes"
     claim=pinned["native_stages"][run["nativeClaimStage"]]
@@ -1049,7 +1185,7 @@ def verify_prestage_failure_archive(selected,item,run,pinned,stage_git,*,held_ho
     actual_paths=git("diff-tree","-r","--no-renames","--name-only","-z",proof["base"],proof["tree"]).decode().split("\0")[:-1]
     require(sorted(actual_paths)==sorted(proof["paths"]),"native pre-stage archived changed paths differ")
     if failed.get("nativeClaimStage","").startswith("owner-correction:"):
-        verify_owner_failure_archive(selected,item,failed,pinned,stage_git,failed_intermediate=True)
+        if not _single:verify_owner_failure_archive(selected,item,failed,pinned,stage_git,failed_intermediate=True)
     elif failed.get("nativeClaimStage","").startswith("owner-review-correction:"):
         verify_review_failure_archive(selected,item,failed,pinned,stage_git)
     return True
@@ -3308,7 +3444,7 @@ def record_source_failure(selected,item,run,staged,scoped,effect_receiver,diagno
         owner_source_diagnostic(diagnostic,selected,changed=staged.get("paths"))
     if review and run.get("nativePreparedRebase"):
         return record_prepared_review_block(selected,item,run,staged,scoped,effect_receiver,diagnostic,review)
-    require(not (review and (run.get("nativeStageRecovery") or run.get("nativeReviewedRebase"))),"recovered source block awaits exact source-bound native correction support")
+    require(not (review and run.get("nativeStageRecovery")),"recovered source block awaits exact source-bound native correction support")
     key=item["Identifier"];uid=item["ID"];repo=_SCOPED_PILOTS[selected][3]
     identity=hashlib.sha256(json.dumps([(key,run["runID"],uid,item["Description"]),run["Title"]]).encode()).hexdigest()
     binding=[identity,staged["head"],staged["branch"]]
@@ -3353,12 +3489,17 @@ def record_source_failure(selected,item,run,staged,scoped,effect_receiver,diagno
         require(json.loads(raw)==run["publicationPending"],"owner failure stage intent changed")
         if review:
             require(cix_reviewer(fresh,run,verdict="block")==review,"owner blocked review changed")
+            if run.get("nativeReviewedRebase"):
+                pinned=private_original(state/"repository-routes"/("route-"+hashlib.sha256(uid.encode()).hexdigest()+".json"),limit=1024*1024)
+                verify_unsent_rebase_block_source(pinned,run,fresh,raw,root)
         payload=dict(version=1,phase="owner-review-blocked-before-publication" if review else "owner-check-failed-before-publication",issue_id=uid,
                      identifier=key,run_id=staged["run_id"],run_identity=identity,repository=repo,
                      route_key=staged["route_key"],branch=staged["branch"],base=staged["base"],
                      head=staged["head"],tree=staged["tree"],stage_intent_sha256=hashlib.sha256(raw).hexdigest(),
                      public_branch=public,**diagnostic)
-        if run.get("nativeCommittedStageRecovery"):
+        if review and run.get("nativeReviewedRebase"):
+            payload.update(host_run_id=run["runID"],host_evidence_sha256=run["nativeReviewedRebaseReceiptSHA256"])
+        elif run.get("nativeCommittedStageRecovery"):
             payload.update(host_run_id=run["runID"],host_evidence_sha256=run["nativeCommittedStageEvidenceSHA256"])
         if review and (path.exists() or path.is_symlink()):
             require(json.loads(private_unsent_evidence(path))==payload,"owner failure original differs")
