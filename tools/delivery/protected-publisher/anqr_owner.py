@@ -18,6 +18,13 @@ ISSUE = "UIF-1646"
 ISSUE_ID = "5f8ec101-755a-41ae-b9ec-162d1a099c19"
 PATHS = frozenset(("src/capabilities/distribution/mcpdelivery.ts",
                    "tests/conformance/distribution/mcpdelivery.conformance.test.ts"))
+SOURCE_SCOPES={
+    ISSUE:PATHS,
+    "UIF-1586":frozenset(("src/capabilities/analysis/qrdecoding.ts",
+                         "tests/conformance/analysis/qrdecoding.conformance.test.ts")),
+    "UIF-1527":frozenset(("docs/reference/delivery-models.md",
+                         "tests/conformance/distribution/mcpdelivery.conformance.test.ts")),
+}
 HERE = Path(__file__).resolve().parent
 
 
@@ -44,12 +51,13 @@ def check_scope(api, *, timeout=30):
     return viewer["id"]
 
 
-def qualification(git, base, head, *, assets=None):
+def qualification(git, base, head, *, assets=None, issue=ISSUE):
     """Run the existing pinned owner checks in disposable networkless isolation."""
+    require(issue in SOURCE_SCOPES,"unknown ANQR public source issue")
     files = runpy.run_path(str(HERE/"verify-test"))["files"]
     old,new = files(git,base),files(git,head)
     changed = {n for n in old.keys() | new.keys() if old.get(n) != new.get(n)}
-    require(bool(changed) and changed <= PATHS and all(n in old and n in new
+    require(bool(changed) and changed <= SOURCE_SCOPES[issue] and all(n in old and n in new
             and old[n][0] == new[n][0] == "100644" for n in changed), "ANQR source scope changed")
     git("diff","--check",base,head)
     assets = assets or HERE.parent / "project-checks/anqr"
@@ -101,16 +109,15 @@ def qualification(git, base, head, *, assets=None):
 
 
 def destination(api, phase, number, public, base, head, path, digest, *, timeout=30):
-    return scoped_destination(api,phase,number,public,base,head,path,digest,
-            repo=REPO,issue=ISSUE,paths_scope=PATHS,check_scope=check_scope,timeout=timeout)
-
-
-def scoped_destination(api, phase, number, public, base, head, path, digest, *,
-                       repo, issue, paths_scope, check_scope, timeout=30):
     """Check original scope, real PR files and immutable Git object identities."""
+    match=re.fullmatch(r"feature/(uif-[1-9][0-9]*)-[a-f0-9]{12}",public)
+    issue=match[1].upper() if match else None
+    require(issue in SOURCE_SCOPES,"invalid ANQR destination scope")
+    return scoped_destination(api,phase,number,public,base,head,path,digest,repo=REPO,issue=issue,paths_scope=SOURCE_SCOPES[issue],check_scope=check_scope,timeout=timeout)
+
+def scoped_destination(api,phase,number,public,base,head,path,digest,*,repo,issue,paths_scope,check_scope,timeout=30):
     require(phase in ("before","after") and path=="-" and
-            re.fullmatch(r"[1-9][0-9]*",str(number)) and
-            re.fullmatch("feature/"+issue.lower()+r"-[a-f0-9]{12}",public) and
+            re.fullmatch(r"[1-9][0-9]*",str(number)) and re.fullmatch(r"feature/"+issue.lower()+r"-[a-f0-9]{12}",public) and
             all(re.fullmatch(r"[a-f0-9]{40}",v) for v in (base,head,digest)),
             "invalid ANQR destination scope")
     account=check_scope(api,timeout=timeout)
@@ -122,31 +129,31 @@ def scoped_destination(api, phase, number, public, base, head, path, digest, *,
             and pr["head"]["ref"]==public and pr["head"]["sha"]==head
             and pr["base"]["ref"]=="develop" and pr["base"]["sha"]==base
             and pr["draft"] is False and pr["body"]=="Refs "+issue,
-            "public owner original pull request mismatch")
+            "ANQR original pull request mismatch")
     tip=api(endpoint+"/git/ref/heads/develop",timeout=timeout)["object"]["sha"]
     head_obj=api(endpoint+"/git/commits/"+head,timeout=timeout)
     require(head_obj["sha"]==head and head_obj["tree"]["sha"]==digest
             and [p["sha"] for p in head_obj["parents"]]==[base],
-            "public owner candidate tree mismatch")
+            "ANQR candidate tree mismatch")
     files=api(endpoint+"/pulls/"+str(number)+"/files?per_page=100",timeout=timeout)
     paths=sorted(f["filename"] for f in files)
     require(bool(paths) and len(paths)==len(set(paths)) and set(paths)<=paths_scope
             and pr["changed_files"]==len(paths) and all(f["status"]=="modified" for f in files),
-            "public owner remote source scope mismatch")
+            "ANQR remote source scope mismatch")
     receipt=dict(pr=int(number),base=base,head=head,tree=digest,paths=paths)
     if phase=="before":
         require(pr["state"]=="open" and not pr["merged_at"] and tip==base
-                and pr.get("mergeable") is True, "public owner pull request not mergeable")
+                and pr.get("mergeable") is True, "ANQR pull request not mergeable")
     else:
         require(pr["state"]=="closed" and pr["merged_at"] and
                 re.fullmatch(r"[a-f0-9]{40}",pr["merge_commit_sha"]),
-                "public owner original merge not observed")
+                "ANQR original merge not observed")
         merge=pr["merge_commit_sha"]
         merged=api(endpoint+"/git/commits/"+merge,timeout=timeout)
         require(merged["sha"]==merge and merged["tree"]["sha"]==digest
                 and [p["sha"] for p in merged["parents"]]==[base,head],
-                "public owner merge custody mismatch")
+                "ANQR merge custody mismatch")
         comparison=api(endpoint+"/compare/"+merge+"..."+tip+"?per_page=1",timeout=timeout)
-        require(comparison["merge_base_commit"]["sha"]==merge,"public owner merge not on develop")
+        require(comparison["merge_base_commit"]["sha"]==merge,"ANQR merge not on develop")
         receipt["merge"]=merge
     return receipt

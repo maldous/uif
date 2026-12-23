@@ -75,7 +75,7 @@ def enrolled_receiver(here, selected=None, *, recovery=False):
     private_owned(installed / "verify-test", uid)
     private_owned(installed / "finish-document", uid)
     private_owned(installed / "publish-document", uid)
-    for issue,filename in (("UIF-1646","anqr_owner.py"),("UIF-1647","cix_owner.py")):
+    for issue,filename in (("UIF-1646","anqr_owner.py"),("UIF-1586","anqr_owner.py"),("UIF-1527","anqr_owner.py"),("UIF-1647","cix_owner.py"),("UIF-1653","cloud_owner.py")):
         if selected==issue or recovery:
             owner=installed/filename
             if owner.exists() or owner.is_symlink() or selected==issue:

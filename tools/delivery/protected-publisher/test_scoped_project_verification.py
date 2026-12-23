@@ -106,6 +106,10 @@ class ScopedProjectVerification(unittest.TestCase):
     def test_cix_public_original_disposable_stage(self):
         self._public_original_disposable_stage("cix-public")
 
+    def test_next_public_stages(self):
+        for k in ("anqr-1586","anqr-1527","cloud-source"):
+            with self.subTest(k=k): self._public_original_disposable_stage(k)
+
     def _public_original_disposable_stage(self,selected):
         key, uid, project, repository, _ = self.scope[selected]
         verify = self.module["verify_public_stage"]
@@ -114,7 +118,8 @@ class ScopedProjectVerification(unittest.TestCase):
             state = svc / "state"
             registry = state / "repository-routes"
             registry.mkdir(parents=True, mode=0o700)
-            route_root = svc / "home/.local/share/uif/local-inference/project-routes" / selected
+            route_key="anqr-next" if selected.startswith("anqr-") else "cloud" if selected=="cloud-source" else selected
+            route_root = svc / "home/.local/share/uif/local-inference/project-routes" / route_key
             stage = route_root / "outgoing.git"
             stage.mkdir(parents=True, mode=0o700)
             work = Path(temp) / "work"
@@ -139,14 +144,14 @@ class ScopedProjectVerification(unittest.TestCase):
             item = dict(ID=uid, Identifier=key, TeamID=self.module["_SCOPE_TEAM"], TeamKey="UIF",
                         ProjectID=project, RouteIdentityKnown=True)
             original = dict(issue_id=uid, identifier=key, branch_name=branch,
-                            route=dict(key=selected, team_id=item["TeamID"], project_id=project,
+                            route=dict(key=route_key, team_id=item["TeamID"], project_id=project,
                                        clone_url="https://github.com/" + repository + ".git",
                                        base_branch="develop", root=str(route_root/"workspaces"),
                                        staging_url=str(stage), issue_ids=[uid]))
             if selected=="cix-public":
                 original["route"]["reviewer_profile"]="cix-reviewer"
             digest = hashlib.sha256(b"synthetic handoff").hexdigest()
-            intent = dict(issue_id=uid, identifier=key, route_key=selected, repository=original["route"]["clone_url"],
+            intent = dict(issue_id=uid, identifier=key, route_key=route_key, repository=original["route"]["clone_url"],
                           stage=str(stage), branch=branch, run_id="run-abc", head=head, base=base,
                           tree=tree, handoff_sha256=digest)
             run = dict(Identifier=key, runID="run-abc", Status="succeeded", Kind="", branchName=branch,
@@ -172,8 +177,8 @@ class ScopedProjectVerification(unittest.TestCase):
                 self.assertEqual(verify(selected,item,run)["paths"], [path])
                 # Real transition cache omitted the UUID but retained ANQR's
                 # exact slug. The original private receipt still binds UUID.
-                exact_slug={"anqr":"d89f5658aa84","cix-public":"36ab0f59f007"}[selected]
-                selector=self.module["anqr_selected" if selected=="anqr" else "cix_selected"]
+                exact_slug=self.module["_CACHED_PUBLIC_PROJECT_SLUGS"][selected]
+                selector=lambda item: self.module["public_selector"](item)==selected
                 cached=dict(item,ProjectID="",ProjectSlug=exact_slug)
                 self.assertEqual(verify(selected,cached,run)["paths"],[path])
                 self.assertTrue(selector(cached))

@@ -5,6 +5,8 @@ updates with the existing protected receiver and revalidate at actual entry.
 """
 import hashlib
 import json
+import os
+import stat
 from pathlib import Path
 import re
 
@@ -108,6 +110,86 @@ def resolve_reserved(receipt_dir, item, run, stage_head, pending_keys, *, origin
     except (OSError, KeyError, ValueError, TypeError) as exc:
         raise ReentryError("incomplete exact original receipt or native identity") from exc
 
+
+
+def prepared_snapshot(receipt_dir):
+    """Candidate numbered originals with no merge intent, not yet evidence."""
+    root=Path(receipt_dir)
+    names=[]
+    for file in sorted(root.glob("*.json")):
+        if not re.fullmatch(r"[1-9][0-9]*[.]json",file.name):
+            continue
+        sidecar=root/("merge-"+file.name)
+        if not sidecar.exists() and not sidecar.is_symlink():
+            names.append(sidecar.name)
+    return tuple(names)
+
+
+def private_receipt(path):
+    """Do not accept mutable links or foreign receipt files as wake proof."""
+    fd=os.open(path,os.O_RDONLY|os.O_NOFOLLOW|os.O_CLOEXEC)
+    with os.fdopen(fd,"rb") as source:
+        info=os.fstat(source.fileno())
+        require(stat.S_ISREG(info.st_mode) and info.st_uid==os.geteuid()
+                and not (info.st_mode & 0o077) and info.st_nlink==1,"nonprivate prepared original")
+        raw=source.read(16385)
+    require(len(raw)<=16384,"oversized prepared original")
+    data=json.loads(raw)
+    require(type(data) is dict,"malformed prepared original")
+    return data
+
+
+def resolve_prepared(receipt_dir,item,run,stage,pending_keys,*,original_name,repository,project_id,project_slug):
+    """Prove the exact existing PR receipt predates any merge reservation.
+
+    This consumes an original create receipt and numbered receipt, not an
+    inferred absence of a remote request. No merge intent is created here.
+    """
+    root=Path(receipt_dir)
+    try:
+        key=item["Identifier"]
+        require(KEY.fullmatch(key) and item["State"]=="In Review" and item["TeamKey"]=="UIF"
+                and (item["ProjectID"]==project_id or
+                     item["ProjectID"]=="" and item.get("ProjectSlug")==project_slug)
+                and item["Title"]==run["Title"] and run["Identifier"]==key
+                and run["Status"]=="succeeded" and not run["Kind"]
+                and stage["issue_id"]==item["ID"] and stage["identifier"]==key
+                and stage["run_id"]==run["runID"] and stage["branch"]==run["branchName"]
+                and stage["repository"]=="https://github.com/"+repository+".git"
+                and all(SHA.fullmatch(stage[x]) for x in ("head","base","tree")),
+                "native prepared issue differs from staged original")
+        require(isinstance(original_name,str) and re.fullmatch(r"merge-[1-9][0-9]*[.]json",original_name),
+                "invalid prepared receipt name")
+        number=original_name.removeprefix("merge-").removesuffix(".json")
+        absent=root/original_name
+        require(not absent.exists() and not absent.is_symlink(),"original merge intent already exists")
+        saved=private_receipt(root/(number+".json"))
+        intent=private_receipt(root/("create-"+stage["head"]+".json"))
+        event=(key,run["runID"],item["ID"],item["Description"])
+        identity=hashlib.sha256(json.dumps([event,run["Title"]]).encode()).hexdigest()
+        binding=[identity,stage["head"],stage["branch"]]
+        require(not saved.get("pending") and saved["binding"]==binding
+                and saved["base"]==stage["base"] and saved["head"]==stage["head"]
+                and saved["tree"]==stage["tree"],"prepared numbered receipt differs from original stage")
+        expected=dict(binding=binding,owner=saved["owner"],base=stage["base"],tree=stage["tree"],
+                      repository=repository,title=key+" Update related files",body="Refs "+key)
+        require(intent==expected,"prepared create receipt differs from original")
+        for pending in pending_keys:
+            require(not (len(pending)>3 and pending[:3]==("github",repository,identity))
+                    and not (len(pending)>2 and pending[:3]==("linear-publication",item["ID"],run["runID"])),
+                    "an original effect remains uncertain")
+        for other in root.glob("*.json"):
+            if other.name==number+".json":
+                continue
+            if re.fullmatch(r"(?:merge-)?[1-9][0-9]*[.]json",other.name):
+                prior=private_receipt(other)
+                require(prior.get("binding")!=binding,"more than one prepared original")
+        return validate_marker(dict(issue=key,issue_id=item["ID"],run_id=run["runID"],
+            run_identity=identity,branch=stage["branch"],staged_head=stage["head"],pr=number,
+            node=saved["node"],owner=saved["owner"],public_branch="feature/"+key.lower()+"-"+stage["head"][:12],
+            remote_head=saved["head"],remote_base=saved["base"],tree=saved["tree"]))
+    except (OSError,KeyError,ValueError,TypeError) as exc:
+        raise ReentryError("incomplete exact prepared receipt or native identity") from exc
 
 def verify_original_pr(marker, pr, viewer, *, repository=REPO, merged=False):
     validate_marker(marker)
