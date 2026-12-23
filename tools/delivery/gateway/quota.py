@@ -14,6 +14,7 @@ from urllib3.util import Retry
 from urllib3.exceptions import InvalidHeader
 import httpx
 from litellm.integrations.custom_logger import CustomLogger
+from owner_quota_receipt import OwnerQuotaReceipt, CAP
 
 
 DAILY = "Rate limit exceeded: free-models-per-day-high-balance."
@@ -216,6 +217,7 @@ class SharedAllowance(CustomLogger):
         self.checking = {}
         self.retry = {}
         self.backoff = {}
+        self.owner_quota_receipt = OwnerQuotaReceipt(Path(__file__).resolve().parent)
 
     async def qualify(self, router, route):
         """Only a public tool example goes to a previously unseen free endpoint."""
@@ -402,9 +404,28 @@ class SharedAllowance(CustomLogger):
     async def async_post_call_failure_deployment_hook(self, request_data, exception, call_type, fallback_depth=None):
         info = request_data.get('model_info') or {}
         self.direct_quota(info.get('id'), exception)
+        # Match exact deployed native subscription identity, not a provider
+        # message or caller-supplied model_info. The owner router registry
+        # supplies the admitted deployment and authenticated plan endpoint.
+        from litellm.proxy.proxy_server import llm_router
+        exact_subscription = False
+        if llm_router is not None and isinstance(info.get('id'), str):
+            for row in llm_router.registry().deployments('uif-tools', source='named') or ():
+                params = row['litellm_params']
+                key = row['model_info']['id']
+                if key == info['id'] and key == identity(params) and key.startswith('openai/responses/'):
+                    base = (params.get('api_base') or '').rstrip('/') + '/'
+                    exact_subscription = bool(self.plan_key and base == os.getenv('UIF_PLAN_URL'))
+                    break
+        self.owner_quota_receipt.deployment(request_data, exception, exact_subscription=exact_subscription)
 
     async def async_post_call_failure_hook(self, request_data, original_exception, **kwargs):
         error = original_exception
+        if self.owner_quota_receipt.finish(request_data, error):
+            # Preserve the exact hard account limit for this caller. The
+            # existing router selection excludes the held account for the
+            # next fresh request; do not silently retry the original.
+            return HTTPException(error.status_code, CAP, headers={"x-should-retry":"false"})
         available = {route for route in self.selection.get() or ()
                      if not (is_cloudflare(route) and workers_held())}
         if (isinstance(error, RateLimitError) and error.llm_provider == 'cloudflare'
@@ -468,6 +489,7 @@ class SharedAllowance(CustomLogger):
 
     async def async_pre_call_hook(self, user_api_key_dict, cache, data, call_type):
         if data.get('model') == 'uif-tools':
+            self.owner_quota_receipt.pre(data)
             self.selection.set(await self.availability())
 
     async def async_filter_deployments(self, model, healthy_deployments, **kwargs):

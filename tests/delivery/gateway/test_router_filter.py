@@ -1,10 +1,12 @@
 """Test the unchanged gateway's fresh-selection filtering with synthetic metadata."""
 import asyncio
+import sys
 import importlib.util
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
 ROOT = Path(__file__).parent
+sys.path.insert(0,str(ROOT.parents[2] / "tools/delivery/gateway"))
 spec = importlib.util.spec_from_file_location("fixture_quota", ROOT.parents[2] / "tools/delivery/gateway/quota.py")
 quota = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(quota)

@@ -33,3 +33,24 @@ remains unchanged. `tests/delivery/gateway/test_plan_boundary.mjs` uses
 only a synthetic loopback server and the exact SDK dependency;
 `test_router_filter.py` uses synthetic metadata and a mocked catalog under
 LiteLLM 1.114.2. These tests do not certify native runner failover.
+
+## Existing native request correlation
+
+Source-only owner receipt continuation uses the existing private gateway
+folder, generated Caddy call UUID, native OpenCode session and routed worker
+run/issue IDs. Native provider options may interpolate the already-exported
+`ITERVOX_ROUTE_RUN_ID`/`ITERVOX_ROUTE_ISSUE_ID` into `X-UIF-Run-Id` and
+`X-UIF-Issue-Id`; no key, permission or signer is added. LiteLLM's native
+`include_call_id_in_error_body` returns its exact Caddy-generated call UUID.
+The owner receipt writes only a SHA-256 of the canonical pre-call body plus
+nonsecret account, call, run, native session, issue and error status. No raw
+request body, credential, or provider output is retained. Final account
+attribution is written only for exact known subscription deployment
+quota observations with the typed provider code and matching final proxy failure;
+other/mixed deployment failures write no receipt. Duplicate identical native
+bridge callbacks are not proof of repeated provider requests or absent replay. Transport disposition
+is conservatively unknown, which cannot authorize replay. Existing owner
+Caddy access log's exact call/session/run/issue/status independently qualifies
+the native readback. Missing, rotated, partial, ambiguous, or delayed metadata
+leaves original custody held. This does not settle previously observed
+GitHub/Linear/tool effects and never replays unknown operations.
