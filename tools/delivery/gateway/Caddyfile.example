@@ -42,6 +42,12 @@ http:// {
 		header_regexp uifrun X-UIF-Run-Id ^run-([0-9a-fA-F]{16}|[0-9]{19,20})$
 	}
 	log_append @run <run {http.request.header.X-UIF-Run-Id}
+	@issue_id {
+		method POST
+		path /v1/chat/completions /v1/responses
+		header_regexp uifissue X-UIF-Issue-Id ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$
+	}
+	log_append @issue_id <issue_id {http.request.header.X-UIF-Issue-Id}
 	log_append @chat <request_id {http.request.uuid}
 	handle @chat {
 		reverse_proxy unix/REPLACE_GATEWAY_DIR/backend.sock {
