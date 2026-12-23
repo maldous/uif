@@ -9,7 +9,7 @@ count=0
 for f in "${files[@]}"; do
   case "$f" in
     SOURCE-SHA256SUMS) continue ;;
-    units/*.service|units/*.path|units/*.timer|*.md|*.py|finish-document|publish-document|verify-test|source-manifest|INSTALLED-SOURCE-SHA256SUMS) ;;
+    units/*.service|units/*.path|units/*.timer|*.md|*.py|offmenu-owner-integration.mjs|offmenu-owner-rpc.mjs|offmenu-owner-runtime.mjs|finish-document|publish-document|verify-test|source-manifest|INSTALLED-SOURCE-SHA256SUMS) ;;
     *) echo "Unexpected package file: $f" >&2; exit 1 ;;
   esac
   [[ -f "$f" && ! -L "$f" ]]
