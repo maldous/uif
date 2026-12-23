@@ -118,12 +118,12 @@ def qualification(git,base,head,*,paths_scope=None,allow_added=False):
     return git("rev-parse",head+"^{tree}").decode().strip()
 
 
-def destination(api,phase,number,public,base,head,path,digest,*,timeout=30):
-    return destination_bound(api,phase,number,public,base,head,path,digest,timeout=timeout,issue=ISSUE,paths_scope=PATHS)
+def destination(api,phase,number,public,base,head,path,digest,*,timeout=30,append_parent=None,linear_heads=None):
+    return destination_bound(api,phase,number,public,base,head,path,digest,timeout=timeout,issue=ISSUE,paths_scope=PATHS,append_parent=append_parent,linear_heads=linear_heads)
 
-def destination_bound(api,phase,number,public,base,head,path,digest,*,timeout=30,issue,paths_scope,allow_added=False):
+def destination_bound(api,phase,number,public,base,head,path,digest,*,timeout=30,issue,paths_scope,allow_added=False,append_parent=None,linear_heads=None):
     module=runpy.run_path(str(HERE/"anqr_owner.py"))
     result=module["scoped_destination"](api,phase,number,public,base,head,path,digest,
-                    repo=REPO,issue=issue,paths_scope=paths_scope,check_scope=check_scope,timeout=timeout,allow_added=allow_added)
+                    repo=REPO,issue=issue,paths_scope=paths_scope,check_scope=check_scope,timeout=timeout,allow_added=allow_added,append_parent=append_parent,linear_heads=linear_heads)
     result["checks"]=check_required(api,number,head,phase,timeout=timeout)
     return result
