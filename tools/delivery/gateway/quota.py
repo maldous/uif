@@ -16,6 +16,7 @@ from urllib3.exceptions import InvalidHeader
 import httpx
 from litellm.integrations.custom_logger import CustomLogger
 from owner_quota_receipt import OwnerQuotaReceipt, RetryAccountDiversity, CAP
+import groq_overflow_retry as overflow
 import external_free as external
 
 
@@ -472,6 +473,14 @@ class SharedAllowance(CustomLogger):
             _, pending = await asyncio.wait(pending, return_when=asyncio.FIRST_COMPLETED)
 
     async def async_pre_call_deployment_hook(self, kwargs, call_type):
+        retry = overflow.CURRENT.get()
+        if retry is not None and retry.second:
+            try:
+                route = identity(kwargs)
+            except (KeyError, TypeError, ValueError):
+                route = None
+            if not retry.retry_bound or not retry.alternate_selected or retry.second_provider_started or route not in retry.selected_routes:
+                raise HTTPException(429, "Exact approved Groq alternative unavailable.")
         # Workers AI chat requires string content, even for assistant tool calls.
         # Native Responses enters this hook before LiteLLM translates it.
         # Its bridged chat call re-enters with messages for the same normalization.
@@ -680,12 +689,14 @@ class SharedAllowance(CustomLogger):
                     break
         state = self.owner_quota_receipt.state.get()
         self.retry_diversity.deployment(state.original if state else None, request_data, exception, account, deployment)
+        overflow.failure(state.original if state else None,request_data,exception,account,deployment)
         self.owner_quota_receipt.deployment(request_data, exception, exact_subscription=exact_subscription)
 
     async def async_post_call_failure_hook(self, request_data, original_exception, **kwargs):
         error = original_exception
         state = self.owner_quota_receipt.state.get()
         self.retry_diversity.finish(state.original if state else None, request_data, error)
+        overflow.finish(state.original if state else None,request_data,error)
         if self.owner_quota_receipt.finish(request_data, error):
             # Preserve the exact hard account limit for this caller. The
             # existing router selection excludes the held account for the
@@ -759,7 +770,11 @@ class SharedAllowance(CustomLogger):
         if data.get('model') == 'uif-tools':
             self.owner_quota_receipt.pre(data)
             self.retry_diversity.pre()
-            self.selection.set(await self.availability())
+            state = self.owner_quota_receipt.state.get()
+            repeated = overflow.pre(state.original if state else None,data)
+            eligible = await self.availability() if repeated is None else repeated
+            self.selection.set(eligible)
+            overflow.available(eligible,self.route_account)
 
     async def async_filter_deployments(self, model, healthy_deployments, **kwargs):
         eligible = self.selection.get()
@@ -771,6 +786,19 @@ class SharedAllowance(CustomLogger):
             eligible = {r for r in eligible if not (isinstance(r, str) and r.startswith(DIRECT))}
         rows = [d for d in healthy_deployments if identity(d['litellm_params']) in eligible
                 and not self.external_held(identity(d['litellm_params']))]
+        retry = overflow.CURRENT.get()
+        if retry is not None and retry.second:
+            from litellm.proxy.proxy_server import llm_router
+            from litellm.router_rust.steps.callbacks import _PICK_SCOPE
+            scope = _PICK_SCOPE.get()
+            request = kwargs.get('request_kwargs')
+            def fit(rows):
+                if llm_router is None or scope is None or not isinstance(request,dict):
+                    return []
+                return llm_router._pre_call_checks(model=model, healthy_deployments=rows,
+                    messages=kwargs.get('messages'), input=scope.input, request_kwargs=request)
+            return overflow.select_alternative(rows,lambda row:self.route_account(identity(row['litellm_params'])),
+                lambda row:identity(row['litellm_params']),fit) or []
         state = self.owner_quota_receipt.state.get()
         account = self.retry_diversity.rejected_account(state.original if state else None)
         if not account:
