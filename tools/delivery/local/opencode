@@ -517,7 +517,7 @@ class NativeModelNoRedirect(HTTPRedirectHandler):
 
 class NativeModelTurn:
     """Typed single original native action; model receives only its prompt."""
-    def __init__(self, prompt, args):
+    def __init__(self, prompt, args, *, preflight_refusal=False):
         self.url = os.environ.get("ITERVOX_MODEL_TURN_URL", "")
         self.token = os.environ.get("ITERVOX_MODEL_TURN_TOKEN", "")
         endpoint = urlparse(self.url)
@@ -527,8 +527,10 @@ class NativeModelTurn:
                 or not re.fullmatch(r"/api/v1/agent-actions/UIF-[1-9][0-9]*/trusted-model-turn", endpoint.path)
                 or not self.token):
             raise SystemExit("original native model action unavailable")
-        self.body = json.dumps({"prompt": prompt.decode(),
-            "session": args[-1] if "--session" in args else ""}).encode()
+        body={"prompt": prompt.decode(), "session": args[-1] if "--session" in args else ""}
+        if preflight_refusal:
+            body["preflight_refusal"]="trusted-launcher-pre-model-asset-check-refused"
+        self.body=json.dumps(body).encode()
         self.response = None
         self.code = None
         self.stdout = self
@@ -637,8 +639,22 @@ def main():
         mounts = []
         if args != ["--version"]:
             mounts = ["--ro-bind", shared_socket(locks, ROOT, reserve=not host_model), "/pool.sock"]
-        subprocess.run(["/usr/bin/sha256sum", "--strict", "--quiet", "-c", "SHA256SUMS.opencode"],
-                       cwd=ROOT, env={}, stdout=subprocess.DEVNULL, check=True)
+        try:
+            subprocess.run(["/usr/bin/sha256sum", "--strict", "--quiet", "-c", "SHA256SUMS.opencode"],
+                           cwd=ROOT, env={}, stdout=subprocess.DEVNULL, check=True)
+        except subprocess.CalledProcessError:
+            # Before invoking the model or forwarding any source, the exact
+            # reviewed outer wrapper reports its own structured first-turn
+            # asset verification failure using the existing scoped action.
+            # No model child receives that authority. The native worker still
+            # fails; absence of the typed acknowledgment preserves the hold.
+            if (not host_model and args != ["--version"] and
+                    os.environ.get("ITERVOX_ROUTE_KEY") and role=="edit" and
+                    "--session" not in args and os.environ.get("ITERVOX_MODEL_TURN_TOKEN")):
+                with NativeModelTurn(sys.stdin.buffer.read(),args,preflight_refusal=True) as refusal:
+                    if refusal.wait()!=0:
+                        raise SystemExit("native preflight refusal unconfirmed")
+            raise
         sandbox = ["/usr/bin/bwrap", "--unshare-all", "--die-with-parent", "--new-session",
                    "--ro-bind", "/usr", "/usr", "--symlink", "usr/bin", "/bin",
                    "--symlink", "usr/lib", "/lib", "--symlink", "usr/lib64", "/lib64",
