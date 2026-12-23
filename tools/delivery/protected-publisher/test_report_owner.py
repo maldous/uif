@@ -14,38 +14,44 @@ BODY="Read-only report: exact source comparison."
 sha=lambda b:hashlib.sha256(b).hexdigest()
 class ReportOwner(unittest.TestCase):
     def setUp(self):
+        self.setup_report_fixture()
+    def setup_report_fixture(self, *, route_key="cix-public-general", project=PROJECT,
+                             repo="https://github.com/cix-project/cix.git", reviewer="cix-reviewer",
+                             evidence_only=False):
+        self.project=project
         self.temp=tempfile.TemporaryDirectory();self.addCleanup(self.temp.cleanup)
         root=Path(self.temp.name);self.svc=root/"service";self.state=self.svc/"state/.itervox"
         self.reg=self.state/"repository-routes";self.reg.mkdir(parents=True,mode=0o700)
         self.logs=self.svc/"logs";self.logs.mkdir()
         self.m=runpy.run_path(str(H/"finish-document"));self.g=self.m["verify_report_original"].__globals__
         self.enterContext(patch.dict(self.g,svc=self.svc,state=self.state))
-        routebase=self.svc/"home/.local/share/uif/local-inference/project-routes/cix-public-general"
+        routebase=self.svc/"home/.local/share/uif/local-inference/project-routes"/route_key
         key=sha(UID.encode());self.work=routebase/"workspaces/issues"/key/"worktrees"/KEY;self.work.mkdir(parents=True)
         self.stage=routebase/"outgoing.git";self.stage.mkdir(mode=0o700)
         self.env=dict(PATH="/usr/bin:/bin",GIT_CONFIG_NOSYSTEM="1",GIT_CONFIG_GLOBAL="/dev/null",GIT_AUTHOR_NAME="Fixture",GIT_AUTHOR_EMAIL="fixture@example.invalid",GIT_COMMITTER_NAME="Fixture",GIT_COMMITTER_EMAIL="fixture@example.invalid")
         self.git("init","-b","develop");(self.work/"source.md").write_text("public source\n");self.git("add","source.md");self.git("commit","-m","fixture base")
         base=self.git("rev-parse","HEAD");tree=self.git("rev-parse","HEAD^{tree}");self.git("update-ref","refs/remotes/origin/develop",base);self.git("switch","-c",BRANCH)
         subprocess.run(["git","init","--bare",str(self.stage)],env=self.env,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,check=True)
-        route=dict(key="cix-public-general",team_id=TEAM,project_id=PROJECT,clone_url="https://github.com/cix-project/cix.git",base_branch="develop",reviewer_profile="cix-reviewer",source_owner_id=OWNER,source_explicit_repository=True,root=str(routebase/"workspaces"),staging_url=str(self.stage))
-        auth=dict(owner_id=OWNER,issue_id=UID,team_id=TEAM,project_id=PROJECT,repository=route["clone_url"],public=True,ordinary_source=False,evidence_only=True,description_sha256=sha(DESCRIPTION.encode()))
+        route=dict(key=route_key,team_id=TEAM,project_id=project,clone_url=repo,base_branch="develop",reviewer_profile=reviewer,source_owner_id=OWNER,source_explicit_repository=True,root=str(routebase/"workspaces"),staging_url=str(self.stage))
+        if evidence_only:route["source_evidence_only"]=True
+        auth=dict(owner_id=OWNER,issue_id=UID,team_id=TEAM,project_id=project,repository=route["clone_url"],public=True,ordinary_source=False,evidence_only=True,description_sha256=sha(DESCRIPTION.encode()))
         launch=dict(run_id="run-a1",profile="shared",backend="opencode",pool="free",host="",command_sha256="a"*64,session="author-session")
         self.record=dict(issue_id=UID,identifier=KEY,route_key=route["key"],repository=route["clone_url"],branch=BRANCH,run_id="run-a1",base=base,tree=tree,description_sha256=auth["description_sha256"],handoff_sha256=sha(BODY.encode()),contents=BODY)
         self.evidence=self.reg/("evidence-"+key+".json");self.evidence.write_text(json.dumps(self.record,separators=(",",":")));self.evidence.chmod(0o600);raw=self.evidence.read_bytes()
-        claim=dict(launch,stage="review:cix-reviewer",role_profile="cix-reviewer",run_id="run-b2",session="review-session",reviewed_evidence_sha=self.record["handoff_sha256"],reviewed_evidence_input_sha=sha(raw))
+        claim=dict(launch,stage="review:"+reviewer,role_profile=reviewer,run_id="run-b2",session="review-session",reviewed_evidence_sha=self.record["handoff_sha256"],reviewed_evidence_input_sha=sha(raw))
         original=dict(issue_id=UID,identifier=KEY,branch_name=BRANCH,route=route,source_authority=auth,native_launch=launch)
-        pinned=dict(original,native_stages={"review:cix-reviewer":claim})
+        pinned=dict(original,native_stages={"review:"+reviewer:claim})
         self.routepath=self.reg/("route-"+key+".json");self.write(self.routepath,pinned)
-        self.verdict=self.work/".itervox/review"/KEY/"cix-reviewer/verdict.json";self.verdict.parent.mkdir(parents=True);self.write(self.verdict,dict(verdict="approve",reasons=["fixture independent comparison"]))
+        self.verdict=self.work/".itervox/review"/KEY/reviewer/"verdict.json";self.verdict.parent.mkdir(parents=True);self.write(self.verdict,dict(verdict="approve",reasons=["fixture independent comparison"]))
         common=dict(Identifier=KEY,Title=KEY,Status="succeeded",branchName=BRANCH,nativeProviderProfile="shared",Backend="opencode",pool="free",WorkerHost="",TurnCount=1,TotalTokens=20)
         self.run=dict(common,repositoryRoute=original,Kind="",runID="run-a1",nativeOriginalRunID="run-a1",profileName="shared",agentSessionID="author-session",FinishedAt="2026-12-23T01:00:00Z",evidencePending={k:v for k,v in self.record.items() if k!="contents"})
-        self.reviewer=dict(common,repositoryRoute=pinned,Kind="reviewer",runID="run-b2",nativeOriginalRunID="run-b2",profileName="cix-reviewer",agentSessionID="review-session",StartedAt="2026-12-23T01:00:01Z",nativeClaimStage="review:cix-reviewer",reviewVerdict="approve",reviewNoSourceStage=True,reviewedHead=base,reviewedTree=tree,reviewedEvidenceSHA=self.record["handoff_sha256"],reviewedEvidenceInputSHA=sha(raw),reviewedVerdictSHA=sha(self.verdict.read_bytes()))
+        self.reviewer=dict(common,repositoryRoute=pinned,Kind="reviewer",runID="run-b2",nativeOriginalRunID="run-b2",profileName=reviewer,agentSessionID="review-session",StartedAt="2026-12-23T01:00:01Z",nativeClaimStage="review:"+reviewer,reviewVerdict="approve",reviewNoSourceStage=True,reviewedHead=base,reviewedTree=tree,reviewedEvidenceSHA=self.record["handoff_sha256"],reviewedEvidenceInputSHA=sha(raw),reviewedVerdictSHA=sha(self.verdict.read_bytes()))
         self.history=self.logs/"history.json";self.write(self.history,[self.run,self.reviewer])
-        for mid,role,stage,profile in (("run-a1","read","evidence","shared"),("run-b2","review","review:cix-reviewer","cix-reviewer")):
+        for mid,role,stage,profile in (("run-a1","read","evidence","shared"),("run-b2","review","review:"+reviewer,reviewer)):
             self.write(self.reg/("model-turn-"+key+"-"+sha(mid.encode())+".json"),dict(run_id=mid,issue_id=UID,role_original_run=mid,role=role,stage=stage,role_profile=profile,phase="finished",exit=0,turn=1,session="",stream_sha256="b"*64))
-        self.item=dict(ID=UID,Identifier=KEY,Title=KEY,Description=DESCRIPTION,TeamID=TEAM,TeamKey="UIF",ProjectID=PROJECT,RouteIdentityKnown=True,State="In Review")
+        self.item=dict(ID=UID,Identifier=KEY,Title=KEY,Description=DESCRIPTION,TeamID=TEAM,TeamKey="UIF",ProjectID=project,RouteIdentityKnown=True,State="In Review")
         self.write(self.state/"tracker_store.json",dict(Issues={UID:self.item}));self.write(self.state/"outbox.json",[])
-        self.remote_state="In Review";self.comments={};self.effects=[];self.fail=None
+        self.remote_state="In Review";self.comments={};self.effects=[];self.fail_phase=None
         self.enterContext(patch.dict(self.g,linear=self.linear,operator=self.operator))
         from custody_receiver import Authority,Receiver
         rc=root/"receipts";rc.mkdir(mode=0o700);self.enterContext(patch.dict(self.g["pub"],RECEIPTS=rc));self.authority=Authority(rc,boot_id="fixture");self.receiver=Receiver(self.authority,self.authority.acquire("fixture",eligible=True,ttl_seconds=120))
@@ -54,23 +60,23 @@ class ReportOwner(unittest.TestCase):
     def linear(self,q,**v):
         if "commentCreate" in q:
             self.effects.append("comment")
-            if self.fail=="comment-before":self.fail=None;raise TimeoutError("unknown before remote outcome")
+            if self.fail_phase=="comment-before":self.fail_phase=None;raise TimeoutError("unknown before remote outcome")
             c=dict(id=v["id"],body=v["body"],user=dict(id=OWNER),issue=dict(id=v["issueId"]))
             self.comments[v["id"]]=c
-            if self.fail=="comment":self.fail=None;raise TimeoutError("lost response")
+            if self.fail_phase=="comment":self.fail_phase=None;raise TimeoutError("lost response")
             return dict(commentCreate=dict(success=True,comment=c))
         if "comments(filter:" in q:
             return dict(comments=dict(nodes=[self.comments[v["key"]]] if v["key"] in self.comments else []))
         issue=dict(id=UID,identifier=KEY,title=KEY,description=DESCRIPTION,branchName=BRANCH,creator=dict(id=OWNER),
                    history=dict(nodes=[],pageInfo=dict(hasNextPage=False)),state=dict(name=self.remote_state),
-                   team=dict(id=TEAM,key="UIF"),project=dict(id=PROJECT),archivedAt=None,trashed=False,assignee=None,delegate=None)
+                   team=dict(id=TEAM,key="UIF"),project=dict(id=self.project),archivedAt=None,trashed=False,assignee=None,delegate=None)
         for k in ("attachments","children","inverseRelations"):issue[k]=dict(nodes=[],pageInfo=dict(hasNextPage=False))
         return dict(viewer=dict(id=OWNER),issue=issue)
     def operator(self,endpoint,**kwargs):
         if endpoint=="state":return dict(dispatchPaused=False,paused=[],running=[],retrying=[])
         self.assertEqual(endpoint,"issues/"+KEY+"/state");self.assertEqual(kwargs,dict(data=dict(state="Done"),method="PATCH"))
         self.effects.append("state");self.remote_state="Done"
-        if self.fail=="state":self.fail=None;raise TimeoutError("lost response")
+        if self.fail_phase=="state":self.fail_phase=None;raise TimeoutError("lost response")
         return dict(success=True)
     def settle(self):return self.m["settle_report"](self.item,self.run,effect_receiver=self.receiver)
     def test_structured_review_completion_marker_is_host_only_and_cannot_infer_block(self):
@@ -200,7 +206,7 @@ class ReportOwner(unittest.TestCase):
         pinned=json.loads(self.routepath.read_text());route=pinned["route"]
         rootdir=Path(self.temp.name);old=rootdir/"old";new=rootdir/"new"
         wrapper=(H.parent/"local/opencode").read_bytes()
-        self.assertEqual(sha(wrapper),"f6ab68079869fbc748ae3d0cf0a3b7ca2518620828c893107a656796e0b8c79d")
+        self.assertEqual(sha(wrapper),"f09fa8db9f35255b6be315311eb2245ba1122aebd66dee83bc313a096d67a6a8")
         policy={"asset_root":str(rootdir),"routes":{route["key"]:dict(team=route["team_id"],project=route["project_id"],repository=route["clone_url"],
                 base=route["base_branch"],root=route["root"],staging=route["staging_url"],source_owner_id=route["source_owner_id"],
                 source_registry_root=str(self.reg),source_paths=[],source_roots=[],editable_roots=[],issue_scopes={})}}
@@ -247,6 +253,38 @@ class ReportOwner(unittest.TestCase):
             bad=json.loads(json.dumps(candidate));bad["route"].update(updates)
             with self.subTest(updates=updates),self.assertRaises(SystemExit):
                 self.m["report_route_binding"](bad,item)
+    def test_cloud_report_keyed_settlement_and_zero_write_scope(self):
+        self.setup_report_fixture(route_key="cloud-report",project="b434235f-cc3f-4077-b031-1ff52d7b63cf",
+                                  repo="https://github.com/maldous/aldous-info-platform.git",
+                                  reviewer="cloud-reviewer",evidence_only=True)
+        proof=self.m["verify_report_original"](self.item,self.run)
+        self.assertEqual(proof["review_run"],self.reviewer["runID"])
+        pinned=json.loads(self.routepath.read_text())
+        for updates in (dict(key="cloud-general"),dict(reviewer_profile="anqr-reviewer"),
+                        dict(clone_url="https://github.com/maldous/anqr-v3.git"),
+                        dict(source_evidence_only=False),dict(source_paths=["README.md"])):
+            bad=json.loads(json.dumps(pinned));bad["route"].update(updates)
+            with self.subTest(updates=updates),self.assertRaises(SystemExit):
+                self.m["report_route_binding"](bad,self.item)
+        semantic="review:cloud-reviewer:evidence-malformed:run-aa"
+        alias=semantic+":nonstart:run-bb:nonstart:run-cc"
+        self.assertEqual(self.m["evidence_semantic_stage"](alias),(semantic,"run-cc"))
+        stage=dict(pinned["native_stages"]["review:cloud-reviewer"],stage=alias,run_id="run-dd",
+                   evidence_malformed_run_id="run-aa",evidence_malformed_archive_sha256="a"*64,
+                   evidence_nonstart_run_id="run-cc",evidence_nonstart_history_sha256="b"*64)
+        self.m["native_launch_shape"](stage,alias)
+        bad=dict(stage,evidence_nonstart_run_id="run-bb")
+        with self.assertRaises(SystemExit):self.m["native_launch_shape"](bad,alias)
+        self.fail_phase="comment"
+        with self.assertRaises(TimeoutError):self.settle()
+        self.assertEqual(self.settle()["state"],"Done")
+        self.assertEqual(self.effects,["comment","state"])
+        self.assertEqual(self.remote_state,"Done")
+        self.assertEqual(len(self.comments),1)
+        self.settle()
+        self.assertEqual(self.effects,["comment","state"])
+        self.assertEqual(self.git("status","--porcelain","--untracked-files=no"),"")
+        self.assertEqual(subprocess.check_output(["git","--git-dir="+str(self.stage),"for-each-ref"],env=self.env),b"")
     def test_blocked_report_revision_delivers_only_new_independently_approved_body(self):
         self.corrected_report_revision(False)
     def test_corrected_report_missing_verdict_requalifies_same_revision_only(self):
@@ -327,7 +365,7 @@ class ReportOwner(unittest.TestCase):
             archive_path.write_bytes(archive_bytes);fresh_claim["evidence_malformed_archive_sha256"]=digest
             self.write(self.routepath,final_pinned);self.write(self.history,[self.run,old,corrected,parked,final])
         with self.assertRaises(SystemExit):self.m["verify_report_original"](self.item,self.run)
-        self.run=corrected;self.fail="comment"
+        self.run=corrected;self.fail_phase="comment"
         with self.assertRaises(TimeoutError):self.settle()
         self.assertEqual(self.settle()["state"],"Done")
         self.assertEqual(self.effects,["comment","state"])
@@ -351,24 +389,24 @@ class ReportOwner(unittest.TestCase):
         self.assertEqual(self.settle()["comment_id"],key);self.assertEqual(self.settle()["action"],"no replay")
         self.assertEqual(self.effects,["comment","state"]);self.assertEqual(self.comments[key]["body"],BODY)
     def test_lost_comment_response_observed_never_replayed(self):
-        self.fail="comment"
+        self.fail_phase="comment"
         with self.assertRaises(TimeoutError):self.settle()
         self.assertEqual(self.settle()["state"],"Done");self.assertEqual(self.effects,["comment","state"])
     def test_unknown_comment_without_destination_never_replayed(self):
-        self.fail="comment-before"
+        self.fail_phase="comment-before"
         with self.assertRaises(TimeoutError):self.settle()
         with self.assertRaises(SystemExit):self.settle()
         self.assertEqual(self.effects,["comment"]);self.assertEqual(self.remote_state,"In Review")
     def test_recovery_observer_matches_exact_key_and_report(self):
         proof=self.m["verify_report_original"](self.item,self.run);op=self.m["report_operation"](proof,"comment")
-        self.fail="comment"
+        self.fail_phase="comment"
         with self.assertRaises(TimeoutError):self.settle()
         self.assertEqual(self.m["recovery_route"](op),"linear_report")
         self.assertEqual(self.m["observe_original_report"](op),op)
         self.assertEqual(self.receiver.reconcile(op,lambda k:(k,"observed") if self.m["observe_original_report"](k)==k else None),op)
         self.assertEqual(self.settle()["state"],"Done");self.assertEqual(self.effects,["comment","state"])
     def test_lost_state_response_readback_never_replayed(self):
-        self.fail="state"
+        self.fail_phase="state"
         with self.assertRaises(TimeoutError):self.settle()
         self.assertEqual(self.settle()["action"],"no replay");self.assertEqual(self.effects,["comment","state"])
     def test_done_after_native_checkout_cleanup_uses_retained_acceptance(self):

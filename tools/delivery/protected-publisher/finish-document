@@ -231,6 +231,7 @@ TRUSTED_LAUNCHER_SHA256 = frozenset((
     "d0b02bf941184066d5fb16982ced4e1e7beee99a1888810e51df2a0b1c8fcd35",
     "59c7e0e8fe551827ec9cb626cc3976eb1bcf8232b4514bff6daa842bf25b5bf5",
     "f6ab68079869fbc748ae3d0cf0a3b7ca2518620828c893107a656796e0b8c79d",
+    "f09fa8db9f35255b6be315311eb2245ba1122aebd66dee83bc313a096d67a6a8",
 ))
 
 
@@ -346,7 +347,7 @@ def evidence_semantic_stage(stage):
     if not stage:return stage,None
     parts=stage.split(":nonstart:")
     if len(parts)==1:return stage,None
-    if (not re.fullmatch(r"(?:evidence-correction:run-[a-f0-9]+|review:(?:cix|anqr)-reviewer(?::(?:evidence|evidence-requal|evidence-malformed):run-[a-f0-9]+)?)",parts[0])
+    if (not re.fullmatch(r"(?:evidence-correction:run-[a-f0-9]+|review:(?:cix|anqr|cloud)-reviewer(?::(?:evidence|evidence-requal|evidence-malformed):run-[a-f0-9]+)?)",parts[0])
             or any(not re.fullmatch(r"run-[a-f0-9]+",r) for r in parts[1:]) or len(set(parts[1:]))!=len(parts)-1):
         return stage,None
     return parts[0],parts[-1]
@@ -364,20 +365,20 @@ def native_launch_shape(value, stage=None):
         required|={"evidence_nonstart_run_id","evidence_nonstart_history_sha256"}
         require(value.get("evidence_nonstart_run_id")==failed and re.fullmatch(r"[a-f0-9]{64}",value.get("evidence_nonstart_history_sha256","")),
                 "invalid original evidence nonstart marker")
-    if semantic and re.fullmatch(r"review:(?:cix|anqr)-reviewer:evidence-malformed:run-[a-f0-9]+",semantic):
+    if semantic and re.fullmatch(r"review:(?:cix|anqr|cloud)-reviewer:evidence-malformed:run-[a-f0-9]+",semantic):
         required|={"evidence_malformed_run_id","evidence_malformed_archive_sha256"}
         require(value.get("evidence_malformed_run_id")==semantic.split(":")[-1]
                 and re.fullmatch(r"[a-f0-9]{64}",value.get("evidence_malformed_archive_sha256","")),
                 "invalid malformed report review marker")
     if type(value) is dict and transport & set(value):
-        require(semantic and re.fullmatch(r"(?:evidence-correction:run-[a-f0-9]+|review:(?:cix|anqr)-reviewer(?::(?:evidence|evidence-requal|evidence-malformed):run-[a-f0-9]+)?)",semantic)
+        require(semantic and re.fullmatch(r"(?:evidence-correction:run-[a-f0-9]+|review:(?:cix|anqr|cloud)-reviewer(?::(?:evidence|evidence-requal|evidence-malformed):run-[a-f0-9]+)?)",semantic)
                 and transport<=set(value) and type(value["transport_launcher"]) is str and Path(value["transport_launcher"]).is_absolute()
                 and str(Path(value["transport_launcher"]))==value["transport_launcher"]
                 and all(re.fullmatch(r"[a-f0-9]{64}",value.get(k,"")) for k in transport-{"transport_launcher"}),
                 "invalid evidence stage transport marker")
         required |= transport
 
-    if semantic and re.fullmatch(r"review:(?:cix|anqr)-reviewer(?::(?:evidence|evidence-requal|evidence-malformed):run-[a-f0-9]+)?",semantic) and evidence & set(value):
+    if semantic and re.fullmatch(r"review:(?:cix|anqr|cloud)-reviewer(?::(?:evidence|evidence-requal|evidence-malformed):run-[a-f0-9]+)?",semantic) and evidence & set(value):
         required |= evidence
         require(all(re.fullmatch(r"[a-f0-9]{64}",value.get(k,"")) for k in evidence),
                 "invalid native independent evidence binding")
@@ -2049,7 +2050,8 @@ def native_route_history(pinned, candidate, run, *, active_feedback=False):
                 prefix="review:"+role
                 require(pinned.get("source_authority",{}).get("evidence_only") is True
                         and pinned.get("source_authority",{}).get("ordinary_source") is False
-                        and role in ("cix-reviewer","anqr-reviewer")
+                        and role in ("cix-reviewer","anqr-reviewer","cloud-reviewer")
+                        and (role!="cloud-reviewer" or pinned["route"].get("key")=="cloud-report")
                         and (semantic==prefix or re.fullmatch(re.escape(prefix)+r":(?:evidence|evidence-requal|evidence-malformed):run-[a-f0-9]+",semantic)
                              or re.fullmatch(r"evidence-correction:run-[a-f0-9]+",semantic)),
                         "stage-only evidence transport outside enrolled report")
@@ -2548,16 +2550,17 @@ def cix_selected(item):
     return public_selected("cix-public",item)
 
 def report_route_binding(pinned,item):
-    """The existing public CIX report scope, never a source/PR permission."""
+    """Exact enrolled public report scope, never a source/PR permission."""
     uid=item["ID"];key=item["Identifier"];route=pinned["route"];authority=pinned["source_authority"]
     allowed={"cix-public-general":("9015ca89-b012-4b29-98f9-dbc17c9b8eb6","https://github.com/cix-project/cix.git","cix-reviewer","36ab0f59f007"),
-             "anqr-report":("e780fce4-7412-4060-90bc-68b1fc000502","https://github.com/maldous/anqr-v3.git","anqr-reviewer","d89f5658aa84")}
+             "anqr-report":("e780fce4-7412-4060-90bc-68b1fc000502","https://github.com/maldous/anqr-v3.git","anqr-reviewer","d89f5658aa84"),
+             "cloud-report":("b434235f-cc3f-4077-b031-1ff52d7b63cf","https://github.com/maldous/aldous-info-platform.git","cloud-reviewer","8f2fed722b90")}
     require(route.get("key") in allowed,"original report route is not enrolled")
     project,repo,reviewer,slug=allowed[route["key"]]
     root=svc/"home/.local/share/uif/local-inference/project-routes"/route["key"]
     require(route.get("team_id")==UIF_TEAM and route.get("project_id")==project and route.get("clone_url")==repo
             and route.get("base_branch")=="develop" and route.get("reviewer_profile")==reviewer
-            and (route["key"]!="anqr-report" or route.get("source_evidence_only") is True and not route.get("source_paths") and not route.get("source_roots"))
+            and (route["key"] not in ("anqr-report","cloud-report") or route.get("source_evidence_only") is True and not route.get("source_paths") and not route.get("source_roots"))
             and route.get("source_owner_id")==_GENERIC_OWNER_ID and route.get("source_explicit_repository") is True
             and route.get("root")==str(root/"workspaces") and route.get("staging_url")==str(root/"outgoing.git")
             and not route.get("issue_ids") and not route.get("existing_labels")
@@ -2653,7 +2656,7 @@ def verify_report_transport(pinned,model):
     require(new.name==old.name and new.parent!=old.parent and new.parent not in old.parent.parents and old.parent not in new.parent.parents,
             "report stage successor companion layout differs")
     new_digest=sha(evidence_transport_file(new));new_config,new_policy=evidence_transport_config(new)
-    require(new_digest in ("a56dee811e373fecf833968a026ae6b8b0a37354f283a2462003dea100351366","eb11c35581330106d055e47f642f19bc4907c7ec93e9add35bf432bffdb2b93f","d0b02bf941184066d5fb16982ced4e1e7beee99a1888810e51df2a0b1c8fcd35","59c7e0e8fe551827ec9cb626cc3976eb1bcf8232b4514bff6daa842bf25b5bf5","f6ab68079869fbc748ae3d0cf0a3b7ca2518620828c893107a656796e0b8c79d")
+    require(new_digest in ("a56dee811e373fecf833968a026ae6b8b0a37354f283a2462003dea100351366","eb11c35581330106d055e47f642f19bc4907c7ec93e9add35bf432bffdb2b93f","d0b02bf941184066d5fb16982ced4e1e7beee99a1888810e51df2a0b1c8fcd35","59c7e0e8fe551827ec9cb626cc3976eb1bcf8232b4514bff6daa842bf25b5bf5","f6ab68079869fbc748ae3d0cf0a3b7ca2518620828c893107a656796e0b8c79d","f09fa8db9f35255b6be315311eb2245ba1122aebd66dee83bc313a096d67a6a8")
             and new_digest==claim["transport_launcher_sha256"]==model.get("launcher_sha256")
             and new_config==claim["transport_config_sha256"]==model.get("config_sha256")
             and new_policy["asset_root"]==old_policy["asset_root"] and new_policy["routes"].get(key)==entry,

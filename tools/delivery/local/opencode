@@ -49,6 +49,18 @@ ROUTE_FIELDS = {"team", "project", "repository", "base", "root", "staging",
                 "editable_roots", "issue_scopes"}
 OWNER_FIELDS = {"source_owner_id", "source_paths", "source_roots", "source_registry_root"}
 EVIDENCE_ROUTE_FIELDS = {"source_evidence_only"}
+# These exact enrolled identities reuse the same zero-write report transport.
+EVIDENCE_ONLY_ROUTES = {
+    "anqr-report": ("e780fce4-7412-4060-90bc-68b1fc000502", "https://github.com/maldous/anqr-v3.git", "anqr-reviewer"),
+    "cloud-report": ("b434235f-cc3f-4077-b031-1ff52d7b63cf", "https://github.com/maldous/aldous-info-platform.git", "cloud-reviewer"),
+}
+
+
+def evidence_route_role(key, route):
+    identity = EVIDENCE_ONLY_ROUTES.get(key)
+    if identity and (route.get("project"), route.get("repository")) == identity[:2]:
+        return identity[2]
+    return None
 AUTHORITY_FIELDS = {"owner_id", "issue_id", "team_id", "project_id", "repository", "public",
                     "ordinary_source", "description_sha256", "paths"}
 
@@ -89,7 +101,7 @@ def owner_bound_paths(route, uid):
             or not source_paths(route["source_paths"]) or not source_paths(route["source_roots"])
             or bool(route["source_paths"] or route["source_roots"]) == route.get("source_evidence_only", False)
             or type(route.get("source_evidence_only", False)) is not bool
-            or (route.get("source_evidence_only", False) and (route["project"] != "e780fce4-7412-4060-90bc-68b1fc000502" or route["repository"] != "https://github.com/maldous/anqr-v3.git"))
+            or (route.get("source_evidence_only", False) and not evidence_route_role(os.environ.get("ITERVOX_ROUTE_KEY"), route))
             or route["repository"] == "https://github.com/cix-project/cix-operations.git"):
         raise SystemExit("invalid ordinary public source owner enrollment")
     raw = os.environ.get("ITERVOX_ROUTE_SOURCE_AUTHORITY", "")
@@ -173,7 +185,7 @@ def verify_owner_original(route, authority):
             or any(binding.get(key) != value for key,value in expected.items())
             or binding.get("issue_ids", []) != []
             or binding.get("source_evidence_only", False) != route.get("source_evidence_only", False)
-            or (route.get("source_evidence_only", False) and (binding.get("key") != "anqr-report" or binding.get("reviewer_profile") != "anqr-reviewer" or binding.get("source_explicit_repository") is not True))
+            or (route.get("source_evidence_only", False) and (not evidence_route_role(binding.get("key"), route) or binding.get("reviewer_profile") != evidence_route_role(binding.get("key"), route) or binding.get("source_explicit_repository") is not True))
             or (route["project"] == CIX_PROJECT and binding.get("source_explicit_repository") is not True)
             or sorted(binding.get("source_paths", [])) != sorted(route["source_paths"])
             or sorted(binding.get("source_roots", [])) != sorted(route["source_roots"])):
@@ -220,7 +232,7 @@ def enrolled_route():
     if root == asset or stage == asset or root == stage or root in stage.parents or stage in root.parents:
         raise SystemExit("route paths overlap")
     dynamic = OWNER_FIELDS <= route.keys()
-    if route.get("source_evidence_only", False) and key != "anqr-report":
+    if route.get("source_evidence_only", False) and not evidence_route_role(key, route):
         raise SystemExit("evidence-only route identity differs")
     if dynamic:
         unique_json(raw_manifest)  # malformed/duplicate generic authority remains ambiguous
