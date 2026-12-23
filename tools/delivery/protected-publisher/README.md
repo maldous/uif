@@ -287,3 +287,22 @@ formal GitHub approval. Independently reviewed CIX source is not automatically
 rebased. Its exact Makefile pilot uses a networkless fake build and temporary
 staging prefixes to reproduce parallel ordering and standalone prebuilt
 install-only without any real build, installation or release.
+
+ANQR recovery can also wake a prepared original when the exact existing PR
+was durably receipted before any merge reservation (for example, when a
+provider had not yet calculated mergeability). The original create and numbered
+receipt, unchanged staged candidate, exact open PR owner/identity and absence
+of an original uncertain effect are required. The wake does not create a new
+merge intent or replace a lost result; normal source qualification and protected
+merge checks still run at entry. A subsequent reserved/verified sidecar uses
+its existing recovery path; an uncertain send or changed source is held.
+
+### Further approved ordinary source pilots
+
+ANQR UIF-1586 and UIF-1527 use exact immutable native route `anqr-next`
+and the incumbent ANQR repo receipt namespace, not the old pilot's stage
+directory. Their exact two-file scopes and live owner-assignee binding are
+independent; assignment remains unchanged. UIF-1646 remains bound to its
+original route. Cloud UIF-1653 uses its separate existing owner transport,
+unchanged develop rules, exact two export confinement files, project-pinned
+local checks and the same original custody protocol; no hosted-site effect.

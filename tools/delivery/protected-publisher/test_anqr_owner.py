@@ -20,6 +20,8 @@ ISSUE="UIF-1646"
 UID="5f8ec101-755a-41ae-b9ec-162d1a099c19"
 BRANCH="feature/uif-1646-test"
 SOURCE="src/capabilities/distribution/mcpdelivery.ts"
+REPO_ID=1355302295
+PROJECT_SLUG="d89f5658aa84"
 
 
 class ScopedForge(unittest.TestCase):
@@ -54,7 +56,7 @@ class ScopedForge(unittest.TestCase):
         self.enterContext(patch.dict(self.transport,api=self.api,run=self.run_fake,verify_tree=self.check_tree))
 
     def make_transport(self,pub):
-        return pub(create_receipts=True)
+        return self.module["public_transport"](next(k for k,v in self.module["_SCOPED_PILOTS"].items() if v[0]==ISSUE),create_receipts=True)
 
     def git(self,*args):
         return self.real_run("git","-c","user.name=Test","-c","user.email=test@example.invalid",*args,env=self.env).decode().strip()
@@ -75,7 +77,7 @@ class ScopedForge(unittest.TestCase):
         if endpoint=="user":return {"id":42,"login":"maldous"}
         root="repos/"+REPO
         if endpoint==root:
-            return {"full_name":REPO,"id":1355302295,"private":False,"owner":{"login":"maldous"},
+            return {"full_name":REPO,"id":REPO_ID,"private":False,"owner":{"login":"maldous"},
                     "permissions":{"push":True},"delete_branch_on_merge":False,"allow_merge_commit":True}
         if endpoint==root+"/rules/branches/develop":return deepcopy(self.rules)
         if endpoint==root+"/branches/develop":return {"name":"develop","protected":bool(self.rules)}
@@ -149,10 +151,11 @@ class ScopedForge(unittest.TestCase):
             self.dispatch()
         self.assertEqual(self.effects,["push","create"])
 
-    def finish(self, *, wrong_project=False, lost_attachment=False, cache_missing=False, project_slug="d89f5658aa84"):
-        stage=dict(stage=str(self.stage),base=self.base,head=self.head,tree=self.tree,branch=BRANCH)
+    def finish(self, *, wrong_project=False, lost_attachment=False, cache_missing=False, reconcile=False, project_slug=None,owner="owner",assignee=None):
+        stage=dict(stage=str(self.stage),base=self.base,head=self.head,tree=self.tree,branch=BRANCH,
+                   issue_id=UID,identifier=ISSUE,run_id="run-anqr",repository="https://github.com/"+REPO+".git")
         item=dict(ID=UID,Identifier=ISSUE,ProjectID="" if cache_missing else PROJECT,
-                  ProjectSlug=project_slug,TeamKey="UIF",Title="Scoped source",Description="exact source")
+                  ProjectSlug=project_slug or PROJECT_SLUG,TeamKey="UIF",Title="Scoped source",Description="exact source",State="In Review")
         run=dict(Identifier=ISSUE,runID="run-anqr",Status="succeeded",Kind="",branchName=BRANCH,Title=item["Title"])
         if not hasattr(self,"linear_state"):
             self.linear_state="In Review";self.links=set();self.linear_effects=[]
@@ -165,12 +168,12 @@ class ScopedForge(unittest.TestCase):
                 self.links.add(url)
                 if lost_attachment:raise subprocess.TimeoutExpired("attachment",30)
                 return {"attachmentLinkGitHubPR":{"success":True}}
-            return dict(viewer=dict(id="owner"),issue=dict(creator=dict(id="owner"),
+            return dict(viewer=dict(id=owner),issue=dict(creator=dict(id=owner),
                 history=dict(nodes=[],pageInfo=dict(hasNextPage=False)),id=UID,identifier=ISSUE,
                 team=dict(key="UIF",id=self.module["_SCOPE_TEAM"]),
                 project=dict(id="wrong" if wrong_project else PROJECT,slugId="ignored"),
                 archivedAt=None,trashed=False,title=item["Title"],description=item["Description"],
-                branchName=BRANCH,assignee=None,delegate=None,state=dict(name=self.linear_state),
+                branchName=BRANCH,assignee=None if assignee is None else dict(id=assignee),delegate=None,state=dict(name=self.linear_state),
                 attachments=dict(nodes=[dict(url=x) for x in self.links],pageInfo=dict(hasNextPage=False)),
                 children=dict(nodes=[],pageInfo=dict(hasNextPage=False)),
                 inverseRelations=dict(nodes=[],pageInfo=dict(hasNextPage=False))))
@@ -181,7 +184,10 @@ class ScopedForge(unittest.TestCase):
         event=(ISSUE,run["runID"],UID,item["Description"])
         finish=self.module["finish"]
         with patch.dict(finish.__globals__,latest=lambda:{ISSUE:run},read=lambda _ :{"Issues":{UID:item}},
-                    verify_public_stage=lambda *_:stage,verify_cix_review=lambda *_:"run-review",pending=lambda _:False,linear=linear,operator=operator),redirect_stdout(io.StringIO()):
+                    verify_public_stage=lambda *_:stage,verify_cix_review=lambda *_:"run-review",pending=lambda _:False,linear=linear,operator=operator,
+                    anqr_transport=lambda **kw:self.transport,public_transport=lambda *a,**kw:self.transport),redirect_stdout(io.StringIO()):
+            if reconcile:
+                return self.module["reconcile_anqr"](item,run,effect_receiver=self.receiver)
             return finish(BRANCH,self.base,self.head,None,self.tree,event=event,effect_receiver=self.receiver,
                           scoped_owner=self.transport,scoped_stage=stage)
 
@@ -211,7 +217,7 @@ class ScopedForge(unittest.TestCase):
     def test_verified_merge_wakes_only_exact_in_review_original(self):
         # Simulate process disappearance after receiving the immutable merge
         # but before starting either tracker effect.
-        item=dict(ID=UID,Identifier=ISSUE,ProjectID="",ProjectSlug="d89f5658aa84",TeamKey="UIF",Title="Scoped source",
+        item=dict(ID=UID,Identifier=ISSUE,ProjectID="",ProjectSlug=PROJECT_SLUG,TeamKey="UIF",Title="Scoped source",
                   Description="exact source",State="In Review")
         run=dict(Identifier=ISSUE,runID="run-anqr",Status="succeeded",Kind="",branchName=BRANCH,Title=item["Title"])
         event=(ISSUE,run["runID"],UID,item["Description"])
@@ -237,3 +243,92 @@ class ScopedForge(unittest.TestCase):
             result=recover(Readback(),wake=wakes.append)
             self.assertEqual(result["reserved_wake"]["woken"],0)
         self.assertEqual(self.effects,["push","create","merge"])
+
+
+    def prepare_pr_without_merge(self):
+        api=self.api
+        def pending_mergeability(endpoint,*args,**kw):
+            result=api(endpoint,*args,**kw)
+            if endpoint=="repos/"+REPO+"/pulls/17":
+                result["mergeable"]=None
+            return result
+        with patch.dict(self.transport,api=pending_mergeability):
+            with self.assertRaisesRegex(SystemExit,"not mergeable"):self.finish(cache_missing=True)
+        self.assertEqual(self.effects,["push","create"])
+        self.assertTrue((self.transport["RECEIPTS"]/"17.json").is_file())
+        self.assertFalse((self.transport["RECEIPTS"]/"merge-17.json").exists())
+
+    def prepared_recovery(self,pending_keys=()):
+        item=dict(ID=UID,Identifier=ISSUE,ProjectID="",ProjectSlug=PROJECT_SLUG,TeamKey="UIF",
+                  Title="Scoped source",Description="exact source",State="In Review")
+        run=dict(Identifier=ISSUE,runID="run-anqr",Status="succeeded",Kind="",branchName=BRANCH,Title=item["Title"])
+        stage=dict(stage=str(self.stage),base=self.base,head=self.head,tree=self.tree,branch=BRANCH,
+                   issue_id=UID,identifier=ISSUE,run_id="run-anqr",repository="https://github.com/"+REPO+".git")
+        from contextlib import contextmanager
+        class Readback:
+            locked=False
+            def next_recovery_batch(self,keys,**kw):return tuple(keys)[:1]
+            def pending_originals_snapshot(self):
+                assert not self.locked,"nested custody lock"
+                return pending_keys
+            @contextmanager
+            def readback(self):
+                self.locked=True
+                try:yield
+                finally:self.locked=False
+        recover=self.module["recover_anqr_sidecars"]
+        wakes=[]
+        with patch.dict(recover.__globals__,anqr_transport=lambda:self.transport,
+                         read=lambda _ :{"Issues":{UID:item}},latest=lambda:{ISSUE:run},
+                         verify_public_stage=lambda *_:stage,pending=lambda _:False):
+            result=recover(Readback(),wake=wakes.append)
+        return result,wakes
+
+    def test_prepared_PR_recovery_after_process_exit_no_replayed_effect(self):
+        self.prepare_pr_without_merge()
+        result,wakes=self.prepared_recovery()
+        self.assertEqual(result["reserved_wake"]["woken"],1)
+        self.assertEqual(wakes,[ISSUE])
+        self.assertEqual(self.effects,["push","create"])
+        self.successor()
+        self.receiver.pending_originals_snapshot=lambda:()
+        settled=self.finish(cache_missing=True,reconcile=True)
+        self.assertEqual(settled["state"],"Done")
+        self.assertEqual(self.effects,["push","create","merge"])
+        self.assertEqual(self.linear_effects,["attach","done"])
+        self.assertEqual(json.loads((self.transport["RECEIPTS"]/("wake-"+ISSUE+".json")).read_text())["phase"],"retired")
+
+    def test_prepared_original_missing_create_receipt_is_held(self):
+        self.prepare_pr_without_merge()
+        (self.transport["RECEIPTS"]/("create-"+self.head+".json")).unlink()
+        result,wakes=self.prepared_recovery()
+        self.assertEqual(result["reserved_wake"]["held"],1)
+        self.assertEqual(wakes,[])
+        self.assertEqual(self.effects,["push","create"])
+
+    def test_prepared_original_other_owner_or_unknown_effect_is_held(self):
+        self.prepare_pr_without_merge()
+        receipt=self.transport["RECEIPTS"]/"17.json"
+        saved=json.loads(receipt.read_text())
+        identity=saved["binding"][0]
+        result,wakes=self.prepared_recovery((("github",REPO,identity,self.head,BRANCH,"create-ref","refs/heads/"+self.public,self.head),))
+        self.assertEqual(result["reserved_wake"]["held"],1)
+        self.assertEqual(wakes,[])
+        self.transport["record"](receipt,dict(saved,owner=99))
+        result,wakes=self.prepared_recovery()
+        self.assertEqual(result["reserved_wake"]["held"],1)
+        self.assertEqual(wakes,[])
+        self.assertEqual(self.effects,["push","create"])
+
+    def test_prepared_wake_with_later_sending_merge_never_authorizes_replay(self):
+        self.prepare_pr_without_merge()
+        result,wakes=self.prepared_recovery()
+        self.assertEqual(wakes,[ISSUE])
+        saved=json.loads((self.transport["RECEIPTS"]/"17.json").read_text())
+        self.transport["record"](self.transport["RECEIPTS"]/"merge-17.json",
+            dict(phase="sending",repo=REPO,pr="17",branch=self.public,issue=ISSUE,**saved))
+        self.successor()
+        self.receiver.pending_originals_snapshot=lambda:()
+        with self.assertRaisesRegex(SystemExit,"queued original"):
+            self.finish(cache_missing=True,reconcile=True)
+        self.assertEqual(self.effects,["push","create"])

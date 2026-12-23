@@ -1,0 +1,70 @@
+{
+  "product": "Itervox",
+  "status": "reviewed-source-offline-qualified-not-installed",
+  "upstream_tag": "v0.3.3",
+  "upstream_commit": "507e19a30a17fbc6c0ec0dd24918bae424cda6ac",
+  "prior_native_commit": "86f7b1f5eb0ac774b92aa99f6b85e22decc4859e",
+  "native_commit": "6708d4d3dbddd9dc164d94a9e8dfb239e43945b7",
+  "native_tree": "6691e133042e61860d5f8507dd26b03543d11cbe",
+  "uif_develop_base": "24b0145ec685715e0d49d5e53d41801a553e9d52",
+  "reviewed_next_owner_source": "c4414cee9d6cf51e6a7a2699778f46d7a8a6dcc9",
+  "global_issue_capacity": 64,
+  "native_build": {
+    "go": "1.26.11",
+    "binary_filename": "itervox-linux-amd64",
+    "binary_sha256": "ec342babf6b79b36883afde881236fb8f8d74d22b6c5488414bf1b3f6cfb5c2d",
+    "build_vcs_modified": false,
+    "frontend": "unchanged reviewed predecessor web dist"
+  },
+  "native_cumulative_patch": {
+    "file": "itervox-v0.3.3-native-route-preflight.patch",
+    "sha256": "9d02669c7318784d9e741f76a1508a68821ef2a736742be50356289907b2cda9"
+  },
+  "native_predecessor_delta": {
+    "file": "itervox-native-combined-route-preflight.delta.patch",
+    "sha256": "edb88e3a457b6cbb24594a4112eb1ef34bd8a80fbc82dd60dba7a88bbcdd70e6"
+  },
+  "launcher_unchanged_source_sha256": "6d801d1d23d7b92f77f3050379114ed7a13e573c4d7ed92d15153bece4692fb7",
+  "protected_publisher_manifest_sha256": "c5c2818acd139498424d56f4c010cf941399f3baca88032bdbd6ac09b112b87e",
+  "production_root_cause": "Known impossible unscoped Ready rows reserved all 64 off-loop claim slots before authoritative route binding, starving lower-priority enrolled originals. Existing shared workflow also stated UIF-only writable directories for sibling author prompts.",
+  "change_scope": [
+    "Nonmutating preflight of known impossible fresh route catalog rows before claim reservation; retained/unknown cache always go to authoritative fresh detail.",
+    "No expanded authorization, no new scheduler or gate, no mutation of tracker state or original receipt.",
+    "Render exact owner-enrolled sibling file list from trusted launcher route manifest; historical UIF author template unchanged and source review/report-only remains read-only.",
+    "Actual prompt provenance reflects transformed template; wrapper/role permissions remain unchanged."
+  ],
+  "synthetic_starvation_and_publication": {
+    "unrouted_higher_priority_rows": 70,
+    "unrouted_workers": 0,
+    "unrouted_bindings": 0,
+    "cix_active_during_lower_priority_continuation": true,
+    "failed_original": "run-1043ba5ac51d4d7c",
+    "verified_unsent_continuation": "run-fb69bcbb172238a7",
+    "continuation_status": "succeeded",
+    "protected_publisher_final": "Done",
+    "publisher_effects": [
+      "push",
+      "create",
+      "merge",
+      "attach",
+      "done"
+    ],
+    "restart_duplicate": "refused",
+    "fixture_log_sha256": "02715cf1d92e8670a3a55530b1c384244cb27075128a19dfc419019806385b9b",
+    "publisher_log_sha256": "98251a8f48e82211da28ad057b6349580ee3ddeeaa15dcc6cb12618d7fd73244"
+  },
+  "synthetic_literal_cix_makefile": {
+    "file": "rust/cix-native/Makefile",
+    "actual_prompt_exact_enrolled_file": true,
+    "generic_UIF_author_restriction_removed_only_for_sibling": true,
+    "actual_staged_candidate_exact_file": true,
+    "fixture_variant_diff_sha256": "6e27a66cfae30a2886c97a1f2d0bfcd8b4aeb821c381fd8bb7a574f48773b94d",
+    "fixture_log_sha256": "bfd296c25bcc486ea7283a3a1534fe7a6bffa36741e07f6302edc52e783e68b2"
+  },
+  "limitations": [
+    "No production mutation or actual provider billing.",
+    "Existing historical CIX blocked reviewer/author original retained; correction requires distinct qualified custody stages, this release does not re-run it.",
+    "Existing original UIF1652 evidence remains unconsumed; normal scheduler chooses it after preflight.",
+    "No change to global scheduler settings, route ownership, launcher paths or source files allowed."
+  ]
+}
