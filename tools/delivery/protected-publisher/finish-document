@@ -577,16 +577,17 @@ def retained_failure_author(pinned, history, prior):
     return i,row,row
 
 
-def verify_native_review_correction(pinned,candidate,run,*,historical=False):
+def verify_native_review_correction(pinned,candidate,run,*,historical=False,parked_stage=None,held_source=False):
     match=re.fullmatch(r"owner-review-correction:(run-[a-f0-9]+)",str(run.get("nativeClaimStage","")))
     require(match is not None and pinned["route"]["key"] in ("cix-public","cix-public-general")
             and pinned["route"]["clone_url"]=="https://github.com/cix-project/cix.git"
             and pinned["route"]["reviewer_profile"]=="cix-reviewer" and not run.get("Kind")
-            and run.get("Status")=="succeeded", "native review correction outside approved CIX source")
+            and run.get("Status")==("input_required" if held_source else "succeeded"), "native review correction outside approved CIX source")
     claim=pinned["native_stages"].get(run["nativeClaimStage"],{})
     require(claim==candidate.get("native_stages",{}).get(run["nativeClaimStage"])
             and match_native_role(claim,run,role=claim.get("role_profile"))
-            and type(run.get("publicationPending")) is dict and run.get("branchName")==pinned["branch_name"],
+            and type(parked_stage if held_source else run.get("publicationPending")) is dict and run.get("branchName")==pinned["branch_name"]
+            and (not held_source or not run.get("publicationPending") and parked_stage.get("run_id")==run["runID"]),
             "native review correction stage/session differs")
     history=[r for r in read(svc/"logs/history.json") if r.get("Identifier")==pinned["identifier"]]
     ids=[r.get("runID") for r in history]
@@ -602,7 +603,7 @@ def verify_native_review_correction(pinned,candidate,run,*,historical=False):
     require(not old.get("Kind") and old.get("Status")=="succeeded" and type(stage) is dict
             and not old.get("PRURL") and not review.get("publicationPending") and not review.get("PRURL")
             and tuple(stage.get(k) for k in ("base","head","tree"))==tuple(claim.get(k) for k in ("correction_base","correction_head","correction_tree"))
-            and run["publicationPending"]["head"]!=stage["head"] and len({source.get("agentSessionID"),review.get("agentSessionID"),run.get("agentSessionID")})==3,
+            and (parked_stage if held_source else run["publicationPending"])["head"]!=stage["head"] and len({source.get("agentSessionID"),review.get("agentSessionID"),run.get("agentSessionID")})==3,
             "native review correction old source changed")
     if old.get("nativePreparedRebase"):
         require(source["runID"]!=old["runID"],"prepared blocked source is not independent host adoption")
@@ -610,6 +611,8 @@ def verify_native_review_correction(pinned,candidate,run,*,historical=False):
         require(not old_claim,"unsupported recovered host review correction role")
     elif old_claim.startswith("correction:"):
         verify_native_cix_correction(pinned,old["repositoryRoute"],old,historical=True)
+    elif old_claim.startswith("owner-review-correction:"):
+        verify_native_review_correction(pinned,old["repositoryRoute"],old,historical=True)
     else:
         require(not old_claim,"unsupported previous CIX correction role")
         native_route_history(pinned,old.get("repositoryRoute"),old)
@@ -1040,8 +1043,11 @@ def verify_native_committed_stage(pinned,candidate,run,*,historical=False):
         require(question.get("Context")=="Patches only (push: daemon): Itervox did not push this run's branch.\n- original source authority unavailable; preserve original custody\n\nFix the cause (or ask the agent to), then reply to resume; Itervox runs its checks again and pushes when the run ends.",
                 "committed-stage was not exact host authority refusal")
     app=run.get("AppSessionID","")
-    require(not app or (re.fullmatch(r"[a-f0-9]{32}",app) and app!=source.get("AppSessionID")),
-            "committed-stage dashboard identity is not fresh")
+    # Native recordHistory stamps the daemon process AppSessionID, not a
+    # model session. The exact distinct zero-model host run/marker and
+    # finished source journal below provide the actual identity boundary.
+    require(not app or re.fullmatch(r"[a-f0-9]{32}",app),
+            "committed-stage dashboard identity is malformed")
     history=[r for r in read(svc/"logs/history.json") if r.get("Identifier")==key]
     matches=[(i,r) for i,r in enumerate(history) if r.get("runID")==run["runID"]]
     original=[(i,r) for i,r in enumerate(history) if r.get("runID")==source_id]
@@ -1124,6 +1130,24 @@ def verify_native_committed_stage(pinned,candidate,run,*,historical=False):
     require(models==[receipt["model_sha256"]],"committed-stage exact model proof differs")
     if receipt["source_stage"].startswith("correction:"):
         verify_native_cix_correction(pinned,old,source,historical=True,parked_stage=stage,held_source=True)
+    elif receipt["source_stage"].startswith("owner-review-correction:"):
+        verify_native_review_correction(pinned,old,source,historical=True,parked_stage=stage,held_source=True)
+        # A held correction is not its predecessor or a generic edit. Verify
+        # every retained blocked stage, exact original owner receipt and raw
+        # review digest before treating the host-only stage as publishable.
+        items=[v for v in read(state/"tracker_store.json")["Issues"].values() if v.get("ID")==uid and v.get("Identifier")==key]
+        require(len(items)==1,"committed-stage correction original owner issue unavailable")
+        item=items[0]
+        def git(*args):
+            return pub["run"]("git","--no-replace-objects","--git-dir="+stage["stage"],*args,
+                              env={"PATH":"/usr/bin:/bin","GIT_CONFIG_NOSYSTEM":"1","GIT_CONFIG_GLOBAL":"/dev/null","GIT_ALLOW_PROTOCOL":"file"},timeout=4)
+        previous_source=source;seen=set()
+        while str(previous_source.get("nativeClaimStage","")).startswith("owner-review-correction:"):
+            require(previous_source["runID"] not in seen,"committed-stage correction cyclic history")
+            seen.add(previous_source["runID"])
+            verify_review_failure_archive("cix-public",item,previous_source,pinned,git)
+            prior=pinned["native_stages"][previous_source["nativeClaimStage"]]["correction_author_run_id"]
+            _,_,previous_source=retained_failure_author(pinned,history,prior)
     else:
         require(not receipt["source_stage"],"committed-stage unsupported correction history")
         native_route_history(pinned,old,source)

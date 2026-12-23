@@ -76,6 +76,20 @@ class CommittedStage(unittest.TestCase):
         self.host.pop("agentSessionID")
         self.file("model-turn-"+digest(UID.encode())+"-host.json",dict(issue_id=UID,run_id=R))
         with self.assertRaises(SystemExit):self.verify(self.pinned,self.pinned,self.host)
+    def test_same_daemon_dashboard_identity_retains_distinct_host_custody(self):
+        self.source["AppSessionID"]="a"*32
+        self.host["AppSessionID"]="a"*32
+        receipt=json.loads(self.receipt.read_text())
+        receipt["history_sha256"]=digest(self.file(self.stem+".history",self.source).read_bytes())
+        self.receipt.write_bytes(encode(receipt))
+        self.host["nativeCommittedStageEvidenceSHA256"]=digest(self.receipt.read_bytes())
+        self.pinned["native_stages"]["committed-stage:"+S]["correction_failure_sha256"]=digest(self.receipt.read_bytes())
+        self.assertEqual(self.verify(self.pinned,self.pinned,self.host)[0],self.source)
+        self.host["AppSessionID"]="not-a-daemon-id"
+        with self.assertRaises(SystemExit):self.verify(self.pinned,self.pinned,self.host)
+        self.host["AppSessionID"]="a"*32;self.host["agentSessionID"]="source-session"
+        with self.assertRaises(SystemExit):self.verify(self.pinned,self.pinned,self.host)
+
     def test_no_new_model_or_substitution(self):
         self.host["TotalTokens"]=1
         with self.assertRaises(SystemExit):self.verify(self.pinned,self.pinned,self.host)
