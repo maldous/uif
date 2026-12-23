@@ -1483,6 +1483,7 @@ def verify_retained_projection_comments(pinned,source,question,observations,proo
 # self-referential hardcoded hash of this verifier. Old generations retain
 # only these exact immutable hook/script pairs.
 _RETAINED_HOOK_PAIRS={
+ ('79984de18bc0e8434bb9a6dc40a8d58cb95828c4a424889ccb5f06fbfe70deda','c9e2eed7ab8d289e2810882b12e9c0b252fd311a94190ca9daca7d797f030ce5'),
  ('60a6d4a8ecddae5839de744f1629ff71f798e634475cc4c7b07fedb18ea17cf3','0859b7ae83ba19451862265fb07e7f6095c2ef119990c7a5fdb62c7797d69a6b'),
  ('e6e944ddfe8bd4b3b5f440239d69019a54a433a741ed30847fdfb65b64821839','47a06f13d290a9f8c4353aa308b7b10eb7c17bb97e7a2d67a178742b0fa8eb08'),
  ('9824aca199c7156d384c065b028ada01421b0d5b5dcf43ef83866ce2577df718','755925ce08ba89f45525f07e57a63e890ab4ab78940aa7878d3d3126242be730'),
@@ -2528,6 +2529,56 @@ def prepared_linear_chain(binding,run,*,historical=False):
     return prior+[receipt["new_head"]]
 
 
+def verify_projected_outgoing_patch(binding,run,stage,proof,receipt,archived):
+    """Compare exact full-object projected source across two original Git
+    databases. The native raw archive remains mandatory: Git's adaptive
+    abbreviated index OIDs can differ as the outgoing database grows.
+    No patch text normalization or comparison of unchecked abbreviated IDs.
+    """
+    phase=receipt.get("phase")
+    require(phase in ("committed-author-source-projected-after-develop-advance",
+                      "offmenu-committed-original-projected-after-develop-advance")
+            and (phase=="offmenu-committed-original-projected-after-develop-advance")==
+                (binding["route"].get("key")=="offmenu")
+            and receipt.get("source_run_id")==native_stage_source_run(run)
+            and receipt.get("proof")==proof
+            and all(re.fullmatch(r"[a-f0-9]{40}",proof[k]) for k in ("head","base","tree"))
+            and hashlib.sha256(archived).hexdigest()==proof["patch_sha256"],
+            "projected outgoing exact archived proof differs")
+    bare=Path(binding["route"]["root"])/"issues"/hashlib.sha256(binding["issue_id"].encode()).hexdigest()/".bare"
+    stage=Path(stage)
+    def check_dir(path):
+        info=path.lstat()
+        require(path.resolve()==path and stat.S_ISDIR(info.st_mode) and info.st_uid==os.geteuid()
+                and not stat.S_IMODE(info.st_mode)&0o002,"projected outgoing original Git custody differs")
+    check_dir(bare);check_dir(stage)
+    env={"PATH":"/usr/bin:/bin","GIT_CONFIG_NOSYSTEM":"1","GIT_CONFIG_GLOBAL":"/dev/null","GIT_ALLOW_PROTOCOL":"file"}
+    def git(path,*args):
+        return pub["run"]("git","--no-replace-objects","--git-dir="+str(path),*args,env=env,timeout=4)
+    def value(path,*args):return git(path,*args).decode().strip()
+    source_base_tree=value(bare,"rev-parse",proof["base"]+"^{tree}")
+    require(re.fullmatch(r"[a-f0-9]{40}",source_base_tree),"projected original base tree differs")
+    for path in (bare,stage):
+        require(value(path,"rev-parse","--is-bare-repository")=="true"
+                and value(path,"rev-list","--parents","-n","1",proof["head"]).split()==[proof["head"],proof["base"]]
+                and value(path,"rev-parse",proof["head"]+"^{tree}")==proof["tree"]
+                and value(path,"rev-parse",proof["base"]+"^{tree}")==source_base_tree,
+                "projected outgoing exact source head/base/tree differs")
+    # Native projection stores the original measured binary patch from its
+    # exact issue-local source database; re-read it without altering flags.
+    flags=("diff","--binary","--no-ext-diff","--no-textconv","--no-renames")
+    require(git(bare,*flags,proof["base"],proof["tree"],"--")==archived,
+            "projected original measured binary patch changed")
+    # Full raw object IDs and full-index canonical patch bytes independently
+    # establish exact source equivalence in the outgoing staging repository.
+    raw_args=("diff-tree","-r","--raw","--no-abbrev","--no-renames","-z",proof["base"],proof["tree"],"--")
+    canonical=("diff","--binary","--full-index","--no-ext-diff","--no-textconv","--no-renames",proof["base"],proof["tree"],"--")
+    original_ids=git(bare,*raw_args)
+    require(bool(original_ids) and git(stage,*raw_args)==original_ids
+            and git(stage,*canonical)==git(bare,*canonical),
+            "projected outgoing canonical full object patch changed")
+
+
 def native_uif_stage(item, run, binding):
     if binding is None:
         require("publicationPending" not in run, "native publication has no original route")
@@ -2579,7 +2630,18 @@ def native_uif_stage(item, run, binding):
         _,proof=verify_native_committed_stage(binding,run.get("repositoryRoute"),run)
         raw=pub["run"]("git","--no-replace-objects","--git-dir="+str(stage),"diff","--binary","--no-ext-diff",parents[1],head,
                   env={"PATH":"/usr/bin:/bin","GIT_CONFIG_NOSYSTEM":"1","GIT_CONFIG_GLOBAL":"/dev/null","GIT_ALLOW_PROTOCOL":"file"},timeout=4)
-        require(hashlib.sha256(raw).hexdigest()==proof["patch_sha256"],"committed-stage retained patch changed")
+        if hashlib.sha256(raw).hexdigest()!=proof["patch_sha256"]:
+            # Preserve the existing direct digest path. Only the independently
+            # verified typed projection has an immutable raw issue-local patch
+            # and full archived source to compare across object databases.
+            stem="committed-stage-recovery-"+receipt_key
+            receipt=json.loads(private_unsent_evidence(state/"repository-routes"/(stem+".json"),limit=12*1024*1024))
+            require(receipt.get("phase") in ("committed-author-source-projected-after-develop-advance",
+                                             "offmenu-committed-original-projected-after-develop-advance"),
+                    "committed-stage retained patch changed")
+            archived=private_unsent_evidence(state/"repository-routes"/(stem+".patch"),limit=1024*1024)
+            verify_projected_outgoing_patch(binding,run,stage,proof,receipt,archived)
+
     if run.get("nativePostModelRecovery") is True:
         r=verify_native_postmodel(binding,run.get("repositoryRoute"),run)
         name="docs/operations/native-provider-successor.md"
