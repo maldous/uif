@@ -94,7 +94,7 @@ both `repositoryRoute` and `publicationPending`. Handoff contents are separate
 private evidence, never committed to the source candidate. Unknown original
 stage/merge/settlement outcomes are reconciled, not replayed.
 
-The reviewed receiver and launcher in this package are explicitly **UIF-only**; the separately scoped cross-project launcher is not integrated here. The exact reviewed UIF receiver independently checks all those originals,
+The reviewed protected receiver and currently enrolled launcher authority remain **UIF-only**. This successor source adds a common launcher with explicit operator-owned exact file-scope enrollment, as documented in [native route enrollment](../../tools/delivery/local/NATIVE-ROUTE-ENROLLMENT.md); it does not install any sibling enrollment file, grant publisher access, or activate a project. The exact reviewed UIF receiver independently checks all those originals,
 private file ownership, live tracker scope, current develop ancestry, source
 tree and existing issue-owned author identity. It alone performs the existing
 protected GitHub/Linear effects under PR #493 election/custody and preserves
@@ -109,7 +109,7 @@ Merge only the applicable keys into the existing effective settings layers.
 Replace every angle-bracket placeholder with an independently verified absolute
 operator-owned value. Do not manufacture directories, grant permissions, widen
 the model pool or copy existing credentials as part of this example. Leave
-existing provider settings unchanged. A native filter replaces legacy
+existing provider settings unchanged. The same common launcher can be used as the native trusted executable for a sibling only when its exact operator-approved tuple and issue file scope are enrolled. The optional owner-only native-launcher-routes.json beside the reviewed launcher is absent from this package; when used it is an additional exact read-only trusted input. The common launcher offline fixture tests ANQR and OffMenu through the same synthetic local pool. An optional actual OpenCode run of the same fixture proves denied out-of-scope and successful exact allowed edits without production inference or remote effects. A native filter replaces legacy
 `project_slug`, `team`, `assignee` and `labels`; do not set both.
 
 ```yaml
@@ -194,7 +194,7 @@ UIF credentials. CIX's two route entries additionally require disjoint,
 nonempty `issue_ids` arrays containing actual verified opaque Linear UUIDs,
 never the same unrestricted project selector, inferred prose or an empty list.
 Ambiguous CIX issues stay unresolved until their existing intended repository
-is evidenced. The native route registry persists the singleton exact issue
+is evidenced. The common launcher accepts only existing exact enrolled writable files for siblings and preserves its exclusions, including AGENTS.md and configuration files. Cloud and the CIX private documentation pilot therefore need their existing separately authorized source paths, and CircularQuay needs its existing initial-integration owner; no blanket root exception is introduced. The native route registry persists the singleton exact issue
 authorization, not the mutable catalog list. The diagnostic currently has no
 CIX scope.
 

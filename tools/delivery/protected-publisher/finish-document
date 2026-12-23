@@ -217,7 +217,7 @@ def required_feedback():
 
 # Reviewed launcher byte identity is pinned below. Routed feedback reads the
 # native original route binding before executing that trusted local source.
-TRUSTED_LAUNCHER_SHA256 = "e26e71435eb1a8c4ad8f36364841bfc8a7a44ee8c29281031dea9660fc6b3383"
+TRUSTED_LAUNCHER_SHA256 = "7630be1e55d702edb65613708fb3b5310b0bdac0342722971e45b6aad40ad83d"
 
 
 def feedback_launcher(work):

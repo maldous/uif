@@ -14,20 +14,138 @@ import sys
 import tempfile
 
 HERE = Path(__file__).resolve().parent
+TEAM_ID = "53f584e7-70a1-4b1e-b982-b815210e47d4"
+UIF_PROJECT = "ffb6c7d9-4eff-46eb-a805-99f0cc2edfa0"
+UIF_REPO = "https://github.com/maldous/uif.git"
+CIX_PROJECT = "9015ca89-b012-4b29-98f9-dbc17c9b8eb6"
+PROJECT_REPOS = {
+    UIF_PROJECT: {UIF_REPO},
+    CIX_PROJECT: {"https://github.com/cix-project/cix.git",
+                  "https://github.com/cix-project/cix-operations.git"},
+    "ce60c1ab-a732-4a71-8471-14c9dc393886": {"https://github.com/maldous/offmenu.git"},
+    "e780fce4-7412-4060-90bc-68b1fc000502": {"https://github.com/maldous/anqr-v3.git"},
+    "b434235f-cc3f-4077-b031-1ff52d7b63cf": {"https://github.com/maldous/aldous-info-platform.git"},
+    "98c8070a-2fb0-438c-9358-634064bf3cca": {"https://github.com/maldous/CircularQuay.git"},
+}
+UUID = r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}"
+EDIT_ROOTS = ("docs", "src/uif", "tests")
+
+
+def exact_path(value):
+    path = Path(value)
+    if not path.is_absolute() or str(path) != value or path.resolve() != path:
+        raise SystemExit("deployment route path differs")
+    return path
+
+
+def enrolled_route():
+    """Only the fixed trusted launcher's operator-installed route file can
+    widen source paths. Never consume enrollment from a checkout or user prompt.
+    No sibling enrollment is created by this source change.
+    """
+    key = os.environ.get("ITERVOX_ROUTE_KEY")
+    if not key:
+        return None
+    file = HERE / "native-launcher-routes.json"
+    if not file.exists() and not file.is_symlink():
+        return None  # Preserve the existing exact legacy UIF route.
+    info = file.lstat()
+    if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid()
+            or stat.S_IMODE(info.st_mode) & 0o077 or info.st_nlink != 1
+            or file.resolve() != file):
+        raise SystemExit("trusted route enrollment file differs")
+    data = json.loads(file.read_bytes())
+    if set(data) != {"asset_root", "routes"} or not isinstance(data["routes"], dict):
+        raise SystemExit("invalid route enrollment")
+    route = data["routes"].get(key)
+    if not isinstance(route, dict) or set(route) != {
+            "team", "project", "repository", "base", "root", "staging",
+            "editable_roots", "issue_scopes"}:
+        raise SystemExit("route not enrolled")
+    if (route["team"] != TEAM_ID
+            or route["repository"] not in PROJECT_REPOS.get(route["project"], set())
+            or route["base"] != "develop"):
+        raise SystemExit("route authority differs")
+    expected = {"TEAM_ID": route["team"], "PROJECT_ID": route["project"],
+                "REPOSITORY": route["repository"], "BASE": route["base"],
+                "ROOT": route["root"], "STAGING": route["staging"]}
+    if any(os.environ.get("ITERVOX_ROUTE_"+k) != v for k,v in expected.items()):
+        raise SystemExit("route context differs from enrolled tuple")
+    asset = exact_path(data["asset_root"])
+    root = exact_path(route["root"])
+    stage = exact_path(route["staging"])
+    if root == asset or stage == asset or root == stage or root in stage.parents or stage in root.parents:
+        raise SystemExit("route paths overlap")
+    if route["project"] == UIF_PROJECT and tuple(route["editable_roots"]) != EDIT_ROOTS:
+        raise SystemExit("UIF scope differs")
+    scopes = route["issue_scopes"]
+    if (not isinstance(scopes, dict) or any(not re.fullmatch(UUID, i) for i in scopes)):
+        raise SystemExit("invalid route issue binding")
+    uid = os.environ.get("ITERVOX_ROUTE_ISSUE_ID")
+    # Preserve UIF's existing ordinary edit scope, but never infer a sibling
+    # project's scope from its repository layout or its AGENTS.md.
+    if route["project"] != UIF_PROJECT and (route["editable_roots"] or uid not in scopes):
+        raise SystemExit("sibling requires exact issue UUID and file scope")
+    if scopes and uid not in scopes:
+        raise SystemExit("issue UUID not enrolled for route")
+    for other_key, other in data["routes"].items():
+        if other_key == key:
+            continue
+        other_root, other_stage = exact_path(other["root"]), exact_path(other["staging"])
+        paths = (root, stage)
+        if any(a == b or a in b.parents or b in a.parents for a in paths for b in (other_root, other_stage)):
+            raise SystemExit("enrolled route paths overlap")
+        if set(scopes) & set(other["issue_scopes"]):
+            raise SystemExit("issue UUID bound to multiple repositories")
+    roots = route["editable_roots"]
+    if (not isinstance(roots,list) or len(set(roots)) != len(roots)
+            or any(not isinstance(v,str) or not re.fullmatch(r"[A-Za-z0-9_-]+(?:/[A-Za-z0-9_-]+)*",v)
+                   for v in roots)
+            or any(a != b and a.startswith(b+"/") for a in roots for b in roots)):
+        raise SystemExit("invalid enrolled source roots")
+    files = scopes.get(uid, [])
+    if (not isinstance(files, list) or len(files) != len(set(files))
+            or (route["project"] != UIF_PROJECT and not files)
+            or any(not isinstance(v,str) or not re.fullmatch(r"[A-Za-z0-9_-]+(?:[.][A-Za-z0-9_-]+)*(?:/[A-Za-z0-9_-]+(?:[.][A-Za-z0-9_-]+)*)*",v)
+                   for v in files)):
+        raise SystemExit("invalid enrolled source files")
+    if route["project"] == UIF_PROJECT and any(
+            not any(name.startswith(root+"/") for root in EDIT_ROOTS) for name in files):
+        raise SystemExit("UIF issue file scope exceeds existing edit roots")
+    return {**route, "asset_root": asset, "editable_files": tuple(files)}
+
+
+ROUTE = enrolled_route()
+
+
 def runtime_root():
+    if ROUTE:
+        return ROUTE["asset_root"]
     if not os.environ.get("ITERVOX_ROUTE_KEY"):
         return Path.home()/".local/share/uif/local-inference"
     root=Path(os.environ.get("ITERVOX_ROUTE_ROOT",""))
     if (not root.is_absolute() or root.resolve()!=root
             or root.parts[-5:]!=(".local","share","uif","local-inference","workspaces")
-            or os.environ.get("ITERVOX_ROUTE_TEAM_ID")!="53f584e7-70a1-4b1e-b982-b815210e47d4"
-            or os.environ.get("ITERVOX_ROUTE_PROJECT_ID")!="ffb6c7d9-4eff-46eb-a805-99f0cc2edfa0"
-            or os.environ.get("ITERVOX_ROUTE_REPOSITORY")!="https://github.com/maldous/uif.git"):
+            or os.environ.get("ITERVOX_ROUTE_TEAM_ID")!=TEAM_ID
+            or os.environ.get("ITERVOX_ROUTE_PROJECT_ID")!=UIF_PROJECT
+            or os.environ.get("ITERVOX_ROUTE_REPOSITORY")!=UIF_REPO):
         raise SystemExit("native operator source root differs")
     return root.parent
 
 
 ROOT = runtime_root()
+
+
+def workspace_root():
+    return exact_path(ROUTE["root"]) if ROUTE else ROOT/"workspaces"
+
+
+def editable_roots():
+    return tuple(ROUTE["editable_roots"]) if ROUTE else EDIT_ROOTS
+
+
+def editable_files():
+    return ROUTE["editable_files"] if ROUTE else ()
 
 
 def checked_args(args):
@@ -99,12 +217,10 @@ def push_destination(origin):
     return str(stage)
 
 
-EDIT_ROOTS = ("docs", "src/uif", "tests")
-
 
 def check_path(name):
     path = Path(name)
-    if (not name.isprintable() or not any(name.startswith(root + "/") for root in EDIT_ROOTS)
+    if (not name.isprintable() or not (name in editable_files() or any(name.startswith(root + "/") for root in editable_roots()))
             or any(part.startswith(".") for part in path.parts)
             or path.name.lower() in {"agents.md", "claude.md", "gemini.md", "workflow.md",
                                      "opencode.json", "opencode.jsonc", "credentials",
@@ -139,7 +255,7 @@ def native_workspace_parent():
     if not os.environ.get("ITERVOX_ROUTE_KEY"):
         return ROOT/"workspaces/worktrees"
     uid=os.environ.get("ITERVOX_ROUTE_ISSUE_ID","")
-    root=ROOT/"workspaces"
+    root=workspace_root()
     if not re.fullmatch(r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}",uid):
         raise SystemExit("native issue workspace identity unavailable")
     issue_root=root/"issues"/hashlib.sha256(uid.encode()).hexdigest()
@@ -163,14 +279,17 @@ def native_scope(work, origin, branch):
         return False
     if not all(values.values()):
         raise SystemExit("incomplete native route context")
-    root = ROOT/"workspaces"
+    root = workspace_root()
     parent = native_workspace_parent()
-    if (values["TEAM_ID"] != "53f584e7-70a1-4b1e-b982-b815210e47d4"
-            or values["PROJECT_ID"] != "ffb6c7d9-4eff-46eb-a805-99f0cc2edfa0"
+    expected_project = ROUTE["project"] if ROUTE else UIF_PROJECT
+    expected_repo = ROUTE["repository"] if ROUTE else UIF_REPO
+    expected_stage = ROUTE["staging"] if ROUTE else str(ROOT/"outgoing.git")
+    if (values["TEAM_ID"] != TEAM_ID
+            or values["PROJECT_ID"] != expected_project
             or values["REPOSITORY"] != origin
-            or origin != "https://github.com/maldous/uif.git"
+            or origin != expected_repo
             or values["BASE"] != "develop" or values["BRANCH"] != branch
-            or values["ROOT"] != str(root) or values["STAGING"] != str(ROOT/"outgoing.git")
+            or values["ROOT"] != str(root) or values["STAGING"] != expected_stage
             or not re.fullmatch(r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}", values["ISSUE_ID"])
             or not re.fullmatch(r"run-[a-f0-9]+",values["RUN_ID"])
             or work.parent != parent
@@ -395,7 +514,8 @@ def main():
     if args != ["--version"] and os.environ.get("ITERVOX_ROUTE_KEY"):
         if Path.home()!=native_parent.parent/"agent-state/home":
             raise SystemExit("native model home is not original private issue home")
-    if args != ["--version"] and work.parent not in (ROOT / "workspaces", native_parent):
+    if args != ["--version"] and (work.parent != native_parent if os.environ.get("ITERVOX_ROUTE_KEY")
+                                    else work.parent not in (ROOT / "workspaces", native_parent)):
         raise SystemExit("expected a dedicated local workspace")
     with ExitStack() as locks:
         mounts = []
@@ -438,8 +558,17 @@ def main():
         sandbox.extend(["--bind", state, "/tmp/home/.local/share/opencode",
                         "--ro-bind" if scope else "--bind", work, "/work", "--chdir", "/work"])
         if scope:
-            for directory in EDIT_ROOTS:
+            for directory in editable_roots():
                 sandbox.extend(["--bind", work / directory, "/work/" + directory])
+            for name in editable_files():
+                # Existing issue-bound files only; no directory-wide edit
+                # exposure for sibling projects. Reject protected metadata
+                # using the same pre-existing path policy before mounting.
+                check_path(name)
+                path = work / name
+                if not path.is_file() or path.resolve() != path:
+                    raise SystemExit("enrolled source file missing or linked")
+                sandbox.extend(["--bind", path, "/work/" + name])
         for name in (".git", ".itervox"):
             path = work / name
             if path.is_symlink():

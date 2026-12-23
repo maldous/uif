@@ -23,5 +23,7 @@
     "binary_sha256": "f8b8049efe020d7a26051d40c59ed486bb035bdd3dee54baf8b2ba1aaa4b1ab4",
     "status": "built-not-installed"
   },
-  "scope_note": "UIF-only protected publisher and launcher; sibling owner bindings not enrolled."
+  "scope_note": "Shared-pool launcher source supports explicitly owner-enrolled sibling issue paths; existing installed scope and protected publisher remain UIF-only. No sibling enrollment file is included or installed.",
+  "common_launcher_reviewed_input_patch_sha256": "3caea912872ce94bd1df74f99b74378d26d05530ed10b65e5d9dec2d5e0ee097",
+  "launcher_source_sha256": "7630be1e55d702edb65613708fb3b5310b0bdac0342722971e45b6aad40ad83d"
 }
