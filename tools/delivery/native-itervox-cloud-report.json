@@ -1,0 +1,184 @@
+{
+  "compatible_publisher_target_sha256": "c3a80410fcab48db2125c16b272076bb603d42f05e7a0eb7073a8ec3a3b6db7c",
+  "critical_writes_unchanged": true,
+  "existing_write_reserve_preserved": true,
+  "external_human_merge_unchanged": true,
+  "generation": {
+    "after_route_count": 10,
+    "before_route_count": 9,
+    "delta_sha256": "52c9b58a3970a2fad7e417a1b9ec81f755326d91ad9603ed64e98013034aa1b7",
+    "generation_sha256": "28f439c3188e0abb019f8b3059bea62808cc53444c0f0503fbf93a379bb8a62a",
+    "installer_sha256": "2850cc25099036d7cb1ae7066437da188b46a7724723e014040ccb3906332e4d",
+    "manifest_sha256": "9bcbbfc5772a8bc9670f46362e4846536a79e6cae39191cf2ce98b067092e58f",
+    "original_settings_unchanged_except_additive_route_and_roles": true,
+    "reviewer": "cloud-reviewer",
+    "route": "cloud-report",
+    "zero_writable_paths_and_roots": true
+  },
+  "native_base": "3ca5d6c47c3a374e89562985d5fe7d3f19197598",
+  "native_build": {
+    "binary_sha256": "fc956f0f2adba19ed5e48ee089f2f644390840895f4cfce664277c745c5c7613",
+    "build_info_sha256": "33b70abd26d69ef61bb6feb9dad07fc53441b66d83b28f2e6d953457a84e6564",
+    "command": "go build -p 2 ./cmd/itervox; Go 1.26.11; clean exact source and embedded assets"
+  },
+  "native_commit": "ad7166a0d2c01a787569f598b91238ceaac41fe7",
+  "native_source_patch_sha256": "aefca96d7b7b0d8d5f5e3d96371c34828c88721edd24542c7f740a5d166fabf9",
+  "native_tree": "40f58ae68a701d57fcdd52e65e6ad96ea0590c60",
+  "no_replay_of_original": true,
+  "no_source_stage_or_PR_for_report": true,
+  "prior_qualification": {
+    "native_commit": "3ca5d6c47c3a374e89562985d5fe7d3f19197598",
+    "protected_source": "6dd99eabe3feb2414aaef964268cbbc5d281d693",
+    "qualification_manifest_sha256": "32eb4ea6df703334c8c3bcfab5dfbe1ba3809218cdacaf504494dd6df0661932",
+    "retained_source_projection_unchanged": true
+  },
+  "publisher_installer_sha256": "bbc253029920cf13194408558d08e15889ad780bf24d1ac6c2d60defd174c814",
+  "publisher_refreshed_base": "6dd99eabe3feb2414aaef964268cbbc5d281d693",
+  "publisher_source_commit": "a5a9bdf362dc9f93b0dced313120bc65269cf04e",
+  "publisher_source_delta_sha256": "727b8ff7f602961461d9f7211ccba1e08e3322d1f51040adc3ae7e00f24ba5bd",
+  "publisher_source_manifest_sha256": "48d6e8eb7b10c445fe9062b8967a463ca957726e78111ad965e424f5e3107c64",
+  "publisher_source_tree": "5b886a3017b2a1c2723c52dba95ad29ce20865a3",
+  "qualification": {
+    "fixtures": {
+      "anqr-regression": {
+        "clean_release_binary": true,
+        "history_file": "qualification-evidence/anqr-regression-history.json",
+        "history_sha256": "7ac466cb34e736a6b7bfce635427c457ad32851f47cedb80f7d319b8cca0dcf7",
+        "log_file": "qualification-evidence/anqr-regression.log",
+        "log_sha256": "c568f8eb7463135f7c4ac443a44147395e728b36a2a00928cf0f96be48d60693",
+        "passed": true,
+        "synthetic_only": true,
+        "tested_source_commit": "ad7166a0d2c01a787569f598b91238ceaac41fe7"
+      },
+      "cix-regression": {
+        "clean_release_binary": true,
+        "history_file": "qualification-evidence/cix-regression-history.json",
+        "history_sha256": "7ea751a600f2a7fd5f8097e52f32984b598fcce4bfc39a0c5549319f2a6cecdf",
+        "log_file": "qualification-evidence/cix-regression.log",
+        "log_sha256": "adf533fd1757d331a1d0e0bf3761cf82cfa815b7d3502200153c218c38496942",
+        "passed": true,
+        "synthetic_only": true,
+        "tested_source_commit": "ad7166a0d2c01a787569f598b91238ceaac41fe7"
+      },
+      "cloud-actual": {
+        "clean_release_binary": true,
+        "history_file": "qualification-evidence/cloud-actual-history.json",
+        "history_sha256": "39f3ca7566e00a5099a276789098e758f0c334b1ccf846ef3280789deedc83f3",
+        "log_file": "qualification-evidence/cloud-actual.log",
+        "log_sha256": "8ff7ed5e348448e06a6e2b761a64e663deb9ca50fa083222dd0ecdf5c7399fb1",
+        "passed": true,
+        "synthetic_only": true,
+        "tested_source_commit": "ad7166a0d2c01a787569f598b91238ceaac41fe7"
+      },
+      "full-isolated": {
+        "log_file": "qualification-evidence/full-isolated.log",
+        "log_sha256": "014d6928726532f93326176e103fcff85bdd086f72bf62f26b476dca6c5468ea",
+        "passed": true,
+        "synthetic_only": true,
+        "tested_source_commit": "ad7166a0d2c01a787569f598b91238ceaac41fe7"
+      },
+      "generation-sterile": {
+        "log_file": "qualification-evidence/generation-sterile.log",
+        "log_sha256": "f487f0fb4cc5665432cb8d50834391d549f3c7a8aba9f310c7d8329dfb0380e8",
+        "passed": true,
+        "synthetic_only": true,
+        "tested_source_commit": "ad7166a0d2c01a787569f598b91238ceaac41fe7"
+      },
+      "installer-sterile": {
+        "log_file": "qualification-evidence/installer-sterile.log",
+        "log_sha256": "2ee39eb26320cef31d53c24e6af7894a04f762554a7a954c52a247bad5352f8c",
+        "passed": true,
+        "synthetic_only": true,
+        "tested_source_commit": "ad7166a0d2c01a787569f598b91238ceaac41fe7"
+      },
+      "publisher-cloud-cross": {
+        "log_file": "qualification-evidence/publisher-cloud-cross.log",
+        "log_sha256": "ea9f92739e4af60a41a66dfbe51a494ff2fc6811284224c14884bc2f83a9d08e",
+        "passed": true,
+        "synthetic_only": true,
+        "tested_source_commit": "a5a9bdf362dc9f93b0dced313120bc65269cf04e"
+      },
+      "publisher-cloud-wrapper-focused": {
+        "log_file": "qualification-evidence/publisher-cloud-wrapper-focused.log",
+        "log_sha256": "9d90f78102df533913a53da4d5b61485561b7980010eb5ef9d3a975ff0283742",
+        "passed": true,
+        "synthetic_only": true,
+        "tested_source_commit": "a5a9bdf362dc9f93b0dced313120bc65269cf04e"
+      },
+      "publisher-full": {
+        "log_file": "qualification-evidence/publisher-full.log",
+        "log_sha256": "94f69a08d06790ffd05181ce91df348e25b3e81fffb332c328d6ead4c818e20a",
+        "passed": true,
+        "synthetic_only": true,
+        "tested_source_commit": "a5a9bdf362dc9f93b0dced313120bc65269cf04e"
+      },
+      "publisher-projection-cross": {
+        "log_file": "qualification-evidence/publisher-projection-cross.log",
+        "log_sha256": "d6e09162e59c6e91521be12ed52265d6adc6a188c442afb9e01b89ba496593bd",
+        "passed": true,
+        "synthetic_only": true,
+        "tested_source_commit": "a5a9bdf362dc9f93b0dced313120bc65269cf04e"
+      },
+      "publisher-sterile": {
+        "log_file": "qualification-evidence/publisher-sterile.log",
+        "log_sha256": "4c4f0b62b4199b50d2f55d93f4407d199584d15b3ba5e5691156087cd083fc80",
+        "passed": true,
+        "synthetic_only": true,
+        "tested_source_commit": "a5a9bdf362dc9f93b0dced313120bc65269cf04e"
+      },
+      "publisher-transport-focused": {
+        "log_file": "qualification-evidence/publisher-transport-focused.log",
+        "log_sha256": "34499aca11e88b8c5f16be0a51caa5cd79e3624c6ff0a7acc3dfe0dad832d794",
+        "passed": true,
+        "synthetic_only": true,
+        "tested_source_commit": "a5a9bdf362dc9f93b0dced313120bc65269cf04e"
+      },
+      "publisher-wrapper-full": {
+        "log_file": "qualification-evidence/publisher-wrapper-full.log",
+        "log_sha256": "e6d9c968d79f181addad5e768314915d886560f4fe92306103806ff52e213d9d",
+        "passed": true,
+        "synthetic_only": true,
+        "tested_source_commit": "a5a9bdf362dc9f93b0dced313120bc65269cf04e"
+      },
+      "retained-native-clean-merge": {
+        "log_file": "qualification-evidence/retained-native-clean-merge.log",
+        "log_sha256": "f9796d234d2de00ec1f4ae79a9a129770ee6cf39e980770acaf29b5d0c817a8b",
+        "passed": true,
+        "synthetic_only": true,
+        "tested_source_commit": "ad7166a0d2c01a787569f598b91238ceaac41fe7"
+      },
+      "retained-native-staged-fast-forward": {
+        "log_file": "qualification-evidence/retained-native-staged-fast-forward.log",
+        "log_sha256": "07539d060d3b46e40c139808663aa5c5140a587b436ce88f58bcea5697267bf8",
+        "passed": true,
+        "synthetic_only": true,
+        "tested_source_commit": "ad7166a0d2c01a787569f598b91238ceaac41fe7"
+      },
+      "retained-old-single-parent": {
+        "log_file": "qualification-evidence/retained-old-single-parent.log",
+        "log_sha256": "4b073cfdc6d246ad69fc4fb18c06f8d342d353e9a6cdc6ea284a5e3869024a94",
+        "passed": true,
+        "synthetic_only": true,
+        "tested_source_commit": "ad7166a0d2c01a787569f598b91238ceaac41fe7"
+      },
+      "retained-retry": {
+        "log_file": "qualification-evidence/retained-retry.log",
+        "log_sha256": "cfa3844822924f76537cdeac5900f7afbb3a04ebbc3511ff22e0625cfcbf66f1",
+        "passed": true,
+        "synthetic_only": true,
+        "tested_source_commit": "ad7166a0d2c01a787569f598b91238ceaac41fe7"
+      },
+      "retained-rotated": {
+        "log_file": "qualification-evidence/retained-rotated.log",
+        "log_sha256": "6a5d4980114f75e540406da46037fc24e2e5119cda8d729917947b184f112ca4",
+        "passed": true,
+        "synthetic_only": true,
+        "tested_source_commit": "ad7166a0d2c01a787569f598b91238ceaac41fe7"
+      }
+    },
+    "scope": "synthetic native/protected receipt and installer qualification, no actual issuance"
+  },
+  "qualification_manifest_sha256": "71b7840f8814500f0a8de1594cc619ea4131ce319b05edaeb18e1ab72fc28b75",
+  "shared_capacity": 64,
+  "unknown_original_effect_held": true
+}
