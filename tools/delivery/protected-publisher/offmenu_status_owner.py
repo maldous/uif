@@ -75,12 +75,14 @@ def _candidate(stage,request,status0,root,paths):
     return candidate
 
 
-def toolchain_status_successor(stage,root,transport,request,status0,generation):
-    """Bounded existing owner continuation. No RUN is submitted here.
+def observe_status_only(stage,root,transport,request,status0,generation):
+    """Observe the preserved old host diagnostic, never produce/submit RUN.
 
     Exact existing current wrapper STATUS is submitted only on a new durable
     status reservation. The new future wrapper must not be installed before
-    that historical observation is durably retained.
+    that historical observation is durably retained. This may be called
+    before a current moving-base PR preparation only with independently
+    verified existing original prepared custody and fresh owner authority.
     """
     paths=_paths(root,request["operation_key"])
     observation=_owner_observation(paths["owner"],request,status0)
@@ -113,6 +115,13 @@ def toolchain_status_successor(stage,root,transport,request,status0,generation):
                                       chains["old_chain"],chains["new_chain"],observation["direct"])
         _reserve(paths["observed"],chains);_reserve(paths["proof"],proof)
         candidate=_candidate(stage,request,status0,root,paths)
+    return candidate
+
+
+def toolchain_status_successor(stage,root,transport,request,status0,generation):
+    """Existing normal current-PR validation path only; no RUN sent here."""
+    candidate=observe_status_only(stage,root,transport,request,status0,generation)
+    if candidate is None:return None
     # Prior current wrapper deliberately cannot start the v2 successor.
     # Actual newly reviewed installed source/hash is required by existing owner
     # deployment acceptance, not an additional normal-operation condition.
