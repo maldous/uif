@@ -212,3 +212,43 @@ exhaustion cannot consume credits. Septor remains report-only discovery
 until an authoritative native hard zero-cost cutoff and actual no-pay
 owner account can be established. No synthetic test implies such an
 undocumented provider guarantee.
+
+### Explicit owner copy from a collected shell export (no activation)
+
+The optional `owner_key_migrate.py` is an owner-side transfer, not a gateway
+loader. It copies exactly one canonical literal export previously saved in the
+owner's private `.bashrc` without executing shell code, exporting its contents,
+printing a secret, or replacing an existing owner credential. The original
+export is retained; it is never silently removed, and the key is not supplied
+as an argument. Run only when the owner explicitly requests migration and the
+protected source is reviewed. The expected existing source is UID1000, mode
+0600, regular, nonlinked, and the target directory is UID1000 mode0700. Existing
+custody's mode0400 exclusive writer remains authoritative.
+
+| Collected export | Reviewed provider argument | Existing owner destination | Explicit daemon binding (future only) |
+|---|---|---|---|
+| `XKIRO_KEY` | `xkiro` | `xkiro-delivery` | `UIF_XKIRO_KEY_FILE` |
+| `REQUESTY_KEY` | `requesty` | `requesty-delivery` | `UIF_REQUESTY_KEY_FILE` |
+| `GROQ_FREE_KEY` | `groq` | `groq-delivery` | `UIF_GROQ_KEY_FILE` |
+| `ZAI_FREE_KEY` | `zai` | `zai-delivery` | `UIF_ZAI_KEY_FILE` |
+| `BAZAARLINK_KEY` | `bazaarlink` | `bazaarlink-delivery` | `UIF_BAZAARLINK_KEY_FILE` |
+
+All destination paths are relative to `/home/user/.config/uif/`. Do not source
+`.bashrc`, pass its values through a command or remote job, reuse a different
+account's credential, or put these exports in the shared service environment.
+Other collected variables are intentionally outside this reviewed helper. The
+optional daemon binding remains separate and is not installed/enabled by this
+copy. Current verified Free owner entitlement, exact named tools model and
+existing public-source data scope are still required before ordinary use.
+
+The signed catalogue is discovery only. DreamPrompting's current documented
+named-mode contract refuses an unavailable exact model unless fallback is
+explicitly enabled, and its free quota is rolling (500k tokens/5k requests per
+24 hours). Its 5k-token *input* cap is not the model context size; ordinary
+agent prompt plus tool schemas may not fit. Its published API does not establish
+an exact inference-key billing/plan/BYOK readback schema. It remains discovery
+only until actual owner no-purchase/no-BYOK evidence and bounded compatible
+request sizing exist; do not infer an account grant from the metadata catalogue
+or use the provider's paid tools/alternate router.
+Sources: <https://dreamprompting.com/api-docs> and
+<https://dreamprompting.com/pricing>.
