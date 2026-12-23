@@ -1,0 +1,43 @@
+{
+  "product": "Itervox",
+  "status": "source and actual synthetic exact-scope native correction qualified; not installed",
+  "upstream_tag": "v0.3.3",
+  "upstream_commit": "507e19a30a17fbc6c0ec0dd24918bae424cda6ac",
+  "prior_native_commit": "6708d4d3dbddd9dc164d94a9e8dfb239e43945b7",
+  "prior_native_tree": "6691e133042e61860d5f8507dd26b03543d11cbe",
+  "native_commit": "01e97c439ee3b8f911fa0fdceaeb51fd36da2d9e",
+  "native_tree": "2c779f9550271f6bccbadac80693d6d33da4c4b6",
+  "global_issue_capacity": 64,
+  "global_auto_review": false,
+  "launcher_sha256": "6d801d1d23d7b92f77f3050379114ed7a13e573c4d7ed92d15153bece4692fb7",
+  "native_build": {
+    "go": "1.26.11",
+    "binary_filename": "itervox-linux-amd64",
+    "binary_sha256": "6f82ea5cb6492042af8bbd73a655544e753f0b6b78f3b7ba1602dc0fb761d58c",
+    "build_vcs_modified": false,
+    "frontend": "exact reviewed predecessor assets unchanged"
+  },
+  "native_cumulative_patch": {
+    "file": "correction-native.cumulative.patch",
+    "sha256": "af3e2b5ad515b5e297eb5459e7d768d0eadba39af8cde71f1c9b744ddf0b6c59"
+  },
+  "native_predecessor_delta": {
+    "file": "correction-native.delta.patch",
+    "sha256": "fdba0ae5be79555671f316d541c3eb8b2c8b9f09e6598249ea162475218fdfec"
+  },
+  "scope": {
+    "route": "cix-public",
+    "repository": "cix-project/cix",
+    "base": "develop",
+    "issue": "UIF-1647",
+    "issue_uuid": "0e5dd4f5-5779-402e-a5e3-f93adb963cd7",
+    "source_path": "rust/cix-native/Makefile",
+    "role": "cix-reviewer",
+    "preserves_original": "only exact completed no-source/no-stage original with actual independent block; no staged or unknown original transfer; fresh immutable correction and paired review; no replay; original bookkeeping host archived after prompt construction, prior to launcher preflight"
+  },
+  "qualification": {
+    "actual_fixture": "literal Makefile, native Landlock, reviewed launcher 6d801d1, synthetic local model transport; no-change\u2192block\u2192correction\u2192stage\u2192independent exact-source approval; stage/no-source replay rejected",
+    "history_sha256": "d47e1c6a89105a9af8b42ee8c8b91238aa1419a3c3ef9ec5acd8abf5e052cc4a",
+    "log_sha256": "55d8e0f83a9ab359a75be0e355a0e9c344d98854d1dec8e7bc0cf85e13bc27e3"
+  }
+}

@@ -331,6 +331,12 @@ def native_launch_shape(value, stage=None):
     # Native profile and session evidence never confers publication authority.
     required={"profile","backend","pool","host","command_sha256"}
     optional={"stage","role_profile","run_id","session"}
+    correction={"correction_author_run_id","correction_base","correction_tree"}
+    if stage and re.fullmatch(r"correction:run-[a-f0-9]+",stage):
+        required |= correction
+        require(type(value) is dict and re.fullmatch(r"run-[a-f0-9]+",value.get("correction_author_run_id",""))
+                and all(re.fullmatch(r"[a-f0-9]{40}",value.get(k,"")) for k in ("correction_base","correction_tree")),
+                "invalid native correction source proof")
     require(type(value) is dict and required<=set(value)<=required|optional and
             all(type(v) is str and len(v)<=1024 and v.isprintable() for v in value.values()) and
             bool(value["profile"]) and bool(value["backend"]) and
@@ -411,6 +417,75 @@ def native_unsent_continuation(pinned, run, launch):
     return True
 
 
+def match_native_role(claim, run, *, role):
+    """Independently bind an exact completed role invocation, never a label."""
+    return (claim.get("role_profile")==role and run.get("profileName")==role
+            and claim.get("run_id")==run.get("nativeOriginalRunID")==run.get("runID")
+            and claim.get("profile")==run.get("nativeProviderProfile")
+            and claim.get("backend")==run.get("Backend")
+            and claim.get("pool")==run.get("pool","")
+            and claim.get("host")==run.get("WorkerHost","")
+            and bool(claim.get("session")) and claim["session"]==run.get("agentSessionID")
+            and run.get("nativeExitSessionID",claim["session"])==claim["session"]
+            and not any(run.get(k) for k in ("nativeResumed","nativeVerifiedUnsent","nativeSessionMismatch")))
+
+
+def verify_native_cix_correction(pinned, candidate, run):
+    """Check the native correction lineage; existing independent review follows."""
+    require(pinned.get("identifier")=="UIF-1647"
+            and pinned.get("issue_id")=="0e5dd4f5-5779-402e-a5e3-f93adb963cd7"
+            and pinned.get("route",{}).get("key")=="cix-public"
+            and pinned["route"].get("reviewer_profile")=="cix-reviewer"
+            and not run.get("Kind") and run.get("Status")=="succeeded",
+            "native correction is not approved CIX source")
+    stage=run.get("nativeClaimStage","")
+    match=re.fullmatch(r"correction:(run-[a-f0-9]+)",stage)
+    require(match is not None,"invalid CIX correction stage")
+    claim=pinned.get("native_stages",{}).get(stage,{})
+    require(claim==candidate.get("native_stages",{}).get(stage)
+            and match_native_role(claim,run,role=claim.get("role_profile"))
+            and run.get("branchName")==pinned.get("branch_name")
+            and type(run.get("publicationPending")) is dict,
+            "native correction session or staged source differs")
+    # Durable history is append-only. The blocked review must refer to the
+    # one completed original author, not a synthetic replay or reviewer.
+    history=[r for r in read(svc/"logs/history.json") if r.get("Identifier")==pinned["identifier"]]
+    launch=pinned.get("native_launch",{})
+    author_id=launch.get("run_id")
+    authors=[(i,r) for i,r in enumerate(history) if r.get("runID")==author_id and not r.get("Kind")]
+    reviews=[(i,r) for i,r in enumerate(history) if r.get("runID")==match[1] and r.get("Kind")=="reviewer"]
+    corrections=[(i,r) for i,r in enumerate(history) if r.get("runID")==run.get("runID") and not r.get("Kind")]
+    require(len(authors)==len(reviews)==len(corrections)==1,"native correction lineage history missing")
+    ai,author=authors[0]; ri,blocked=reviews[0]; ci,corrected=corrections[0]
+    require((ai,ri,ci)==(0,1,2) and corrected==run and author.get("Status")=="succeeded"
+            and not author.get("publicationPending") and not author.get("PRURL")
+            and not author.get("nativeClaimStage") and not author.get("nativeSessionMismatch")
+            and author.get("nativeOriginalRunID")==author_id
+            and launch.get("profile")==author.get("nativeProviderProfile")==author.get("profileName")
+            and launch.get("backend")==author.get("Backend")
+            and launch.get("pool")==author.get("pool","") and launch.get("host")==author.get("WorkerHost","")
+            and bool(launch.get("session")) and launch["session"]==author.get("agentSessionID")
+            and author.get("nativeExitSessionID",launch["session"])==launch["session"]
+            and blocked.get("Status")=="succeeded" and blocked.get("reviewVerdict")=="block"
+            and blocked.get("nativeClaimStage")=="review:cix-reviewer"
+            and not blocked.get("publicationPending") and not blocked.get("PRURL")
+            and match_native_role(pinned.get("native_stages",{}).get("review:cix-reviewer",{}),blocked,role="cix-reviewer")
+            and len({author.get("agentSessionID"),blocked.get("agentSessionID"),run.get("agentSessionID")})==3
+            and all(r.get("branchName")==pinned["branch_name"] for r in (author,blocked,corrected))
+            and all(not r.get("publicationPending") and not r.get("PRURL") for r in history[:ci])
+            and not any(not r.get("Kind") for r in history[ci+1:]),
+            "native correction does not follow proven blocked original")
+    for historical in (author,blocked):
+        native_route_history(pinned,historical.get("repositoryRoute"),historical,active_feedback=True)
+    # The native no-effect correction proof must match this exact lineage.
+    require(claim.get("correction_author_run_id")==author_id
+            and claim.get("correction_base")==run["publicationPending"].get("base")
+            and claim.get("correction_base")!=run["publicationPending"].get("head")
+            and len([k for k in pinned.get("native_stages",{}) if k.startswith("correction:")])==1,
+            "native correction no-effect source proof changed")
+    return True
+
+
 def native_route_history(pinned, candidate, run, *, active_feedback=False):
     core={"issue_id","identifier","branch_name","route"}
     optional={"native_launch","native_stages"}
@@ -446,8 +521,11 @@ def native_route_history(pinned, candidate, run, *, active_feedback=False):
             "native completion differs from original stage history")
     if active_feedback:
         return
-    # This receiver consumes only the original implementing worker. Review
-    # and automation metadata are retained evidence, never publisher scope.
+    # Original implementation remains the default. A CIX review correction
+    # is a separately bound successor, never a substitution of the old run.
+    if str(run.get("nativeClaimStage","")).startswith("correction:"):
+        return verify_native_cix_correction(pinned, candidate, run)
+    # Review and automation metadata never themselves confer publisher scope.
     require(not run.get("nativeClaimStage") and not run.get("nativeSessionMismatch"),
             "native publication is not original implementation/session")
     launch=pinned.get("native_launch")
@@ -1436,6 +1514,11 @@ def verify_public_stage(selected, item, run):
     identity = git("show", "-s", "--format=%an <%ae>%n%cn <%ce>", staged["head"])
     require(hashlib.sha256(identity).hexdigest() == "f39dd8b3caa9c2f42b717d046c323e37ca928a78c1cd1ec5282272fb030924a9",
             "unknown public identity")
+    if str(run.get("nativeClaimStage","")).startswith("correction:"):
+        claim=original["native_stages"][run["nativeClaimStage"]]
+        require(selected=="cix-public" and claim["correction_base"]==staged["base"]
+                and claim["correction_tree"]==git("rev-parse",staged["base"]+"^{tree}").decode().strip(),
+                "native correction base tree changed")
     changes = git("diff-tree", "-r", "-z", "--no-renames", "--name-only", staged["base"], staged["head"])
     paths = frozenset(p.decode("utf-8") for p in changes.split(b"\0") if p)
     require(bool(paths) and paths <= _PUBLIC_SOURCE_PATHS[selected], "public source file scope mismatch")
@@ -1551,9 +1634,11 @@ def verify_cix_review(item,run):
     pinned=private_original(state/"repository-routes"/("route-"+hashlib.sha256(uid.encode()).hexdigest()+".json"))
     native_route_history(pinned,reviewer.get("repositoryRoute"),reviewer,active_feedback=True)
     stage=reviewer.get("nativeClaimStage","")
+    expected_stage=("review:cix-reviewer:"+run["runID"] if
+                    str(run.get("nativeClaimStage","")).startswith("correction:") else "review:cix-reviewer")
     claim=pinned.get("native_stages",{}).get(stage,{})
     require(pinned.get("route",{}).get("reviewer_profile")=="cix-reviewer"
-            and stage=="review:cix-reviewer" and claim.get("role_profile")=="cix-reviewer"
+            and stage==expected_stage and claim.get("role_profile")=="cix-reviewer"
             and reviewer.get("Status")=="succeeded"
             and reviewer.get("reviewVerdict")=="approve" and not reviewer.get("nativeSessionMismatch")
             and reviewer.get("reviewedHead")==staged["head"] and reviewer.get("reviewedTree")==staged["tree"]
@@ -1563,7 +1648,9 @@ def verify_cix_review(item,run):
             and bool(claim.get("session")) and reviewer.get("agentSessionID")==claim["session"]
             and reviewer.get("agentSessionID")!=run.get("agentSessionID")
             and reviewer.get("branchName")==staged["branch"]
-            and reviewer.get("runID")!=run.get("runID"),
+            and reviewer.get("runID")!=run.get("runID")
+            and (expected_stage=="review:cix-reviewer" or
+                 match_native_role(claim,reviewer,role="cix-reviewer")),
             "CIX independent review is not bound to exact original source")
     return reviewer["runID"]
 
