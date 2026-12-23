@@ -306,3 +306,16 @@ independent; assignment remains unchanged. UIF-1646 remains bound to its
 original route. Cloud UIF-1653 uses its separate existing owner transport,
 unchanged develop rules, exact two export confinement files, project-pinned
 local checks and the same original custody protocol; no hosted-site effect.
+
+### CIX correction of a proven no-source original
+
+The native scheduler may elect a single new CIX UIF-1647 correction after
+a completed author and independent blocking review with no source-stage
+effect. The original launch/session and blocking review remain in the
+immutable route and history. The correction's separate stage binds the
+first author's run, unchanged original base and base tree, and its own
+distinct provider/session. Only its new staged source and an independent
+review bound to `review:cix-reviewer:<correction-run>` with the exact staged
+head and tree can proceed through the existing CIX owner and protected checks.
+The old blocked author, stale review or unknown prior source effect cannot
+be substituted. No direct publication, replay, or additional project scope.
