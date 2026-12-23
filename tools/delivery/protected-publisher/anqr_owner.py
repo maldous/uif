@@ -53,9 +53,9 @@ def check_scope(api, *, timeout=30):
 
 
 class SourceCheckFailure(SystemExit):
-    """Only a positively identified deterministic source typecheck failure."""
+    """Only a positively identified deterministic source check failure."""
     def __init__(self, diagnostic):
-        super().__init__("ANQR incumbent source typecheck failed")
+        super().__init__("ANQR incumbent source "+diagnostic["check"]+" failed")
         self.diagnostic=diagnostic
 
 
@@ -77,6 +77,51 @@ def typecheck_failure(result, changed):
     return dict(check="typecheck",exit_code=result.returncode,diagnostic_sha256=hashlib.sha256(raw).hexdigest(),
                 diagnostic_codes=sorted({c.decode("ascii") for p,c in errors}),
                 diagnostic_paths=sorted(paths))
+
+
+def assertion_failure(result, changed, check):
+    """Recognize the pinned Node spec reporter's exact terminal assertion result.
+
+    Unknown runner output, infrastructure exit, incomplete counts, unrelated test,
+    cancellation or non-assertion error never authorize source correction.
+    No source output is interpreted as an instruction or stored as prose.
+    """
+    if check not in ("test","test:conformance") or result.returncode!=1 or result.stderr:
+        return None
+    raw=result.stdout+b"\n"+result.stderr
+    if len(raw)>1024*1024:return None
+    try:text=result.stdout.decode("utf-8")
+    except UnicodeDecodeError:return None
+    command={"test":"node --test 'tests/**/*.test.ts' 'packages/*/tests/**/*.test.ts'",
+             "test:conformance":"node --test 'tests/conformance/**/*.conformance.test.ts'"}[check]
+    if not re.match(r"^\n> @anqr/product@[^\n ]+ "+re.escape(check)+r"\n> "+re.escape(command)+r"\n\n",text):
+        return None
+    terminal=re.search(r"(?m)^ℹ tests ([0-9]+)\nℹ suites ([0-9]+)\nℹ pass ([0-9]+)\nℹ fail ([0-9]+)\n"
+                       r"ℹ cancelled ([0-9]+)\nℹ skipped ([0-9]+)\nℹ todo ([0-9]+)\nℹ duration_ms [0-9]+(?:[.][0-9]+)?\n\n✖ failing tests:\n",text)
+    if not terminal or text.count("✖ failing tests:")!=1:return None
+    tests,_,passed,failed,cancelled,skipped,todo=map(int,terminal.groups())
+    if not (0<failed<=64 and passed+failed+cancelled+skipped+todo==tests and cancelled==0
+            and len(re.findall(r"(?m)^✖ [^\n]+$",text[:terminal.start()]))==failed
+            and text.count("ℹ tests ")==1):return None
+    # Both the reporter's failing test location and concrete assertion stack
+    # must identify the same existing authorized changed test file.
+    remainder=text[terminal.end():]
+    entries=re.split(r"(?m)^test at ",remainder)
+    if entries[0].strip() or len(entries)!=failed+1:return None
+    paths=set()
+    for entry in entries[1:]:
+        header=re.match(r"([A-Za-z0-9_./-]+[.]test[.]ts):[1-9][0-9]*:[1-9][0-9]*\n✖ [^\n]+\n  AssertionError \[ERR_ASSERTION\]:",entry)
+        if not header:return None
+        path=header[1]
+        if path not in changed or not re.fullmatch(r"(?:tests/|packages/[A-Za-z0-9_-]+/tests/)[A-Za-z0-9_./-]+[.]test[.]ts",path):
+            return None
+        if check=="test:conformance" and not re.fullmatch(r"tests/conformance/[A-Za-z0-9_./-]+[.]conformance[.]test[.]ts",path):return None
+        if ".." in Path(path).parts or not re.search(r"(?m)^ +at TestContext[.<][^\n]*\(file:///work/"+re.escape(path)+r":[1-9][0-9]*:[1-9][0-9]*\)",entry):
+            return None
+        if len(re.findall(r"(?m)^    code: 'ERR_ASSERTION',?$",entry))!=1:return None
+        paths.add(path)
+    return dict(check=check,exit_code=1,diagnostic_sha256=hashlib.sha256(raw).hexdigest(),
+                diagnostic_codes=["ERR_ASSERTION"],diagnostic_paths=sorted(paths))
 
 
 def qualification(git, base, head, *, assets=None, issue=ISSUE, paths_scope=None,allow_added=False):
@@ -118,12 +163,12 @@ def qualification(git, base, head, *, assets=None, issue=ISSUE, paths_scope=None
                    "--ro-bind",str(toolchain),"/node","--chdir","/work","--clearenv",
                    "--setenv","PATH","/node/bin:/usr/bin:/bin","--setenv","HOME","/tmp",
                    "--setenv","LANG","C.UTF-8"]
-        def isolated(options,command,*,classify=False):
+        def isolated(options,command,*,classify=None):
             result=subprocess.run([*isolation,*options,"/bin/sh","-ec",command],
                         env={"PATH":"/usr/bin:/bin"},stdin=subprocess.DEVNULL,
                         stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=180)
             if classify:
-                failure=typecheck_failure(result,changed)
+                failure=typecheck_failure(result,changed) if classify=="typecheck" else assertion_failure(result,changed,classify)
                 if failure is not None:
                     raise SourceCheckFailure(failure)
             require(result.returncode==0,"ANQR incumbent isolated source checks failed")
@@ -136,9 +181,10 @@ def qualification(git, base, head, *, assets=None, issue=ISSUE, paths_scope=None
         for name,(_,oid) in new.items():
             require((work/name).read_bytes()==git("cat-file","blob",oid),"ANQR install changed source")
         isolated(["--ro-bind",str(work),"/work"],
-                 'npm run typecheck',classify=True)
+                 'npm run typecheck',classify="typecheck")
         isolated(["--ro-bind",str(work),"/work"],
-                 'npm test; npm run test:conformance')
+                 'npm test',classify="test")
+        isolated(["--ro-bind",str(work),"/work"], 'npm run test:conformance',classify="test:conformance")
     return git("rev-parse",head+"^{tree}").decode().strip()
 
 
