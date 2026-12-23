@@ -97,6 +97,31 @@ print(json.dumps({"files":m["editable_files"](),"roots":m["editable_roots"]()}))
         self.assertEqual(json.loads(result.stdout),{"files":["src/a.ts"],"roots":[]})
         self.assertNotEqual(self.read_scope(a[0],a[1]).returncode,0,"old original accepts invented authority")
 
+    def test_evidence_owner_exact_read_role_has_no_writable_scope(self):
+        env,work,_,record,filename=self.fixture("bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb","UIF-2001",[])
+        auth=record["source_authority"];auth.pop("paths");auth.update(ordinary_source=False,evidence_only=True)
+        record["native_launch"]={"run_id":"run-abcd","session":"ses_author"}
+        filename.write_text(json.dumps(record));env["ITERVOX_ROUTE_SOURCE_AUTHORITY"]=json.dumps(auth)
+        result=self.read_scope(env,work,verify=True)
+        self.assertEqual(result.returncode,0,result.stderr)
+        self.assertEqual(json.loads(result.stdout),{"files":[],"roots":[]})
+        script="""import runpy,sys
+m=runpy.run_path(sys.argv[1]);original=m['verify_owner_original'](m['ROUTE'],m['ROUTE']['source_authority']);m['verify_model_role'](m['ROUTE'],*sys.argv[2:],original)"""
+        for values,good in ((("read","evidence","run-abcd"),True),(("edit","","run-abcd"),False),(("review","evidence","run-abcd"),False),(("read","evidence","run-aaaa"),False)):
+            got=subprocess.run(["/usr/bin/python3","-I","-c",script,str(self.script),*values],cwd=work,env=env,text=True,capture_output=True,timeout=10)
+            self.assertEqual(got.returncode==0,good,got.stderr)
+        reviewer_env=dict(env,ITERVOX_ROUTE_RUN_ID="run-bcde")
+        stage="review:existing-reviewer"
+        record["route"]["reviewer_profile"]="existing-reviewer"
+        record["native_stages"]={stage:{"run_id":"run-bcde","stage":stage,"role_profile":"existing-reviewer","reviewed_evidence_sha":"a"*64,"reviewed_evidence_input_sha":"b"*64}}
+        filename.write_text(json.dumps(record))
+        def review():return subprocess.run(["/usr/bin/python3","-I","-c",script,str(self.script),"review",stage,"run-bcde"],cwd=work,env=reviewer_env,text=True,capture_output=True,timeout=10)
+        got=review();self.assertEqual(got.returncode,0,got.stderr)
+        record["native_stages"][stage]["reviewed_evidence_input_sha"]="unbound";filename.write_text(json.dumps(record));self.assertNotEqual(review().returncode,0)
+        for changed in ({"ordinary_source":True},{"paths":["src/a.ts"]},{"roots":["src"]},{"evidence_only":False}):
+            bad=dict(env,ITERVOX_ROUTE_SOURCE_AUTHORITY=json.dumps(auth|changed))
+            self.assertNotEqual(self.read_scope(bad,work,verify=True).returncode,0)
+
     def test_root_owner_authority_only_existing_tracked_files(self):
         env,work,home,record,filename=self.fixture("bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb","UIF-2001",[])
         record["source_authority"].pop("paths")
