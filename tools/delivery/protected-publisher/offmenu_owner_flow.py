@@ -12,6 +12,12 @@ from offmenu_validation import (request_for, require, WRAPPER, SCRIPT, INNER, uu
     fingerprint,sha,wrapper_args,retained_request)
 from offmenu_review_receipt import review_input,review_receipt
 from offmenu_toolchain_continuation import prior_toolchain_refusal,make_toolchain_successor,successor_status_id
+# The existing protected entrypoint enrolls this private module directory
+# only during its initial imports, then removes it from sys.path. Load the
+# complete trusted status dependency while that exact source path is active;
+# lazy imports during the historical prelude are not available under -I.
+from offmenu_status_owner import (owner_observation_path,observe_status_only,_successor_generation,
+                                  toolchain_status_successor,verify_status_successor_attempt)
 from offmenu_owner import original_observation,run_owner,prepare_original_pr
 from offmenu_source_authority import project_original, REPO as OFFMENU_REPO, URL as OFFMENU_URL, ISSUE, hexsha
 
@@ -67,7 +73,6 @@ def _toolchain_successor(stage,root,transport,request,generation):
     require(record==dict(operation_key=key,sequence=0,job_id=_status_id(key,0)),
             "prior validator status reservation differs")
     refusal_path=root/f"offmenu-validation-{key}.toolchain-refusal.json"
-    from offmenu_status_owner import owner_observation_path,toolchain_status_successor
     owner_observation=owner_observation_path(root,key)
     if not (refusal_path.exists() or refusal_path.is_symlink()) and (owner_observation.exists() or owner_observation.is_symlink()):
         return toolchain_status_successor(stage,root,transport,request,record,generation)
@@ -112,7 +117,6 @@ def verify_toolchain_successor_receipt(stage,root,receipt,*,policy_sha256,capaci
         return
     attempt=_retained(attempt_path)
     if attempt.get("request",{}).get("continuation",{}).get("version")==2:
-        from offmenu_status_owner import verify_status_successor_attempt
         original_path=root/f"offmenu-validation-{key}.json"
         original=retained_request(stage,original_path);old_status=_retained(_status_path(root,key,0))
         require(_retained(original_path)==original,"retained reconciled original changed")
@@ -266,7 +270,6 @@ def observe_historical_status_before_prepare(authorized,root,validator,publisher
     the unchanged canonical current preparation below.
     """
     if toolchain_generation is None:return None
-    from offmenu_status_owner import owner_observation_path,observe_status_only,_successor_generation
     request=request_for(authorized);key=request["operation_key"]
     owner_path=owner_observation_path(root,key)
     if not (owner_path.exists() or owner_path.is_symlink()):return None
