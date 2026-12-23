@@ -107,3 +107,17 @@ no external fallback policy, automatic account signup, paid trial, premium
 catalogue or model ranking. These source fixtures provide no live account
 or delivery evidence. The existing original effect/custody behavior is
 unchanged; provider errors are not evidence that an original was unsent.
+
+The offline catalogue report retains all main model rows (including
+non-tool text, image and audio) as typed discovery entries, plus the six
+specialist arrays for embedding, transcription, video, search, decision and
+specialist text. Each entry preserves exact provider/model identity, original
+signed array provenance, enabled/capability/limit claims, and only an
+existing catalogue mechanism label match. Duplicate identities within an
+array, malformed typed fields, missing arrays or inconsistent signed counts
+refuse the report. The same model identity in a distinct capability array
+is retained separately. The existing tool-candidate report and separate
+observations are unchanged; observations do not qualify additional modes.
+No output field is an account entitlement, route admission, authorization,
+zero-cost receipt or instruction to enable endpoint exposure. The report
+records the SHA-256 of the exact verified public response.
