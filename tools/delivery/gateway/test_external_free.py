@@ -319,6 +319,70 @@ class ExternalFixtures(unittest.IsolatedAsyncioTestCase):
             with self.subTest(provider=provider,model=name):
                 await self.stock_stream(provider,name,None,True)
 
+    async def test_groq_free_native_fit_preserves_healthy_large_context_alternatives(self):
+        from litellm import Router
+        from copy import deepcopy
+        routes = [
+            {'model_name': 'uif-tools',
+             'litellm_params': {'model': 'groq/openai/gpt-oss-'+name,
+                                'api_base': ext.BASES['groq'], 'api_key': 'synthetic-not-real'},
+             'model_info': {'id': name, 'supports_function_calling': True,
+                            'max_input_tokens': 8000, 'uif_catalog_context_window': 131072}}
+            for name in ('20b', '120b')]
+        routes.append({'model_name': 'uif-tools',
+                       'litellm_params': {'model': 'openai/gpt-4.1', 'api_key': 'synthetic-not-real'},
+                       'model_info': {'id': 'independent', 'supports_function_calling': True,
+                                      'max_input_tokens': 131072}})
+        router = Router(model_list=routes, enable_pre_call_checks=True,
+                        num_retries=0, set_verbose=False)
+        rows = router.registry().deployments('uif-tools', source='named')
+        original = deepcopy(rows)
+        def ids(result):
+            return {row['model_info']['id'] for row in result}
+        small_history = [{'role': 'user', 'content': 'fixture'}]
+        large_history = [
+            {'role': 'user', 'content': 'fixture'},
+            {'role': 'assistant', 'content': '', 'tool_calls': [
+                {'id': 'call_fixture', 'type': 'function',
+                 'function': {'name': 'local', 'arguments': '{}'}}]},
+            {'role': 'tool', 'tool_call_id': 'call_fixture', 'content': 'fixture ' * 56000},
+        ]
+        # Test history and schema pressure independently; both must count.
+        for history, description, expected in (
+            (small_history, 'test', {'20b','120b','independent'}),
+            (large_history, 'test', {'independent'}),
+            (small_history, 'schema ' * 56000, {'independent'}),
+        ):
+            for dialect in ('chat', 'responses'):
+                function = {'name': 'local', 'description': description,
+                            'parameters': {'type':'object','properties':{}}}
+                chat_tools = [{'type':'function','function':function}]
+                response_tools = [{'type':'function',**function}]
+                if dialect == 'chat':
+                    kwargs = {'messages': history, 'request_kwargs': {'tools': chat_tools}}
+                else:
+                    inputs = []
+                    for message in history:
+                        if message['role'] == 'tool':
+                            inputs.append({'type':'function_call_output',
+                                           'call_id':message['tool_call_id'],
+                                           'output':message['content']})
+                        elif message['role'] == 'assistant':
+                            inputs.append({'type':'function_call','call_id':'call_fixture',
+                                           'name':'local','arguments':'{}'})
+                        else:
+                            inputs.append(message)
+                    kwargs = {'input': inputs, 'request_kwargs': {
+                              'instructions':'fixture','tools':response_tools}}
+                untouched = deepcopy(kwargs)
+                # Actual installed stock fit check and tokenizer; no injected
+                # token count, no upstream call, unchanged request.
+                result = router._pre_call_checks(model='uif-tools',
+                            healthy_deployments=rows, **kwargs)
+                self.assertEqual(ids(result), expected, dialect)
+                self.assertEqual(kwargs, untouched)
+        self.assertEqual(rows, original)
+
     async def test_new_direct_reported_positive_cost_refuses(self):
         await self.stock_stream('zai','glm-4.7-flash',0.01,False)
 
@@ -397,6 +461,11 @@ class ExternalFixtures(unittest.IsolatedAsyncioTestCase):
         if expected:
             self.assertEqual(len(calls),2)
             router.aapply.assert_awaited_once()
+            info = router.aapply.await_args.args[0].upsert[0].model_info.model_dump()
+            self.assertEqual(info['max_input_tokens'], 8000 if provider == 'groq' else 12345)
+            if provider == 'groq':
+                self.assertEqual(info['uif_catalog_context_window'], 12345)
+                self.assertEqual(allowance.windows[route], 12345)
             if provider=='bazaarlink':
                 deployment=router.aapply.await_args.args[0].upsert[0]
                 self.assertEqual(deployment.litellm_params.extra_headers,
