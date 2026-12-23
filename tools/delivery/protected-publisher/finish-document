@@ -222,6 +222,7 @@ def required_feedback():
 TRUSTED_LAUNCHER_SHA256 = frozenset((
     "f27034af87e332834b4fbd24c1031c2642cec10b894180f3b114d375cd4e02b8",
     "6d801d1d23d7b92f77f3050379114ed7a13e573c4d7ed92d15153bece4692fb7",
+    "fab60a7b149076447b316890ba39ee133a2e48ba46f5d0f85b0f4a051288e225",
 ))
 
 
@@ -892,7 +893,8 @@ def native_uif_binding(item, run, *, active_feedback=False):
             and fields <= set(route) <= fields | {"existing_labels", "issue_ids", "trusted_launcher", "trusted_inputs"}
             and type(route["key"]) is str and bool(route["key"])
             and route["team_id"] == item.get("TeamID") == UIF_TEAM
-            and route["project_id"] == item.get("ProjectID") == UIF_PROJECT
+            and route["project_id"] == UIF_PROJECT
+            and (item.get("ProjectID")==UIF_PROJECT or (item.get("ProjectID")=="" and item.get("ProjectSlug")==UIF_PROJECT_SLUG))
             and item.get("RouteIdentityKnown") is True
             and route["clone_url"] == "https://github.com/maldous/uif.git"
             and route["base_branch"] == "develop"

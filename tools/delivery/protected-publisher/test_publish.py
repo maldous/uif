@@ -636,6 +636,12 @@ class NativeProjectRoute(unittest.TestCase):
         with self.assertRaises(OSError):
             self.binding(self.uif,self.uif_run)
 
+    def test_blank_cache_uif_exact_slug_retains_existing_original(self):
+        original=self.binding(self.uif,self.uif_run)
+        self.assertEqual(self.binding(dict(self.uif,ProjectID=""),self.uif_run),original)
+        for change in (dict(ProjectID=None),dict(ProjectID="wrong"),dict(ProjectID="",ProjectSlug="wrong")):
+            with self.assertRaises(SystemExit):self.binding(dict(self.uif,**change),self.uif_run)
+
     def test_tracker_scope_change_prevents_actuation(self):
         for change in (dict(ProjectID=self.sibling["ProjectID"]),dict(RouteIdentityKnown=False),
                        dict(TeamID="other")):
