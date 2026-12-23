@@ -27,6 +27,15 @@ CHILD_HASHES={SCRIPT:"11f4d4ab38fdd44e",INNER:"0328c4f464b29cce"}
 REPAIRED_HELPER_SHA="d5c17be409e307a736a15cd79f61fcc476b2e019ef5ecf30ece557c51668035e"
 CONTINUATION_FIELDS={"version","logical_operation_key","prior_host_sha256","prior_run_wrapper_job_id",
                      "prior_status_wrapper_job_id","helper_sha256","project_checks_hash","attempt_key"}
+# Exact historical repaired wrapper generation used for the independent
+# read-only reconciliation STATUS. A future wrapper deployment gets its own
+# actual source/hash enrollment; this historical tuple never changes.
+RECONCILIATION_HASHES={WRAPPER:"11852a63e3dcf6b6",SCRIPT:"11f4d4ab38fdd44e",INNER:"0328c4f464b29cce"}
+RECONCILIATION_GENERATION=dict(helper_sha256=REPAIRED_HELPER_SHA,script_hashes=RECONCILIATION_HASHES,
+    unit_source_review_sha256="042e9827e7d050bd506f2be429e077ba528509bcc3add9f89715c8f1e3f21e74")
+RECONCILIATION_FIELDS={"version","logical_operation_key","prior_run_wrapper_job_id","missing_status0_wrapper_job_id",
+    "reconciliation_status_wrapper_job_id","prior_host_sha256","current_generation_sha256","helper_sha256",
+    "project_checks_hash","attempt_key"}
 MAX_OBSERVATION = 1024*1024
 REPO = "maldous/offmenu"
 SCOPE = {
@@ -146,6 +155,9 @@ def prepare(action, original, operation_id, authority=None, continuation=None):
     # the actual owner-authenticated retained original operation.
     if continuation is None:
         require(operation_id==current or (action=="status" and operation_id==legacy))
+    elif type(continuation) is dict and continuation.get("version")==2:
+        require(authority is not None)
+        _verify_reconciliation_shape(original,authority,operation_id,continuation)
     else:
         # Shape and deterministic identity; independent historical refusal
         # observations are read below before invoking the current child.
@@ -176,7 +188,7 @@ def _uuid(value):
     return value
 
 
-def _completed_child(wmill, job_id, path, parent, expected_args, *, historical=False):
+def _completed_child(wmill, job_id, path, parent, expected_args, *, historical=False, exact_hashes=None):
     """Owner-internal exact observation, never a caller-selected child ID.
 
     The dedicated external credential is wrapper-only. Its status API cannot
@@ -187,7 +199,7 @@ def _completed_child(wmill, job_id, path, parent, expected_args, *, historical=F
     _uuid(job_id)
     if parent is not None:_uuid(parent)
     else:require(historical and path==WRAPPER)
-    expected_hash=(OLD_HASHES if historical else CHILD_HASHES)[path]
+    expected_hash=(exact_hashes if exact_hashes is not None else (OLD_HASHES if historical else CHILD_HASHES))[path]
     deadline=time.monotonic()+30
     while True:
         try:body=wmill.get_job(job_id)
@@ -202,7 +214,8 @@ def _completed_child(wmill, job_id, path, parent, expected_args, *, historical=F
         time.sleep(.2)
     require(body.get("success") is True and body.get("canceled") is False
             and body.get("is_skipped") is False and body.get("deleted") is not True
-            and body.get("is_retry") is not True and body.get("args")==expected_args
+            and body.get("is_retry") is not True and isinstance(body.get("args"),dict)
+            and (expected_args is None or body.get("args")==expected_args)
             and type(body.get("result")) is dict)
     result=dict(id=job_id,script_path=path,script_hash=body["script_hash"],job_kind="script",
                 parent_job=parent,workspace_id="foo",permissioned_as="u/admin",type="CompletedJob",
@@ -256,6 +269,93 @@ def _verify_prior_toolchain_refusal(wmill, original, authority, continuation):
                               commit=original["head"],tree=original["tree"]),
                 clean_checkout=True,required_node="v24.22.3",required_npm="11.19.1"))
 
+
+def _reconciliation_original(original,authority):
+    logical=fingerprint(dict(original,target="test"))
+    operation_id="uif-"+logical[:26]+"-test"
+    old_run=str(uuid5(NAMESPACE_URL,"uif:offmenu-validation:run:"+logical))
+    old_status=str(uuid5(NAMESPACE_URL,"uif:offmenu-validation:status:"+logical+":0"))
+    generation=fingerprint(RECONCILIATION_GENERATION)
+    host_id="pc1-offmenu-"+operation_id
+    body=dict(version="offmenu-status-reconciliation-reservation/v2",operation_key=logical,
+              old_run_job_id=old_run,old_status0_job_id=old_status,generation_sha256=generation,
+              action="status",host_job_id=host_id,wrapper_path=WRAPPER,
+              wrapper_args_sha256=fingerprint(dict(action="status",original=original,operation_id=operation_id,authority=authority)))
+    status_id=str(uuid5(NAMESPACE_URL,"uif:offmenu-validation:reconcile-status:"+fingerprint(body)))
+    return logical,operation_id,old_run,old_status,generation,host_id,status_id
+
+
+def _verify_reconciliation_shape(original,authority,operation_id,c):
+    logical,legacy_op,old_run,old_status,generation,host_id,status_id=_reconciliation_original(original,authority)
+    require(type(c) is dict and set(c)==RECONCILIATION_FIELDS and type(c["version"]) is int and c["version"]==2
+            and c["logical_operation_key"]==logical and c["prior_run_wrapper_job_id"]==old_run
+            and c["missing_status0_wrapper_job_id"]==old_status and c["reconciliation_status_wrapper_job_id"]==status_id
+            and c["current_generation_sha256"]==generation and hexsha(c["prior_host_sha256"],64)
+            and c["helper_sha256"]==REPAIRED_HELPER_SHA and c["project_checks_hash"]==CHILD_HASHES[SCRIPT]
+            and CHILD_HASHES[SCRIPT]==RECONCILIATION_HASHES[SCRIPT] and CHILD_HASHES[INNER]==RECONCILIATION_HASHES[INNER])
+    core={k:v for k,v in c.items() if k!="attempt_key"}
+    require(c["attempt_key"]==fingerprint(core) and operation_id=="uif-"+c["attempt_key"][:26]+"-test"
+            and operation_id!=legacy_op)
+    return logical,legacy_op,old_run,old_status,generation,host_id,status_id
+
+
+def _verify_prior_status_reconciliation(wmill,original,authority,c):
+    """Independently re-read fixed old RUN and distinct historical STATUS-only.
+
+    Protected owner separately retains direct root status corroboration; that
+    raw serialization is deliberately not a caller-varying wrapper attempt
+    key. The wrapper reads no arbitrary direct root job: every job is either
+    a deterministic exact original/status UUID or its authenticated mapped child.
+    """
+    logical,legacy_op,old_run,old_status,generation,host_id,status_id=_verify_reconciliation_shape(
+        original,authority,"uif-"+c["attempt_key"][:26]+"-test",c)
+    def parent(action,jid,hashes):
+        outer=_completed_child(wmill,jid,WRAPPER,None,dict(action=action,original=original,
+                          operation_id=legacy_op,authority=authority),historical=True,exact_hashes=hashes)
+        result=outer["result"];middle_id=_uuid(result.get("project_checks_job_id"))
+        middle=_completed_child(wmill,middle_id,SCRIPT,jid,prepare(action,original,legacy_op,authority),
+                                historical=True,exact_hashes=hashes)
+        mapped=middle["result"]
+        require(mapped.get("version")=="project-checks/1" and mapped.get("project")=="offmenu"
+                and mapped.get("transport")==INNER and mapped.get("operation_id")==legacy_op
+                and mapped.get("host_job_id")==host_id)
+        inner_id=_uuid(mapped.get("windmill_job_id"))
+        inner=_completed_child(wmill,inner_id,INNER,middle_id,
+            dict(action="status",job_id=host_id) if action=="status" else None,
+            historical=True,exact_hashes=hashes)
+        host=inner["result"]
+        if action=="run":
+            a=inner["args"]
+            require(set(a)=={"action","job_id","command","cwd","timeout_seconds"} and a["action"]=="run"
+                    and a["job_id"]==host_id and a["cwd"]=="/tmp"
+                    and type(a["timeout_seconds"]) is int and a["timeout_seconds"]==1800
+                    and type(a["command"]) is str and 0<len(a["command"])<=MAX_OBSERVATION
+                    and host.get("job_id")==host_id and host.get("status")=="running")
+        require(result==dict(version="offmenu-native-validation/1",operation_id=legacy_op,
+                    project_checks_job_id=middle_id,action=action,
+                    observed=[middle,inner] if action=="status" else [middle]))
+        require(len({jid,middle_id,inner_id})==3)
+        return host,[jid,middle_id,inner_id]
+    _,old_ids=parent("run",old_run,OLD_HASHES)
+    host,new_ids=parent("status",status_id,RECONCILIATION_HASHES)
+    require(len(set(old_ids+new_ids+[old_status]))==7)
+    require(host.get("unit")=="uif-foo-"+hashlib.sha256(host_id.encode()).hexdigest()+".service"
+            and host.get("job_id")==host_id and host.get("status")=="succeeded"
+            and type(host.get("exit_code")) is int and host["exit_code"]==0
+            and host.get("output_truncated") is False and fingerprint(host)==c["prior_host_sha256"])
+    body=host.get("output");require(type(body) is str and 0<len(body.encode())<=MAX_OBSERVATION)
+    def unique(pairs):
+        value={}
+        for k,v in pairs:
+            require(k not in value);value[k]=v
+        return value
+    def no_constant(value):require(False)
+    body=json.loads(body,object_pairs_hook=unique,parse_constant=no_constant)
+    require(body==dict(status="unavailable_toolchain",
+            identity=dict(repository=original["repository"],branch=original["public_branch"],
+                          commit=original["head"],tree=original["tree"]),
+            clean_checkout=True,required_node="v24.22.3",required_npm="11.19.1"))
+
 def main(action: str, original: dict, operation_id: str, authority: dict = None, continuation: dict = None):
     # Existing deployed project_checks executes as the verified admin owner.
     # New script must be explicitly bound to this same owner identity; a
@@ -273,7 +373,10 @@ def main(action: str, original: dict, operation_id: str, authority: dict = None,
         require(os.environ["WM_JOB_ID"]==str(uuid5(NAMESPACE_URL,"uif:offmenu-validation:run:"+operation_key)))
     import wmill
     if continuation is not None:
-        _verify_prior_toolchain_refusal(wmill,original,authority,continuation)
+        if continuation["version"]==2:
+            _verify_prior_status_reconciliation(wmill,original,authority,continuation)
+        else:
+            _verify_prior_toolchain_refusal(wmill,original,authority,continuation)
     job_id=wmill.run_script_by_path_async(SCRIPT,args=args)
     require(isinstance(job_id,str))
     job_id=job_id.strip().strip('"')

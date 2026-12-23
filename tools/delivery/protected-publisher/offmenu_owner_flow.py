@@ -67,6 +67,10 @@ def _toolchain_successor(stage,root,transport,request,generation):
     require(record==dict(operation_key=key,sequence=0,job_id=_status_id(key,0)),
             "prior validator status reservation differs")
     refusal_path=root/f"offmenu-validation-{key}.toolchain-refusal.json"
+    from offmenu_status_owner import owner_observation_path,toolchain_status_successor
+    owner_observation=owner_observation_path(root,key)
+    if not (refusal_path.exists() or refusal_path.is_symlink()) and (owner_observation.exists() or owner_observation.is_symlink()):
+        return toolchain_status_successor(stage,root,transport,request,record,generation)
     if refusal_path.exists() or refusal_path.is_symlink():
         proof=_retained(refusal_path)
         require(proof["request"]==request and proof["status_record"]==record,
@@ -90,8 +94,10 @@ def _toolchain_successor(stage,root,transport,request,generation):
         if inner["status"]=="pending":return None
         proof=prior_toolchain_refusal(stage,request,record,*old,*checked,inner)
         _reserve(refusal_path,proof)
-    successor=make_toolchain_successor(stage,proof,generation)
     attempt_path=root/f"offmenu-validation-{key}.toolchain-successor.json"
+    if attempt_path.exists() or attempt_path.is_symlink():
+        generation=_retained(attempt_path)["generation"]
+    successor=make_toolchain_successor(stage,proof,generation)
     return successor,attempt_path,dict(request=successor,refusal_sha256=fingerprint(proof),generation=generation)
 
 
@@ -104,11 +110,19 @@ def verify_toolchain_successor_receipt(stage,root,receipt,*,policy_sha256,capaci
     if not (attempt_path.exists() or attempt_path.is_symlink()):
         require(not terminal_path.exists() and not terminal_path.is_symlink(),"successor terminal without original reservation")
         return
-    attempt=_retained(attempt_path);old=_retained(root/f"offmenu-validation-{key}.toolchain-refusal.json")
-    request=make_toolchain_successor(stage,old,attempt["generation"])
-    require(attempt==dict(request=request,refusal_sha256=fingerprint(old),generation=attempt["generation"])
-            and _retained(root/f"offmenu-validation-{key}.json")==old["request"]
-            and _retained(_status_path(root,key,0))==old["status_record"],"retained successor lineage differs")
+    attempt=_retained(attempt_path)
+    if attempt.get("request",{}).get("continuation",{}).get("version")==2:
+        from offmenu_status_owner import verify_status_successor_attempt
+        original_path=root/f"offmenu-validation-{key}.json"
+        original=retained_request(stage,original_path);old_status=_retained(_status_path(root,key,0))
+        require(_retained(original_path)==original,"retained reconciled original changed")
+        request=verify_status_successor_attempt(stage,root,original,old_status,attempt)
+    else:
+        old=_retained(root/f"offmenu-validation-{key}.toolchain-refusal.json")
+        request=make_toolchain_successor(stage,old,attempt["generation"])
+        require(attempt==dict(request=request,refusal_sha256=fingerprint(old),generation=attempt["generation"])
+                and _retained(root/f"offmenu-validation-{key}.json")==old["request"]
+                and _retained(_status_path(root,key,0))==old["status_record"],"retained successor lineage differs")
     terminal=_retained(terminal_path)
     require(set(terminal)=={"request","status","middle","inner","readback","sequence","receipt_sha256"} and terminal["request"]==request
             and type(terminal["sequence"]) is int and terminal["sequence"]>=0
