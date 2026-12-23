@@ -319,3 +319,30 @@ review bound to `review:cix-reviewer:<correction-run>` with the exact staged
 head and tree can proceed through the existing CIX owner and protected checks.
 The old blocked author, stale review or unknown prior source effect cannot
 be substituted. No direct publication, replay, or additional project scope.
+
+### Deterministic ANQR owner-check failure custody
+
+An actual TypeScript typecheck error in an exact changed and approved source
+file may now retain its existing failed owner qualification before publication.
+Infrastructure/setup/timeout failures remain held without a correction receipt.
+The enrolled owner checks exact original stage, Linear ownership, scope and
+zero existing public ref/PR/receipts or uncertain effects. It records only
+deterministic diagnostic codes, scoped paths and output digest (never raw
+untrusted instructions), original immutable stage hash and effect identity.
+The failed original remains held. A separately elected native correction
+must preserve the old stage intent and Git archive ref, exact owner failure
+receipt and historical author session, and qualify its new scoped source
+through the existing owner checks and normal protected publication. It may
+never overwrite the failed original or replay an unknown external effect.
+
+### UIF retained post-model host recovery
+
+For the exact historical UIF-1652 continuation that completed its model
+turn but failed the deterministic host commit before staging, one separate
+zero-token host recovery may stage the same retained patch. The original
+pre-model disposition, completed model-turn journal, failed continuation,
+host proof and one claimed receipt remain immutable. The resulting separate
+native stage must preserve the exact binary diff on the original (or a
+disjoint advanced) develop base, with no intermediate candidate path
+touches. Normal owner source checks and exact publication remain unchanged;
+no model is replayed and no failed historical run is reclassified.

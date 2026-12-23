@@ -1,0 +1,65 @@
+{
+  "product": "Itervox",
+  "status": "owner check correction + deterministic post-model retained source recovery; qualified exact native source, not installed",
+  "upstream_tag": "v0.3.3",
+  "upstream_commit": "507e19a30a17fbc6c0ec0dd24918bae424cda6ac",
+  "prior_native_commit": "01e97c439ee3b8f911fa0fdceaeb51fd36da2d9e",
+  "native_commit": "8a2ac489a1ea4e1962033696a9c15c251d84bfab",
+  "native_tree": "655b3f942298fab5687315004a3d39fd05f3fa06",
+  "protected_develop_ancestor": "9a7ee626518fef02f46191e0f73982f739ca9459",
+  "protected_publisher_commit": "d8f3eaf3ffa55ec38c376e3608ede4df66f26fd8",
+  "protected_publisher_manifest_sha256": "d4cd72f7c64189b1655a4c3ce9b92627f380d1920b976605911f3d050b02c5ad",
+  "global_capacity": 64,
+  "global_auto_review": false,
+  "native_build": {
+    "go": "1.26.11",
+    "binary_filename": "itervox-linux-amd64",
+    "binary_sha256": "99c126e435404a8c98d9e6637ea332ac372b8ebc8eab902112de370f1d4dd5fd",
+    "build_vcs_modified": false,
+    "flags": "go build -trimpath ./cmd/itervox; exact prior embedded frontend assets unchanged"
+  },
+  "native_predecessor_delta": {
+    "file": "native-owner-postmodel.delta.patch",
+    "sha256": "0d46b4ca13f39167399bd5b92207f52ce95945f224cf72e91855f730a275b16f"
+  },
+  "native_cumulative_patch": {
+    "file": "native-owner-postmodel.cumulative.patch",
+    "sha256": "5cba220ea3f85905c654f81d533ff4cade430355e1d826d2cf5ea832e5aa8178"
+  },
+  "preservation": {
+    "one_scheduler": true,
+    "existing_owner_route_scope": "UIF/ANQR/CIX-public/Cloud/ANQR-next unchanged; OffMenu source dormant",
+    "historical_launchers": "unchanged, no new model replay or historical receipt rewrite",
+    "original_retained_author_identity": "fill only missing name/email on previously verified bare clone, no other config or secret import"
+  },
+  "post_model_current_original": {
+    "issue": "UIF-1652",
+    "initial_run": "run-ec8aef60f6079b51",
+    "failed_model_completed_run": "run-4c79da87161945f9",
+    "owner_receipt_sha256": "f00cb1217b5cb0b320bad422aed0af3bfdaa21e30c25bca65db94c3c18f0d2c0",
+    "original_head": "cc798f0f50f9629782d2ca0ed44433bb3c8904f0",
+    "original_index_tree": "f224f659f8773cdb6cf6439991fbb46d45205de3",
+    "staged_diff_sha256": "271cbaff1da66af8e273473079a18e5e51052fd9e44061b4e705481858dffa2d",
+    "consumption_receipt_sha256": "3e09ed979eb78323348ab4c2686305b9dad9cc16a1c87c232ba526d53bbc38bf",
+    "model_finished_receipt_sha256": "23acf4d8a3ee4939f13c3603292033bac59f277e50237a242c6b07621b16afe0",
+    "scope": "docs/operations/native-provider-successor.md",
+    "effects": "no stage or outgoing publication; proposed receipt prepared but not installed"
+  },
+  "qualification": {
+    "post_model": {
+      "actual": "reviewed wrapper typed native model, successful terminal then deterministic failed commit, actual disjoint base advance and exact staged patch, zero new model tokens/session, restart duplicate refused; missing/bad receipt and altered tree/diff refused",
+      "history_sha256": "666ca24e15254e8ff39d7f894bd393a692fe56cbe4e7e2b6e60e5bdeaffdfc0b",
+      "log_sha256": "a812106a8ecbf49a9fd9b981552b07456f951d58d4bc1787d15366df171ee264"
+    },
+    "anqr_owner_check": {
+      "actual": "real OpenCode synthetic provider, original invalid TypeScript staged, exact tsc failed owner receipt, immutable failed stage archive, fresh correction source+conformance, tsc pass and new staged candidate",
+      "history_sha256": "a9ddbf884d4b7b5e0e988294e06430bf6921dda084286b6652b9acfd980fd524",
+      "log_sha256": "43f8ac0ce5aedcff17e3f92c79a078736edd285250fc2460dd02ddd6b78890c6"
+    },
+    "cix_regression": {
+      "actual": "no source original \u2192 independent block \u2192 exact correction \u2192 independent exact review \u2192 stage, unchanged CIX semantics",
+      "history_sha256": "b65357c37dc5a52ded6426b22d4eff6bb3f826048bb0f8617a3802dac1ada8e2",
+      "log_sha256": "8341d282fc00a26df7f2a28ac5d81c79871b2425f97fb841a67584f00a4dae0b"
+    }
+  }
+}

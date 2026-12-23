@@ -4,6 +4,7 @@ Only the enrolled publisher invokes this fixed scope. The forge transport and
 custody receiver remain the existing protected publisher implementation.
 """
 import json
+import hashlib
 import os
 from pathlib import Path
 import re
@@ -51,6 +52,33 @@ def check_scope(api, *, timeout=30):
     return viewer["id"]
 
 
+class SourceCheckFailure(SystemExit):
+    """Only a positively identified deterministic source typecheck failure."""
+    def __init__(self, diagnostic):
+        super().__init__("ANQR incumbent source typecheck failed")
+        self.diagnostic=diagnostic
+
+
+def typecheck_failure(result, changed):
+    # Never diagnose setup, timeouts, missing tools, infrastructure, or an
+    # unrelated project path as an authorized source correction. Output is
+    # not trusted as instructions; retain only codes, exact paths and hash.
+    if result.returncode not in (1,2):
+        return None
+    raw=result.stdout+b"\n"+result.stderr
+    if len(raw)>1024*1024:
+        return None
+    errors=re.findall(rb"(?m)^([A-Za-z0-9_./-]+)\([0-9]+,[0-9]+\): error (TS[0-9]+):",raw)
+    if not errors:
+        return None
+    paths={p.decode("ascii") for p,c in errors}
+    if not paths <= changed:
+        return None
+    return dict(check="typecheck",exit_code=result.returncode,diagnostic_sha256=hashlib.sha256(raw).hexdigest(),
+                diagnostic_codes=sorted({c.decode("ascii") for p,c in errors}),
+                diagnostic_paths=sorted(paths))
+
+
 def qualification(git, base, head, *, assets=None, issue=ISSUE):
     """Run the existing pinned owner checks in disposable networkless isolation."""
     require(issue in SOURCE_SCOPES,"unknown ANQR public source issue")
@@ -90,10 +118,14 @@ def qualification(git, base, head, *, assets=None, issue=ISSUE):
                    "--ro-bind",str(toolchain),"/node","--chdir","/work","--clearenv",
                    "--setenv","PATH","/node/bin:/usr/bin:/bin","--setenv","HOME","/tmp",
                    "--setenv","LANG","C.UTF-8"]
-        def isolated(options,command):
+        def isolated(options,command,*,classify=False):
             result=subprocess.run([*isolation,*options,"/bin/sh","-ec",command],
                         env={"PATH":"/usr/bin:/bin"},stdin=subprocess.DEVNULL,
                         stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=180)
+            if classify:
+                failure=typecheck_failure(result,changed)
+                if failure is not None:
+                    raise SourceCheckFailure(failure)
             require(result.returncode==0,"ANQR incumbent isolated source checks failed")
         isolated(["--bind",str(work),"/work","--ro-bind",str(cache),"/cache-seed"],
                  'test "$(node --version)" = v24.16.0; test "$(npm --version)" = 11.13.0; '
@@ -104,7 +136,9 @@ def qualification(git, base, head, *, assets=None, issue=ISSUE):
         for name,(_,oid) in new.items():
             require((work/name).read_bytes()==git("cat-file","blob",oid),"ANQR install changed source")
         isolated(["--ro-bind",str(work),"/work"],
-                 'npm run typecheck; npm test; npm run test:conformance')
+                 'npm run typecheck',classify=True)
+        isolated(["--ro-bind",str(work),"/work"],
+                 'npm test; npm run test:conformance')
     return git("rev-parse",head+"^{tree}").decode().strip()
 
 
