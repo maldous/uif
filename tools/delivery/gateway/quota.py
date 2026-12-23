@@ -379,9 +379,17 @@ class SharedAllowance(CustomLogger):
                 if (workers and workers_held()) or (api and await direct_cooling()) or (ext and self.external_held(route)):
                     return
                 params = LiteLLM_Params(model=model, **binding)
+                info = {'id': route, 'supports_function_calling': True,
+                        'max_input_tokens': self.windows[route]}
+                if ext and tag == 'groq':
+                    # Both eligible GPT-OSS Free deployments have a verified 8K
+                    # combined TPM limit, distinct from their catalogue context.
+                    # The native pre-call fit check already consumes this bound.
+                    # Do not speculate about unobserved cache credit.
+                    info['uif_catalog_context_window'] = self.windows[route]
+                    info['max_input_tokens'] = min(self.windows[route], 8000)
                 deployment = Deployment(model_name='uif-tools', litellm_params=params,
-                    model_info={'id': route, 'supports_function_calling': True,
-                                'max_input_tokens': self.windows[route]})
+                                        model_info=info)
                 result = {}
             else:
                 key = os.environ['OPENROUTER_API_KEY']
