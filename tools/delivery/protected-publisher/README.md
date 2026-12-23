@@ -334,3 +334,15 @@ must preserve the old stage intent and Git archive ref, exact owner failure
 receipt and historical author session, and qualify its new scoped source
 through the existing owner checks and normal protected publication. It may
 never overwrite the failed original or replay an unknown external effect.
+
+### UIF retained post-model host recovery
+
+For the exact historical UIF-1652 continuation that completed its model
+turn but failed the deterministic host commit before staging, one separate
+zero-token host recovery may stage the same retained patch. The original
+pre-model disposition, completed model-turn journal, failed continuation,
+host proof and one claimed receipt remain immutable. The resulting separate
+native stage must preserve the exact binary diff on the original (or a
+disjoint advanced) develop base, with no intermediate candidate path
+touches. Normal owner source checks and exact publication remain unchanged;
+no model is replayed and no failed historical run is reclassified.

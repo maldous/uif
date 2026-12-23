@@ -369,7 +369,7 @@ def private_unsent_evidence(path, limit=65536):
     return data
 
 
-def native_unsent_continuation(pinned, run, launch):
+def native_unsent_continuation(pinned, run, launch, *, post_model_failure=False):
     # A claimed continuation is distinct from a same-session resume. The
     # original owner's durable O_EXCL continuation record, source evidence,
     # and failed historical original are all independently checked.
@@ -382,7 +382,7 @@ def native_unsent_continuation(pinned, run, launch):
         require(not consumed_path.exists() and not consumed_path.is_symlink(),
                 "native original verified-unsent continuation attribution missing")
         return False
-    require(not run.get("nativeResumed") and run.get("Status")=="succeeded" and
+    require(not run.get("nativeResumed") and run.get("Status")==("failed" if post_model_failure else "succeeded") and
             run.get("runID")!=launch["run_id"] and
             re.fullmatch(r"run-[a-f0-9]+",run.get("runID","")),
             "native verified-unsent continuation identity differs")
@@ -562,6 +562,62 @@ def verify_owner_failure_archive(selected,item,run,pinned,git):
     return True
 
 
+def verify_native_postmodel(pinned,candidate,run):
+    """A host-only stage of already completed model output; no new model turn."""
+    require(pinned.get("issue_id")=="a77f68a7-2fdb-4071-8ad5-71c1387dd19b"
+            and pinned.get("identifier")=="UIF-1652" and pinned.get("route",{}).get("key")=="uif"
+            and not pinned.get("native_stages") and candidate==pinned
+            and run.get("nativePostModelRecovery") is True and run.get("Status")=="succeeded"
+            and not run.get("Kind") and not any(run.get(k) for k in ("nativeClaimStage","nativeResumed","nativeVerifiedUnsent","nativeSessionMismatch","agentSessionID","nativeExitSessionID"))
+            and all(type(run.get(k)) is int and run[k]==0 for k in ("TurnCount","TotalTokens","InputTokens","OutputTokens"))
+            and type(run.get("publicationPending")) is dict,
+            "native post-model host recovery identity differs")
+    uid=pinned["issue_id"];key=hashlib.sha256(uid.encode()).hexdigest();directory=state/"repository-routes"
+    launch=pinned["native_launch"];old_run=run.get("nativeRecoveryRunID")
+    require(re.fullmatch(r"run-[a-f0-9]+",old_run or "") and run.get("nativeOriginalRunID")==launch["run_id"]
+            and run.get("runID") not in (old_run,launch["run_id"])
+            and run.get("nativeProviderProfile")==launch["profile"] and run.get("profileName")==launch["profile"]
+            and run.get("Backend")==launch["backend"] and run.get("pool","")==launch["pool"]
+            and run.get("WorkerHost","")==launch["host"] and run.get("branchName")==pinned["branch_name"],
+            "native post-model original launch differs")
+    history=[h for h in read(svc/"logs/history.json") if h.get("Identifier")==pinned["identifier"]]
+    require(len(history)==3 and history[-1]==run and history[0].get("runID")==launch["run_id"] and history[1].get("runID")==old_run,
+            "native post-model historical original differs")
+    failed=history[1]
+    require(failed.get("Status")=="failed" and not failed.get("Kind") and failed.get("nativeVerifiedUnsent") is True
+            and not any(failed.get(k) for k in ("nativeResumed","nativeSessionMismatch","nativeClaimStage","publicationPending","PRURL","prURL"))
+            and failed.get("nativeOriginalRunID")==launch["run_id"] and failed.get("nativeProviderProfile")==launch["profile"]==failed.get("profileName")
+            and failed.get("Backend")==launch["backend"] and failed.get("pool","")==launch["pool"] and failed.get("WorkerHost","")==launch["host"]
+            and failed.get("repositoryRoute")==pinned and failed.get("branchName")==pinned["branch_name"]
+            and failed.get("TurnCount")==1 and failed.get("TotalTokens",0)>0
+            and bool(launch.get("session")) and failed.get("agentSessionID")==launch["session"]==failed.get("nativeExitSessionID"),
+            "native post-model failed continuation differs")
+    require(native_unsent_continuation(pinned,failed,launch,post_model_failure=True),"native post-model unsent proof missing")
+    path=directory/("post-model-recovery-"+key+"-"+old_run+".json")
+    raw=private_unsent_evidence(path);r=json.loads(raw)
+    claimed=private_unsent_evidence(directory/("post-model-recovery-claimed-"+key+"-"+old_run+".json"))
+    route=private_unsent_evidence(directory/("route-"+key+".json"))
+    consumed=private_unsent_evidence(directory/("pre-model-unsent-consumed-"+key+".json"))
+    journals=list(directory.glob("model-turn-"+key+"-*.json"))
+    require(len(journals)==1,"post-model exact completed model receipt unavailable")
+    model=private_unsent_evidence(journals[0]);m=json.loads(model);u=json.loads(consumed)
+    known=dict(issue_id=uid,original_run_id=launch["run_id"],failed_run_id=old_run,recovery_run_id=run["runID"],
+               native_route_sha256=hashlib.sha256(route).hexdigest(),consumed_receipt_sha256=hashlib.sha256(consumed).hexdigest(),
+               model_receipt_sha256=hashlib.sha256(model).hexdigest(),failed_session=failed["agentSessionID"],
+               reason="trusted-host-commit-author-identity-missing")
+    require(type(r) is dict and set(r)==set(known)|{"original_head","candidate_tree","staged_diff_sha256"}
+            and all(r[k]==v for k,v in known.items()) and json.loads(claimed)==r
+            and hashlib.sha256(raw).hexdigest()==run.get("nativeRecoveryEvidenceSHA256")
+            and all(re.fullmatch(r"[a-f0-9]{40}",r[k]) for k in ("original_head","candidate_tree"))
+            and re.fullmatch(r"[a-f0-9]{64}",r["staged_diff_sha256"])
+            and m.get("issue_id")==uid and m.get("run_id")==m.get("role_original_run")==old_run
+            and m.get("phase")=="finished" and type(m.get("exit")) is int and m["exit"]==0
+            and m.get("turn")==1 and m.get("role")=="edit" and m.get("stage")=="" and m.get("session")==""
+            and m.get("config_sha256")==u["model_config_sha256"] and m.get("launcher_sha256")==u["launcher_sha256"],
+            "native post-model exact retained receipt differs")
+    return r
+
+
 def native_route_history(pinned, candidate, run, *, active_feedback=False):
     core={"issue_id","identifier","branch_name","route"}
     optional={"native_launch","native_stages"}
@@ -597,6 +653,8 @@ def native_route_history(pinned, candidate, run, *, active_feedback=False):
             "native completion differs from original stage history")
     if active_feedback:
         return
+    if run.get("nativePostModelRecovery"):
+        return verify_native_postmodel(pinned,candidate,run)
     # Original implementation remains the default. A CIX review correction
     # is a separately bound successor, never a substitution of the old run.
     if str(run.get("nativeClaimStage","")).startswith("owner-correction:"):
@@ -724,6 +782,20 @@ def native_uif_stage(item, run, binding):
                     stage=str(stage), branch=branch, run_id=run["runID"],
                     head=head, base=parents[1], tree=tree, handoff_sha256=handoff_digest)
     require(original == expected, "native stage differs from original intent")
+    if run.get("nativePostModelRecovery") is True:
+        r=verify_native_postmodel(binding,run.get("repositoryRoute"),run)
+        name="docs/operations/native-provider-successor.md"
+        paths=git("diff-tree","-r","-z","--no-renames","--name-only",parents[1],head)
+        require(paths==name+"\0" and all(git("ls-tree",ref,"--",name).startswith("100644 blob ") for ref in (parents[1],head)),
+                "native post-model exact retained source path changed")
+        require(git("merge-base",r["original_head"],parents[1])==r["original_head"]
+                and git("log","--format=%H",r["original_head"]+".."+parents[1],"--",name)=="",
+                "native post-model original source base changed")
+        raw=pub["run"]("git","--no-replace-objects","--git-dir="+str(stage),"diff","--binary","--no-ext-diff",parents[1],head,
+                  env={"PATH":"/usr/bin:/bin","GIT_CONFIG_NOSYSTEM":"1","GIT_CONFIG_GLOBAL":"/dev/null","GIT_ALLOW_PROTOCOL":"file"},timeout=4)
+        require(hashlib.sha256(raw).hexdigest()==r["staged_diff_sha256"]
+                and (parents[1]!=r["original_head"] or tree==r["candidate_tree"]),
+                "native post-model exact retained patch changed")
     return expected
 
 
