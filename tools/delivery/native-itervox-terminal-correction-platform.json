@@ -1,0 +1,322 @@
+{
+  "clean_terminal_recovery_qualified": true,
+  "compatible_publisher_target_sha256": "9c18460f497fff6521342e3bbbfc9326fa6aaeae3e26546ce36f2caeca0cfeb1",
+  "dirty_or_unknown_terminal_held": true,
+  "evidence_nonstart_qualified": true,
+  "evidence_repeated_nonstart_qualified": true,
+  "existing_write_reserve_preserved": true,
+  "external_human_merge_unchanged": true,
+  "generation": {
+    "activation_required": false,
+    "activation_separate": false,
+    "current_generation_readback_sha256": "452cec06762288ef386453336d5d033c6abe8d5774ad8e0c4b7695b09c8fc13e",
+    "existing_route_and_stage_generations_unchanged": true,
+    "routes": [
+      {
+        "generation": "native-provider-497",
+        "launcher_sha256": "f27034af87e332834b4fbd24c1031c2642cec10b894180f3b114d375cd4e02b8",
+        "route": "uif"
+      },
+      {
+        "generation": "d65ffc0afd205b90630172106345c9bc834d1a953a256455a5423438a1ff9909",
+        "launcher_sha256": "f27034af87e332834b4fbd24c1031c2642cec10b894180f3b114d375cd4e02b8",
+        "route": "anqr"
+      },
+      {
+        "generation": "6127c3c47c876f3add42ee5bb26f5550c778302495a47d144960c0192aa1a6ca",
+        "launcher_sha256": "6d801d1d23d7b92f77f3050379114ed7a13e573c4d7ed92d15153bece4692fb7",
+        "route": "cix-public"
+      },
+      {
+        "generation": "ce043510c3bed8ae4ddfa96ebfe07c9f2af8bd1553f645b4f6e6ff21c61221c5",
+        "launcher_sha256": "f27034af87e332834b4fbd24c1031c2642cec10b894180f3b114d375cd4e02b8",
+        "route": "cloud"
+      },
+      {
+        "generation": "26df7cad0d41e48fc8f6fec5e92b4544bd99dd0bbba36c95c020f6325a097153",
+        "launcher_sha256": "f27034af87e332834b4fbd24c1031c2642cec10b894180f3b114d375cd4e02b8",
+        "route": "anqr-next"
+      },
+      {
+        "generation": "ce6008f0f2d33172561d5a7bda53f5331da2aadb3a0839a9b0908ba4e82721a8",
+        "launcher_sha256": "68906d34474432bdb30e7cacfe04b69d46792a1035499088c0b9b1b5373ed479",
+        "route": "anqr-general"
+      },
+      {
+        "generation": "ee3fc7820abdf0654e9f787660225dbbde407d1803f113663236ba660ce10430",
+        "launcher_sha256": "d0b02bf941184066d5fb16982ced4e1e7beee99a1888810e51df2a0b1c8fcd35",
+        "route": "cix-public-general"
+      },
+      {
+        "generation": "7621e06eebe850f998d5b17e41c9178e6b24d804ab0e91c8b5a10809faacb1ab",
+        "launcher_sha256": "68906d34474432bdb30e7cacfe04b69d46792a1035499088c0b9b1b5373ed479",
+        "route": "cloud-general"
+      },
+      {
+        "generation": "4a6999891c6d64979856fa2483e3e62f8b87ea0cf03ba322d09eb5e0bf91db2a",
+        "launcher_sha256": "d0b02bf941184066d5fb16982ced4e1e7beee99a1888810e51df2a0b1c8fcd35",
+        "route": "anqr-report"
+      }
+    ],
+    "settings_sha256": "23028b6b6226badc702c81794ada5d583e06be51b6b9d900e216ff0daa09695b",
+    "shared_capacity": 64,
+    "source_launcher_sha256": "d0b02bf941184066d5fb16982ced4e1e7beee99a1888810e51df2a0b1c8fcd35"
+  },
+  "native_base": "7a8a8e5eba2dd3017e99df7fadc4de6037c38b55",
+  "native_build": {
+    "binary_sha256": "d393ddbaffc54b522eddb18817820faebfc05b3963d564de345798c3d829a865",
+    "command": "go build -o ../final-candidate ./cmd/itervox (go1.26.11 offline)"
+  },
+  "native_commit": "e66e1222a0fb6a39da6b9acec62876c0b9006b05",
+  "native_source_patch_sha256": "92acbf71ad9475d29cde036a7635efc2830d05db58f8b2b57fb8f7932107a93a",
+  "native_tree": "a201c52636f911657d75f2dae9a77c180c7b542c",
+  "new_origin_report_correction_qualified": true,
+  "old_e46_pinned_report_originals_recovery_qualified": true,
+  "old_generation_historical_hold_preserved": false,
+  "ordinary_source_stale_base_still_refused": true,
+  "publisher_refreshed_base": "aa376acac90e48554c67cc40938d2c7725bb9696",
+  "publisher_source_commit": "3439e3785076492823574a7db56cce402a5aa629",
+  "publisher_source_delta_sha256": "f6823667db380ba6f326b72d67269c01121371794057be9515639adcf5e18c47",
+  "publisher_source_manifest_sha256": "8b6914197e413368a3334856c5f54cc8d326e5feebcedf28eca984a82d784615",
+  "qualification": {
+    "fixtures": {
+      "anqr": {
+        "history_file": "final-anqr-history.json",
+        "history_sha256": "6dc2bb01ff97f262ea7b20c07c43b32933b341c9c75df06406872371782ff9a8",
+        "log_file": "frozen-anqr.log",
+        "log_sha256": "4c898c44fbe7f9296accd9d1e454be1028741e865e59b676d6cce319c5415d1e",
+        "passed": true,
+        "synthetic_only": true
+      },
+      "append": {
+        "history_file": "final-append-history.json",
+        "history_sha256": "f25fdaa8dfe65a01d7f09426334105f6310482b56da1d4f85ea756012baa470f",
+        "log_file": "frozen-append.log",
+        "log_sha256": "f61d18f8ffc86b6fd0a22cb2b88e79cd67ab5d4b7bbafbab0739263b9a30b4de",
+        "passed": true,
+        "synthetic_only": true
+      },
+      "crossowner": {
+        "history_file": "final-crossowner-history.json",
+        "history_sha256": "ea11e5e59a7ba33a282100a7891e77d4c957d8b70341d7da2b7a3c3bcf309348",
+        "log_file": "frozen-crossowner.log",
+        "log_sha256": "dfef532975a690fcbbe773ce776ed811875881ac10cc3034657950f70dc198c7",
+        "passed": true,
+        "synthetic_only": true
+      },
+      "evidence_nonstart": {
+        "history_file": "final-evidence-nonstart-history.json",
+        "history_sha256": "bea145be8fa9a83cf6120eb443f1b64d3701b6bef24089b6a93c07cf32311d9d",
+        "log_file": "frozen-evidence-nonstart.log",
+        "log_sha256": "ee911cefde46a5ef174de4c49a4a648bc2d6685f6830a8d93c7bfa833e3f0513",
+        "passed": true,
+        "synthetic_only": true
+      },
+      "evidence_repeat": {
+        "history_file": "final-evidence-repeat-history.json",
+        "history_sha256": "b284f1eb4876ff76e8e3b6059b3749a0bf60f073d3fa8a202de6d6e909c42c01",
+        "log_file": "frozen-repeated.log",
+        "log_sha256": "a5b0a6979c2e585a94a6a7980e16a8d597550df5193f431f5a6d622bcd09d920",
+        "passed": true,
+        "synthetic_only": true
+      },
+      "evidence_triple": {
+        "history_file": "frozen-triple-history.json",
+        "history_sha256": "b99e9cb977fbb70a138a3006ccba1c36b361f3a7f0b6e1d0ddcc40f5924948b7",
+        "log_file": "frozen-triple.log",
+        "log_sha256": "0c7c298c981d44f7809ec75b97ed1512d0401d293183567ed7f051ab9bfcb1be",
+        "passed": true,
+        "synthetic_only": true
+      },
+      "full_isolated": {
+        "log_file": "frozen-full.log",
+        "log_sha256": "65ef4cf04a2c2ec83a502c99df7a47b2b079727c1b27fdf9da7df22f4fe62971",
+        "passed": true,
+        "synthetic_only": true
+      },
+      "generation_readback": {
+        "log_file": "current-generation-readback.json",
+        "log_sha256": "452cec06762288ef386453336d5d033c6abe8d5774ad8e0c4b7695b09c8fc13e",
+        "passed": true,
+        "synthetic_only": false
+      },
+      "git_ownership": {
+        "log_file": "git-ownership-final.log",
+        "log_sha256": "8c03248a6d0e78e59887ea548debfd59b2d528aba521ec6423fe36dfb8fa4750",
+        "passed": true,
+        "synthetic_only": true
+      },
+      "historical": {
+        "history_file": "final-historical-history.json",
+        "history_sha256": "8e674869e1e0a1cd4c8a44c39ab4e50a50331e1687465bd3c99dfc8a0a18d47c",
+        "log_file": "frozen-historical.log",
+        "log_sha256": "c16f71706dcc597564843f8dd4248cef7e2622d8653433216dcfa94b0185e3ad",
+        "passed": true,
+        "synthetic_only": true
+      },
+      "historical_stage_transport": {
+        "history_file": "historical-stage-transport-history.json",
+        "history_sha256": "2c41ef2d5f9eda5d2ac595888e2eb957ef051edc93c64a0439e1bad5e5910499",
+        "log_file": "frozen-old-bridge.log",
+        "log_sha256": "fe506cca17733f2236783c66b4ea04905119be372156f34a9638e448c28fe822",
+        "passed": true,
+        "synthetic_only": true
+      },
+      "linear": {
+        "history_file": "final-linear-history.json",
+        "history_sha256": "f85ead1a00d8b83347eab68667836037547728b6b05b5c932727702575ec47ba",
+        "log_file": "frozen-linear.log",
+        "log_sha256": "00c6bc9e8b4039ff79b11e9372646f21475c73f6203b12e5ac8175146dba9c4f",
+        "passed": true,
+        "synthetic_only": true
+      },
+      "mixed": {
+        "history_file": "final-mixed-history.json",
+        "history_sha256": "0afd09b5f5f96b612daa8adb26da3ae0d85a8a02188fbdd7eba926a5da9adcc9",
+        "log_file": "frozen-mixed.log",
+        "log_sha256": "b7c6a5ff7ae6f1eaf2565df42a463f5aadf124be2a4c1f1c84b3c6abb6df61f3",
+        "passed": true,
+        "synthetic_only": true
+      },
+      "nonstart": {
+        "history_file": "final-nonstart-history.json",
+        "history_sha256": "b7598b24ac1ad5717ad3650b4ccd94b65dd6ecf690cf1a290fb2048cb0ec1ed2",
+        "log_file": "frozen-nonstart.log",
+        "log_sha256": "bfaaa5667f9b0ecb5b2976dc6dad4b7b7067dd5820aa5f7f2945cf1486876f86",
+        "passed": true,
+        "synthetic_only": true
+      },
+      "optional": {
+        "history_file": "final-optional-history.json",
+        "history_sha256": "aa20a8fb720bfdbcbe5376f8c219130a428b2daa74d12faff9db97406d1673e8",
+        "log_file": "frozen-optional.log",
+        "log_sha256": "b153741414146043021732aaf76f03553a0a3e205451c9a3b9153a91d8b7fd52",
+        "passed": true,
+        "synthetic_only": true
+      },
+      "prepared-cas": {
+        "history_file": "final-prepared-cas-history.json",
+        "history_sha256": "58a70c5d84077821a894373d0ffdaf0df8151ecd6a34c153e4b67471d02d1edd",
+        "log_file": "frozen-prepared-cas.log",
+        "log_sha256": "e7987852efa416059c8e7c2974012fa838dc24eb567582a29e685fb6ec5119fd",
+        "passed": true,
+        "synthetic_only": true
+      },
+      "prepared-nonstart": {
+        "history_file": "final-prepared-nonstart-history.json",
+        "history_sha256": "fbd2eb444093af5643c9d899387521070077f1a8b0b40e43143f5bb5d541ec84",
+        "log_file": "frozen-prepared-nonstart.log",
+        "log_sha256": "b7842244517b1f6047d758cbae44883b1a65932aec8764e5145609a158ae46b1",
+        "passed": true,
+        "synthetic_only": true
+      },
+      "prepared-normal": {
+        "history_file": "final-prepared-normal-history.json",
+        "history_sha256": "ca511ce10b70c126aa58e8853e1f927ce3cce81cdb2870e8363ddfbbe531a758",
+        "log_file": "frozen-prepared-normal.log",
+        "log_sha256": "7ec2db628c92105e53e30471a10af85737bff8307a5cf443a3110b737646eab5",
+        "passed": true,
+        "synthetic_only": true
+      },
+      "projection": {
+        "history_file": "final-projection-history.json",
+        "history_sha256": "f7289389ecd36e2bf644648f1f3cc1853fd478214bc3f1b324dd9b4797ab08ef",
+        "log_file": "frozen-projection.log",
+        "log_sha256": "b485ad5fcaa850f589d5592aeb5e61cfc441cd9a7c9d69c881c0b194ee7f05d3",
+        "passed": true,
+        "synthetic_only": true
+      },
+      "publisher_cross": {
+        "log_file": "publisher-cross.log",
+        "log_sha256": "0ad28ed5cb2d7fdbfaa8306698d76a9ca6fc9ff1f38f33a3511448b55b34908a",
+        "passed": true,
+        "synthetic_only": true
+      },
+      "publisher_full": {
+        "log_file": "publisher-full.log",
+        "log_sha256": "a85e71a6a1a1dc83f4b6a3a8636e7e0dc3044e0b92b0daa466da7a28529019c2",
+        "passed": true,
+        "synthetic_only": true
+      },
+      "publisher_negative": {
+        "log_file": "publisher-negative.log",
+        "log_sha256": "e28bf6abb51a6d23205accf787ce8256ff4967690a8a06a8910461db2175f461",
+        "passed": true,
+        "synthetic_only": true
+      },
+      "repeat": {
+        "history_file": "final-repeat-history.json",
+        "history_sha256": "7521f18b89b92ad4d73a556576ac35392987d934243a8fcf7688dcdabf637eaa",
+        "log_file": "frozen-repeat.log",
+        "log_sha256": "7db03fb32cdba4bab3dc82177288a5567ad2532056f373994bf7eb1019c5f929",
+        "passed": true,
+        "synthetic_only": true
+      },
+      "report": {
+        "history_file": "final-report-history.json",
+        "history_sha256": "7cd1ecc2531818d59fb5fb252859b8df334f4daac780673f5fb1cc40b992014d",
+        "log_file": "frozen-report.log",
+        "log_sha256": "afa8a961d0c7a3ab260547c83b4c62f26c9e1842d05f65750d04b1d6f22f3578",
+        "passed": true,
+        "synthetic_only": true
+      },
+      "reserve_negatives": {
+        "log_file": "reserve-negatives.log",
+        "log_sha256": "840f671dd59e68b24ec72c77f4f1c68f04a1da6192837af56ed571fe8719d34a",
+        "passed": true,
+        "synthetic_only": true
+      },
+      "role_race_baseline": {
+        "expected_baseline_failure": true,
+        "log_file": "role-race-baseline.log",
+        "log_sha256": "acf6c9a3795a4f48962bb9cee51cc22bc731089edb19b90002bbc61393b8d099",
+        "passed": true,
+        "synthetic_only": true
+      },
+      "terminal_dirty": {
+        "history_file": "frozen-terminal-dirty-proof.json",
+        "history_sha256": "53f4abc341e977230d245ff79a57ea01df2f18edaf7bbe892adc2735f8866de4",
+        "log_file": "frozen-terminal-dirty.log",
+        "log_sha256": "eeadbf0aacfa7f297ff9eb958dafaf4eeda09edc6172cc073cbd8f7a51519841",
+        "passed": true,
+        "synthetic_only": true
+      },
+      "terminal_legacy_scope": {
+        "history_file": "frozen-terminal-legacy-clean-proof.json",
+        "history_sha256": "f9e259d17be1377162b97f29469ec1c2014511ee31601c7786ae942f4cfd7002",
+        "log_file": "frozen-terminal-legacy-clean.log",
+        "log_sha256": "4e5bb6d56de4938f3b10e1546b58d039840fb4f254710a976d5d22cd77484e85",
+        "passed": true,
+        "synthetic_only": true
+      },
+      "terminal_prestage_regression": {
+        "history_file": "frozen-terminal-prestage-proof.json",
+        "history_sha256": "28b03bdc2f4ba8dadf34f1717c9ba03aed79b6d55af6c078ff8d27a68bb24527",
+        "log_file": "frozen-terminal-prestage.log",
+        "log_sha256": "d631bcd9f3937c43b84473705b8eb988f921c975a20c969dbf295007bc5b0430",
+        "passed": true,
+        "synthetic_only": true
+      },
+      "terminal_runtime": {
+        "history_file": "frozen-terminal-runtime-proof.json",
+        "history_sha256": "00854f8c4b8a52cf48740fb0c41498dc7f6f3099446a0dddd908627300dd70f3",
+        "log_file": "frozen-terminal-runtime.log",
+        "log_sha256": "675880ca3fa1e494a03882cd87182f387465dfddc454b5483c0bdedc408e6f44",
+        "passed": true,
+        "synthetic_only": true
+      },
+      "typed": {
+        "history_file": "final-typed-history.json",
+        "history_sha256": "23ab4e98a84866ac476a5bd88159278df366cf5e39dd38ab2604a35872ef8aa5",
+        "log_file": "frozen-typed.log",
+        "log_sha256": "8c73df865d2f5bf7b722d03f42d196bf07a8bba4cb414af65c2f0f9086ce9520",
+        "passed": true,
+        "synthetic_only": true
+      }
+    },
+    "live_changes": false
+  },
+  "qualification_manifest_sha256": "a41696ad310dcd4399583780da67825e5dbc017f8be09a98ba08ee379841cc1c",
+  "unqualified_historical_originals_hold_preserved": true,
+  "unsupported_owner_destination_held": true
+}
