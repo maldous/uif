@@ -135,6 +135,35 @@ m=runpy.run_path(sys.argv[1]);original=m['verify_owner_original'](m['ROUTE'],m['
             bad=dict(env,ITERVOX_ROUTE_SOURCE_AUTHORITY=json.dumps(auth|changed))
             self.assertNotEqual(self.read_scope(bad,work,verify=True).returncode,0)
 
+    def test_report_nonstart_wrapper_requires_distinct_private_history_and_no_model(self):
+        env,work,_,record,filename=self.fixture("bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb","UIF-2001",[])
+        auth=record["source_authority"];auth.pop("paths");auth.update(ordinary_source=False,evidence_only=True)
+        record["native_launch"]={"run_id":"run-abcd","session":"ses_author"}
+        stage="review:existing-reviewer";failed="run-bcde";fresh="run-cdef"
+        record["route"]["reviewer_profile"]="existing-reviewer"
+        prior=dict(run_id=failed,stage=stage,role_profile="existing-reviewer",reviewed_evidence_sha="a"*64,reviewed_evidence_input_sha="b"*64)
+        record["native_stages"]={stage:prior}
+        old=dict(Identifier=record["identifier"],branchName=record["branch_name"],runID=failed,nativeOriginalRunID=failed,
+                 nativeClaimStage=stage,Status="failed",Kind="reviewer",TurnCount=0,TotalTokens=0,InputTokens=0,OutputTokens=0,
+                 repositoryRoute=json.loads(json.dumps(record)))
+        key=hashlib.sha256((auth["issue_id"]+"\0"+failed).encode()).hexdigest()
+        f=filename.parent/("evidence-nonstart-"+key+".json");f.write_text(json.dumps(old));f.chmod(0o600)
+        alias=stage+":nonstart:"+failed
+        selected=dict(prior,stage=alias,run_id=fresh,evidence_nonstart_run_id=failed,
+                      evidence_nonstart_history_sha256=hashlib.sha256(f.read_bytes()).hexdigest())
+        record["native_stages"][alias]=selected;filename.write_text(json.dumps(record))
+        env.update(ITERVOX_ROUTE_SOURCE_AUTHORITY=json.dumps(auth),ITERVOX_ROUTE_RUN_ID=fresh)
+        script="""import runpy,sys
+m=runpy.run_path(sys.argv[1]);original=m['verify_owner_original'](m['ROUTE'],m['ROUTE']['source_authority']);m['verify_model_role'](m['ROUTE'],*sys.argv[2:],original)"""
+        def check(role="review"):
+            return subprocess.run(["/usr/bin/python3","-I","-c",script,str(self.script),role,alias,fresh],cwd=work,env=env,text=True,capture_output=True,timeout=10)
+        result=check();self.assertEqual(result.returncode,0,result.stderr)
+        self.assertNotEqual(check("edit").returncode,0)
+        journal=filename.parent/("model-turn-"+hashlib.sha256(auth["issue_id"].encode()).hexdigest()+"-fixture.json")
+        journal.write_text(json.dumps(dict(run_id=failed)));journal.chmod(0o600)
+        self.assertNotEqual(check().returncode,0);journal.unlink()
+        f.write_bytes(f.read_bytes()+b" ");self.assertNotEqual(check().returncode,0)
+
     def test_anqr_report_route_zero_scope_and_distinct_review_role(self):
         env,work,_,record,filename=self.fixture("bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb","UIF-2001",[])
         self.route.update(source_paths=[],source_roots=[],source_evidence_only=True)

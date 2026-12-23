@@ -838,15 +838,56 @@ class NativeModelTurn:
         if self.response is not None: self.response.close()
     def __exit__(self, *args): self.terminate()
 
+def evidence_nonstart_proof(route, original, stage, semantic, failed, selected, role):
+    """Only a distinct immutable, provably pre-model evidence stage can resume."""
+    stages=original.get("native_stages", {})
+    prior=stages.get(semantic, {})
+    digest=selected.get("evidence_nonstart_history_sha256","")
+    if (selected.get("evidence_nonstart_run_id")!=failed or not re.fullmatch(r"[a-f0-9]{64}",digest)
+            or prior.get("run_id")!=failed or prior.get("stage")!=semantic or prior.get("session")
+            or selected.get("run_id")==failed
+            or any(selected.get(k)!=prior.get(k) for k in (
+                "reviewed_evidence_sha","reviewed_evidence_input_sha","correction_author_run_id",
+                "correction_base","correction_tree","correction_failure_sha256","correction_archive_ref"))):
+        raise SystemExit("original evidence nonstart role differs")
+    root=exact_path(route["source_registry_root"]);uid=original["issue_id"]
+    def read_private(name):
+        fd=os.open(root/name,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK)
+        with os.fdopen(fd,"rb") as f:
+            info=os.fstat(f.fileno())
+            if (not stat.S_ISREG(info.st_mode) or info.st_uid!=os.getuid()
+                    or stat.S_IMODE(info.st_mode)&0o077 or info.st_nlink!=1 or not 0<info.st_size<=1048576):
+                raise SystemExit("original evidence nonstart record not private")
+            raw=f.read(1048577)
+            if len(raw)!=info.st_size:raise SystemExit("original evidence nonstart record changed")
+            return raw
+    key=hashlib.sha256((uid+"\0"+failed).encode()).hexdigest()
+    raw=read_private("evidence-nonstart-"+key+".json")
+    old=unique_json(raw)
+    if (hashlib.sha256(raw).hexdigest()!=digest or old.get("Identifier")!=original["identifier"]
+            or old.get("branchName")!=original["branch_name"] or old.get("runID")!=failed
+            or old.get("nativeOriginalRunID")!=failed or old.get("nativeClaimStage")!=semantic
+            or old.get("Status")!="failed" or old.get("Kind","")!=("reviewer" if role=="review" else "")
+            or any(old.get(k) for k in ("agentSessionID","nativeExitSessionID","PRURL","publicationPending","evidencePending"))
+            or any(type(old.get(k)) is not int or old[k]!=0 for k in ("TurnCount","TotalTokens","InputTokens","OutputTokens"))
+            or old.get("repositoryRoute",{}).get("native_stages",{}).get(semantic)!=prior):
+        raise SystemExit("original evidence nonstart history differs")
+    for journal in root.glob("model-turn-"+hashlib.sha256(uid.encode()).hexdigest()+"-*.json"):
+        if unique_json(read_private(journal.name)).get("run_id")==failed:
+            raise SystemExit("original evidence nonstart executed model")
+
+
 def verify_model_role(route, role, stage, original_role_run, owner_original=None):
     if role not in ("edit", "review", "read") or (role != "edit" and
             (not os.environ.get("ITERVOX_ROUTE_KEY") or not stage or not re.fullmatch(r"run-[a-f0-9]+", original_role_run))):
         raise SystemExit("original native model role unavailable")
     evidence = bool(route and route.get("source_authority", {}).get("evidence_only"))
     if evidence:
-        correction = role == "read" and re.fullmatch(r"evidence-correction:run-[a-f0-9]+", stage)
+        alias=re.fullmatch(r"(.+):nonstart:(run-[a-f0-9]+)",stage)
+        semantic=alias[1] if alias else stage
+        correction = role == "read" and re.fullmatch(r"evidence-correction:run-[a-f0-9]+", semantic)
         author = role == "read" and stage == "evidence"
-        reviewer = role == "review" and re.fullmatch(r"review:[A-Za-z0-9][A-Za-z0-9._-]*(?::evidence(?:-requal)?:run-[a-f0-9]+)?", stage)
+        reviewer = role == "review" and re.fullmatch(r"review:[A-Za-z0-9][A-Za-z0-9._-]*(?::evidence(?:-requal)?:run-[a-f0-9]+)?", semantic)
         if (not (author or correction or reviewer) or route.get("editable_files") or route.get("editable_roots")
                 or original_role_run != os.environ.get("ITERVOX_ROUTE_RUN_ID")):
             raise SystemExit("original evidence authority is read-only")
@@ -855,25 +896,26 @@ def verify_model_role(route, role, stage, original_role_run, owner_original=None
             stages = owner_original.get("native_stages", {})
             if author and launch.get("run_id") != original_role_run:
                 raise SystemExit("original evidence author run differs")
+            selected = stages.get(stage) or {}
+            if alias:
+                evidence_nonstart_proof(route,owner_original,stage,semantic,alias[2],selected,role)
             if correction:
-                selected = stages.get(stage) or {}
-                prior = [v for k,v in stages.items() if k.startswith("review:") and v.get("run_id")==stage.split(":")[1]]
+                prior = [v for k,v in stages.items() if k.startswith("review:") and v.get("run_id")==semantic.split(":")[1]]
                 if (selected.get("run_id")!=original_role_run or selected.get("stage")!=stage or len(prior)!=1
                         or not prior[0].get("session") or prior[0].get("role_profile")!=owner_original.get("route", {}).get("reviewer_profile")
                         or any(not re.fullmatch(r"[a-f0-9]{64}",selected.get(k,"")) for k in ("correction_failure_sha256","correction_archive_ref","reviewed_evidence_sha","reviewed_evidence_input_sha"))
                         or any(selected.get(k)!=prior[0].get(k) for k in ("reviewed_evidence_sha","reviewed_evidence_input_sha"))):
                     raise SystemExit("original evidence correction binding differs")
             if reviewer:
-                selected = stages.get(stage) or {}
-                role_profile = stage.split(":")[1]
+                role_profile = semantic.split(":")[1]
                 author_claim = launch
-                if ":evidence:" in stage:
-                    candidates=[v for k,v in stages.items() if k.startswith("evidence-correction:") and v.get("run_id")==stage.split(":")[-1]]
+                if ":evidence:" in semantic:
+                    candidates=[v for k,v in stages.items() if k.startswith("evidence-correction:") and v.get("run_id")==semantic.split(":")[-1]]
                     if len(candidates)!=1:raise SystemExit("original evidence revision author differs")
                     author_claim=candidates[0]
-                if ":evidence-requal:" in stage:
+                if ":evidence-requal:" in semantic:
                     prior=stages.get("review:"+role_profile) or {}
-                    if prior.get("run_id")!=stage.split(":")[-1] or not prior.get("session"):
+                    if prior.get("run_id")!=semantic.split(":")[-1] or not prior.get("session"):
                         raise SystemExit("original unqualified reviewer differs")
                 if (selected.get("run_id") != original_role_run or selected.get("stage") != stage
                         or selected.get("role_profile") != role_profile
@@ -882,7 +924,7 @@ def verify_model_role(route, role, stage, original_role_run, owner_original=None
                         or not re.fullmatch(r"[a-f0-9]{64}", selected.get("reviewed_evidence_sha", ""))
                         or not re.fullmatch(r"[a-f0-9]{64}", selected.get("reviewed_evidence_input_sha", ""))):
                     raise SystemExit("original independent evidence reviewer differs")
-    elif stage == "evidence" or stage.startswith("evidence-correction:") or ":evidence:" in stage or ":evidence-requal:" in stage:
+    elif stage == "evidence" or stage.startswith("evidence-correction:") or ":evidence:" in stage or ":evidence-requal:" in stage or ":nonstart:" in stage:
         raise SystemExit("original evidence authority unavailable")
 
 
