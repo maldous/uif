@@ -186,4 +186,6 @@ def profile_review_receipt(staged,pinned,fresh,enrollment,history,verdict_raw,*,
     from offmenu_review_receipt import _review_receipt_with_input
     m=retained_profile_material(staged,pinned,fresh,enrollment,trusted_head=trusted_head,trusted_tree=trusted_tree,tracked_test_blobs=tracked_test_blobs,outputs=outputs)
     stage=dict(m['stage'],owner_profile_projection=m['projection'])
-    return _review_receipt_with_input(stage,m['visible'],history,pinned,verdict_raw,implementation_actors=implementation_actors)
+    from offmenu_profile_generation import history_generation_pinned
+    history_pinned=history_generation_pinned(pinned,stage,history)
+    return _review_receipt_with_input(stage,m['visible'],history,history_pinned,verdict_raw,implementation_actors=implementation_actors)

@@ -1,6 +1,6 @@
 """The distinct first-original v2 owner path, not a v1 recovery fallback."""
 from pathlib import Path
-import json
+import json,os
 from offmenu_profile_selection import selection_name,_read,_reserve_profile_index
 from offmenu_profile_selection_producer import prepare_reviewed_profile_reservation
 from offmenu_source_authority import paths as web_paths
@@ -11,12 +11,13 @@ from offmenu_profile_transport import ProfileTransport
 from offmenu_owner import profile_transport_scope
 from offmenu_enrollment import actor_for
 from offmenu_profile_flow import begin_profile_original,settle_reviewed_profile_original
+from offmenu_profile_generation import resolve_generation
 
 def is_nonweb_original(pinned):
     a=pinned.get("source_authority") or {}
     return pinned.get("route",{}).get("key")=="offmenu" and bool(a.get("paths")) and not web_paths(a["paths"])
 
-def ensure_profile_selection(state,item,staged,pinned,enrollment,unit,fresh,*,receiver,read_fresh_authority,check_scope):
+def ensure_profile_selection(state,item,staged,pinned,enrollment,unit,fresh,*,receiver,read_fresh_authority,check_scope,original_pinned=None,publisher_receipts=None):
     """Consume existing explicit selection or the adopted pure owner policy.
 
     A missing index is not an additional gate. If the existing independently
@@ -33,10 +34,24 @@ def ensure_profile_selection(state,item,staged,pinned,enrollment,unit,fresh,*,re
     if planned is None:return False
     selected_root,index,request=planned
     need(selected_root==root,"reviewed profile reservation root differs")
+    # The existing index precedes PR preparation and validation RUN. Check
+    # exact receiver create-ref and PR creation intent for this first-only
+    # correction before entering the existing receiver egress transaction.
+    correcting=original_pinned is not None and original_pinned!=pinned
+    create_intent=None
+    if correcting:
+        need(publisher_receipts is not None,"existing publisher receipt namespace")
+        create_intent=Path(publisher_receipts)/("create-"+staged["head"]+".json")
+        public=request["identity"]["public_branch"]
+        key=("github","maldous/offmenu",staged["run_id"],staged["head"],staged["branch"],"create-ref","refs/heads/"+public,staged["head"])
+        need(receiver.inspect(key) is None and not os.path.lexists(create_intent),"prior original PR effect possible; no generation rebind")
     def authorize_selection():
         check_scope()
         need(load_profile_enrollment(state,pinned)==(enrollment,unit),"existing owner profile enrollment changed")
         current=read_fresh_authority()
+        if correcting:need(not os.path.lexists(create_intent),"prior original PR creation intent possible")
+        if original_pinned is not None:
+            need(resolve_generation(state,item,staged,original_pinned,current,allow_first=True)==pinned,"reviewed validation generation changed before first reservation")
         need(current==fresh and prepare_reviewed_profile_reservation(staged,pinned,current,enrollment,description)==planned,
              "existing reviewed profile plan changed before reservation")
     with receiver.egress(authorize=authorize_selection):
@@ -60,21 +75,24 @@ def continue_profile_original(state,item,run,staged,pinned,*,receiver,publisher,
          and run["runID"]==staged["run_id"]==launch["run_id"]
          and not any(run.get(k) for k in ("nativeVerifiedUnsent","nativeCommittedStageRecovery","nativeOffMenuPreparedRebind","nativeResumed","nativeSessionMismatch"))
          and item["State"]==("Done" if readback_only else "In Review"),"exact first v2 source original required")
-    enrollment,unit=load_profile_enrollment(state,pinned)
-    fresh=read_fresh_authority();root=Path(enrollment["validation_root"])
+    original_pinned=pinned
+    fresh=read_fresh_authority();pinned=resolve_generation(state,item,staged,original_pinned,fresh,allow_first=not readback_only)
+    enrollment,unit=load_profile_enrollment(state,pinned);root=Path(enrollment["validation_root"])
     if readback_only:
         _read(root,selection_name(staged["issue_id"],staged["run_id"],staged["head"]))
     else:
         if not ensure_profile_selection(state,item,staged,pinned,enrollment,unit,fresh,
-                  receiver=receiver,read_fresh_authority=read_fresh_authority,check_scope=check_scope):
+                  receiver=receiver,read_fresh_authority=read_fresh_authority,check_scope=check_scope,original_pinned=original_pinned,publisher_receipts=publisher.get("RECEIPTS")):
             return dict(issue=item["Identifier"],status="awaiting-existing-owner-profile-selection")
     initial=profile_transport_scope(staged,pinned,fresh,enrollment)
     stage=initial["stage"];request=initial["proof"]["request"];key=request["operation_key"]
     actors=actor_for(stage,pinned,run)
     def current_scope():
         check_scope()
+        live_fresh=read_fresh_authority()
+        need(resolve_generation(state,item,staged,original_pinned,live_fresh)==pinned,"retained validation generation changed")
         now=load_profile_enrollment(state,pinned)
-        need(now==(enrollment,unit) and profile_transport_scope(staged,pinned,read_fresh_authority(),enrollment)==initial,
+        need(now==(enrollment,unit) and profile_transport_scope(staged,pinned,live_fresh,enrollment)==initial,
              "existing reviewed profile selection changed")
     try:validation,_=_read(root,"offmenu-validation-"+key+".receipt.json")
     except FileNotFoundError:validation=None
