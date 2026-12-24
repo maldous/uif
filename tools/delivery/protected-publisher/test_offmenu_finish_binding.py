@@ -5,8 +5,8 @@ import runpy
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
-from contextlib import contextmanager
+from unittest.mock import patch,Mock
+from contextlib import contextmanager,ExitStack
 from offmenu_source_authority import OWNER,TEAM,PROJECT,URL
 
 class BindingTest(unittest.TestCase):
@@ -78,5 +78,78 @@ class BindingTest(unittest.TestCase):
             token.side_effect=None;token.return_value=Transport()
             self.assertEqual(call(self.enrollment),{"status":"validation-pending"})
             self.assertEqual(calls,[("run","fixed","fixture")]);self.assertEqual(effect.call_count,1)
+
+    @contextmanager
+    def continue_fixture(self, *, receipt=True, reviewer=True, fresh=None, local_failure=False):
+        """Synthetic immutable local receipts; never run an actual transport."""
+        calls=[];key="synthetic-operation";request=dict(operation_key=key,identity={"id":self.uid},authority=self.auth)
+        prepared=dict(operation_key=key,original=request["identity"],authority=request["authority"],pr={"pr":1})
+        self.original["route"]["root"]=str(self.root/"workspaces")
+        self.original["native_stages"]={"review":{"run_id":"review-original"}}
+        reviewers=[dict(Identifier=self.key,Kind="reviewer",nativeOriginalRunID="review-original",repositoryRoute={})] if reviewer else []
+        enrollment=dict(self.enrollment,runtime={"claimRoot":str(self.root/"claims")})
+        if receipt:(self.validation/("offmenu-validation-"+key+".receipt.json")).write_text("{}")
+        def retained(path):
+            calls.append("local-retained")
+            if local_failure:raise ValueError("local synthetic negative")
+            if path.name.startswith("offmenu-prepared-"):return prepared
+            if path.name.endswith(".receipt.json"):return {"positive":True}
+            return request
+        def fresh_read(*args,**kw):
+            calls.append("fresh")
+            return (self.auth if fresh is None else fresh),{"state":"In Review"}
+        def review(*args,**kw):calls.append("local-review")
+        def material(*args,**kw):calls.append("local-material");return {}
+        def settle(*args,**kw):calls.append("controller");return {"status":"merge-verified"}
+        def begin(*args,**kw):calls.append("begin");return {"status":"validation-pending"}
+        def git(*args,**kw):return b"{}" if "show" in args else ("a"*40).encode()
+        with ExitStack() as stack:
+            stack.enter_context(patch.dict(self.g,offmenu_owner_stage=lambda *a,**k:(self.stage,self.original),
+                offmenu_prehost_continuation=lambda *a:None,offmenu_fresh_authority=fresh_read,
+                read=lambda *a:reviewers,native_route_history=lambda *a,**k:None,begin_offmenu_original=begin))
+            stack.enter_context(patch.dict(self.g["pub"],run=git))
+            stack.enter_context(patch("offmenu_enrollment.load_enrollment",return_value=enrollment))
+            stack.enter_context(patch("offmenu_enrollment.actor_for",return_value=["native:fixture"]))
+            stack.enter_context(patch("offmenu_enrollment.toolchain_generation",return_value=None))
+            stack.enter_context(patch("offmenu_enrollment.read_private",return_value=b"{}"))
+            stack.enter_context(patch("offmenu_enrollment.static_owner_material",side_effect=material))
+            stack.enter_context(patch("offmenu_owner_flow.project_ordinary_stage",side_effect=lambda *a,**k:dict(self.stage)))
+            stack.enter_context(patch("offmenu_owner_flow.verify_toolchain_successor_receipt"))
+            stack.enter_context(patch("offmenu_owner_flow.settle_reviewed_original",side_effect=settle))
+            stack.enter_context(patch("offmenu_validation.request_for",return_value=request))
+            stack.enter_context(patch("offmenu_validation._retained",side_effect=retained))
+            stack.enter_context(patch("offmenu_validation.retained_request",return_value=request))
+            stack.enter_context(patch("offmenu_review_receipt.review_input",return_value=True))
+            stack.enter_context(patch("offmenu_review_receipt.review_receipt",side_effect=review))
+            stack.enter_context(patch("offmenu_review_terminal_archive.selected_terminal_review",return_value="review"))
+            yield calls,lambda:self.m["continue_offmenu_original"](self.item,self.run,receiver=object())
+
+    def test_continue_local_negative_does_not_consume_linear_or_effect(self):
+        with self.continue_fixture(local_failure=True) as (calls,call):
+            with self.assertRaisesRegex(ValueError,"local synthetic negative"):call()
+            self.assertEqual(calls,["local-retained"])
+
+    def test_continue_prepared_checks_local_before_fresh_and_controller(self):
+        with self.continue_fixture() as (calls,call):
+            self.assertEqual(call(),{"status":"merge-verified"})
+            self.assertLess(calls.index("local-review"),calls.index("local-material"))
+            self.assertLess(calls.index("local-material"),calls.index("fresh"))
+            self.assertEqual(calls[-2:],["fresh","controller"])
+            self.assertEqual(calls.count("fresh"),1)
+
+    def test_continue_changed_fresh_authority_still_refuses_before_effect(self):
+        with self.continue_fixture(fresh=dict(self.auth,owner_id="foreign")) as (calls,call):
+            with self.assertRaises(SystemExit):call()
+            self.assertEqual(calls[-2:],["local-material","fresh"])
+            self.assertNotIn("controller",calls)
+
+    def test_continue_existing_pre_review_and_wait_status_keep_fresh_check(self):
+        with self.continue_fixture(receipt=False) as (calls,call):
+            self.assertEqual(call(),{"status":"validation-pending"})
+            self.assertEqual(calls,["fresh","begin"])
+        with self.continue_fixture(reviewer=False) as (calls,call):
+            self.assertEqual(call(),{"issue":self.key,"status":"awaiting-independent-review"})
+            self.assertEqual(calls[-1],"fresh")
+            self.assertNotIn("controller",calls)
 
 if __name__=="__main__":unittest.main()
