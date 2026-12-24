@@ -15,6 +15,17 @@ MARKER_PREFIX="report-author-terminal:"
 SUCCESSOR_PREFIX="evidence-author-terminal:"
 RECEIPT_ORDER=("version","phase","issue_id","identifier","original_run_id","base","tree","history_sha256","journal_sha256","packet_sha256")
 PACKET_FIELDS=set("version phase issue_id identifier route_key repository branch original_run_id description_sha256 base tree journal_sha256 launcher_sha256 config_sha256 session_sha256 session_store_key session_busy_ms session_idle_ms idle_outcome error_type http_status assistant_error_sha256 idle_error_sha256 user_message_count assistant_message_count idle_message_count session_part_count job_count tools clean_source report_absent source_stage_absent local_staged_ref_absent protected_report_acceptance_absent receiver_intent_count".split())
+OVERSIZED_FIELDS={"failure_class","limit_tpm","requested_tpm"}
+def packet_failure(p):
+    if type(p.get("version")) is not int or type(p.get("http_status")) is not int or p["http_status"]!=429:
+        return False
+    if p["version"]==1:
+        return set(p)==PACKET_FIELDS and p.get("error_type")=="provider.rate-limit"
+    return (p["version"]==2 and p.get("route_key")=="cloud-report" and set(p)==PACKET_FIELDS|OVERSIZED_FIELDS
+            and p.get("error_type")=="provider.invalid-request" and p.get("failure_class")=="groq-tpm-request-too-large"
+            and type(p.get("limit_tpm")) is int and type(p.get("requested_tpm")) is int
+            and 0<p["limit_tpm"]<p["requested_tpm"]<=999999999)
+
 ROUTES={"cix-public-general":("9015ca89-b012-4b29-98f9-dbc17c9b8eb6","https://github.com/cix-project/cix.git","cix-reviewer"),
         "anqr-report":("e780fce4-7412-4060-90bc-68b1fc000502","https://github.com/maldous/anqr-v3.git","anqr-reviewer"),
         "cloud-report":("b434235f-cc3f-4077-b031-1ff52d7b63cf","https://github.com/maldous/aldous-info-platform.git","cloud-reviewer")}
@@ -94,7 +105,7 @@ def terminal_archive_proof(pinned,failed,archive_raw,journal_raw):
             and type(j.get("turn")) is int and j["turn"]==1 and j.get("session")=="" and j.get("exit") is None and not j.get("stream_sha256")
             and all(_hash(j.get(k)) for k in ("launcher_sha256","config_sha256","prompt_sha256")),"report terminal original reserved model differs")
     p=_json(packet_raw)
-    require(set(p)==PACKET_FIELDS and type(p["version"]) is int and p["version"]==1 and p["phase"]==PHASE
+    require(packet_failure(p) and p["phase"]==PHASE
             and p["issue_id"]==uid and p["identifier"]==ident and p["route_key"]==r["key"] and p["repository"]==r["clone_url"]
             and p["branch"]==pinned["branch_name"] and p["original_run_id"]==old and p["description_sha256"]==a["description_sha256"]
             and p["journal_sha256"]==sha(journal_raw) and p["launcher_sha256"]==j["launcher_sha256"] and p["config_sha256"]==j["config_sha256"]
@@ -102,7 +113,7 @@ def terminal_archive_proof(pinned,failed,archive_raw,journal_raw):
             and _hash(p["base"],40) and _hash(p["tree"],40),"report terminal exact packet source/session differs")
     require(all(type(p[k]) is int for k in ("session_busy_ms","session_idle_ms","http_status","user_message_count","assistant_message_count","idle_message_count","session_part_count","job_count","receiver_intent_count"))
             and _ms(failed["StartedAt"])<=p["session_busy_ms"]<=p["session_idle_ms"]<=_ms(failed["FinishedAt"])+1000
-            and p["idle_outcome"]=="failed" and p["error_type"]=="provider.rate-limit" and p["http_status"]==429
+            and p["idle_outcome"]=="failed" and packet_failure(p)
             and _hash(p["assistant_error_sha256"]) and p["assistant_error_sha256"]==p["idle_error_sha256"]
             and p["user_message_count"]==p["idle_message_count"]==1 and p["assistant_message_count"]>=1
             and p["session_part_count"]==p["job_count"]==p["receiver_intent_count"]==0

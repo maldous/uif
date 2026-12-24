@@ -80,8 +80,8 @@ def make_toolchain_successor(stage,refusal,generation):
         # New actual reviewed wrapper may retain the exact old v1 proof
         # behavior. The original helper and old refusal hashes are unchanged;
         # old v1 receipts keep their original generation verbatim.
-        from offmenu_status_owner import _successor_generation
-        require(_successor_generation(generation),"actual repaired enrolled wrapper generation unavailable")
+        from offmenu_status_owner import _reviewed_wrapper_generation
+        require(_reviewed_wrapper_generation(generation),"actual repaired enrolled wrapper generation unavailable")
     else:
         require(type(generation) is dict and set(generation)=={"helper_sha256","script_hashes","unit_source_review_sha256"}
                 and generation["helper_sha256"]==HELPER_SHA and hexsha(generation["unit_source_review_sha256"],64)

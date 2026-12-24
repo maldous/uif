@@ -85,17 +85,35 @@ class OwnerStatus(StatusReconciliation):
             with self.assertRaises(ValueError):
                 t.get_reconciliation_parent(self.request,dict(self.reservation,job_id=self.direct["job_id"]),action=action)
             self.assertEqual(len(o.calls),1)
+    def test_actual_v1_profile_generation_not_status_reconciliation_v2(self):
+        from offmenu_status_owner import (ACTUAL_V1_PROFILE_WRAPPER_SOURCE_SHA256,
+                _reviewed_wrapper_generation,_successor_generation)
+        g=dict(self.future,wrapper_source_sha256=ACTUAL_V1_PROFILE_WRAPPER_SOURCE_SHA256)
+        self.assertTrue(_reviewed_wrapper_generation(g))
+        self.assertFalse(_successor_generation(g))
+        self.assertFalse(_reviewed_wrapper_generation(self.observation_generation))
+        self.assertFalse(_successor_generation(self.observation_generation))
+        self.assertTrue(_successor_generation(self.future))
+        for bad in (dict(g,wrapper_source_sha256="f"*64),
+                    dict(g,script_hashes=CURRENT_HASHES),
+                    dict(g,unit_source_review_sha256="bad")):
+            with self.assertRaises(ValueError):_reviewed_wrapper_generation(bad)
+            with self.assertRaises(ValueError):_successor_generation(bad)
+
     def test_future_enrollment_exact_actual_source_fixture(self):
+        from offmenu_status_owner import PROFILE_WRAPPER_SOURCE_SHA256,_successor_generation
+        self.assertTrue(_successor_generation(self.future))
+        with self.assertRaises(ValueError):_successor_generation(dict(self.future,wrapper_source_sha256="f"*64))
         h=self.root/"helper.py";h.write_text("fixture helper");h.chmod(0o600)
         w=self.root/"wrapper.py";w.write_bytes((Path(__file__).resolve().parent.parent/"windmill/offmenu_native_validation.py").read_bytes());w.chmod(0o600)
-        self.assertEqual(sha(w.read_bytes()),SUCCESSOR_WRAPPER_SOURCE_SHA256)
+        self.assertEqual(sha(w.read_bytes()),PROFILE_WRAPPER_SOURCE_SHA256)
         # Real helper source is not needed for this test; mock one exact
         # pinned helper byte read while actual candidate wrapper is real.
         review=dict(version=2,source="current-deployed-source-review",script_hashes=self.future["script_hashes"],
                     helper_source=str(h),helper_sha256=self.future["helper_sha256"],review_evidence_id="fixture",
                     child_unit_rule="morgan-check-sha256-offmenu-operation-index-24",
                     required_commands=self.prior[-1]["result"].get("commands",[]),
-                    wrapper_source=str(w),wrapper_sha256=SUCCESSOR_WRAPPER_SOURCE_SHA256)
+                    wrapper_source=str(w),wrapper_sha256=PROFILE_WRAPPER_SOURCE_SHA256)
         from offmenu_validation import COMMANDS
         review["required_commands"]=COMMANDS
         path=self.root/"review.json";_reserve(path,review)
@@ -104,8 +122,9 @@ class OwnerStatus(StatusReconciliation):
         from offmenu_enrollment import sha as real_sha
         with patch("offmenu_enrollment.sha",side_effect=lambda b:self.future["helper_sha256"] if b==b"fixture helper" else real_sha(b)):
             value=toolchain_generation(d)
-            self.assertEqual(value["wrapper_source_sha256"],SUCCESSOR_WRAPPER_SOURCE_SHA256)
+            self.assertEqual(value["wrapper_source_sha256"],PROFILE_WRAPPER_SOURCE_SHA256)
             self.assertEqual(value["script_hashes"][WRAPPER],"a"*16)
+            self.assertTrue(_successor_generation(value))
             w.write_text("unexpected");w.chmod(0o600)
             with self.assertRaises(ValueError):toolchain_generation(d)
 

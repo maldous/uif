@@ -1,0 +1,23 @@
+{
+  "clean_vcs": true,
+  "native_binary_bytes": 39175082,
+  "native_binary_sha256": "a31eb949fe2918b19826e6c502657501ff4e42bdc79c650cecc4c286bfa3454c",
+  "native_commit": "6227614fb58ba1d79dab6bca22a32dd0db22a1ca",
+  "native_parent": "e45d6ac1a39aa6f3f05a8e56ef9d6a437c98a0f5",
+  "native_source_patch_sha256": "920cef8d3f16d4761144f3872393cb0ac45ddc7725afe66c0db588d709cffe11",
+  "native_source_roster_sha256": "2d340c4c097b0cbb1ea0271e103add51071e135052685187525efc58755487a7",
+  "native_tree": "fe426545057e567ce8eb602c135f6aa6d0af3084",
+  "no_prior_migration_replay": true,
+  "no_replay": true,
+  "protected_base": "affc386d8a9a0f4408b0370c239360fa855d0157",
+  "protected_runtime_target_sha256": "86e8f8bad83c20599d8241400d9245b5c623eb441ab92df89d83b0c99e0667bb",
+  "protected_source_manifest_sha256": "36df63f771d46041bd0b3698b0e418af60579eb7f4fe15f4736757523c0d9e2f",
+  "protected_source_tree": "5717daf5ff6193300827af09fec38f417f850f07",
+  "qualification_sha256": "8aacd125b619d137834e845801b3e2d49fcbb9ea91689b4f552e49a8113b5e9c",
+  "release_qualified": true,
+  "repeat_build_identical": true,
+  "route_count": 11,
+  "schema": "native-e09c-minimal-paired-release/1",
+  "settings_target_sha256": "e9c064a448bfd08ec9a483e0ba74e24de1c37b8a0c9c43009ac2c0912222cc57",
+  "shared_capacity": 64
+}

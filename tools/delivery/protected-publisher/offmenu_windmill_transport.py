@@ -57,6 +57,8 @@ class _NoRedirect(HTTPRedirectHandler):
 
 
 class Transport:
+    _script_path = SCRIPT
+
     @classmethod
     def from_owner_file(cls,*,script_hashes,opener=None):
         return cls(owner_token(),script_hashes=script_hashes,opener=opener)
@@ -64,7 +66,7 @@ class Transport:
     def __init__(self, token, *, script_hashes, opener=None):
         require(isinstance(token,str) and 0<len(token)<=4096 and token.strip()==token
                 and not any(c.isspace() for c in token),"owner transport token unavailable")
-        require(isinstance(script_hashes,dict) and set(script_hashes)=={WRAPPER,SCRIPT,INNER}
+        require(isinstance(script_hashes,dict) and set(script_hashes)=={WRAPPER,self._script_path,INNER}
                 and all(isinstance(v,str) and v for v in script_hashes.values()),"approved owner script revisions")
         self._hashes=dict(script_hashes)
         self._token=token
@@ -169,7 +171,7 @@ class Transport:
         return [projected,*children]
 
     def _get_job(self,job_id,*,path,parent,hashes,observed):
-        require(uuid(job_id) and path in (WRAPPER,SCRIPT,INNER) and
+        require(uuid(job_id) and path in (WRAPPER,self._script_path,INNER) and
                 (parent is None or uuid(parent)),"exact original readback identity")
         if path!=WRAPPER:
             # No external read beyond the dedicated token's exact scope.
@@ -189,9 +191,9 @@ class Transport:
                 "fixed owner-internal child observation missing")
         middle_id=result.get("project_checks_job_id")
         require(uuid(middle_id),"owner-internal child identity")
-        middle=self._qualify(children[0],middle_id,SCRIPT,job_id,hashes=hashes)
+        middle=self._qualify(children[0],middle_id,self._script_path,job_id,hashes=hashes)
         require(middle["status"]=="success","owner internal pending child cannot certify completion")
-        additions={(middle_id,SCRIPT,job_id):middle}
+        additions={(middle_id,self._script_path,job_id):middle}
         if action=="status":
             inner_id=middle["result"].get("windmill_job_id")
             require(uuid(inner_id),"owner-internal root child identity")

@@ -6,7 +6,7 @@ import {createHash} from 'node:crypto';
 import {lstatSync,realpathSync,readFileSync,mkdirSync,mkdtempSync,writeFileSync,rmSync} from 'node:fs';
 import {resolve,join,dirname} from 'node:path';
 import {pathToFileURL} from 'node:url';
-import {advanceVerifiedOffmenu,verifyOffmenuOwnerBinding,offmenuPublicBranch} from './offmenu-owner-integration.mjs';
+import {advanceVerifiedOffmenu,advanceVerifiedOffmenuProfile,verifyOffmenuOwnerBinding,verifyOffmenuProfileBinding,offmenuPublicBranch} from './offmenu-owner-integration.mjs';
 
 const MAX_BYTES = 1024*1024;
 const fail = why=>{throw Error('offmenu-incumbent-runtime-held: '+why)};
@@ -98,6 +98,16 @@ export function openOffmenuOwnerRuntime(runtime,binding) {
 // PR and independent validation/review materials. This is a projection of
 // authenticated owner facts, never a way to make up the missing receipt.
 export function bindingFromOwnerMaterial(stage,material) {
+  return verifyOffmenuOwnerBinding(stage,deriveOwnerBinding(stage,material));
+}
+function bindingFromProfileOwnerMaterial(stage,material,proof,ownerConfigSHA,fullIssueAcceptance) {
+  if(!proof?.validation||fingerprint(material.validation)!==fingerprint(proof.validation)||
+      (fullIssueAcceptance===undefined ? material?.full_issue_acceptance!==undefined :
+       !material?.full_issue_acceptance||fingerprint(material.full_issue_acceptance)!==fingerprint(fullIssueAcceptance.receipt)))
+    fail('unbound profile validation or full acceptance');
+  return verifyOffmenuProfileBinding(stage,deriveOwnerBinding(stage,material),proof,ownerConfigSHA,fullIssueAcceptance);
+}
+function deriveOwnerBinding(stage,material) {
   const v=material?.validation,review=material?.review,pr=material?.github;
   if(!v||!review||!pr||v.repository!==stage.repository||v.branch!==offmenuPublicBranch(stage)||
       v.head!==stage.head||v.base!==stage.base||v.tree!==stage.tree||v.status!=='succeeded'||
@@ -122,20 +132,29 @@ export function bindingFromOwnerMaterial(stage,material) {
     binding.project_id=material.full_issue_acceptance.project_id;
     binding.full_issue_acceptance_sha256=fingerprint(material.full_issue_acceptance);
   }
-  return verifyOffmenuOwnerBinding(stage,binding);
+  return binding;
 }
 
 // Owner material is independently retained in existing custody. Do not reuse
 // prior validation/review; current observation must contain the exact v4
 // receipt/review and policy adoption names pinned to this immutable binding.
 // This wrapper never constructs success or supplies acceptance from run status.
-export async function runIncumbentOffmenuOwner({runtime,stage,binding,materialRef,observe,github,linear}) {
+export async function runIncumbentOffmenuOwner(args) {
+  return runIncumbentOwner(args,null);
+}
+export async function runIncumbentOffmenuProfile(args,profileTransport) {
+  if(!profileTransport||![JSON.stringify(['ownerConfigSHA','proof']),JSON.stringify(['fullIssueAcceptance','ownerConfigSHA','proof'])].includes(JSON.stringify(Object.keys(profileTransport).sort())))
+    fail('explicit owner profile transport required');
+  return runIncumbentOwner(args,profileTransport);
+}
+async function runIncumbentOwner({runtime,stage,binding,materialRef,observe,github,linear},profileTransport) {
   safe(runtime.claimRoot,'directory');
   if(!materialRef || typeof materialRef.path!=='string' ||
       (dirname(materialRef.path)!==runtime.claimRoot &&
        !materialRef.path.startsWith(runtime.claimRoot+'/')))fail('owner material outside incumbent custody');
   const material=pinnedJSON(materialRef.path,materialRef.sha256);
-  const b=bindingFromOwnerMaterial(stage,material);
+  const b=profileTransport===null?bindingFromOwnerMaterial(stage,material):
+    bindingFromProfileOwnerMaterial(stage,material,profileTransport.proof,profileTransport.ownerConfigSHA,profileTransport.fullIssueAcceptance);
   if(binding!==undefined&&fingerprint(binding)!==fingerprint(b))fail('owner binding changed');
   const c=b.validation_contract;
   if(material?.publisher_owner!==b.owner || material.github?.number!==b.pr_number ||
@@ -162,7 +181,8 @@ export async function runIncumbentOffmenuOwner({runtime,stage,binding,materialRe
   const runtimeHandle=openOffmenuOwnerRuntime(runtime,b);
   try{
     const {advanceIntegration}=await import(pathToFileURL(runtimeHandle.gatewayPath));
-    return await advanceVerifiedOffmenu({stage,binding:b,controller:runtimeHandle.controller,
-      github,linear,observe:freshObserve,advanceIntegration});
+    const opts={stage,binding:b,controller:runtimeHandle.controller,github,linear,observe:freshObserve,advanceIntegration};
+    return profileTransport===null?await advanceVerifiedOffmenu(opts):
+      await advanceVerifiedOffmenuProfile({...opts,...profileTransport});
   }finally{runtimeHandle.dispose()}
 }

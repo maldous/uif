@@ -3136,6 +3136,17 @@ def evidence_transport_config(launcher):
     return digest.hexdigest(),policy
 
 
+CLOUD_V2_REPORT_LAUNCHER_SHA256="1c47dadefb035835a4bde81cd07ac8f4c1cbcf7cae47e65e0cdf57a1e9a45bd3"
+
+
+def cloud_v2_report_launcher(pinned,digest):
+    return (digest==CLOUD_V2_REPORT_LAUNCHER_SHA256
+            and pinned["route"].get("key")=="cloud-report"
+            and pinned["route"].get("source_evidence_only") is True
+            and pinned["source_authority"].get("evidence_only") is True
+            and pinned["source_authority"].get("ordinary_source") is False)
+
+
 def verify_report_transport(pinned,model):
     """Only the native immutable evidence role owns a selected new generation."""
     stages=pinned.get("native_stages",{});route=pinned["route"]
@@ -3145,14 +3156,21 @@ def verify_report_transport(pinned,model):
     false_input=bool(re.fullmatch(r"review:(?:cix|anqr|cloud)-reviewer:evidence-false-input:run-[a-f0-9]+",model.get("stage") or ""))
     if false_input:
         c=stages.get(model["stage"],{})
-        require(c.get("transport_launcher") and c.get("transport_launcher_sha256")=="364978f9c8247e6851abfc42d636080b0031e1fa953f7b78cff0eb03e607d803",
+        require(c.get("transport_launcher") and (c.get("transport_launcher_sha256")=="364978f9c8247e6851abfc42d636080b0031e1fa953f7b78cff0eb03e607d803" or cloud_v2_report_launcher(pinned,c.get("transport_launcher_sha256"))),
                 "exact reviewed false-input reviewer transport missing")
+    if model.get("launcher_sha256")==CLOUD_V2_REPORT_LAUNCHER_SHA256:
+        require(cloud_v2_report_launcher(pinned,model["launcher_sha256"]) and model.get("role") in ("read","review"),
+                "Cloud v2 launcher cannot authorize unrelated route or role")
+        if not any(c.get("transport_launcher") for c in stages.values()):
+            launcher=Path(route["trusted_launcher"]);config,_=evidence_transport_config(launcher)
+            require(hashlib.sha256(evidence_transport_file(launcher)).hexdigest()==model["launcher_sha256"]
+                    and config==model.get("config_sha256"),"Cloud v2 original report launcher differs")
     if not any(c.get("transport_launcher") for c in stages.values()):return
     require(pinned["source_authority"].get("evidence_only") is True and pinned["source_authority"].get("ordinary_source") is False,
             "report transport cannot authorize ordinary source")
     old=Path(route.get("trusted_launcher",""));sha=lambda b:hashlib.sha256(b).hexdigest()
     old_digest=sha(evidence_transport_file(old));old_config,old_policy=evidence_transport_config(old)
-    require(old_digest in TRUSTED_LAUNCHER_SHA256 or old_digest in ("fb0a4fe815aa1b57ab9991a6e87184bd411c906eeb29c3abfd834ed4f6aa9d53","364978f9c8247e6851abfc42d636080b0031e1fa953f7b78cff0eb03e607d803"),
+    require(cloud_v2_report_launcher(pinned,old_digest) or old_digest in TRUSTED_LAUNCHER_SHA256 or old_digest in ("fb0a4fe815aa1b57ab9991a6e87184bd411c906eeb29c3abfd834ed4f6aa9d53","364978f9c8247e6851abfc42d636080b0031e1fa953f7b78cff0eb03e607d803"),
             "original report launcher is not reviewed source")
     key=route["key"];entry=old_policy["routes"].get(key,{})
     expected=dict(team=route["team_id"],project=route["project_id"],repository=route["clone_url"],base=route["base_branch"],
@@ -3171,7 +3189,7 @@ def verify_report_transport(pinned,model):
     require(new.name==old.name and new.parent!=old.parent and new.parent not in old.parent.parents and old.parent not in new.parent.parents,
             "report stage successor companion layout differs")
     new_digest=sha(evidence_transport_file(new));new_config,new_policy=evidence_transport_config(new)
-    require((new_digest in ("a56dee811e373fecf833968a026ae6b8b0a37354f283a2462003dea100351366","eb11c35581330106d055e47f642f19bc4907c7ec93e9add35bf432bffdb2b93f","d0b02bf941184066d5fb16982ced4e1e7beee99a1888810e51df2a0b1c8fcd35","59c7e0e8fe551827ec9cb626cc3976eb1bcf8232b4514bff6daa842bf25b5bf5","f6ab68079869fbc748ae3d0cf0a3b7ca2518620828c893107a656796e0b8c79d","f09fa8db9f35255b6be315311eb2245ba1122aebd66dee83bc313a096d67a6a8","fb0a4fe815aa1b57ab9991a6e87184bd411c906eeb29c3abfd834ed4f6aa9d53","364978f9c8247e6851abfc42d636080b0031e1fa953f7b78cff0eb03e607d803"))
+    require((cloud_v2_report_launcher(pinned,new_digest) or new_digest in ("a56dee811e373fecf833968a026ae6b8b0a37354f283a2462003dea100351366","eb11c35581330106d055e47f642f19bc4907c7ec93e9add35bf432bffdb2b93f","d0b02bf941184066d5fb16982ced4e1e7beee99a1888810e51df2a0b1c8fcd35","59c7e0e8fe551827ec9cb626cc3976eb1bcf8232b4514bff6daa842bf25b5bf5","f6ab68079869fbc748ae3d0cf0a3b7ca2518620828c893107a656796e0b8c79d","f09fa8db9f35255b6be315311eb2245ba1122aebd66dee83bc313a096d67a6a8","fb0a4fe815aa1b57ab9991a6e87184bd411c906eeb29c3abfd834ed4f6aa9d53","364978f9c8247e6851abfc42d636080b0031e1fa953f7b78cff0eb03e607d803"))
             and new_digest==claim["transport_launcher_sha256"]==model.get("launcher_sha256")
             and new_config==claim["transport_config_sha256"]==model.get("config_sha256")
             and new_policy["asset_root"]==old_policy["asset_root"] and new_policy["routes"].get(key)==entry,
@@ -3307,6 +3325,30 @@ def verify_structured_review_completion(pinned,reviewer,host,record,report_raw,r
     return marker_key,receipt["verdict_sha256"]
 
 
+def unqualified_report_block_artifact(verdict):
+    # Only the exact host placeholder or a block-shaped JSON object with
+    # one additional close brace. Never interpret the parsed prefix as a
+    # semantic verdict; retain and hash the entire original invalid bytes.
+    if verdict==b"{}\n":return True
+    def bad_constant(_):raise ValueError("invalid JSON constant")
+    def unique(pairs):
+        out={}
+        for key,value in pairs:
+            if key in out:raise ValueError("duplicate JSON key")
+            out[key]=value
+        return out
+    try:json.loads(verdict.decode("utf-8","strict"),parse_constant=bad_constant,object_pairs_hook=unique)
+    except (ValueError,UnicodeError):pass
+    else:return False
+    raw=verdict.strip(b" \t\r\n")
+    if len(raw)<2 or raw[-1:]!=b"}":return False
+    try:v=json.loads(raw[:-1].strip(b" \t\r\n").decode("utf-8","strict"),parse_constant=bad_constant,object_pairs_hook=unique)
+    except (ValueError,UnicodeError):return False
+    return (type(v) is dict and set(v)=={"verdict","reasons","comments"} and v["verdict"]=="block"
+            and type(v["reasons"]) is list and bool(v["reasons"])
+            and all(type(x) is str and bool(x.strip(" \t\r\n")) for x in v["reasons"])
+            and type(v["comments"]) is list)
+
 def report_review_chain(pinned,history,run,reg,uid_hash):
     """Exact source-free ordered report author/block/requalification/correction chain."""
     sha=lambda b:hashlib.sha256(b).hexdigest();role=pinned["route"]["reviewer_profile"];base_stage="review:"+role
@@ -3363,7 +3405,7 @@ def report_review_chain(pinned,history,run,reg,uid_hash):
         # reviewer/reader transport and old authority still pinned.
         launcher=Path(pinned["route"]["trusted_launcher"]);config,_=evidence_transport_config(launcher)
         require(sha(evidence_transport_file(launcher))==old_model["launcher_sha256"]
-                and (old_model["launcher_sha256"] in TRUSTED_LAUNCHER_SHA256 or old_model["launcher_sha256"] in ("fb0a4fe815aa1b57ab9991a6e87184bd411c906eeb29c3abfd834ed4f6aa9d53","364978f9c8247e6851abfc42d636080b0031e1fa953f7b78cff0eb03e607d803"))
+                and (cloud_v2_report_launcher(pinned,old_model["launcher_sha256"]) or old_model["launcher_sha256"] in TRUSTED_LAUNCHER_SHA256 or old_model["launcher_sha256"] in ("fb0a4fe815aa1b57ab9991a6e87184bd411c906eeb29c3abfd834ed4f6aa9d53","364978f9c8247e6851abfc42d636080b0031e1fa953f7b78cff0eb03e607d803"))
                 and config==old_model["config_sha256"],"report terminal original transport changed")
         author=history[1];common(author,None);stage,claim=terminal_successor_claim(pinned,marker,author)
         require(author.get("nativeClaimStage")==stage and match_native_role(claim,author,role=author["profileName"])
@@ -3427,7 +3469,8 @@ def report_review_chain(pinned,history,run,reg,uid_hash):
             name="evidence-malformed-"+uid_hash+"-"+reviewer["runID"]+".json"
             archive_raw=private_unsent_evidence(reg/name,limit=1024*1024)
             history_raw=private_unsent_evidence(reg/(name+".history"),limit=1024*1024)
-            archive=json.loads(archive_raw);verdict=archive.get("verdict_json","").encode();v=json.loads(verdict)
+            archive=json.loads(archive_raw);verdict=archive.get("verdict_json","").encode()
+            v={} if missing_artifact else json.loads(verdict)
             reasons=[] if v.get("reasons") is None else v["reasons"]
             fresh=base_stage+":evidence-malformed:"+reviewer["runID"];fresh_claim=stages.get(fresh,{})
             require(archive==dict(issue_id=record["issue_id"],identifier=record["identifier"],author_run=author["runID"],
@@ -3436,7 +3479,7 @@ def report_review_chain(pinned,history,run,reg,uid_hash):
                                 verdict_sha256=sha(verdict),verdict_json=verdict.decode(),qualified=False,
                                 history_sha256=sha(history_raw),model_sha256=archive.get("model_sha256"))
                     and json.loads(history_raw)==reviewer
-                    and ((missing_artifact and reviewer.get("reviewVerdict")=="block" and verdict==b"{}\n"
+                    and ((missing_artifact and reviewer.get("reviewVerdict")=="block" and unqualified_report_block_artifact(verdict)
                           and not reviewer.get("CommentCount") and not reviewer.get("reviewArtifactMissing"))
                          or (not missing_artifact and reviewer.get("reviewVerdict")=="approve"
                              and v.get("verdict")=="approve" and type(reasons) is list
@@ -4170,6 +4213,28 @@ def offmenu_fresh_authority(item,run,original,*,settlement=False):
     return dict(auth),observed
 
 
+def offmenu_same_cached_original(previous,current):
+    """A successful state write can precede its remote UpdatedAt refresh.
+
+    No other cached field may change; the latest author, immutable stage and
+    route, current tracker owner/description/branch/state/dependencies remain
+    independently verified each time through the existing effect authorization.
+    """
+    if previous==current:
+        return True
+    if {k:v for k,v in previous.items() if k!="UpdatedAt"}!={k:v for k,v in current.items() if k!="UpdatedAt"}:
+        return False
+    first,second=previous.get("UpdatedAt"),current.get("UpdatedAt")
+    if not isinstance(first,str) or not isinstance(second,str):
+        return False
+    from datetime import datetime
+    try:
+        a,b=datetime.fromisoformat(first),datetime.fromisoformat(second)
+        return a.tzinfo is not None and b.tzinfo is not None and b>a
+    except ValueError:
+        return False
+
+
 def begin_offmenu_original(item,run,*,receiver,enrollment):
     """Protected owner pre-review phase; no scheduler registration or merge.
 
@@ -4211,7 +4276,7 @@ def begin_offmenu_original(item,run,*,receiver,enrollment):
     receipts=pub["RECEIPTS"]/"public/offmenu"
     def current():
         actual,=[i for i in read(state/"tracker_store.json")["Issues"].values() if i["ID"]==item["ID"]]
-        require(actual==item and latest().get(item["Identifier"])==run and offmenu_owner_stage(actual,run)==(staged,original),
+        require(offmenu_same_cached_original(item,actual) and latest().get(item["Identifier"])==run and offmenu_owner_stage(actual,run)==(staged,original),
                 "OffMenu native original changed")
         live=operator("state")
         require(not live.get("dispatchPaused") and item["Identifier"] not in live["paused"]
@@ -4404,10 +4469,146 @@ def produce_offmenu_terminal_archive(item,run,*,receiver):
            state=state,publisher_root=pub["RECEIPTS"],receiver=receiver,api=scoped["api"],verify_fresh_authority=fresh,finalize=finalize)
 
 
+def _complete_offmenu_issue_effects(*,uid,identifier,stage,key,merge,url,current,authority,receiver,readback_only=False):
+    """Existing OffMenu typed attachment/state effects, shared by v1 and v2."""
+    def effect(action,target,send,observed):
+        op=("offmenu-linear",uid,stage["run_id"],stage["branch"],stage["head"],merge,action,target)
+        if observed():
+            if receiver.inspect(op) is not None:
+                require(receiver.reconcile(op,lambda k:op if k==op and observed() else None,authorize=authority)==op,
+                        "OffMenu original effect readback held")
+            return
+        require(not readback_only,"OffMenu accepted original has missing destination readback")
+        require(receiver.perform(op,send,verify=lambda k:op if k==op and observed() else None,authorize=authority)==op,
+                "OffMenu original effect unconfirmed")
+    authority()
+    def attach():
+        require(current()["state"]=="In Review","OffMenu issue no longer open")
+        result=linear("""mutation($id:String!,$url:String!){attachmentLinkGitHubPR(issueId:$id,url:$url,linkKind:contributes,skipLinkback:true){success}}""",id=uid,url=url)
+        require(result["attachmentLinkGitHubPR"]["success"] is True,"OffMenu canonical PR link unconfirmed")
+    effect("attachment",url,attach,lambda:url in current()["links"])
+    def mark():
+        live=current();require(live["state"]=="In Review" and url in live["links"],"OffMenu original state/link changed")
+        operator("issues/"+identifier+"/state",data={"state":"Done"},method="PATCH")
+    effect("state","Done",mark,lambda:current()["state"]=="Done" and url in current()["links"])
+    return {"success":True}
+
+
+def _continue_offmenu_profile(item,run,staged,pinned,*,receiver):
+    """Same incumbent selected publisher, distinct exact v2 source profile."""
+    sys.path.insert(0,str(here))
+    try:
+        from offmenu_profile_dispatch import continue_profile_original
+        from offmenu_owner import check_scope as owner_scope
+        from offmenu_enrollment import read_private
+    finally:sys.path.pop(0)
+    scoped=runpy.run_path(str(here/"publish-document"))["publish"].__globals__
+    receipts=pub["RECEIPTS"]/"public/offmenu"
+    readback_only=item["State"]=="Done"
+    initial,observed=offmenu_fresh_authority(item,run,pinned,settlement=True)
+    require(observed["state"]==item["State"],"OffMenu current profile original state changed")
+    def current():
+        actual,=[i for i in read(state/"tracker_store.json")["Issues"].values() if i["ID"]==item["ID"]]
+        require(latest().get(item["Identifier"])==run and offmenu_owner_stage(actual,run,settlement=True)==(staged,pinned),
+                "OffMenu exact profile native original changed")
+        live=operator("state")
+        require(not live.get("dispatchPaused") and item["Identifier"] not in live["paused"]
+                and not any(row["identifier"]==item["Identifier"] for group in ("running","retrying") for row in live[group]),
+                "OffMenu exact profile original active work")
+        fresh,observed=offmenu_fresh_authority(actual,run,pinned,settlement=True)
+        require(fresh==initial,"OffMenu current profile owner authority changed")
+        return fresh,observed
+    def read_fresh():return current()[0]
+    def linear_read(uid):
+        require(uid==item["ID"],"OffMenu foreign profile issue")
+        live=current()[1];return {k:live[k] for k in ("id","project_id","state")}
+    def check_scope():
+        require(current()[1]["state"]=="In Review","OffMenu profile preparation/validation original no longer open")
+        owner_scope(scoped["api"])
+    scoped.update(REPO="maldous/offmenu",URL="https://github.com/maldous/offmenu.git",PUBLIC_SELECTOR="offmenu",
+                  PUBLIC_OWNER="offmenu",ALLOW_REBASE=False,RECEIPTS=receipts,
+                  check_publisher=lambda:owner_scope(scoped["api"]))
+    # Existing web owner created this common protected receipt namespace.
+    # Do not create a new external path or side effect before profile owner
+    # evidence is independently loaded by the distinct dispatch.
+    for directory in (receipts.parent,receipts):
+        info=directory.lstat()
+        require(directory.resolve()==directory and stat.S_ISDIR(info.st_mode) and info.st_uid==os.geteuid()
+                and not info.st_mode&0o077,"OffMenu private receipt namespace differs")
+    def git(*args):
+        return pub["run"]("git","--no-replace-objects","--git-dir="+staged["stage"],*args,
+                          env={"PATH":"/usr/bin:/bin","GIT_CONFIG_NOSYSTEM":"1","GIT_CONFIG_GLOBAL":"/dev/null","GIT_ALLOW_PROTOCOL":"file"},timeout=4)
+    def verdict(review):
+        native_route_history(pinned,review.get("repositoryRoute"),review,active_feedback=True)
+        path=Path(pinned["route"]["root"])/"issues"/hashlib.sha256(item["ID"].encode()).hexdigest()/"worktrees"/item["Identifier"]/".itervox/review"/item["Identifier"]/"offmenu-reviewer/verdict.json"
+        require(path.resolve()==path,"OffMenu canonical profile reviewer verdict path")
+        return read_private(path)
+    def complete_profile(stage,material,uid,meta,*,readback_only=False):
+        from offmenu_owner import _original_observation,profile_transport_scope
+        from offmenu_profile_flow import profile_full_acceptance
+        from offmenu_profile_enrollment import load_profile_enrollment
+        from offmenu_profile_selection import _read
+        key=material["validation"]["operation_key"];merge=meta["merge_commit_sha"]
+        require(uid==item["ID"]==stage["issue_id"] and "full_issue_acceptance" in material
+                and meta["validation_operation_key"]==key,"OffMenu existing profile full issue acceptance")
+        root=Path(pinned["route"]["owner_validation_root"])
+        scope=(stage["identifier"],tuple(stage["owner_profile_projection"]["source_authority"]["paths"]))
+        url="https://github.com/maldous/offmenu/pull/"+str(material["github"]["number"])
+        def authority():
+            enrollment,_=load_profile_enrollment(state,pinned)
+            fresh,_=current()
+            exact=profile_transport_scope(staged,pinned,fresh,enrollment,settlement=True)
+            saved,_=_read(enrollment["runtime"]["claimRoot"],"offmenu-reviewed-"+key+".json")
+            require(exact["stage"]==stage and exact["proof"]["request"]["operation_key"]==key
+                    and exact["proof"]["validation"]==material["validation"] and saved==material
+                    and profile_full_acceptance(root,key,stage,material["publisher_owner"])==material["full_issue_acceptance"],
+                    "OffMenu current profile full issue acceptance changed")
+            observe=_original_observation(stage,material,scoped["api"],linear_read,scope)
+            require(observe["github"].get("merge_commit_sha")==merge and observe["develop_contains_merge"] is True
+                    and observe["merge_commit"]["parents"]==[stage["base"],stage["head"]]
+                    and observe["merge_commit"]["tree"]==stage["tree"],"OffMenu exact canonical merged original")
+        return _complete_offmenu_issue_effects(uid=uid,identifier=item["Identifier"],stage=stage,key=key,
+            merge=merge,url=url,current=lambda:current()[1],authority=authority,receiver=receiver,readback_only=readback_only)
+    return continue_profile_original(state,item,run,staged,pinned,receiver=receiver,publisher=scoped,
+        read_fresh_authority=read_fresh,check_scope=check_scope,linear_read=linear_read,
+        read_history=lambda:read(svc/"logs/history.json"),read_verdict=verdict,git=git,
+        complete_issue=complete_profile,readback_only=readback_only)
+
+
 def offmenu_unsettled(item,run):
     """A Done readback only reenters a retained, unsettled original."""
     try:
         staged,pinned=offmenu_owner_stage(item,run,settlement=True)
+        if pinned["route"].get("owner_profile_config_sha256"):
+            sys.path.insert(0,str(here))
+            try:
+                from offmenu_profile_dispatch import is_nonweb_original
+            finally:sys.path.pop(0)
+            if is_nonweb_original(pinned):
+                from offmenu_profile_selection import selection_name,_read
+                from offmenu_profile_flow import profile_full_acceptance
+                from offmenu_profile_enrollment import load_profile_enrollment
+                from offmenu_owner import profile_transport_scope
+                enrollment,_=load_profile_enrollment(state,pinned)
+                root=Path(enrollment["validation_root"])
+                idx,_=_read(root,selection_name(staged["issue_id"],staged["run_id"],staged["head"]))
+                key=idx["operation_key"]
+                # Local retained selector only, never an admission or effect.
+                # Exact prior material and acceptance are independently checked
+                # before the readback-only Controller invocation.
+                proof=profile_transport_scope(staged,pinned,pinned["source_authority"],enrollment,settlement=True)
+                require(proof["proof"]["request"]["operation_key"]==key,"OffMenu profile retained original differs")
+                stage=proof["stage"]
+                from offmenu_enrollment import referenced
+                _,raw=referenced(root,enrollment["policy_material"]);policy=json.loads(raw)
+                accepted=profile_full_acceptance(root,key,stage,policy["publisher_owner"])
+                if accepted is None:return False
+                material,_=_read(enrollment["runtime"]["claimRoot"],"offmenu-reviewed-"+key+".json")
+                return (material.get("full_issue_acceptance")==accepted
+                        and material.get("validation")==proof["proof"]["validation"]
+                        and (root/("offmenu-prepared-"+key+".json")).is_file()
+                        and not (root/("offmenu-settled-"+key+".json")).exists()
+                        and not (root/("offmenu-settled-"+key+".json")).is_symlink())
         sys.path.insert(0,str(here))
         try:
             from offmenu_owner_flow import project_ordinary_stage
@@ -4458,6 +4659,13 @@ def continue_offmenu_original(item,run,*,receiver):
     finally:sys.path.pop(0)
     settlement=item["State"]=="Done"
     staged,pinned=offmenu_owner_stage(item,run,settlement=settlement)
+    if pinned["route"].get("owner_profile_config_sha256"):
+        sys.path.insert(0,str(here))
+        try:
+            from offmenu_profile_dispatch import is_nonweb_original
+        finally:sys.path.pop(0)
+        if is_nonweb_original(pinned):
+            return _continue_offmenu_profile(item,run,staged,pinned,receiver=receiver)
     continuation=offmenu_prehost_continuation(pinned,run)
     # The pinned authority may project immutable *local* receipt identities,
     # never remote authority. Reject exact local negative prerequisites before

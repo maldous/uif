@@ -27,6 +27,31 @@ ROUTES = {
     "anqr-report": ("e780fce4-7412-4060-90bc-68b1fc000502", "https://github.com/maldous/anqr-v3.git", "anqr-reviewer"),
     "cloud-report": ("b434235f-cc3f-4077-b031-1ff52d7b63cf", "https://github.com/maldous/aldous-info-platform.git", "cloud-reviewer"),
 }
+# Narrow transport failure subtype, distinct from the incumbent v1 rate-limit.
+_GROQ_TPM = re.compile(r"litellm\.RateLimitError: RateLimitError: GroqException - Request too large for model `[A-Za-z0-9_./-]{1,128}`[^\r\n]{0,512}?on tokens per minute \(TPM\): Limit ([0-9]{1,9}), Requested ([0-9]{1,9}),")
+
+def terminal_failure_fields(error):
+    need(type(error) is dict and type(error.get("status")) is int and error["status"]==429)
+    if error.get("type")=="provider.rate-limit":
+        return dict(version=1,error_type="provider.rate-limit")
+    need(error.get("type")=="provider.invalid-request")
+    message=error.get("message")
+    need(type(message) is str and len(message)<=4096
+         and message.count("GroqException - Request too large for model `")==1
+         and message.count("on tokens per minute (TPM): Limit ")==1)
+    m=_GROQ_TPM.match(message)
+    need(m is not None)
+    limit,requested=map(int,m.groups())
+    need(0<limit<requested)
+    transport=error.get("response")
+    need(type(transport) is dict)
+    body=transport.get("body")
+    need(type(body) is str and len(body)<=8192)
+    response=strict_json(body.encode())
+    need(type(response) is dict and type(response.get("error")) is dict
+         and response["error"].get("message")==message and response["error"].get("code")=="429")
+    return dict(version=2,error_type="provider.invalid-request",failure_class="groq-tpm-request-too-large",limit_tpm=limit,requested_tpm=requested)
+
 SHA = lambda b: hashlib.sha256(b).hexdigest()
 CANONICAL = lambda obj: json.dumps(obj, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()
 GIT_ENV = {"PATH": "/usr/bin:/bin", "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_NOSYSTEM": "1", "GIT_OPTIONAL_LOCKS": "0", "GIT_ALLOW_PROTOCOL": "file"}
@@ -241,7 +266,9 @@ def _observe_locked(svc, reg, receipts, uid, original):
              and strict_json(msg[0][2])["files"]==[])
         assistant=strict_json(msg[-2][2]); idle=strict_json(msg[-1][2])
         need(not assistant.get("content") and assistant["finish"]=="error" and idle["outcome"]=="failed" and assistant["error"]==idle["error"]
-             and assistant["error"]["type"]=="provider.rate-limit" and assistant["error"]["status"]==429)
+             and assistant["error"]["status"]==429)
+        failure=terminal_failure_fields(assistant["error"])
+        need(failure["version"]==1 or route["key"]=="cloud-report")
         need(db.execute("select count(*) from session_part where session_id=?",(sid,)).fetchone()[0]==0
              and db.execute("select count(*) from job where session_id=?",(sid,)).fetchone()[0]==0)
         tools=collections.Counter()
@@ -290,6 +317,7 @@ def _observe_locked(svc, reg, receipts, uid, original):
         rows=receiver.execute("select count(*) from intent where exists(select 1 from json_each(intent.op) where value in (?,?,?) or value like ?)",(uid,original,b["branch_name"],"feature/"+ident.lower()+"-%")).fetchone()
         need(rows==(0,))
     packet=dict(version=1,phase="report-author-provider-terminal-no-delivery",issue_id=uid,identifier=ident,route_key=route["key"],repository=repo,branch=b["branch_name"],original_run_id=original,description_sha256=authority["description_sha256"],base=head,tree=tree,journal_sha256=SHA(rawj),launcher_sha256=j["launcher_sha256"],config_sha256=j["config_sha256"],session_sha256=SHA(sid.encode()),session_store_key=store,session_busy_ms=m[3],session_idle_ms=m[4],idle_outcome="failed",error_type="provider.rate-limit",http_status=429,assistant_error_sha256=SHA(CANONICAL(assistant["error"])),idle_error_sha256=SHA(CANONICAL(idle["error"])),user_message_count=1,assistant_message_count=sum(v[0]=="assistant" for v in msg),idle_message_count=1,session_part_count=0,job_count=0,tools=[dict(name=n,status=s,count=c) for (n,s),c in sorted(tools.items())],clean_source=True,report_absent=True,source_stage_absent=True,local_staged_ref_absent=True,protected_report_acceptance_absent=True,receiver_intent_count=0)
+    packet.update(failure)
     return {"version":1,"packet":base64.b64encode(CANONICAL(packet)).decode(),"journal":base64.b64encode(rawj).decode()}
 
 
