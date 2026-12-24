@@ -1,0 +1,1124 @@
+#!/usr/bin/python3 -I
+"""Run one local OpenCode turn inside a disposable, loopback-only namespace."""
+from contextlib import ExitStack
+import fcntl
+import base64
+from urllib.request import Request, build_opener, ProxyHandler, HTTPRedirectHandler
+from urllib.parse import urlparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import stat
+import shutil
+import subprocess
+import sys
+import tempfile
+
+HERE = Path(__file__).resolve().parent
+TEAM_ID = "53f584e7-70a1-4b1e-b982-b815210e47d4"
+UIF_PROJECT = "ffb6c7d9-4eff-46eb-a805-99f0cc2edfa0"
+UIF_REPO = "https://github.com/maldous/uif.git"
+CIX_PROJECT = "9015ca89-b012-4b29-98f9-dbc17c9b8eb6"
+PROJECT_REPOS = {
+    UIF_PROJECT: {UIF_REPO},
+    CIX_PROJECT: {"https://github.com/cix-project/cix.git",
+                  "https://github.com/cix-project/cix-operations.git"},
+    "ce60c1ab-a732-4a71-8471-14c9dc393886": {"https://github.com/maldous/offmenu.git"},
+    "e780fce4-7412-4060-90bc-68b1fc000502": {"https://github.com/maldous/anqr-v3.git"},
+    "b434235f-cc3f-4077-b031-1ff52d7b63cf": {"https://github.com/maldous/aldous-info-platform.git"},
+    "98c8070a-2fb0-438c-9358-634064bf3cca": {"https://github.com/maldous/CircularQuay.git"},
+}
+UUID = r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}"
+EDIT_ROOTS = ("docs", "src/uif", "tests")
+# Host-only reserved content for an explicitly enrolled absent path. The inner
+# sandbox binds the file, never grants its parent writable access.
+EXACT_NEW_PLACEHOLDER = b"UIF exact new source placeholder (replace with requested content)\n"
+
+
+def exact_path(value):
+    path = Path(value)
+    if not path.is_absolute() or str(path) != value or path.resolve() != path:
+        raise SystemExit("deployment route path differs")
+    return path
+
+
+SOURCE_PATH = r"[A-Za-z0-9_-]+(?:[.][A-Za-z0-9_-]+)*(?:/[A-Za-z0-9_-]+(?:[.][A-Za-z0-9_-]+)*)*"
+ROUTE_FIELDS = {"team", "project", "repository", "base", "root", "staging",
+                "editable_roots", "issue_scopes"}
+OWNER_FIELDS = {"source_owner_id", "source_paths", "source_roots", "source_registry_root"}
+AUTHORITY_FIELDS = {"owner_id", "issue_id", "team_id", "project_id", "repository", "public",
+                    "ordinary_source", "description_sha256", "paths"}
+
+
+def unique_json(raw):
+    def unique(pairs):
+        result = {}
+        for key, value in pairs:
+            if key in result:
+                raise ValueError("duplicate native source metadata")
+            result[key] = value
+        return result
+    return json.loads(raw, object_pairs_hook=unique)
+
+
+def source_paths(value):
+    return (isinstance(value, list) and
+            all(isinstance(p, str) and re.fullmatch(SOURCE_PATH, p) for p in value)
+            and len(value) == len(set(value)))
+
+
+def ordinary_source_path(name):
+    path = Path(name)
+    return (re.fullmatch(SOURCE_PATH, name) is not None
+            and path.name.lower() not in {"agents.md", "claude.md", "gemini.md", "workflow.md",
+                                          "opencode.json", "opencode.jsonc", "credentials",
+                                          "credentials.json", "id_rsa", "id_ed25519"}
+            and path.suffix.lower() not in {".pem", ".key", ".p12", ".pfx", ".env"})
+
+
+def owner_bound_paths(route, uid):
+    # Generic enrollment is a project-owned ordinary source bound, not a
+    # wildcard writable workspace. The native owner reader supplies exact
+    # tracked files for this issue; only those files can be mounted writable.
+    if (route["issue_scopes"] != {} or route["editable_roots"] != []
+            or not isinstance(route["source_owner_id"], str)
+            or not re.fullmatch(UUID, route["source_owner_id"])
+            or not source_paths(route["source_paths"]) or not source_paths(route["source_roots"])
+            or not (route["source_paths"] or route["source_roots"])
+            or route["repository"] == "https://github.com/cix-project/cix-operations.git"):
+        raise SystemExit("invalid ordinary public source owner enrollment")
+    raw = os.environ.get("ITERVOX_ROUTE_SOURCE_AUTHORITY", "")
+    if not raw or len(raw) > 65536:
+        raise SystemExit("original owner source authority unavailable")
+    authority = unique_json(raw)
+    if (not isinstance(authority, dict)
+            or set(authority) - AUTHORITY_FIELDS - {"roots"}
+            or not (AUTHORITY_FIELDS - {"paths"}) <= set(authority)
+            or authority["owner_id"] != route["source_owner_id"]
+            or authority["issue_id"] != uid
+            or not isinstance(uid, str) or not re.fullmatch(UUID, uid)
+            or authority["team_id"] != route["team"]
+            or authority["project_id"] != route["project"]
+            or authority["repository"] != route["repository"]
+            or authority["public"] is not True or authority["ordinary_source"] is not True
+            or not isinstance(authority["description_sha256"], str)
+            or not re.fullmatch(r"[a-f0-9]{64}", authority["description_sha256"])
+            or not source_paths(authority.get("paths", []))
+            or not source_paths(authority.get("roots", []))
+            or not (authority.get("paths") or authority.get("roots"))
+            or sorted(authority.get("paths", [])) != authority.get("paths", [])
+            or sorted(authority.get("roots", [])) != authority.get("roots", [])
+            or not set(authority.get("roots", [])) <= set(route["source_roots"])):
+        raise SystemExit("original owner source authority differs")
+    for name in authority.get("paths", []):
+        if (not ordinary_source_path(name)
+                or not (name in route["source_paths"] or any(
+                    name.startswith(root + "/") for root in route["source_roots"]))):
+            raise SystemExit("ordinary source authority exceeds owner bound")
+    return authority
+
+
+def verify_owner_original(route, authority):
+    """Run only in the existing trusted host recipient, before model I/O.
+
+    The outer worker cannot read the daemon-private registry; the model sees
+    neither registry nor route environment. The direct host independently
+    matches the immutable original record, so a syntactically correct stale
+    or forged environment is never source authority.
+    """
+    root = exact_path(route["source_registry_root"])
+    # No follow, bounded private regular file, and independent directory
+    # identity. Open at the canonical daemon-private root, not at worktree
+    # content or caller-provided file paths.
+    with ExitStack() as files:
+        fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        files.callback(os.close, fd)
+        info = os.fstat(fd)
+        if info.st_uid != os.getuid() or stat.S_IMODE(info.st_mode) & 0o077:
+            raise SystemExit("original source registry not private")
+        name = "route-" + hashlib.sha256(authority["issue_id"].encode()).hexdigest() + ".json"
+        record_fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=fd)
+        with os.fdopen(record_fd,"rb") as record:
+            info = os.fstat(record.fileno())
+            if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid()
+                    or stat.S_IMODE(info.st_mode) & 0o077 or info.st_nlink != 1
+                    or not 0 < info.st_size <= 1048576):
+                raise SystemExit("original source record not private")
+            raw = record.read(1048577)
+            after = os.fstat(record.fileno())
+            if (len(raw) != info.st_size or after.st_size != info.st_size
+                    or after.st_mtime_ns != info.st_mtime_ns or after.st_ctime_ns != info.st_ctime_ns):
+                raise SystemExit("original source record changed")
+    original = unique_json(raw)
+    if not isinstance(original,dict) or not isinstance(original.get("route"),dict):
+        raise SystemExit("invalid original source record")
+    binding = original["route"]
+    expected = {"key":os.environ.get("ITERVOX_ROUTE_KEY"), "team_id":route["team"],
+                "project_id":route["project"], "clone_url":route["repository"],
+                "base_branch":route["base"], "root":route["root"], "staging_url":route["staging"],
+                "source_owner_id":route["source_owner_id"]}
+    if (original.get("issue_id") != authority["issue_id"]
+            or original.get("branch_name") != os.environ.get("ITERVOX_ROUTE_BRANCH")
+            or original.get("identifier") != Path.cwd().name
+            or original.get("source_authority") != authority
+            or any(binding.get(key) != value for key,value in expected.items())
+            or binding.get("issue_ids", []) != []
+            or (route["project"] == CIX_PROJECT and binding.get("source_explicit_repository") is not True)
+            or sorted(binding.get("source_paths", [])) != sorted(route["source_paths"])
+            or sorted(binding.get("source_roots", [])) != sorted(route["source_roots"])):
+        raise SystemExit("original source authority record differs")
+
+
+
+def enrolled_route():
+    """Only the fixed trusted launcher's operator-installed route file can
+    widen source paths. Never consume enrollment from a checkout or user prompt.
+    No sibling enrollment is created by this source change.
+    """
+    key = os.environ.get("ITERVOX_ROUTE_KEY")
+    if not key:
+        return None
+    file = HERE / "native-launcher-routes.json"
+    if not file.exists() and not file.is_symlink():
+        return None  # Preserve the existing exact legacy UIF route.
+    info = file.lstat()
+    if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid()
+            or stat.S_IMODE(info.st_mode) & 0o077 or info.st_nlink != 1
+            or file.resolve() != file):
+        raise SystemExit("trusted route enrollment file differs")
+    raw_manifest = file.read_bytes()
+    data = json.loads(raw_manifest)
+    if set(data) != {"asset_root", "routes"} or not isinstance(data["routes"], dict):
+        raise SystemExit("invalid route enrollment")
+    route = data["routes"].get(key)
+    if not isinstance(route, dict) or set(route) not in (ROUTE_FIELDS, ROUTE_FIELDS | OWNER_FIELDS):
+        raise SystemExit("route not enrolled")
+    if (route["team"] != TEAM_ID
+            or route["repository"] not in PROJECT_REPOS.get(route["project"], set())
+            or route["base"] != "develop"):
+        raise SystemExit("route authority differs")
+    expected = {"TEAM_ID": route["team"], "PROJECT_ID": route["project"],
+                "REPOSITORY": route["repository"], "BASE": route["base"],
+                "ROOT": route["root"], "STAGING": route["staging"]}
+    if any(os.environ.get("ITERVOX_ROUTE_"+k) != v for k,v in expected.items()):
+        raise SystemExit("route context differs from enrolled tuple")
+    asset = exact_path(data["asset_root"])
+    root = exact_path(route["root"])
+    stage = exact_path(route["staging"])
+    if root == asset or stage == asset or root == stage or root in stage.parents or stage in root.parents:
+        raise SystemExit("route paths overlap")
+    dynamic = OWNER_FIELDS <= route.keys()
+    if dynamic:
+        unique_json(raw_manifest)  # malformed/duplicate generic authority remains ambiguous
+    if route["project"] == UIF_PROJECT and not dynamic and tuple(route["editable_roots"]) != EDIT_ROOTS:
+        raise SystemExit("UIF scope differs")
+    scopes = route["issue_scopes"]
+    if (not isinstance(scopes, dict) or any(not re.fullmatch(UUID, i) for i in scopes)):
+        raise SystemExit("invalid route issue binding")
+    uid = os.environ.get("ITERVOX_ROUTE_ISSUE_ID")
+    # Preserve UIF's existing ordinary edit scope, but never infer a sibling
+    # project's scope from its repository layout or its AGENTS.md.
+    if not dynamic and route["project"] != UIF_PROJECT and (route["editable_roots"] or uid not in scopes):
+        raise SystemExit("sibling requires exact issue UUID and file scope")
+    if dynamic:
+        authority = owner_bound_paths(route, uid)
+        registry = exact_path(route["source_registry_root"])
+        if any(a == registry or a in registry.parents or registry in a.parents for a in (root, stage, asset)):
+            raise SystemExit("original source registry overlaps worker state")
+        if route["project"] == UIF_PROJECT and any(
+                not any(name.startswith(base + "/") for base in EDIT_ROOTS) for name in authority.get("paths", [])):
+            raise SystemExit("UIF issue file scope exceeds existing edit roots")
+    elif os.environ.get("ITERVOX_ROUTE_SOURCE_AUTHORITY"):
+        raise SystemExit("legacy original cannot take a new source authority")
+    if scopes and uid not in scopes:
+        raise SystemExit("issue UUID not enrolled for route")
+    for other_key, other in data["routes"].items():
+        if other_key == key:
+            continue
+        other_root, other_stage = exact_path(other["root"]), exact_path(other["staging"])
+        paths = (root, stage)
+        if any(a == b or a in b.parents or b in a.parents for a in paths for b in (other_root, other_stage)):
+            raise SystemExit("enrolled route paths overlap")
+        if set(scopes) & set(other["issue_scopes"]):
+            raise SystemExit("issue UUID bound to multiple repositories")
+    roots = route["editable_roots"]
+    if (not isinstance(roots,list) or len(set(roots)) != len(roots)
+            or any(not isinstance(v,str) or not re.fullmatch(r"[A-Za-z0-9_-]+(?:/[A-Za-z0-9_-]+)*",v)
+                   for v in roots)
+            or any(a != b and a.startswith(b+"/") for a in roots for b in roots)):
+        raise SystemExit("invalid enrolled source roots")
+    files = authority.get("paths", []) if dynamic else scopes.get(uid, [])
+    if (not isinstance(files, list) or len(files) != len(set(files))
+            or (route["project"] != UIF_PROJECT and not files and not (dynamic and authority.get("roots")))
+            or any(not isinstance(v,str) or not re.fullmatch(r"[A-Za-z0-9_-]+(?:[.][A-Za-z0-9_-]+)*(?:/[A-Za-z0-9_-]+(?:[.][A-Za-z0-9_-]+)*)*",v)
+                   for v in files)):
+        raise SystemExit("invalid enrolled source files")
+    if route["project"] == UIF_PROJECT and any(
+            not any(name.startswith(root+"/") for root in EDIT_ROOTS) for name in files):
+        raise SystemExit("UIF issue file scope exceeds existing edit roots")
+    return {**route, "asset_root": asset, "editable_files": tuple(files),
+            **({"source_authority":authority} if dynamic else {})}
+
+
+ROUTE = enrolled_route()
+
+
+def runtime_root():
+    if ROUTE:
+        return ROUTE["asset_root"]
+    if not os.environ.get("ITERVOX_ROUTE_KEY"):
+        return Path.home()/".local/share/uif/local-inference"
+    root=Path(os.environ.get("ITERVOX_ROUTE_ROOT",""))
+    if (not root.is_absolute() or root.resolve()!=root
+            or root.parts[-5:]!=(".local","share","uif","local-inference","workspaces")
+            or os.environ.get("ITERVOX_ROUTE_TEAM_ID")!=TEAM_ID
+            or os.environ.get("ITERVOX_ROUTE_PROJECT_ID")!=UIF_PROJECT
+            or os.environ.get("ITERVOX_ROUTE_REPOSITORY")!=UIF_REPO):
+        raise SystemExit("native operator source root differs")
+    return root.parent
+
+
+ROOT = runtime_root()
+
+
+def workspace_root():
+    return exact_path(ROUTE["root"]) if ROUTE else ROOT/"workspaces"
+
+
+def editable_roots():
+    return tuple(ROUTE["editable_roots"]) if ROUTE else EDIT_ROOTS
+
+
+def editable_files():
+    return ROUTE["editable_files"] if ROUTE else ()
+
+
+def owner_source_roots():
+    return tuple(ROUTE.get("source_authority", {}).get("roots", [])) if ROUTE else ()
+
+
+def expanded_owner_files(work):
+    """Use current tracked ordinary files only; never mount a dynamic directory."""
+    allowed = set(editable_files())
+    roots = owner_source_roots()
+    if roots:
+        for entry in git("ls-files", "--stage", "-z").split("\0"):
+            if not entry: continue
+            meta, name = entry.split("\t", 1)
+            if meta.split()[0] not in ("100644", "100755"): continue
+            if not name or not ordinary_source_path(name):
+                continue
+            if any(name.startswith(root + "/") for root in roots):
+                path = work / name
+                if path.is_file() and path.resolve() == path:
+                    allowed.add(name)
+    return sorted(allowed)
+
+
+def exact_owner_creation_target(work, name):
+    """An explicitly bound absent target, not an inferred directory scope."""
+    if (not ROUTE or not ROUTE.get("source_authority") or name not in editable_files()
+            or not ordinary_source_path(name)):
+        raise SystemExit("new ordinary source target is not exactly enrolled")
+    path = work / name
+    parent = path.parent
+    if (os.path.lexists(path) or not parent.is_dir() or parent.resolve() != parent
+            or parent.stat().st_uid != os.getuid()):
+        raise SystemExit("new ordinary source target or parent differs")
+    tracked = set(git("ls-files", "-z").split("\0"))
+    if name in tracked or not any((work / f).parent == parent or parent in (work / f).parents
+                                  for f in tracked if f):
+        raise SystemExit("new ordinary source requires an existing tracked parent, not a missing tracked file")
+    return path
+
+
+def reserve_exact_owner_file(path, locks):
+    """Materialize only the new independently bound file in this private worktree."""
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    with os.fdopen(fd, "wb") as out:
+        out.write(EXACT_NEW_PLACEHOLDER)
+        out.flush()
+        os.fchmod(out.fileno(), 0o644)
+        original = os.fstat(out.fileno())
+        os.fsync(out.fileno())
+
+    def remove_untouched():
+        # If the process died or the original became ambiguous, do not erase
+        # retained source. The existing native custody reconciliation holds it.
+        if not os.path.lexists(path):
+            raise SystemExit("new source placeholder disappeared")
+        info = path.lstat()
+        if ((info.st_dev, info.st_ino) != (original.st_dev, original.st_ino)
+                or not stat.S_ISREG(info.st_mode) or info.st_nlink != 1
+                or info.st_uid != os.getuid() or path.resolve() != path):
+            raise SystemExit("new source placeholder identity changed")
+        if path.read_bytes() == EXACT_NEW_PLACEHOLDER:
+            path.unlink()
+
+    locks.callback(remove_untouched)
+
+
+def root_source_mounts(work):
+    """Grant existing owned source directories only in this private worktree.
+
+    The pre-existing native source tree validator refuses symlinks, hardlinks
+    and mounts. Preserve every existing protected/untracked entry as readonly.
+    The trusted write tool permits new ordinary files in existing canonical
+    directories; host patch validation remains the sole publication boundary.
+    """
+    mounts = []
+    tracked = set()
+    for entry in git("ls-files", "--stage", "-z").split("\0"):
+        if not entry:
+            continue
+        meta, name = entry.split("\t", 1)
+        if meta.split()[0] in ("100644", "100755"):
+            tracked.add(name)
+    parents = {str(p) for name in tracked for p in Path(name).parents}
+    for root in owner_source_roots():
+        path = work / root
+        if not path.is_dir() or path.resolve() != path or root not in parents:
+            raise SystemExit("ordinary source root is not an existing tracked directory")
+        mounts.extend(["--bind", path, "/work/" + root])
+        def protect(directory):
+            for child in sorted(directory.iterdir()):
+                name = child.relative_to(work).as_posix()
+                if child.is_dir() and name in parents and ordinary_source_path(name):
+                    protect(child)
+                elif not ordinary_source_path(name) or name not in tracked:
+                    mounts.extend(["--ro-bind", child, "/work/" + name])
+        protect(path)
+    return mounts
+
+
+def checked_args(args):
+    # Never pass --auto, arbitrary endpoints, model choices or shell text through.
+    if args == ["--version"]:
+        return args
+    if args[:3] != ["run", "--format", "json"]:
+        raise SystemExit("expected run --format json")
+    rest = args[3:]
+    if rest and rest[-1] == "--auto":
+        rest = rest[:-1]
+    if rest and not (len(rest) == 2 and rest[0] == "--session"
+                     and re.fullmatch(r"ses_[a-zA-Z0-9]+", rest[1])):
+        raise SystemExit("unsupported OpenCode arguments")
+    return ["run", "--standalone", "--format", "json", *rest]
+
+
+def validate_tree(work):
+    # Never expose host sockets, hard links, project plugins or config overrides.
+    for path in work.iterdir():
+        info = path.lstat()
+        if path.name in {".opencode", "opencode.json", "opencode.jsonc", ".mcp.json"}:
+            raise SystemExit("workspace contains agent configuration")
+        if stat.S_ISDIR(info.st_mode):
+            if path.is_mount():
+                raise SystemExit("unexpected nested mount")
+            if path.name not in {".git", ".itervox"} or path.parent != Path.cwd():
+                validate_tree(path)
+            continue
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+            raise SystemExit("unsupported workspace file")
+
+
+def git_bytes(*args):
+    env={"PATH": "/usr/bin:/bin", "HOME": str(Path.home()),
+         "GIT_TERMINAL_PROMPT": "0", "GIT_NO_REPLACE_OBJECTS": "1"}
+    executable="/usr/bin/git"
+    if args and args[0]=="commit" and os.environ.get("ITERVOX_ROUTE_KEY"):
+        # The native run-owned shim authenticates and refreshes develop before
+        # any commit. Do not bypass it by invoking bare git directly.
+        candidate=Path(shutil.which("git") or "")
+        if (not candidate.is_absolute() or candidate.name!="git"
+                or candidate.parent.name!="bin"
+                or not candidate.parent.parent.name.startswith("itervox-guardrails-")
+                or candidate.is_symlink() or not candidate.is_file()
+                or b"# itervox-guardrail-shim\n" not in candidate.read_bytes()[:128]):
+            raise SystemExit("native original commit shim unavailable")
+        executable=str(candidate)
+        env["PATH"]=str(candidate.parent)+":/usr/bin:/bin"
+        if "GIT_CONFIG_PARAMETERS" in os.environ:
+            env["GIT_CONFIG_PARAMETERS"]=os.environ["GIT_CONFIG_PARAMETERS"]
+    return subprocess.check_output([executable, "--literal-pathspecs", *args],env=env,timeout=30)
+
+
+def git(*args):
+    return git_bytes(*args).decode().rstrip("\n")
+
+
+def push_destination(origin):
+    """Keep daemon pushes local while checking develop against the source."""
+    if origin != "https://github.com/maldous/uif.git":
+        raise SystemExit("unexpected document source")
+    stage = ROOT / "outgoing.git"
+    info = stage.lstat()
+    if (stage.resolve() != stage or not stat.S_ISDIR(info.st_mode)
+            or info.st_uid != os.getuid() or stat.S_IMODE(info.st_mode) != 0o700
+            or git("--git-dir", str(stage), "rev-parse", "--is-bare-repository") != "true"):
+        raise SystemExit("expected a private bare staging repository")
+    return str(stage)
+
+
+
+def check_path(name):
+    path = Path(name)
+    if (not name.isprintable() or not (name in editable_files() or any(name.startswith(root + "/") for root in (*editable_roots(), *owner_source_roots())))
+            or any(part.startswith(".") for part in path.parts)
+            or path.name.lower() in {"agents.md", "claude.md", "gemini.md", "workflow.md",
+                                     "opencode.json", "opencode.jsonc", "credentials",
+                                     "credentials.json", "id_rsa", "id_ed25519"}
+            or path.suffix.lower() in {".pem", ".key", ".p12", ".pfx", ".env"}):
+        raise SystemExit("out-of-scope path")
+
+
+def check_candidate(base, revision):
+    """Check the whole candidate, including any edits from earlier turns."""
+    fields = git("diff", "--no-renames", "--raw", "-z", base, revision).split("\0")
+    if fields == [""]:
+        raise SystemExit("candidate has no changes")
+    for meta, name in zip(fields[:-1:2], fields[1::2], strict=True):
+        check_path(name)
+        old, new, _, _, kind = meta[1:].split()
+        if ROUTE and ROUTE.get("source_authority"):
+            # Only exact owner-bound files or owner roots may add regular
+            # text. Old original launchers retain their original behavior.
+            added = kind == "A" and new == "100644" and (name in editable_files() or any(
+                name.startswith(root + "/") for root in owner_source_roots()))
+            if kind != "M" and not added:
+                raise SystemExit("ordinary owner source change kind differs")
+        if not ((kind == "A" and new == "100644")
+                or (kind == "D" and old in {"100644", "100755"})
+                or (kind == "M" and old == new and new in {"100644", "100755"})):
+            raise SystemExit("unexpected mode change")
+        for ref, mode in ((base, old), (revision, new)):
+            if mode == "000000":
+                continue
+            data = git_bytes("cat-file", "blob", f"{ref}:{name}")
+            if b"\0" in data:
+                raise SystemExit("binary file")
+            data.decode("utf-8")
+            if kind == "A" and data == EXACT_NEW_PLACEHOLDER:
+                raise SystemExit("unwritten new source placeholder")
+    git("diff", "--check", base, revision)
+
+
+def native_workspace_parent():
+    if not os.environ.get("ITERVOX_ROUTE_KEY"):
+        return ROOT/"workspaces/worktrees"
+    uid=os.environ.get("ITERVOX_ROUTE_ISSUE_ID","")
+    root=workspace_root()
+    if not re.fullmatch(r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}",uid):
+        raise SystemExit("native issue workspace identity unavailable")
+    issue_root=root/"issues"/hashlib.sha256(uid.encode()).hexdigest()
+    if (os.environ.get("ITERVOX_ROUTE_ROOT")!=str(root)
+            or os.environ.get("ITERVOX_ROUTE_ISSUE_ROOT")!=str(issue_root)
+            or issue_root.resolve()!=issue_root):
+        raise SystemExit("native issue workspace root differs")
+    return issue_root/"worktrees"
+
+
+def native_scope(work, origin, branch):
+    """The trusted native launcher passes only original route context here.
+    The inner model receives a fresh environment and no Git metadata.
+    Native scheduler, never this wrapper, owns staging and remote effects.
+    """
+    prefix = "ITERVOX_ROUTE_"
+    fields = ("KEY", "ISSUE_ID", "TEAM_ID", "PROJECT_ID", "REPOSITORY",
+              "STAGING", "BASE", "RUN_ID", "BRANCH", "ROOT", "ISSUE_ROOT")
+    values = {key: os.environ.get(prefix+key) for key in fields}
+    if all(value is None for value in values.values()):
+        return False
+    if not all(values.values()):
+        raise SystemExit("incomplete native route context")
+    root = workspace_root()
+    parent = native_workspace_parent()
+    expected_project = ROUTE["project"] if ROUTE else UIF_PROJECT
+    expected_repo = ROUTE["repository"] if ROUTE else UIF_REPO
+    expected_stage = ROUTE["staging"] if ROUTE else str(ROOT/"outgoing.git")
+    if (values["TEAM_ID"] != TEAM_ID
+            or values["PROJECT_ID"] != expected_project
+            or values["REPOSITORY"] != origin
+            or origin != expected_repo
+            or values["BASE"] != "develop" or values["BRANCH"] != branch
+            or values["ROOT"] != str(root) or values["STAGING"] != expected_stage
+            or not re.fullmatch(r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}", values["ISSUE_ID"])
+            or not re.fullmatch(r"run-[a-f0-9]+",values["RUN_ID"])
+            or work.parent != parent
+            or Path(git("rev-parse","--path-format=absolute","--git-common-dir")).resolve() != parent.parent/".bare"):
+        raise SystemExit("native route does not match enrolled UIF workspace")
+    return True
+
+
+def patch_scope(work, resume=False, *, pickup_base=None):
+    """Resume only an unpublished, single-parent candidate from develop."""
+    issue = work.name
+    if not re.fullmatch(r"UIF-[1-9][0-9]*", issue):
+        raise SystemExit("invalid UIF worktree identity")
+    origin = git("remote", "get-url", "--all", "origin")
+    branch = git("branch", "--show-current")
+    head = git("rev-parse", "HEAD")
+    routed = native_scope(work, origin, branch)
+    if (git("rev-parse", "--show-toplevel") != str(work)
+            or (not routed and git("remote", "get-url", "--push", "--all", "origin") != push_destination(origin))
+            or not re.fullmatch(r"feature/" + issue.lower() + r"(?:-[a-z0-9_-]+)?", branch.lower())):
+        raise SystemExit("branch or project mismatch")
+    ref = "refs/heads/" + branch
+    if not routed and git("ls-remote", "--heads", push_destination(origin), ref):
+        raise SystemExit("reconcile the existing staged branch")
+    if routed:
+        # Native host owns the fresh fetch and actual publication, not this wrapper.
+        tip=git("rev-parse","--verify","refs/remotes/origin/develop")
+        if not re.fullmatch(r"[a-f0-9]{40}",tip):
+            raise SystemExit("native original develop unavailable")
+    else:
+        remote = git("ls-remote", "--exit-code", "origin", "refs/heads/develop", ref)
+        if not re.fullmatch(r"[0-9a-f]{40}\trefs/heads/develop", remote):
+            raise SystemExit("unexpected upstream or published branch")
+        tip = remote.split("\t")[0]
+    base = pickup_base or tip
+    if resume and head != tip and pickup_base is None:
+        base = git("rev-parse", head + "^")
+    if base != tip:
+        # Preserve the original parent across a concurrent fast-forward.
+        # Only the publisher may refresh an owned PR and revalidate it.
+        if not routed:
+            git("fetch", "--no-tags", "--no-write-fetch-head", "--no-auto-maintenance", origin, tip)
+        git("merge-base", "--is-ancestor", base, tip)
+        if resume:
+            if git("merge-base", "--all", head, tip) != base:
+                raise SystemExit("reconcile changed ancestry")
+
+            def changed(revision):
+                return set(git_bytes("diff", "--no-renames", "--name-only", "-z", base, revision).split(b"\0")[:-1])
+            pending = {os.fsencode(name) for name in patch_files(work)}
+            if (changed(head) | pending) & changed(tip):
+                raise SystemExit("reconcile overlapping changes")
+    if head != base:
+        identity = git("var", "GIT_AUTHOR_IDENT").rsplit(" ", 2)[0]
+        if (not resume or git("show", "-s", "--format=%P%n%an <%ae>%n%cn <%ce>%n%B", head)
+                != f"{base}\n{identity}\n{identity}\n{issue} Update related files"):
+            raise SystemExit("reconcile the existing candidate")
+        check_candidate(base, head)
+    return base, branch, origin, head
+
+
+def native_handoff_metadata(work, record):
+    """Recognize only exact archived native bookkeeping; never stage or erase it."""
+    if not os.environ.get("ITERVOX_ROUTE_KEY") or record[:3] != "?? ":
+        return False
+    name = record[3:]
+    if not re.fullmatch(r"\.itervox/handoff/[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}-[0-9]{2}-[0-9]{2}\.[0-9]{3}Z_[A-Za-z0-9_-]+\.md", name):
+        return False
+    raw = os.environ.get("ITERVOX_NATIVE_HANDOFF_METADATA", "")
+    if not raw or len(raw) > 32 * 1024:
+        return False
+    def unique(pairs):
+        out = {}
+        for k, v in pairs:
+            if k in out:
+                raise ValueError("duplicate native handoff")
+            out[k] = v
+        return out
+    try:
+        metadata = json.loads(raw, object_pairs_hook=unique)
+        digest = metadata.get(name) if isinstance(metadata, dict) else None
+        if not isinstance(digest, str) or not re.fullmatch(r"[a-f0-9]{64}", digest):
+            return False
+        target = work / name
+        for parent in (work / ".itervox", target.parent):
+            info = parent.lstat()
+            if parent.resolve() != parent or not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or stat.S_IMODE(info.st_mode) != 0o700:
+                return False
+        info = target.lstat()
+        if (target.resolve() != target or not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid()
+                or info.st_nlink != 1 or stat.S_IMODE(info.st_mode) != 0o600 or info.st_size > 8 * 1024 * 1024):
+            return False
+        fd = os.open(target, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        with os.fdopen(fd, "rb") as opened:
+            actual = os.fstat(opened.fileno())
+            key = lambda st: (st.st_dev, st.st_ino, st.st_uid, st.st_nlink, st.st_mode, st.st_size, st.st_mtime_ns)
+            if key(actual) != key(info):
+                return False
+            payload = opened.read(8 * 1024 * 1024 + 1)
+            after = os.fstat(opened.fileno())
+        return (len(payload) == info.st_size and key(after) == key(info)
+                and key(target.lstat()) == key(info) and target.resolve() == target
+                and hashlib.sha256(payload).hexdigest() == digest)
+    except (ValueError, OSError):
+        return False
+
+
+def source_status(work):
+    return [record for record in git("status", "--porcelain=v1", "-z", "-uall", "--ignored").split("\0")[:-1]
+            if not native_handoff_metadata(work, record)]
+
+
+def patch_files(work):
+    files = {}
+    for record in source_status(work):
+        if record[:3] not in {" M ", " D ", "?? "}:
+            raise SystemExit("out-of-scope patch")
+        name = record[3:]
+        check_path(name)
+        files[name] = None if record.startswith(" D ") else (work / name).read_bytes()
+    return files
+
+
+def quota_receipt(work, scope, task, files):
+    """Bind an interrupted workspace without staging it or saving its contents."""
+    items = [(name, None if data is None else
+              ((work / name).stat().st_mode, hashlib.sha256(data).hexdigest()))
+             for name, data in sorted(files.items())]
+    return hashlib.sha256(json.dumps([scope, items]).encode() + task).hexdigest()
+
+
+def retry_input(work, scope, marker, prompt, resume):
+    # Itervox renders this first line. Keep issue metadata outside the model.
+    first, _, body = prompt.partition(b"\n")
+    match = re.fullmatch(rb"UIF-RETRY ([a-f0-9-]{36} UIF-[1-9][0-9]* [^ ]+ [^ ]+) ([0-9]+)", first)
+    files = patch_files(work)
+    if not match or resume:
+        if first.startswith(b"UIF-RETRY ") and not match:
+            raise SystemExit("malformed retry identity")
+        if files or marker.exists():
+            raise SystemExit("reconcile original work before retry")
+        return body if match else prompt, None
+    identity, number = match.groups()
+    if identity.split()[1].decode() != work.name or identity.split()[-1].decode() != scope[1]:
+        raise SystemExit("retry issue mismatch")
+    attempt = int(number)
+    task = hashlib.sha256((HERE / "local-provider.json").read_bytes()).digest() + identity + b"\n" + body
+    if files or marker.exists():
+        if not marker.is_file():
+            raise SystemExit("reconcile unverified edits")
+        receipt = json.loads(marker.read_bytes())
+        if (not files or attempt != receipt["next"] or not attempt
+                or receipt["digest"] != quota_receipt(work, scope, task, files)):
+            raise SystemExit("reconcile changed quota attempt")
+        used = marker.with_suffix("." + receipt["session"] + ".used")
+        os.link(marker, used)
+        marker.unlink()
+
+    def interrupted(session):
+        validate_tree(work)
+        partial = patch_files(work)
+        if partial and patch_scope(work) == scope:
+            with marker.open("x") as out:
+                json.dump(dict(next=attempt + 1, session=session,
+                               digest=quota_receipt(work, scope, task, partial)), out)
+
+    return body, interrupted
+
+
+def commit_patch(work, scope):
+    """Keep the worker's successive turns in a single private commit."""
+    base, branch, _, head = scope
+    if patch_scope(work, resume=head != base, pickup_base=base) != scope:
+        raise SystemExit("stale patch")
+    files = patch_files(work)
+    if not files:
+        return  # A report or unchanged continuation needs no new commit.
+    git("add", "--all", "--", *files)
+    tree = git("write-tree")
+    check_candidate(base, tree)
+    for name, data in files.items():
+        if data is not None and git_bytes("cat-file", "blob", f"{tree}:{name}") != data:
+            raise SystemExit("staged content differs from the worktree")
+    amend = ["--amend"] if head != base else []
+    if git("rev-parse", "HEAD") != head or git("branch", "--show-current") != branch:
+        raise SystemExit("candidate changed during validation")
+    git("commit", *amend, "-m", f"{work.name} Update related files")
+    if (git("rev-parse", "HEAD^") != base or git("branch", "--show-current") != branch
+            or git("rev-parse", "HEAD^{tree}") != tree
+            or source_status(work)):
+        raise SystemExit("candidate requires reconciliation")
+
+
+def managed_prompt(prompt):
+    """Route Itervox 0.3.3's generated file instructions to its native summary handoff."""
+    before, marker, run = prompt.rpartition(b"\n\n## Run Context\n\n")
+    if not marker or b"## Operator Reply Channel\n" not in before:
+        return prompt
+    fields, _, instructions = run.partition(b"\n\n")
+    if not re.fullmatch(
+        rb"- run.timestamp: `([0-9T.Z-]+)`\n"
+        rb"- run.handoff_path: `(\.itervox/handoff/\1_agent)\.md`\n"
+        rb"- run.decisions_path: `\2\.decisions\.tsv`", fields
+    ):
+        return prompt
+    handoff, publish, tail = instructions.partition(b"\n\n## Publishing (patches only)\n\n")
+    if not publish or handoff != (
+        "Write your deliverable Markdown to `run.handoff_path` before exiting.\n"
+        "It will be visible to every subsequent agent on this branch as a prior handoff.\n\n"
+        "Log each significant decision as you make it: append one line to `run.decisions_path`\n"
+        "with four tab-separated fields — time (RFC 3339), the decision, why, and the alternative\n"
+        "you considered. Operators read these as the run's decision timeline."
+    ).encode():
+        return prompt
+    policy, newline, rest = tail.partition(b"\n")
+    policy = policy.replace(b"Commit your work on the issue branch and end the run;",
+                            b"The host commits the edits after your final response;", 1)
+    return (before + marker + b"Return your handoff and decisions as final text. "
+            b"The host handles all metadata, tests and Git." + publish + policy + newline + rest)
+
+
+def finished(events, session=None, quota=None):
+    """Forward the native progress stream. Only a clean final stop can yield a patch."""
+    stopped = False
+    for line in events:
+        event = json.loads(line)
+        observed = event.get("sessionID")
+        if session and observed is not None and observed != session:
+            return False
+        sys.stdout.buffer.write(line)
+        sys.stdout.buffer.flush()
+        kind = event["type"]
+        if (kind == "error" and not stopped and quota is not None and session
+                and re.fullmatch(r"ses_[a-zA-Z0-9]+", session) and observed == session
+                and event["error"].get("type") == "provider.quota"
+                and event["error"].get("status") == 429):
+            quota.append(session)
+            return False
+        part = event.get("part", {})
+        session = observed
+        if (not session or stopped
+                or kind not in {"step_start", "step_finish", "tool_use", "text", "reasoning", "retry"}):
+            return False
+        # OpenCode handles individual tool errors within a turn.
+        stopped = kind == "step_finish" and part.get("reason") == "stop"
+    return stopped
+
+
+def reserve_workspace(locks):
+    work_fd = os.open(".", os.O_DIRECTORY)
+    locks.callback(os.close, work_fd)
+    fcntl.flock(work_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+
+def shared_socket(locks, root, *, reserve=True):
+    directory = root / "shared"
+    sock = directory / "pool.sock"
+    info = directory.lstat()
+    endpoint = sock.lstat()
+    if (directory.resolve() != directory or info.st_uid != os.getuid()
+            or stat.S_IMODE(info.st_mode) != 0o700 or not stat.S_ISDIR(info.st_mode)
+            or not stat.S_ISSOCK(endpoint.st_mode) or endpoint.st_uid != os.getuid()):
+        raise SystemExit("expected a private local model socket")
+    if reserve:
+        reserve_workspace(locks)
+    return sock
+
+
+class NativeModelNoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+class NativeModelTurn:
+    """Typed single original native action; model receives only its prompt."""
+    def __init__(self, prompt, args, *, preflight_refusal=False):
+        self.url = os.environ.get("ITERVOX_MODEL_TURN_URL", "")
+        self.token = os.environ.get("ITERVOX_MODEL_TURN_TOKEN", "")
+        endpoint = urlparse(self.url)
+        if (endpoint.scheme != "http" or endpoint.hostname not in {"127.0.0.1", "::1"}
+                or not endpoint.port or endpoint.username or endpoint.password
+                or endpoint.query or endpoint.fragment
+                or not re.fullmatch(r"/api/v1/agent-actions/UIF-[1-9][0-9]*/trusted-model-turn", endpoint.path)
+                or not self.token):
+            raise SystemExit("original native model action unavailable")
+        body={"prompt": prompt.decode(), "session": args[-1] if "--session" in args else ""}
+        if preflight_refusal:
+            body["preflight_refusal"]="trusted-launcher-pre-model-asset-check-refused"
+        self.body=json.dumps(body).encode()
+        self.response = None
+        self.code = None
+        self.stdout = self
+        self.pending = b""
+    def __enter__(self):
+        req = Request(self.url, data=self.body, method="POST",
+            headers={"Authorization": "Bearer " + self.token, "Content-Type": "application/json"})
+        self.response = build_opener(ProxyHandler({}), NativeModelNoRedirect()).open(req)
+        if self.response.headers.get("Content-Type", "").split(";")[0] != "application/x-ndjson":
+            self.response.close()
+            raise SystemExit("unexpected native model response")
+        return self
+    def __iter__(self): return self
+    def __next__(self):
+        if self.pending:
+            data, self.pending = self.pending, b""
+            return data
+        if self.code is not None: raise StopIteration
+        raw = self.response.readline(24*1024*1024)
+        if not raw or not raw.endswith(b"\n"):
+            raise SystemExit("original native model response incomplete")
+        frame = json.loads(raw)
+        if set(frame) == {"output"}:
+            return base64.b64decode(frame["output"], validate=True)
+        if set(frame) == {"exit", "failed"} and type(frame["exit"]) is int and type(frame["failed"]) is bool:
+            self.code = frame["exit"] if not frame["failed"] else 1
+            raise StopIteration
+        raise SystemExit("unexpected native model response frame")
+    def read(self, number):
+        try:
+            value = next(self)
+            if number < 0: return value + b"".join(self)
+            result, self.pending = value[:number], value[number:]
+            return result
+        except StopIteration:
+            return b""
+    def wait(self):
+        for _ in self: pass
+        return self.code
+    def poll(self): return self.code
+    def terminate(self):
+        if self.response is not None: self.response.close()
+    def __exit__(self, *args): self.terminate()
+
+def main():
+    host_model = sys.argv[1:2] == ["--daemon-model-turn"]
+    if host_model and (os.environ.get("ITERVOX_NATIVE_MODEL_HOST") != "1"
+                       or not os.environ.get("ITERVOX_ROUTE_KEY")):
+        raise SystemExit("native model recipient unavailable")
+    if ROUTE and ROUTE.get("source_authority"):
+        if host_model:
+            verify_owner_original(ROUTE, ROUTE["source_authority"])
+        elif not os.environ.get("ITERVOX_MODEL_TURN_TOKEN"):
+            raise SystemExit("native original source model action unavailable")
+    if host_model:
+        inputs = json.loads(os.environ.get("ITERVOX_NATIVE_TRUSTED_INPUTS", "[]"))
+        if not isinstance(inputs, list) or any(not isinstance(p, str) for p in inputs):
+            raise SystemExit("original native model inputs unavailable")
+        approved = {Path(p).resolve() for p in inputs}
+        required = {ROOT / "opencode", ROOT / "SHA256SUMS.opencode", ROOT / "shared",
+                    ROOT / "empty", HERE / "entry", HERE / "create-only", HERE / "local-provider.json"}
+        policy = HERE / "native-launcher-routes.json"
+        if policy.exists(): required.add(policy)
+        if not {p.resolve() for p in required} <= approved:
+            raise SystemExit("original native model inputs not enrolled")
+    role = os.environ.get("ITERVOX_MODEL_ROLE", "edit")
+    stage = os.environ.get("ITERVOX_MODEL_STAGE", "")
+    original_role_run = os.environ.get("ITERVOX_MODEL_ORIGINAL_RUN_ID", "")
+    if role not in ("edit", "review", "read") or (role != "edit" and
+            (not os.environ.get("ITERVOX_ROUTE_KEY") or not stage or not re.fullmatch(r"run-[a-f0-9]+", original_role_run))):
+        raise SystemExit("original native model role unavailable")
+    args = checked_args(sys.argv[2:] if host_model else sys.argv[1:])
+    os.umask(0o077)
+    work = Path.cwd()
+    native_parent = native_workspace_parent() if args != ["--version"] else ROOT/"workspaces/worktrees"
+    if args != ["--version"] and os.environ.get("ITERVOX_ROUTE_KEY"):
+        if Path.home()!=native_parent.parent/"agent-state/home":
+            raise SystemExit("native model home is not original private issue home")
+    if args != ["--version"] and (work.parent != native_parent if os.environ.get("ITERVOX_ROUTE_KEY")
+                                    else work.parent not in (ROOT / "workspaces", native_parent)):
+        raise SystemExit("expected a dedicated local workspace")
+    with ExitStack() as locks:
+        provider_config = HERE / "local-provider.json"
+        if host_model:
+            # Nonsecret receipt attribution comes only from the native original,
+            # never from the request body, model prompt, or caller headers.
+            uid = os.environ.get("ITERVOX_ROUTE_ISSUE_ID", "")
+            run_id = os.environ.get("ITERVOX_ROUTE_RUN_ID", "")
+            if not re.fullmatch(UUID, uid) or not re.fullmatch(r"run-[a-f0-9]+", run_id):
+                raise SystemExit("original model receipt identity unavailable")
+            config = json.loads(provider_config.read_bytes())
+            options = config["provider"]["pool"]["options"]
+            if options.get("headers") not in (None, {}):
+                raise SystemExit("unexpected original provider headers")
+            options["headers"] = {"X-UIF-Run-Id": run_id, "X-UIF-Issue-Id": uid}
+            if role == "edit" and ROUTE and ROUTE.get("source_authority"):
+                # The exact permitted paths are task context; never disclose
+                # owner identity, registry, receipt digest or authority token.
+                files = ", ".join(ROUTE["editable_files"])
+                roots = ", ".join(owner_source_roots())
+                config["agents"]["build"]["system"] += (
+                    " The native owner scoped this ordinary task to these exact filenames: "
+                    + files + (". Existing ordinary tracked files within these source roots may also be edited: " + roots if roots else "") + ". Other source is read-only. "
+                    + ("Create a new ordinary text source file only in an existing canonical directory within the named roots; do not delete, rename or edit any other path. " if roots else "Use write only where the trusted host has reserved an exactly named missing new source file; use edit on existing source. Do not create, delete, rename or edit any other path, regardless of generic workflow examples."))
+            if role == "read":
+                config["permission"] = {"*":"deny", "read":"allow"}
+                config["agents"]["build"]["system"] = "Read the assigned source and return the requested report as final text. Do not write files, run commands or move the issue."
+            elif role == "review":
+                rel = os.environ.get("ITERVOX_NATIVE_REVIEW_VERDICT", "")
+                if not re.fullmatch(r"[.]itervox/review/UIF-[1-9][0-9]*/[A-Za-z0-9][A-Za-z0-9._-]*/verdict[.]json", rel):
+                    raise SystemExit("original review artifact unavailable")
+                config["agents"]["build"]["system"] = ("Read and review the source only. Do not edit source files, commit, push or move the issue. "
+                    "The one permitted write is the existing JSON placeholder at /work/" + rel +
+                    ". Use the edit tool to replace {} with the native verdict JSON requested in the prompt. "
+                    "Do not access other metadata or execute commands.")
+
+            generated = locks.enter_context(tempfile.NamedTemporaryFile(mode="w", dir=Path.home()))
+            json.dump(config, generated); generated.flush()
+            provider_config = Path(generated.name)
+        mounts = []
+        if args != ["--version"]:
+            mounts = ["--ro-bind", shared_socket(locks, ROOT, reserve=not host_model), "/pool.sock"]
+        try:
+            subprocess.run(["/usr/bin/sha256sum", "--strict", "--quiet", "-c", "SHA256SUMS.opencode"],
+                           cwd=ROOT, env={}, stdout=subprocess.DEVNULL, check=True)
+        except subprocess.CalledProcessError:
+            # Before invoking the model or forwarding any source, the exact
+            # reviewed outer wrapper reports its own structured first-turn
+            # asset verification failure using the existing scoped action.
+            # No model child receives that authority. The native worker still
+            # fails; absence of the typed acknowledgment preserves the hold.
+            if (not host_model and args != ["--version"] and
+                    os.environ.get("ITERVOX_ROUTE_KEY") and role=="edit" and
+                    "--session" not in args and os.environ.get("ITERVOX_MODEL_TURN_TOKEN")):
+                with NativeModelTurn(sys.stdin.buffer.read(),args,preflight_refusal=True) as refusal:
+                    if refusal.wait()!=0:
+                        raise SystemExit("native preflight refusal unconfirmed")
+            raise
+        sandbox = ["/usr/bin/bwrap", "--unshare-all", "--die-with-parent", "--new-session",
+                   "--ro-bind", "/usr", "/usr", "--symlink", "usr/bin", "/bin",
+                   "--symlink", "usr/lib", "/lib", "--symlink", "usr/lib64", "/lib64",
+                   "--dev", "/dev", "--proc", "/proc", "--tmpfs", "/tmp",
+                   "--ro-bind", ROOT / "opencode", "/opt/opencode",
+                   *mounts,
+                   "--ro-bind", HERE / "entry", "/entry",
+                   "--ro-bind", HERE / "create-only", "/opt/create-only",
+                   "--ro-bind", provider_config, "/tmp/home/.config/opencode/opencode.json"]
+        env = dict(PATH="/usr/bin:/bin", HOME="/tmp/home", LANG="C.UTF-8",
+                   OPENCODE_DISABLE_PROJECT_CONFIG="1",
+                   OPENCODE_DISABLE_AUTOUPDATE="1", OPENCODE_DISABLE_MODELS_FETCH="1")
+        if args == ["--version"]:
+            return subprocess.call([*sandbox, "/opt/opencode", *args], env=env)
+        validate_tree(work)
+        scope = None
+        if work.parent == native_parent:
+            if role == "edit":
+                scope = patch_scope(work, resume="--session" in args)
+            else:
+                origin = git("remote", "get-url", "--all", "origin")
+                branch = git("branch", "--show-current")
+                head = git("rev-parse", "HEAD")
+                if not native_scope(work, origin, branch) or git("rev-parse", "--show-toplevel") != str(work):
+                    raise SystemExit("original read-only role worktree unavailable")
+                scope = (head, branch, origin, head)
+        elif os.environ.get("ITERVOX_AGENT") or (work / ".git").exists():
+            raise SystemExit("managed work requires a scoped worktree")
+        # Bind session data to this workspace instance, never a sibling checkout.
+        birth = subprocess.check_output(["/usr/bin/stat", "-c", "%w", "."], env={}).strip()
+        if birth == b"-":
+            raise SystemExit("workspace creation time unavailable")
+        identity = f"hosted:{work}:{work.stat().st_ino}".encode() + birth
+        if role != "edit":
+            identity += b"\0" + role.encode() + b"\0" + stage.encode() + b"\0" + original_role_run.encode()
+        key = hashlib.sha256(identity).hexdigest()
+        session_root = (Path.home()/".local/share/uif-wrapper/sessions"
+                        if os.environ.get("ITERVOX_ROUTE_KEY") else ROOT/"sessions")
+        session_root.mkdir(parents=True,exist_ok=True)
+        state = session_root / key
+        if "--session" in args and not state.is_dir():
+            raise SystemExit("no local session store for this workspace")
+        state.mkdir(exist_ok=True)
+        sandbox.extend(["--bind", state, "/tmp/home/.local/share/opencode",
+                        "--ro-bind" if scope else "--bind", work, "/work", "--chdir", "/work"])
+        if scope and role == "edit":
+            if owner_source_roots():
+                sandbox.extend(root_source_mounts(work))
+                env["UIF_CREATE_SCOPE_ROOTS"] = json.dumps(owner_source_roots())
+            for directory in editable_roots():
+                sandbox.extend(["--bind", work / directory, "/work/" + directory])
+            exact_pending = []
+            for name in editable_files():
+                # Exact file binding, including a genuinely new authorized
+                # path. Parent directory remains readonly in the model.
+                check_path(name)
+                path = work / name
+                if not os.path.lexists(path):
+                    path = exact_owner_creation_target(work, name)
+                    if not host_model:
+                        # Outer native wrapper invokes the authenticated host
+                        # turn. It must not create a placeholder itself.
+                        continue
+                    reserve_exact_owner_file(path, locks)
+                    exact_pending.append(name)
+                if not path.is_file() or path.resolve() != path:
+                    raise SystemExit("enrolled source file missing or linked")
+                sandbox.extend(["--bind", path, "/work/" + name])
+            if exact_pending:
+                env["UIF_CREATE_SCOPE_EXACT_PENDING"] = json.dumps(exact_pending)
+        for name in (".git", ".itervox"):
+            path = work / name
+            if path.is_symlink():
+                raise SystemExit("invalid workspace metadata link")
+            if name == ".itervox" and host_model and role == "review":
+                rel = os.environ["ITERVOX_NATIVE_REVIEW_VERDICT"]
+                actual = work / rel
+                if (not actual.is_file() or actual.resolve() != actual
+                        or actual.stat().st_nlink != 1 or actual.stat().st_uid != os.getuid()
+                        or stat.S_IMODE(actual.stat().st_mode) & 0o077):
+                    raise SystemExit("original review artifact differs")
+                # Synthetic tree exposes only the one already-existing native
+                # review artifact. Other metadata/Git remain entirely masked.
+                tree = Path(locks.enter_context(tempfile.TemporaryDirectory(dir=Path.home())))
+                placeholder = tree / Path(rel).relative_to(".itervox")
+                placeholder.parent.mkdir(parents=True)
+                placeholder.touch()
+                sandbox.extend(["--ro-bind", tree, "/work/.itervox",
+                                "--bind", actual, "/work/" + rel])
+            elif path.exists():
+                sandbox.extend(["--ro-bind", ROOT / "empty" if path.is_dir() else "/dev/null",
+                                "/work/" + name])
+        command = [*sandbox, "/bin/sh", "/entry", *args]
+        if host_model:
+            if not scope or args == ["--version"]:
+                raise SystemExit("native model original unavailable")
+            # The native daemon owns the authenticated single operation.
+            # Only this child sandbox receives model input. No Git write or
+            # host action token is passed to the model.
+            raw_prompt = sys.stdin.buffer.read()
+            prompt = managed_prompt(raw_prompt)
+            first, _, body = prompt.partition(b"\n")
+            match = re.fullmatch(rb"UIF-RETRY ([a-f0-9-]{36} UIF-[1-9][0-9]* [^ ]+ [^ ]+) ([0-9]+)", first)
+            if first.startswith(b"UIF-RETRY ") and not match:
+                raise SystemExit("invalid original model prompt")
+            if match:
+                identity = match.group(1).split()
+                if identity[1].decode() != work.name or identity[-1].decode() != scope[1]:
+                    raise SystemExit("original model retry identity differs")
+                prompt = body
+            return subprocess.run(command, env=env, input=prompt).returncode
+        if not scope:
+            return subprocess.call(command, env=env)
+        prompt = locks.enter_context(tempfile.TemporaryFile())
+        marker = state.with_suffix(".quota")
+        raw_prompt = sys.stdin.buffer.read()
+        if role == "edit":
+            body, interrupted = retry_input(work, scope, marker, managed_prompt(raw_prompt),
+                                            "--session" in args)
+        else:
+            body, interrupted = managed_prompt(raw_prompt), None
+        prompt.write(body)
+        prompt.seek(0)
+        if os.environ.get("ITERVOX_ROUTE_KEY"):
+            process_context = NativeModelTurn(raw_prompt, args)
+        else:
+            process_context = subprocess.Popen(command, env=env, stdin=prompt, stdout=subprocess.PIPE)
+        with process_context as process:
+            try:
+                expected = args[-1] if "--session" in args else None
+                quota = []
+                if not finished(process.stdout, expected, quota):
+                    if quota and interrupted and not process.stdout.read(1) and process.wait() == 1:
+                        interrupted(quota[0])
+                    return 1
+                if process.wait() != 0:
+                    return 1
+            finally:
+                if process.poll() is None:
+                    process.terminate()
+        validate_tree(work)
+        if role == "edit":
+            commit_patch(work, scope)
+        return 0
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError) as exc:
+        sys.exit(f"Local turn refused ({type(exc).__name__}). Reconcile before retrying.")

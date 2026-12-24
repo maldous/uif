@@ -235,6 +235,30 @@ TRUSTED_LAUNCHER_SHA256 = frozenset((
 ))
 
 
+# Fresh ordinary handoff correction is reviewed only for these three
+# currently enrolled source owner routes. Historical evidence transports and
+# the mixed CIX-general route deliberately retain their earlier generations.
+ORDINARY_HANDOFF_LAUNCHER_SHA256="b4903a8705a9d4686f99b3aa1ff4c81cb6d64d4971ee1c86e608cbb3212f32fb"
+def reviewed_ordinary_handoff_launcher(digest, original):
+    if digest in TRUSTED_LAUNCHER_SHA256:return True
+    if digest!=ORDINARY_HANDOFF_LAUNCHER_SHA256 or type(original) is not dict:return False
+    route=original.get("route",{});auth=original.get("source_authority",{})
+    if type(route) is not dict or type(auth) is not dict:return False
+    expected={
+        "anqr-general":("e780fce4-7412-4060-90bc-68b1fc000502","https://github.com/maldous/anqr-v3.git"),
+        "cloud-general":("b434235f-cc3f-4077-b031-1ff52d7b63cf","https://github.com/maldous/aldous-info-platform.git"),
+        "offmenu":("ce60c1ab-a732-4a71-8471-14c9dc393886","https://github.com/maldous/offmenu.git"),
+    }.get(route.get("key"))
+    if not expected:return False
+    project,repo=expected;owner="ba297b04-d7be-4b25-b9ae-27cecdf3d411"
+    return (route.get("team_id")==UIF_TEAM and route.get("project_id")==project and route.get("clone_url")==repo and route.get("base_branch")=="develop"
+            and route.get("source_owner_id")==owner and auth.get("owner_id")==owner and auth.get("issue_id")==original.get("issue_id")
+            and auth.get("team_id")==UIF_TEAM and auth.get("project_id")==project and auth.get("repository")==repo
+            and auth.get("public") is True and auth.get("ordinary_source") is True and auth.get("evidence_only",False) is False
+            and bool(auth.get("paths") or auth.get("roots"))
+            and (route.get("key")!="offmenu" or route.get("reviewer_profile")=="offmenu-reviewer"))
+
+
 def feedback_launcher(work):
     if not os.environ.get("ITERVOX_ROUTE_KEY"):
         return runpy.run_path(str(index_source.parents[2] / "tools/delivery/local/opencode"))
@@ -251,7 +275,7 @@ def feedback_launcher(work):
                               branchName=os.environ.get("ITERVOX_ROUTE_BRANCH")),active_feedback=True)
     path=Path(route["route"].get("trusted_launcher",""))
     require(path.is_absolute() and path.resolve()==path and path.is_file() and
-            hashlib.sha256(path.read_bytes()).hexdigest() in TRUSTED_LAUNCHER_SHA256,
+            reviewed_ordinary_handoff_launcher(hashlib.sha256(path.read_bytes()).hexdigest(),original),
             "native feedback launcher is not reviewed source")
     return runpy.run_path(str(path))
 
@@ -1197,7 +1221,7 @@ def verify_terminal_clean_failure_archive(selected,item,run,pinned,failed,path,r
             and model["session"]==model["stage"]=="" and model["turn"]==1
             and model["initial_source_base"]==proof["base"] and model["initial_source_tree"]==proof["tree"]
             and model["initial_source_scope_sha256"]==receipt["scope_sha256"]
-            and model["launcher_sha256"] in TRUSTED_LAUNCHER_SHA256
+            and reviewed_ordinary_handoff_launcher(model["launcher_sha256"],old)
             and all(re.fullmatch(r"[a-f0-9]{64}",model[k]) for k in ("config_sha256","prompt_sha256")),
             "terminal clean reserved original model differs")
     launcher=Path(old["route"]["trusted_launcher"])
@@ -1634,7 +1658,7 @@ def verify_retained_author_projection(pinned,candidate,run,raw,receipt,readproof
     if offmenu:
         verify_offmenu_original_projection_reflog(receipt['offmenu_original_projection'],plan,readproof('.reflog'),source,pinned)
         launcher=Path(pinned['route']['trusted_launcher']);launcher_digest=sha(evidence_transport_file(launcher));config_digest,_=evidence_transport_config(launcher)
-        require(launcher_digest in TRUSTED_LAUNCHER_SHA256,'OffMenu retained original launcher is not independently reviewed')
+        require(reviewed_ordinary_handoff_launcher(launcher_digest,pinned),'OffMenu retained original launcher is not independently reviewed')
     start=when(source['StartedAt']);end=when(source['FinishedAt']);prefix,sep,rest=diagnostic.decode().partition(' level=WARN msg=')
     require(sep and prefix.startswith('time=') and start<=when(prefix[5:])<=(end[0]+datetime.timedelta(seconds=1),end[1]),'retained projection diagnostic outside original run')
     if dirty:
@@ -1828,7 +1852,7 @@ def verify_native_committed_stage(pinned,candidate,run,*,historical=False):
         verify_retained_projection_comments(pinned,source,question,json.loads(comments),proof,reg,when,False)
         launcher=Path(pinned["route"]["trusted_launcher"])
         launcher_digest=sha(evidence_transport_file(launcher));config_digest,_=evidence_transport_config(launcher)
-        require(launcher_digest in TRUSTED_LAUNCHER_SHA256,"OffMenu old launcher not independently reviewed")
+        require(reviewed_ordinary_handoff_launcher(launcher_digest,pinned),"OffMenu old launcher not independently reviewed")
     app=run.get("AppSessionID","")
     # Native recordHistory stamps the daemon process AppSessionID, not a
     # model session. The exact distinct zero-model host run/marker and
@@ -1865,21 +1889,33 @@ def verify_native_committed_stage(pinned,candidate,run,*,historical=False):
                 and claim.get("resumed_session_sha256")==continuation["session_sha256"],
                 "resumed committed-stage original marker differs")
         priorraw=readproof(".prior-history");previous=json.loads(priorraw)
+        bridge=old.get("ordinary_resume_transports",{}).get(source_id)
+        if bridge:
+            sys.path.insert(0,str(here))
+            try:from ordinary_resume_transport import verify as verify_ordinary_resume
+            finally:sys.path.pop(0)
+            verify_ordinary_resume(pinned,bridge,reg,history,private_unsent_evidence,evidence_transport_file,evidence_transport_config,completed=source)
+        def same_resume_route(x):
+            if not bridge:return x.get("repositoryRoute")==old
+            r=x.get("repositoryRoute",{})
+            return all(r.get(k)==old.get(k) for k in ("issue_id","identifier","branch_name","route","source_authority","native_launch"))
         require(sha(priorraw)==continuation["original_history_sha256"] and previous.get("runID")==continuation["original_run_id"]==oldclaim.get("run_id")
                 and previous.get("nativeOriginalRunID")==previous["runID"] and not previous.get("nativeResumed")
-                and source.get("TurnCount")==2 and previous.get("TurnCount")==1
+                and source.get("TurnCount")==2 and (previous.get("TurnCount",0)>0 if bridge else previous.get("TurnCount")==1)
                 and all(x.get("Identifier")==key and x.get("Status")=="input_required" and not x.get("Kind")
                         and not any(x.get(k) for k in ("nativeClaimStage","nativeVerifiedUnsent","nativeSessionMismatch","publicationPending","PRURL"))
-                        and x.get("repositoryRoute")==old and x.get("branchName")==pinned["branch_name"]
+                        and same_resume_route(x) and x.get("branchName")==pinned["branch_name"]
                         and x.get("agentSessionID")==x.get("nativeExitSessionID")==receipt["source_session"]
                         and x.get("TotalTokens",0)>0 for x in (previous,source))
                 and previous.get("FinishedAt","")<source.get("StartedAt","")
                 and all(previous.get(k,"")==source.get(k,"") for k in ("nativeProviderProfile","profileName","Backend","pool","WorkerHost")),
                 "resumed committed-stage original history differs")
         visible=[(i,x) for i,x in enumerate(history) if x.get("runID")==previous["runID"]]
-        require(len(visible)<=1 and (not visible or visible[0][1]==previous and original and visible[0][0]+1==original[0][0]),
+        require(len(visible)<=1 and (not visible or visible[0][1]==previous and original and (bridge or visible[0][0]+1==original[0][0])),
                 "resumed committed-stage original visible history differs")
-        for name in ("handoff-"+sha((uid+"\0"+previous["runID"]).encode())+".json","pre-model-unsent-"+sha(uid.encode())+".json","pre-model-unsent-consumed-"+sha(uid.encode())+".json"):
+        names=["pre-model-unsent-"+sha(uid.encode())+".json","pre-model-unsent-consumed-"+sha(uid.encode())+".json"]
+        if not bridge:names.append("handoff-"+sha((uid+"\0"+previous["runID"]).encode())+".json")
+        for name in names:
             path=reg/name
             require(not path.exists() and not path.is_symlink(),"resumed committed-stage prior effect or handoff exists")
         native_route_history(pinned,old,previous)
@@ -2346,7 +2382,7 @@ def verify_native_stage_recovery(pinned,candidate,run):
 
 def native_route_history(pinned, candidate, run, *, active_feedback=False):
     core={"issue_id","identifier","branch_name","route"}
-    optional={"native_launch","native_stages","source_authority"}
+    optional={"native_launch","native_stages","source_authority","ordinary_resume_transports"}
     require(type(candidate) is dict and core<=set(pinned)<=core|optional and
             core<=set(candidate)<=core|optional and
             all(candidate[k]==pinned[k] for k in core) and
@@ -2434,6 +2470,16 @@ def native_route_history(pinned, candidate, run, *, active_feedback=False):
                 {k:v for k,v in value.items() if k!="session"})
     require(all(retained_stage(key,value) for key,value in prior_stages.items()),
             "native completion differs from original stage history")
+    bridges=pinned.get("ordinary_resume_transports",{});prior_bridges=candidate.get("ordinary_resume_transports",{})
+    require(type(bridges) is dict and type(prior_bridges) is dict and all(bridges.get(k)==v for k,v in prior_bridges.items()),"ordinary retained resume changed")
+    if bridges:
+        sys.path.insert(0,str(here))
+        try:from ordinary_resume_transport import verify as verify_ordinary_resume
+        finally:sys.path.pop(0)
+        for rid,bridge in bridges.items():
+            require(rid==bridge.get("run_id"),"ordinary retained resume run differs")
+            verify_ordinary_resume(pinned,bridge,state/"repository-routes",read(svc/"logs/history.json"),private_unsent_evidence,evidence_transport_file,evidence_transport_config,
+                                   completed=run if not active_feedback and run.get("runID")==rid else None)
     if active_feedback:
         return
     if run.get("nativeReviewedRebase"):
@@ -2856,6 +2902,35 @@ def source_path_authorized(selected,path):
                   any(path.startswith(root+"/") for root in auth.get("roots",[])))
 
 
+def cix_current_exact_source_creation(pinned,source,generation,model_configs):
+    """Current CIX editor parity: exact typed public paths only, never report/root expansion."""
+    route=pinned["route"];auth=pinned["source_authority"]
+    if not (route.get("key")=="cix-public-general" and route.get("project_id")=="9015ca89-b012-4b29-98f9-dbc17c9b8eb6"
+            and route.get("team_id")==UIF_TEAM and route.get("clone_url")=="https://github.com/cix-project/cix.git"
+            and route.get("base_branch")=="develop" and route.get("source_owner_id")==_GENERIC_OWNER_ID
+            and route.get("source_explicit_repository") is True and not route.get("source_evidence_only")
+            and route.get("reviewer_profile")=="cix-reviewer" and route.get("source_roots")==["rust","tests"]
+            and route.get("source_paths",[])==[] and auth.get("owner_id")==_GENERIC_OWNER_ID
+            and auth.get("repository")==route["clone_url"] and auth.get("team_id")==UIF_TEAM
+            and auth.get("project_id")==route["project_id"] and auth.get("issue_id")==pinned.get("issue_id")
+            and auth.get("public") is True and auth.get("ordinary_source") is True and not auth.get("evidence_only")
+            and bool(auth.get("paths")) and not auth.get("roots") and authority_paths(auth["paths"])
+            and all(ordinary_authority_path(p) and any(p.startswith(root+"/") for root in route["source_roots"]) for p in auth["paths"])
+            and source.get("profileName") and source["profileName"]!="cix-reviewer"):
+        return False
+    launcher=Path(route.get("trusted_launcher",""))
+    require(hashlib.sha256(evidence_transport_file(launcher)).hexdigest()==generation,
+            "current CIX exact source creation launcher differs")
+    config,policy=evidence_transport_config(launcher)
+    expected=dict(team=route["team_id"],project=route["project_id"],repository=route["clone_url"],base=route["base_branch"],
+                  root=route["root"],staging=route["staging_url"],source_owner_id=route["source_owner_id"],
+                  source_registry_root=str(state/"repository-routes"),source_paths=route.get("source_paths",[]),
+                  source_roots=route["source_roots"],editable_roots=[],issue_scopes={})
+    require(policy["routes"].get(route["key"])==expected and model_configs and all(x==config for x in model_configs),
+            "current CIX exact source creation config or model receipt differs")
+    return True
+
+
 def source_creation_scope(selected, run=None):
     """Creation is a feature of the exact reviewed source-producing launcher."""
     if selected not in _GENERIC_ORIGINALS:return False
@@ -2874,7 +2949,7 @@ def source_creation_scope(selected, run=None):
     elif run.get("nativeStageRecovery"):
         source=verify_native_stage_recovery(pinned,run["repositoryRoute"],run)
     source_id=source["runID"]
-    matches=[]
+    matches=[];model_configs=[]
     for f in (state/"repository-routes").glob("model-turn-"+hashlib.sha256(uid.encode()).hexdigest()+"-*.json"):
         m=json.loads(private_unsent_evidence(f))
         if m.get("run_id")!=source_id:continue
@@ -2883,15 +2958,28 @@ def source_creation_scope(selected, run=None):
                 and m.get("phase")=="finished" and type(m.get("exit")) is int and m["exit"]==0
                 and re.fullmatch(r"[a-f0-9]{64}",m.get("stream_sha256","")),
                 "versioned source creation model receipt differs")
-        matches.append(m.get("launcher_sha256"))
+        matches.append(m.get("launcher_sha256"));model_configs.append(m.get("config_sha256"))
     if not matches:return False
     # Multiple same-author model turns may use one reviewed launcher; never
     # accept a mixed older/newer generation.
     if len(set(matches))!=1:return False
     generation=matches[0];auth=pinned["source_authority"]
+    # This reviewed generation is only accepted for explicit current public CIX
+    # ordinary owner paths; earlier creation policies and report transports are unchanged.
+    if generation=="364978f9c8247e6851abfc42d636080b0031e1fa953f7b78cff0eb03e607d803":
+        return cix_current_exact_source_creation(pinned,source,generation,model_configs)
     # The evidence-capable successor retains the previously reviewed ordinary
     # source editor/creation policy. A read/review journal never passes above;
     # this capability also remains confined to ordinary owner authority.
+    if generation==ORDINARY_HANDOFF_LAUNCHER_SHA256:return reviewed_ordinary_handoff_launcher(generation,pinned)
+    if generation=="c865cba1b93b1f6a901c0cccfeeb50bc711b955d3e5e34c7dd6396942bf45e75":
+        bridge=pinned.get("ordinary_resume_transports",{}).get(source_id)
+        if not bridge:return False
+        sys.path.insert(0,str(here))
+        try:from ordinary_resume_transport import verify as verify_ordinary_resume
+        finally:sys.path.pop(0)
+        verify_ordinary_resume(pinned,bridge,state/"repository-routes",read(svc/"logs/history.json"),private_unsent_evidence,evidence_transport_file,evidence_transport_config,completed=source)
+        return auth.get("ordinary_source") is True
     return auth.get("ordinary_source") is True and (generation in (
            "68906d34474432bdb30e7cacfe04b69d46792a1035499088c0b9b1b5373ed479",
            "e46d2a485c20e851825810cd62ce833d5d6dbbe73835f2d482c20db5bdcb48f5",
@@ -3671,7 +3759,12 @@ def automatic(selected=None, *, effect_receiver=None, observe_linear_original=No
                 if selected:
                     print(json.dumps(continue_offmenu_original(item,run,receiver=effect_receiver)),flush=True)
                 else:
-                    offmenu_owner_stage(item,run,settlement=item["State"]=="Done")
+                    staged,pinned=offmenu_owner_stage(item,run,settlement=item["State"]=="Done")
+                    if offmenu_retained_historical_refusal(item,run,staged,pinned):
+                        # Revalidate exact inputs each scan. No successor can
+                        # be elected from this retained old-generation proof.
+                        print(json.dumps({"issue":key,"run":run["runID"],"held":"historical-no-test-refusal-already-retained"}),flush=True)
+                        continue
                     # Reuse the existing enrolled issue publisher; the scan
                     # itself never reads the credential or actuates a validator.
                     subprocess.run(["systemctl","--user","start","--no-block","uif-publish@"+key+".service"],check=True)
@@ -4286,7 +4379,7 @@ def produce_offmenu_terminal_archive(item,run,*,receiver):
         stage_raw=read_private(stage_path);journal_raw=read_private(jpath);journal=json.loads(journal_raw)
         require(not terminal_path.exists() and not terminal_path.is_symlink(),"OffMenu terminal native stream already has receipt")
         launcher=Path(pinned["route"]["trusted_launcher"]);config,_=evidence_transport_config(launcher)
-        require(hashlib.sha256(evidence_transport_file(launcher)).hexdigest()==journal.get("launcher_sha256") in TRUSTED_LAUNCHER_SHA256
+        require(hashlib.sha256(evidence_transport_file(launcher)).hexdigest()==journal.get("launcher_sha256") and reviewed_ordinary_handoff_launcher(journal.get("launcher_sha256"),pinned)
                 and config==journal.get("config_sha256"),"OffMenu terminal reviewed launcher/config differs")
         verdict=read_private(role_dir/"verdict.json");baseline_raw=read_private(role_dir/"branch-before.json");baseline=json.loads(baseline_raw)
         def git(*args):return pub["run"]("git","--no-replace-objects","-C",str(work),*args,env={"PATH":"/usr/bin:/bin","GIT_CONFIG_NOSYSTEM":"1","GIT_CONFIG_GLOBAL":"/dev/null","GIT_OPTIONAL_LOCKS":"0","GIT_ALLOW_PROTOCOL":"file"},timeout=4)
@@ -4325,6 +4418,30 @@ def offmenu_unsettled(item,run):
         key=request_for(stage)["operation_key"]
         return (root/("offmenu-prepared-"+key+".json")).is_file() and not (root/("offmenu-settled-"+key+".json")).is_file()
     except (Exception,SystemExit):return False
+
+
+def offmenu_retained_historical_refusal(item,run,staged,pinned):
+    """Scan-only deterministic negative; never claims fresh authority/effects."""
+    if item["State"]!="In Review":return False
+    try:
+        sys.path.insert(0,str(here))
+        try:
+            from offmenu_enrollment import load_enrollment,toolchain_generation
+            from offmenu_owner_flow import project_ordinary_stage,observe_historical_status_before_prepare
+        finally:sys.path.pop(0)
+        root=Path(pinned["route"]["owner_validation_root"]);d=load_enrollment(state)
+        require(root==Path(d["validation_root"]),"OffMenu owner installed namespace differs")
+        generation=toolchain_generation(d)
+        if generation is None:return False
+        continuation=offmenu_prehost_continuation(pinned,run)
+        stage=project_ordinary_stage(staged,pinned,dict(pinned["source_authority"]),continuation_run_id=continuation)
+        scoped=dict(REPO="maldous/offmenu",PUBLIC_SELECTOR="offmenu",ALLOW_REBASE=False,
+                    RECEIPTS=pub["RECEIPTS"]/"public/offmenu")
+        result=observe_historical_status_before_prepare(stage,root,None,scoped,
+                    check_scope=None,toolchain_generation=generation,local_observation_only=True)
+        return result is not None and result["status"]=="historical-no-test-refusal-reconciled"
+    except (Exception,SystemExit):
+        return False # Missing, malformed or unknown custody follows existing path.
 
 
 def continue_offmenu_original(item,run,*,receiver):

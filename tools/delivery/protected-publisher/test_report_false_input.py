@@ -1,4 +1,5 @@
 """Synthetic owner archive/receiver; actual finite narration fixtures tested separately."""
+import subprocess
 import copy,json,os,unittest,runpy,shutil
 from pathlib import Path
 from unittest.mock import patch
@@ -39,7 +40,9 @@ class FalseInput(unittest.TestCase):
         pinned=copy.deepcopy(oldroute);claim=dict(oldclaim,stage=alias,run_id=rid,session=final["agentSessionID"],evidence_false_input_run_id=prior,evidence_false_input_archive_sha256=sha(raw))
         old_launcher=Path(pinned["route"]["trusted_launcher"]);new_launcher=old_launcher.parent.parent/"false-input-launcher"/"opencode"
         shutil.copytree(old_launcher.parent,new_launcher.parent)
-        launch_bytes=(Path(__file__).parent.parent/"local/opencode").read_bytes();new_launcher.write_bytes(launch_bytes)
+        launch_bytes=subprocess.check_output(["git","--no-replace-objects","-C",str(Path(__file__).resolve().parents[3]),"show",
+              "f4070b88b06852d83f0b6e27f423d62029600842:tools/delivery/local/opencode"],timeout=5)
+        self.assertEqual(sha(launch_bytes),"364978f9c8247e6851abfc42d636080b0031e1fa953f7b78cff0eb03e607d803");new_launcher.write_bytes(launch_bytes)
         config,_=x.m["evidence_transport_config"](new_launcher)
         claim.update(transport_launcher=str(new_launcher),transport_launcher_sha256=sha(launch_bytes),
                      transport_config_sha256=config,transport_inputs_sha256=sha(b"[]"))

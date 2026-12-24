@@ -56,6 +56,30 @@ class HistoricalStatusPrelude(OwnerStatus):
         self.assertEqual([c for c in self.calls if c[0]!="read"],[("status",self.reservation["job_id"])])
         self.assertEqual(len(self.checks),3)
 
+    def test_scan_local_retained_refusal_never_calls_scope_or_transport(self):
+        _reserve(self.owner_file,self.owner_record)
+        self.begin(self.observation_generation);self.begin(self.observation_generation)
+        before=(list(self.calls),list(self.checks))
+        def scan(generation):
+            return observe_historical_status_before_prepare(self.stage,self.root,None,self.publisher,
+                check_scope=None,toolchain_generation=generation,local_observation_only=True)
+        result=scan(self.observation_generation)
+        self.assertEqual(result["status"],"historical-no-test-refusal-reconciled")
+        self.assertIsNone(scan(self.future))
+        self.assertEqual((self.calls,self.checks),before)
+        positive=self.root/f"offmenu-validation-{self.key}.receipt.json"
+        _reserve(positive,{})
+        self.assertIsNone(scan(self.observation_generation));positive.unlink()
+        _reserve(self.receipts/"merge-358.json",dict(phase="reserved"))
+        with self.assertRaises(ValueError):scan(self.observation_generation)
+        self.assertEqual((self.calls,self.checks),before)
+
+    def test_scan_no_proof_cannot_send_or_reserve(self):
+        _reserve(self.owner_file,self.owner_record)
+        result=observe_historical_status_before_prepare(self.stage,self.root,None,self.publisher,
+            check_scope=None,toolchain_generation=self.observation_generation,local_observation_only=True)
+        self.assertIsNone(result);self.assertEqual(self.calls,[]);self.assertEqual(self.checks,[])
+
     def test_ordinary_without_historical_evidence_unchanged(self):
         error,prepares=self.begin(self.observation_generation)
         self.assertEqual((error,prepares),("OffMenu original source PR not retained",1))

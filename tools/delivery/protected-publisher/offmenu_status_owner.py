@@ -75,6 +75,14 @@ def _candidate(stage,request,status0,root,paths):
     return candidate
 
 
+def retained_status_only_candidate(stage,root,request,status0,generation):
+    """Exact local old-generation refusal, without observing or reserving."""
+    if generation!=OBSERVATION_GENERATION:return None
+    paths=_paths(root,request["operation_key"])
+    if not (paths["proof"].exists() or paths["proof"].is_symlink()):return None
+    return _candidate(stage,request,status0,root,paths)
+
+
 def observe_status_only(stage,root,transport,request,status0,generation):
     """Observe the preserved old host diagnostic, never produce/submit RUN.
 

@@ -270,6 +270,14 @@ class EvidenceLauncherPlaceholderRefused(ExactSourcePlaceholderRefused):
     issue,uid="UIF-1994","00000000-0000-4000-8000-000000001994"
     creation_generation="e46d2a485c20e851825810cd62ce833d5d6dbbe73835f2d482c20db5bdcb48f5"
 
+class NativeHandoffLauncherExactNewSourceForge(ExactNewSourceForge):
+    issue,uid="UIF-1995","00000000-0000-4000-8000-000000001995"
+    creation_generation="b4903a8705a9d4686f99b3aa1ff4c81cb6d64d4971ee1c86e608cbb3212f32fb"
+
+class NativeHandoffLauncherPlaceholderRefused(ExactSourcePlaceholderRefused):
+    issue,uid="UIF-1996","00000000-0000-4000-8000-000000001996"
+    creation_generation="b4903a8705a9d4686f99b3aa1ff4c81cb6d64d4971ee1c86e608cbb3212f32fb"
+
 class RootAuthorityRefill(AuthorityRefill):
     test_refill_two_unlisted_authorities_same_owner_namespace=None
     test_other_approved_public_owners_retain_incumbent_transport=None
@@ -321,3 +329,69 @@ class PublicRecoveryCursor(unittest.TestCase):
                 self.assertEqual(receiver.next_recovery_batch(("merge-1.json","merge-2.json"),lane=key+"-reserved-wakes",size=1),("merge-2.json",))
             for invalid in ("foreign-merge-sidecars","original-malformed-reserved-wakes"):
                 with self.assertRaises(ValueError):receiver.next_recovery_batch(("merge-1.json",),lane=invalid,size=1)
+
+class CIXCurrentExactSourceCreation(AuthorityRefill):
+    test_refill_two_unlisted_authorities_same_owner_namespace=None
+    test_other_approved_public_owners_retain_incumbent_transport=None
+    test_wrong_owner_repo_path_or_cix_explicit_record_refuses=None
+    GEN="364978f9c8247e6851abfc42d636080b0031e1fa953f7b78cff0eb03e607d803"
+    CIX_PROJECT="9015ca89-b012-4b29-98f9-dbc17c9b8eb6"
+    CIX_REPO="cix-project/cix"
+    NEW="rust/cix-native/tests/creation_parity_synthetic.rs"
+
+    def bound_creation(self,num,*,root_scope=False,foreign=False,role="edit",bad_config=False,tampered=False):
+        uid="00000000-0000-4000-8000-"+str(num).zfill(12);key="UIF-"+str(num)
+        route_key="anqr-general" if foreign else "cix-public-general"
+        repo=REPO if foreign else self.CIX_REPO;project=PROJECT if foreign else self.CIX_PROJECT
+        source=SOURCE if foreign else self.NEW;roots=("src","tests") if foreign else ("rust","tests")
+        path,r=record(self.svc,self.state,uid,key,source,repo=repo,project=project,route_key=route_key,
+                      roots=roots,authority_root="rust" if root_scope else None)
+        r["native_launch"]=dict(run_id="run-abc",profile="fixture",backend="opencode",pool="fixture",host="",command_sha256="e"*64,session="ses-abc")
+        art=self.root/("launcher-"+str(num));art.mkdir(mode=0o700);launcher=art/"opencode"
+        original=subprocess.check_output(["/usr/bin/git","--no-replace-objects","-C",str(HERE.parents[2]),"show","f4070b88b06852d83f0b6e27f423d62029600842:tools/delivery/local/opencode"],timeout=5)
+        self.assertEqual(hashlib.sha256(original).hexdigest(),self.GEN)
+        launcher.write_bytes(original+(b"\n" if tampered else b""));launcher.chmod(0o600)
+        r["route"]["trusted_launcher"]=str(launcher);path.write_text(json.dumps(r));route=r["route"]
+        expected=dict(team=TEAM,project=project,repository=route["clone_url"],base="develop",root=route["root"],
+                      staging=route["staging_url"],source_owner_id=OWNER,source_registry_root=str(self.state/"repository-routes"),
+                      source_paths=[],source_roots=list(roots),editable_roots=[],issue_scopes={})
+        files={"local-provider.json":b"{}","native-launcher-routes.json":json.dumps(dict(asset_root=str(art),routes={route_key:expected})).encode(),
+               "entry":b"synthetic entry","create-only/server.js":b"synthetic create-only server"}
+        digest=hashlib.sha256()
+        for name in ("local-provider.json","native-launcher-routes.json","entry","create-only/server.js"):
+            p=art/name;p.parent.mkdir(parents=True,exist_ok=True);p.write_bytes(files[name]);p.chmod(0o600)
+            digest.update(name.encode()+b"\0");digest.update(hashlib.sha256(files[name]).hexdigest().encode())
+        journal=self.state/"repository-routes"/("model-turn-"+hashlib.sha256(uid.encode()).hexdigest()+"-source.json")
+        journal.write_text(json.dumps(dict(issue_id=uid,run_id="run-abc",role_original_run="run-abc",role=role,
+                  role_profile="fixture",stage="",phase="finished",exit=0,stream_sha256="f"*64,
+                  launcher_sha256=self.GEN,config_sha256="0"*64 if bad_config else digest.hexdigest())))
+        journal.chmod(0o600);selected=self.m["register_public_original"](path)
+        return selected,dict(runID="run-abc",profileName="fixture",nativeClaimStage="")
+
+    def test_current_exact_cix_typed_creation_and_incumbent_text_qualification(self):
+        selected,run=self.bound_creation(3101)
+        self.assertTrue(self.m["source_creation_scope"](selected,run))
+        # Actual disposable CIX source Git qualification, no network, provider,
+        # Makefile probe, protected effect or production repository touched.
+        import os
+        repo=self.root/"synthetic-cix";repo.mkdir();env=dict(PATH="/usr/bin:/bin",HOME=str(self.root),LANG="C.UTF-8",
+            GIT_CONFIG_GLOBAL="/dev/null",GIT_CONFIG_NOSYSTEM="1",GIT_AUTHOR_NAME="fixture",GIT_AUTHOR_EMAIL="fixture@example.invalid",
+            GIT_COMMITTER_NAME="fixture",GIT_COMMITTER_EMAIL="fixture@example.invalid",GIT_ALLOW_PROTOCOL="file")
+        def git(*args):return subprocess.check_output(["/usr/bin/git","-C",str(repo),*args],env=env,stderr=subprocess.DEVNULL)
+        git("init","-b","develop");old=repo/"rust/cix-native/tests/context.rs";old.parent.mkdir(parents=True);old.write_text("// synthetic baseline\n")
+        git("add",".");git("commit","-m","base");base=git("rev-parse","HEAD").decode().strip()
+        (repo/self.NEW).write_text("// exact synthetic addition\n");git("add",self.NEW);git("commit","-m","scoped addition");head=git("rev-parse","HEAD").decode().strip()
+        owner=runpy.run_path(str(HERE/"cix_owner.py"));allowed=self.m["source_creation_scope"](selected,run)
+        self.assertEqual(owner["qualification"](git,base,head,paths_scope=[self.NEW],allow_added=allowed),git("rev-parse",head+"^{tree}").decode().strip())
+        with self.assertRaises(SystemExit):owner["qualification"](git,base,head,paths_scope=[self.NEW],allow_added=False)
+        with self.assertRaises(SystemExit):owner["qualification"](git,base,head,paths_scope=["rust/other.rs"],allow_added=allowed)
+
+    def test_current_generation_does_not_expand_root_or_other_repo(self):
+        for num,kw in ((3102,{"root_scope":True}),(3103,{"foreign":True})):
+            selected,run=self.bound_creation(num,**kw)
+            self.assertFalse(self.m["source_creation_scope"](selected,run))
+
+    def test_current_generation_refuses_report_or_changed_artifact(self):
+        for num,kw in ((3104,{"role":"read"}),(3105,{"bad_config":True}),(3106,{"tampered":True})):
+            selected,run=self.bound_creation(num,**kw)
+            with self.assertRaises(SystemExit):self.m["source_creation_scope"](selected,run)
