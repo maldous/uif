@@ -1,0 +1,60 @@
+{
+  "activation": "existing_owner_config_reload_at_natural_idle_no_active_cancellation",
+  "base_settings_sha256": "ad1c76f73c7491dac6bdd7d395f2e17341f765b766e87069abcbb9a26651e3d7",
+  "candidate_settings_sha256": "e9c064a448bfd08ec9a483e0ba74e24de1c37b8a0c9c43009ac2c0912222cc57",
+  "configuration_parse_evidence_sha256": "ea563ad4c8819bf996ae1e424df45a3701c3d12df1e1b6244c649d8a548df123",
+  "configuration_parse_passed": true,
+  "enrollment": [
+    {
+      "artifact_generation": "0def71d08d2099644a6e71cd2fe5a41f896b4c3a90bc3ce5f051d1d2e82a5907",
+      "launcher_sha256": "b4903a8705a9d4686f99b3aa1ff4c81cb6d64d4971ee1c86e608cbb3212f32fb",
+      "profile_name": "public-anqr-general-tools-gateway-0def71d08d20",
+      "route": "anqr-general",
+      "trusted_inputs_sha256": "38b797d73c8552c022ddb4753f735a70668e9c902fa1c8a23fcf70a11a8d41b5"
+    },
+    {
+      "artifact_generation": "c918fb4c222da7d3ebb0d300917d12b52b898b495b7512c37777c52df7d43fc5",
+      "launcher_sha256": "b4903a8705a9d4686f99b3aa1ff4c81cb6d64d4971ee1c86e608cbb3212f32fb",
+      "profile_name": "public-cloud-general-tools-gateway-c918fb4c222d",
+      "route": "cloud-general",
+      "trusted_inputs_sha256": "fd6d1449e9eca9ab36fbbb59e8fa0fad2b0baabbc26c4d1a3b946d7fb25e4da1"
+    },
+    {
+      "artifact_generation": "9e757d5af76d7cd94f24076abef6b6a57413283e8360cd37357d31abf587fd90",
+      "launcher_sha256": "b4903a8705a9d4686f99b3aa1ff4c81cb6d64d4971ee1c86e608cbb3212f32fb",
+      "profile_name": "public-offmenu-tools-gateway-9e757d5af76d",
+      "route": "offmenu",
+      "trusted_inputs_sha256": "6d295bc4278a3c3323b513eff20c4008fc6c91eaee97572c0298c5214441c9cf"
+    }
+  ],
+  "exact_static_selector_membership": true,
+  "native_binary_sha256": "5ea9eeee7f4cef11cd1e22f60c8326d484eb9e9d0ecf3e61c2a513cc85395d8e",
+  "native_source_commit": "e45d6ac1a39aa6f3f05a8e56ef9d6a437c98a0f5",
+  "operations": {
+    "global_fresh_list_append": 3,
+    "new_profile_count": 3,
+    "old_profiles_preserved": true,
+    "old_scope_members_preserved": true,
+    "route_scope_append": 3
+  },
+  "preservation": {
+    "gateway_changed": false,
+    "native_binary_changed": false,
+    "new_runtime_gate": false,
+    "one_shared_scheduler": true,
+    "provider_authority_changed": false,
+    "publisher_changed": false,
+    "repository_routes": 11,
+    "retained_custody_changed": false,
+    "route_generation_changed": false,
+    "shared_capacity": 64,
+    "tracker_write_reserve": 250
+  },
+  "production_activated": false,
+  "profile_projection_sha256": "e34609d44c3f784a23b0b020a60c4f9fa7a848f894a684877935331f2b30440b",
+  "protected_predecessor": "27a3eda6849786485d9f51681d7f8d08643ae54c",
+  "schema": "native-itervox-fresh-profile-generation-enrollment/1",
+  "synthetic_three_route_test_executed": false,
+  "synthetic_three_route_test_source_sha256": "06f324455f041602529a5c83476c151661a5ec9627159e407cd727c496165860",
+  "validate_dispatch_claimed": false
+}
