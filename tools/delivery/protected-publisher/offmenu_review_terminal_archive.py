@@ -89,7 +89,7 @@ def working_line(logdir, uid, identifier, failed):
     return matched[0]
 
 
-def ready_scope(fresh,failed,working,*,uid,identifier):
+def ready_scope(fresh,failed,working,*,uid,identifier,archive_order=False):
     """Authenticated complete current owner observation, no state invention."""
     require(fresh['id']==uid and fresh['identifier']==identifier and fresh['state']=='Ready'
             and fresh['comments_complete'] is True,"terminal current original Ready scope differs")
@@ -104,10 +104,15 @@ def ready_scope(fresh,failed,working,*,uid,identifier):
                 and type(c['id']) is str and bool(c['id']) and c['id'] not in seen
                 and all(re.fullmatch('[a-f0-9]{64}',c[k]) for k in ('body_sha256','author_sha256')),
                 "terminal complete comment metadata differs")
-        at,at_text=stamp(c['at']);require(at<=updated and (previous is None or previous<=at),"terminal later or unsorted comment")
-        previous=at;seen.add(c['id']);records.append(dict(id=c['id'],at=at_text,body_sha256=c['body_sha256'],author_sha256=c['author_sha256']))
+        at,at_text=stamp(c['at']);require(at<=updated,"terminal later or unsorted comment")
+        if archive_order:require(previous is None or previous<=at,"terminal later or unsorted comment")
+        previous=at;seen.add(c['id']);records.append((at,dict(id=c['id'],at=at_text,body_sha256=c['body_sha256'],author_sha256=c['author_sha256'])))
+    # Fresh API ordering is not custody. Canonicalize *only after* complete
+    # unique metadata and time and author-metadata checks. Equal instants sort by exact ID.
+    # Retained raw archives continue to verify their original monotonic order.
+    if not archive_order:records.sort(key=lambda row:(row[0],row[1]['id']))
     # Exact Go struct order and compact JSON, no newline (strings ASCII here).
-    return updated_text,json.dumps(records,separators=(',',':'),ensure_ascii=True).encode()
+    return updated_text,json.dumps([row[1] for row in records],separators=(',',':'),ensure_ascii=True).encode()
 
 
 def stable_terminal_capture(work,claim,failed,source_paths):
@@ -271,7 +276,7 @@ def verify_terminal_review_archive(registry,pinned,stage,validation,history):
             and bool(baseline['remote_refs']) and baseline['reflog_count']>0,"terminal old exact branch baseline differs")
     require(ready_scope(dict(id=pinned['issue_id'],identifier=pinned['identifier'],state='Ready',comments_complete=True,
                 updated_at=receipt['issue_updated_at'],comments=json.loads(side['comments'])),failed,side['working'],
-                uid=pinned['issue_id'],identifier=pinned['identifier'])==(receipt['issue_updated_at'],side['comments']),
+                uid=pinned['issue_id'],identifier=pinned['identifier'],archive_order=True)==(receipt['issue_updated_at'],side['comments']),
             "terminal exact historical Ready owner evidence differs")
     plan=prepared_identity(stage,validation,side['prepared'],side['creation'],side['numbered'],
               host_run_id=old['reviewed_validation_host_run_id'],host_evidence_sha256=old['reviewed_validation_host_evidence_sha256'])

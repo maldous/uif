@@ -25,6 +25,27 @@ class Archive(unittest.TestCase):
             with self.subTest(field=field),self.assertRaises(ValueError):ready_scope(f,FAILED,LINE,uid=UID,identifier=ID)
         f=self.fresh();f['comments'][0]['at']='2026-12-23T18:13:22.352Z'
         with self.assertRaises(ValueError):ready_scope(f,FAILED,LINE,uid=UID,identifier=ID)
+    def test_complete_reversed_and_tied_timestamp_metadata_only(self):
+        f=self.fresh();a=dict(f['comments'][0],id='a',at='2026-12-23T18:12:00.100Z')
+        b=dict(a,id='b',at='2026-12-24T05:12:00.1+11:00')
+        c=dict(a,id='c',at='2026-12-23T18:13:20Z')
+        f['comments']=[c,b,a]
+        def observe(value,**kw):return ready_scope(value,FAILED,LINE,uid=UID,identifier=ID,**kw)
+        updated,raw=observe(f)
+        self.assertEqual(updated,UP)
+        self.assertEqual([x['id'] for x in json.loads(raw)],['a','b','c'])
+        self.assertEqual(observe(dict(f,comments=[a,b,c])),(updated,raw))
+        # Historical monotonic archive ties retain their exact raw order.
+        _,old=observe(dict(f,comments=[b,a,c]),archive_order=True)
+        self.assertEqual([x['id'] for x in json.loads(old)],['b','a','c'])
+        with self.assertRaises(ValueError):observe(f,archive_order=True)
+        for comments in ([dict(c,at='2026-12-23T18:13:22.352Z'),a,b],
+                         [a,a], [dict(a,at='not-a-time')]):
+            with self.subTest(comments=comments),self.assertRaises(ValueError):observe(dict(f,comments=comments))
+        with self.assertRaises(ValueError):observe(dict(f,comments_complete=False))
+        # Preserve the original admissibility predicate for foreign authors.
+        self.assertEqual(len(json.loads(observe(dict(f,comments=[dict(c,at='2026-12-23T18:13:22Z',author_sha256='e'*64),dict(a,author_sha256='e'*64)]))[1])),2)
+
     def test_rotated_unique_line_and_duplicate_held(self):
         a=self.root/'itervox-2026-12-23T18-20-00.000.log.gz';a.write_bytes(gzip.compress(LINE+b'\n'));a.chmod(0o600)
         b=self.root/'itervox.log';b.write_bytes(b'other complete line\n');b.chmod(0o600)

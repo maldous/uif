@@ -235,7 +235,8 @@ class ReportOwner(unittest.TestCase):
         with self.assertRaises(SystemExit):verify(pinned,model)
         (new/"entry").write_bytes(b"fixture entry")
         # New source supports incumbent read-only report stages and the exact false-input alias; not ordinary source.
-        newest=(H.parent/"local/opencode").read_bytes()
+        newest=subprocess.check_output(["git","--no-replace-objects","-C",str(H.resolve().parents[2]),"show",
+            "f4070b88b06852d83f0b6e27f423d62029600842:tools/delivery/local/opencode"],timeout=5)
         self.assertEqual(sha(newest),"364978f9c8247e6851abfc42d636080b0031e1fa953f7b78cff0eb03e607d803")
         (new/"opencode").write_bytes(newest)
         new_config,_=self.m["evidence_transport_config"](new/"opencode")

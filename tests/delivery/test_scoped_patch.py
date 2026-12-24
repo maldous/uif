@@ -96,6 +96,63 @@ class ScopedPatchTest(unittest.TestCase):
         self.assertTrue(observed)
         self.assertFalse(any(args[0] in {"push","fetch","ls-remote"} or "--push" in args for args in observed))
 
+    def test_native_archived_handoff_is_not_a_source_change(self):
+        import hashlib, json, os
+        name=".itervox/handoff/2020-01-02T03-04-05.678Z_fixture-profile.md"
+        f=Path(name)
+        f.parent.mkdir(parents=True)
+        for parent in (Path(".itervox"), f.parent): parent.chmod(0o700)
+        f.write_text("native original handoff")
+        f.chmod(0o600)
+        digest=hashlib.sha256(f.read_bytes()).hexdigest()
+        env={"ITERVOX_ROUTE_KEY":"anqr-general","ITERVOX_NATIVE_HANDOFF_METADATA":json.dumps({name:digest})}
+        with patch.dict(os.environ,env,clear=True):
+            files=commands["patch_files"]
+            self.assertEqual(files(self.work),{})
+            Path("docs/example.md").write_text("resumed source")
+            self.assertEqual(files(self.work),{"docs/example.md":b"resumed source"})
+            f.write_text("different")
+            with self.assertRaisesRegex(SystemExit,"out-of-scope path"): files(self.work)
+            f.write_text("native original handoff")
+            f.chmod(0o644)
+            with self.assertRaisesRegex(SystemExit,"out-of-scope path"): files(self.work)
+            f.chmod(0o600)
+            with patch("os.getuid",return_value=os.getuid()+1):
+                self.assertFalse(commands["native_handoff_metadata"](self.work,"?? "+name))
+            linked=Path("linked-fixture")
+            linked.hardlink_to(f)
+            with self.assertRaisesRegex(SystemExit,"out-of-scope path"): files(self.work)
+            linked.unlink()
+            f.rename(linked)
+            f.symlink_to(linked.resolve())
+            with self.assertRaisesRegex(SystemExit,"out-of-scope path"): files(self.work)
+            f.unlink(); linked.rename(f)
+            with patch.dict(os.environ,{"ITERVOX_NATIVE_HANDOFF_METADATA":'{"'+name+'":"'+digest+'","'+name+'":"'+digest+'"}'}), self.assertRaisesRegex(SystemExit,"out-of-scope path"): files(self.work)
+            Path(".itervox/foreign.md").write_text("unapproved")
+            with self.assertRaisesRegex(SystemExit,"out-of-scope path"): files(self.work)
+            Path(".itervox/foreign.md").unlink()
+            git("add",name)
+            with self.assertRaisesRegex(SystemExit,"out-of-scope patch"): files(self.work)
+        git("reset","--",name)
+        with patch.dict(os.environ,{},clear=True), self.assertRaisesRegex(SystemExit,"out-of-scope path"):
+            commands["patch_files"](self.work)
+
+    def test_native_handoff_metadata_is_not_forwarded_to_model_environment(self):
+        import ast
+        tree=ast.parse((Path(__file__).resolve().parents[2]/"tools/delivery/local/opencode").read_text())
+        main=next(node for node in tree.body if isinstance(node,ast.FunctionDef) and node.name=="main")
+        env_assignments=[n for n in ast.walk(main) if isinstance(n,ast.Assign)
+                         and any(isinstance(x,ast.Name) and x.id=="env" for x in n.targets)]
+        self.assertEqual(len(env_assignments),1)
+        call=env_assignments[0].value
+        self.assertIsInstance(call,ast.Call)
+        self.assertIsInstance(call.func,ast.Name)
+        self.assertEqual(call.func.id,"dict")
+        self.assertEqual({x.arg for x in call.keywords},{"PATH","HOME","LANG","OPENCODE_DISABLE_PROJECT_CONFIG",
+                         "OPENCODE_DISABLE_AUTOUPDATE","OPENCODE_DISABLE_MODELS_FETCH"})
+        self.assertFalse(call.args)
+        self.assertNotIn("ITERVOX_NATIVE_HANDOFF_METADATA",ast.unparse(main))
+
     def test_native_commit_uses_only_run_owned_shim(self):
         import os
         from unittest.mock import Mock

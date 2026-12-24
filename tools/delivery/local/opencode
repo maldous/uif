@@ -629,9 +629,60 @@ def patch_scope(work, resume=False, *, pickup_base=None):
     return base, branch, origin, head
 
 
+def native_handoff_metadata(work, record):
+    """Recognize only exact archived native bookkeeping; never stage or erase it."""
+    if not os.environ.get("ITERVOX_ROUTE_KEY") or record[:3] != "?? ":
+        return False
+    name = record[3:]
+    if not re.fullmatch(r"\.itervox/handoff/[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}-[0-9]{2}-[0-9]{2}\.[0-9]{3}Z_[A-Za-z0-9_-]+\.md", name):
+        return False
+    raw = os.environ.get("ITERVOX_NATIVE_HANDOFF_METADATA", "")
+    if not raw or len(raw) > 32 * 1024:
+        return False
+    def unique(pairs):
+        out = {}
+        for k, v in pairs:
+            if k in out:
+                raise ValueError("duplicate native handoff")
+            out[k] = v
+        return out
+    try:
+        metadata = json.loads(raw, object_pairs_hook=unique)
+        digest = metadata.get(name) if isinstance(metadata, dict) else None
+        if not isinstance(digest, str) or not re.fullmatch(r"[a-f0-9]{64}", digest):
+            return False
+        target = work / name
+        for parent in (work / ".itervox", target.parent):
+            info = parent.lstat()
+            if parent.resolve() != parent or not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or stat.S_IMODE(info.st_mode) != 0o700:
+                return False
+        info = target.lstat()
+        if (target.resolve() != target or not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid()
+                or info.st_nlink != 1 or stat.S_IMODE(info.st_mode) != 0o600 or info.st_size > 8 * 1024 * 1024):
+            return False
+        fd = os.open(target, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        with os.fdopen(fd, "rb") as opened:
+            actual = os.fstat(opened.fileno())
+            key = lambda st: (st.st_dev, st.st_ino, st.st_uid, st.st_nlink, st.st_mode, st.st_size, st.st_mtime_ns)
+            if key(actual) != key(info):
+                return False
+            payload = opened.read(8 * 1024 * 1024 + 1)
+            after = os.fstat(opened.fileno())
+        return (len(payload) == info.st_size and key(after) == key(info)
+                and key(target.lstat()) == key(info) and target.resolve() == target
+                and hashlib.sha256(payload).hexdigest() == digest)
+    except (ValueError, OSError):
+        return False
+
+
+def source_status(work):
+    return [record for record in git("status", "--porcelain=v1", "-z", "-uall", "--ignored").split("\0")[:-1]
+            if not native_handoff_metadata(work, record)]
+
+
 def patch_files(work):
     files = {}
-    for record in git("status", "--porcelain=v1", "-z", "-uall", "--ignored").split("\0")[:-1]:
+    for record in source_status(work):
         if record[:3] not in {" M ", " D ", "?? "}:
             raise SystemExit("out-of-scope patch")
         name = record[3:]
@@ -706,7 +757,7 @@ def commit_patch(work, scope):
     git("commit", *amend, "-m", f"{work.name} Update related files")
     if (git("rev-parse", "HEAD^") != base or git("branch", "--show-current") != branch
             or git("rev-parse", "HEAD^{tree}") != tree
-            or git("status", "--porcelain=v1", "-uall", "--ignored")):
+            or source_status(work)):
         raise SystemExit("candidate requires reconciliation")
 
 

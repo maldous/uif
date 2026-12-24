@@ -17,7 +17,7 @@ from offmenu_toolchain_continuation import prior_toolchain_refusal,make_toolchai
 # complete trusted status dependency while that exact source path is active;
 # lazy imports during the historical prelude are not available under -I.
 from offmenu_status_owner import (owner_observation_path,observe_status_only,_successor_generation,
-                                  toolchain_status_successor,verify_status_successor_attempt)
+                                  toolchain_status_successor,verify_status_successor_attempt,retained_status_only_candidate)
 from offmenu_owner import original_observation,run_owner,prepare_original_pr
 from offmenu_source_authority import project_original, REPO as OFFMENU_REPO, URL as OFFMENU_URL, ISSUE, hexsha
 
@@ -260,7 +260,7 @@ def project_ordinary_stage(stage,original,fresh,*,continuation_run_id=None):
     return dict(stage,owner_source_projection=project_original(stage,original,fresh,continuation_run_id=continuation_run_id))
 
 
-def observe_historical_status_before_prepare(authorized,root,validator,publisher,*,check_scope,toolchain_generation):
+def observe_historical_status_before_prepare(authorized,root,validator,publisher,*,check_scope,toolchain_generation,local_observation_only=False):
     """Only old host STATUS observation from exact existing prepared custody.
 
     No new PR, RUN, source change or reviewer acceptance. Current source
@@ -315,6 +315,11 @@ def observe_historical_status_before_prepare(authorized,root,validator,publisher
     # The real ProtectedValidator separately rechecks check_scope for each
     # egress under the incumbent receiver's lock. This explicit check keeps
     # even a no-effect retained-proof return within current owner authority.
+    if local_observation_only:
+        # Scanner only: exact local original/prepared/numbered/creation custody
+        # already matches. No remote authority or effect is inferred here.
+        candidate=retained_status_only_candidate(authorized,root,request,status0,toolchain_generation)
+        return dict(status="historical-no-test-refusal-reconciled",pr=pr,stage=authorized,validation=None) if candidate is not None else None
     check_scope()
     candidate=observe_status_only(authorized,root,validator,request,status0,toolchain_generation)
     if candidate is None:
