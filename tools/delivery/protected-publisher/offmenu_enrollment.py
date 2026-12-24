@@ -81,6 +81,7 @@ def _reconciliation_wrapper_review(d,review):
     from offmenu_status_reconciliation import CURRENT_HASHES,OLD_HASHES,OBSERVATION_GENERATION
     from offmenu_validation import WRAPPER
     root=Path(d["validation_root"])
+    from offmenu_profile_generation import corrected_web_wrapper_source
     require(set(review)=={"version","source","script_hashes","helper_source","helper_sha256","review_evidence_id",
                           "child_unit_rule","required_commands","wrapper_source","wrapper_sha256"}
             and review["version"]==2 and review["source"]=="current-deployed-source-review"
@@ -91,7 +92,7 @@ def _reconciliation_wrapper_review(d,review):
             and d["script_hashes"][WRAPPER] not in (CURRENT_HASHES[WRAPPER],OLD_HASHES[WRAPPER])
             and review["child_unit_rule"]=="morgan-check-sha256-offmenu-operation-index-24"
             and review["required_commands"]==COMMANDS and bool(review["review_evidence_id"])
-            and review["wrapper_sha256"] in (SUCCESSOR_WRAPPER_SOURCE_SHA256,PROFILE_WRAPPER_SOURCE_SHA256,ACTUAL_V1_PROFILE_WRAPPER_SOURCE_SHA256),
+            and (review["wrapper_sha256"] in (SUCCESSOR_WRAPPER_SOURCE_SHA256,PROFILE_WRAPPER_SOURCE_SHA256,ACTUAL_V1_PROFILE_WRAPPER_SOURCE_SHA256) or corrected_web_wrapper_source(d,review)),
             "actual updated deployed reconciliation wrapper review")
     hp=Path(review["helper_source"]);wp=Path(review["wrapper_source"])
     require(hp.is_relative_to(root) and wp.is_relative_to(root)

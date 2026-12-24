@@ -4555,9 +4555,10 @@ def _continue_offmenu_profile(item,run,staged,pinned,*,receiver):
         scope=(stage["identifier"],tuple(stage["owner_profile_projection"]["source_authority"]["paths"]))
         url="https://github.com/maldous/offmenu/pull/"+str(material["github"]["number"])
         def authority():
-            enrollment,_=load_profile_enrollment(state,pinned)
-            fresh,_=current()
-            exact=profile_transport_scope(staged,pinned,fresh,enrollment,settlement=True)
+            from offmenu_profile_generation import resolve_generation
+            fresh,_=current();effective=resolve_generation(state,item,staged,pinned,fresh)
+            enrollment,_=load_profile_enrollment(state,effective)
+            exact=profile_transport_scope(staged,effective,fresh,enrollment,settlement=True)
             saved,_=_read(enrollment["runtime"]["claimRoot"],"offmenu-reviewed-"+key+".json")
             require(exact["stage"]==stage and exact["proof"]["request"]["operation_key"]==key
                     and exact["proof"]["validation"]==material["validation"] and saved==material
@@ -4589,14 +4590,16 @@ def offmenu_unsettled(item,run):
                 from offmenu_profile_flow import profile_full_acceptance
                 from offmenu_profile_enrollment import load_profile_enrollment
                 from offmenu_owner import profile_transport_scope
-                enrollment,_=load_profile_enrollment(state,pinned)
+                from offmenu_profile_generation import resolve_generation
+                effective=resolve_generation(state,item,staged,pinned,pinned["source_authority"])
+                enrollment,_=load_profile_enrollment(state,effective)
                 root=Path(enrollment["validation_root"])
                 idx,_=_read(root,selection_name(staged["issue_id"],staged["run_id"],staged["head"]))
                 key=idx["operation_key"]
                 # Local retained selector only, never an admission or effect.
                 # Exact prior material and acceptance are independently checked
                 # before the readback-only Controller invocation.
-                proof=profile_transport_scope(staged,pinned,pinned["source_authority"],enrollment,settlement=True)
+                proof=profile_transport_scope(staged,effective,pinned["source_authority"],enrollment,settlement=True)
                 require(proof["proof"]["request"]["operation_key"]==key,"OffMenu profile retained original differs")
                 stage=proof["stage"]
                 from offmenu_enrollment import referenced
