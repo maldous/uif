@@ -47,6 +47,21 @@ class BindingTest(unittest.TestCase):
                 old=self.issue[k];self.issue[k]=v
                 with self.assertRaises(SystemExit):read(self.item,self.run,self.original)
                 self.issue[k]=old
+    def test_same_cached_original_only_remote_timestamp_refresh(self):
+        same=self.m["offmenu_same_cached_original"]
+        before=dict(self.item,UpdatedAt="2026-12-24T06:07:00.000Z",ProjectID=PROJECT,
+                    BranchName=self.branch,Comments=[],BlockedBy=[])
+        after=dict(before,UpdatedAt="2026-12-24T06:07:20.027Z")
+        self.assertTrue(same(before,before))
+        self.assertTrue(same(before,after))
+        for k,v in (("UpdatedAt","2026-12-24T06:06:59Z"),("UpdatedAt",None),
+                    ("UpdatedAt","not-time"),("UpdatedAt","2026-12-24T06:07:20"),
+                    ("Description","changed"),("State","Ready"),("ProjectID",""),
+                    ("BranchName","other"),("Comments",[{"ID":"new"}]),("BlockedBy",["new"])):
+            with self.subTest(k=k,v=v):self.assertFalse(same(before,dict(after,**{k:v})))
+        no_time=dict(before);no_time.pop("UpdatedAt")
+        self.assertFalse(same(no_time,after))
+
     def test_dedicated_owner_enrollment_before_any_preparation_and_fixed_transport(self):
         calls=[]
         class Receiver:
@@ -56,8 +71,9 @@ class BindingTest(unittest.TestCase):
                 yield
         class Transport:
             def run_script(_,path,args,*,job_id):calls.append(("run",path,job_id))
+        self.item["UpdatedAt"]="2026-12-24T06:07:00.000Z"
         options=dict(offmenu_owner_stage=lambda *a:(self.stage,self.original),
-            read=lambda *a:dict(Issues={self.uid:self.item}),latest=lambda:{self.key:self.run},
+            read=lambda *a:dict(Issues={self.uid:dict(self.item,UpdatedAt="2026-12-24T06:07:20.027Z")}),latest=lambda:{self.key:self.run},
             operator=lambda *a:dict(dispatchPaused=False,paused=[],running=[],retrying=[]))
         def begin(stage,original,fresh,root,validator,publisher,**kw):
             self.assertEqual(stage,self.stage);self.assertEqual(original,self.original)

@@ -15,6 +15,8 @@ from offmenu_status_reconciliation import (OBSERVATION_GENERATION,CURRENT_HASHES
 # Exact source-only standalone wrapper candidate bytes. The actual Windmill
 # assigned hash is independently read back into existing owner enrollment.
 SUCCESSOR_WRAPPER_SOURCE_SHA256="7da4ffbb99ee0448a580a82293d7f56891adf366225503e8898732dde99d8466"
+PROFILE_WRAPPER_SOURCE_SHA256="9f08bcab933348a5f829d4a073a49378a7b61db6d02956d78db59ffab037b4e3"
+ACTUAL_V1_PROFILE_WRAPPER_SOURCE_SHA256="8acb3a4a7dac318108e3ea7a7798bcca3a87dc3ac0ac6681058db1ae698cfe81"
 OWNER_OBSERVATION_VERSION="offmenu-status-reconciliation-owner-observation/v2"
 
 
@@ -49,12 +51,12 @@ def _owner_observation(path,request,status0):
     return d
 
 
-def _successor_generation(generation):
+def _reviewed_wrapper_generation(generation):
     if generation==OBSERVATION_GENERATION:return False
     require(type(generation) is dict and set(generation)=={"helper_sha256","script_hashes",
                 "unit_source_review_sha256","wrapper_source_sha256"}
             and generation["helper_sha256"]==OBSERVATION_GENERATION["helper_sha256"]
-            and generation["wrapper_source_sha256"]==SUCCESSOR_WRAPPER_SOURCE_SHA256
+            and generation["wrapper_source_sha256"] in (SUCCESSOR_WRAPPER_SOURCE_SHA256,PROFILE_WRAPPER_SOURCE_SHA256,ACTUAL_V1_PROFILE_WRAPPER_SOURCE_SHA256)
             and hexsha(generation["unit_source_review_sha256"],64)
             and set(generation["script_hashes"])==set(CURRENT_HASHES)
             and all(generation["script_hashes"][p]==h for p,h in CURRENT_HASHES.items() if p!=WRAPPER)
@@ -62,6 +64,11 @@ def _successor_generation(generation):
             and generation["script_hashes"][WRAPPER] not in (CURRENT_HASHES[WRAPPER],OLD_HASHES[WRAPPER]),
             "actual reviewed successor wrapper generation unavailable")
     return True
+
+
+def _successor_generation(generation):
+    return (_reviewed_wrapper_generation(generation)
+            and generation["wrapper_source_sha256"]!=ACTUAL_V1_PROFILE_WRAPPER_SOURCE_SHA256)
 
 
 def _candidate(stage,request,status0,root,paths):

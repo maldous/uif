@@ -70,10 +70,51 @@ def check_scope(api):
     return viewer["id"]
 
 
+def profile_transport_scope(staged,pinned,fresh,enrollment,*,settlement=False):
+    """Dormant owner-only v2 projection, independently re-read at transport.
+
+    The caller is the incumbent protected owner, with actual independent
+    enrollment and fresh authority. This function creates no index, request,
+    publication or Controller binding. The existing v1 consumers are unchanged.
+    """
+    from offmenu_profile_selection import (load_profile_config,selection_name,_read,
+        profile_git_readback,build_profile_reservation,profile_stage_projection,
+        retained_profile_material,raw_json,raw_sha)
+    root,cfg,pin=load_profile_config(pinned,enrollment)
+    stage,projection=profile_stage_projection(staged,pinned,fresh)
+    require("owner_source_projection" not in staged and "owner_profile_projection" not in staged,
+            "profile transport cannot consume caller projection")
+    name=selection_name(stage["issue_id"],stage["run_id"],stage["head"])
+    index,raw=_read(root,name)
+    require(type(index.get("selection")) is dict,"owner profile selection missing")
+    profile=index["selection"].get("profile")
+    readback=profile_git_readback(staged,pinned,fresh,enrollment,owner_selected_profile=profile)
+    kw={k:readback[k] for k in ("trusted_head","trusted_tree","tracked_test_blobs")}
+    _,expected,request=build_profile_reservation(staged,pinned,fresh,enrollment,
+        owner_selected_profile=profile,**kw)
+    require(raw==raw_json(expected) and index==expected,"retained owner transport selection differs")
+    _,again=_read(root,name);require(again==raw,"owner transport selection changed")
+    _,again=_read(root,"offmenu-profile-config-"+pin+".json")
+    require(raw_sha(again)==pin,"owner transport config changed")
+    proof=dict(version="offmenu-owner-transport-profile/v2",configuration=cfg,index=index,
+               request=request,tracked_test_blobs=readback["tracked_test_blobs"])
+    if settlement:
+        m=retained_profile_material(staged,pinned,fresh,enrollment,**kw,outputs=readback["outputs"])
+        require(m["index"]==index and m["request"]==request,"owner transport receipt changed")
+        proof["validation"]=m["validation"]
+    return dict(stage=dict(stage,owner_profile_projection=projection),proof=proof,
+                owner_config_sha256=pin)
+
+
 def original_observation(stage, retained, api, linear_read):
     """Observe current facts, preserving independent owner validation/review."""
     scoped=stage_projection(stage)
-    key, paths = scoped if scoped is not None else SCOPE[stage["issue_id"]]
+    return _original_observation(stage,retained,api,linear_read,
+                                 scoped if scoped is not None else SCOPE[stage["issue_id"]])
+
+
+def _original_observation(stage,retained,api,linear_read,scope):
+    key, paths = scope
     require(stage["identifier"] == key and stage["repository"] == REPO
             and stage["route_key"] == "offmenu" and sorted(set(stage["paths"])) == stage["paths"]
             and set(stage["paths"]) <= set(paths)
@@ -138,6 +179,10 @@ def prepare_destination(stage, api, linear_read, phase, number, public, base, he
             "OffMenu original preparation scope")
     original=dict(stage,public_branch=public)
     observed=original_observation(original,{"github":{"number":int(number)}},api,linear_read)
+    return _prepared_observation(stage,observed,number,public,base,head,digest)
+
+
+def _prepared_observation(stage,observed,number,public,base,head,digest):
     pr=observed["github"]
     require(pr["state"]=="open" and not pr["merged"] and pr["base"]==base
             and observed["linear"]["state"]=="In Review","OffMenu original source PR not retained")
@@ -156,13 +201,42 @@ def prepare_original_pr(stage, transport, *, check_scope, linear_read, receiver)
     require(transport["REPO"]==REPO and transport.get("PUBLIC_SELECTOR")=="offmenu"
             and transport.get("ALLOW_REBASE") is False,"OffMenu original transport mismatch")
     scoped=stage_projection(stage)
-    key, paths = scoped if scoped is not None else SCOPE[stage["issue_id"]]
+    scope=scoped if scoped is not None else SCOPE[stage["issue_id"]]
+    return _prepare_original_pr(stage,transport,scope,check_scope=check_scope,receiver=receiver,
+        destination=lambda phase,number,public,base,head,path,digest,**kw:prepare_destination(
+          stage,transport["api"],linear_read,phase,number,public,base,head,path,digest,**kw))
+
+
+def prepare_profile_original_pr(staged,pinned,enrollment,transport,*,read_fresh_authority,
+                                check_scope,linear_read,receiver):
+    """Dormant explicit v2 preparation; same incumbent PR-only custody.
+
+    Actual owner profile selection must already exist under its immutable
+    current enrollment. No PR call is attempted with absent owner evidence.
+    """
+    initial=profile_transport_scope(staged,pinned,read_fresh_authority(),enrollment)
+    stage=initial["stage"]
+    scope=(stage["identifier"],tuple(stage["owner_profile_projection"]["source_authority"]["paths"]))
+    def destination(phase,number,public,base,head,path,digest,**kw):
+        require(phase=="before" and path in (None,"-") and
+                (base,head,digest)==(stage["base"],stage["head"],stage["tree"]) and
+                public==stage["public_branch"],"OffMenu profile original preparation scope")
+        current=profile_transport_scope(staged,pinned,read_fresh_authority(),enrollment)
+        require(current==initial,"profile original transport changed")
+        observed=_original_observation(stage,{"github":{"number":int(number)}},transport["api"],linear_read,scope)
+        return _prepared_observation(stage,observed,number,public,base,head,digest)
+    return _prepare_original_pr(stage,transport,scope,check_scope=check_scope,receiver=receiver,destination=destination)
+
+
+def _prepare_original_pr(stage,transport,scope,*,check_scope,receiver,destination):
+    require(transport["REPO"]==REPO and transport.get("PUBLIC_SELECTOR")=="offmenu"
+            and transport.get("ALLOW_REBASE") is False,"OffMenu original transport mismatch")
+    key,paths=scope
     require(stage["identifier"]==key and bool(stage["paths"]) and stage["paths"]==sorted(set(stage["paths"]))
             and set(stage["paths"])<=set(paths),"OffMenu exact source issue")
     receiver_key=(stage["run_id"], stage["head"], stage["branch"])
     require(all(isinstance(x,str) and x for x in receiver_key),"OffMenu original run identity")
-    transport["destination_readback"]=lambda phase,number,public,base,head,path,digest,**kw: prepare_destination(
-        stage,transport["api"],linear_read,phase,number,public,base,head,path,digest,**kw)
+    transport["destination_readback"]=destination
     result=transport["publish"](stage["stage"],stage["branch"],stage["base"],stage["head"],
         None,stage["tree"],check_scope=check_scope,run_identity=stage["run_id"],
         effect_receiver=receiver,prepare_only=True)
@@ -176,6 +250,67 @@ def prepare_original_pr(stage, transport, *, check_scope, linear_read, receiver)
 def run_owner(runtime, stage, material_ref, *, api, linear_read, complete_issue, receiver, complete_issue_owns_custody=False):
     """Invoke actual incumbent Controller/Gateway through typed parent RPC."""
     retained = material_read(material_ref["path"], material_ref["sha256"], Path(runtime["claimRoot"]))
+    return _run_owner(runtime,stage,material_ref,retained,
+        observe=lambda:original_observation(stage,retained,api,linear_read),
+        api=api,complete_issue=complete_issue,receiver=receiver,
+        complete_issue_owns_custody=complete_issue_owns_custody)
+
+
+def run_profile_owner(runtime,staged,pinned,enrollment,material_ref,*,read_fresh_authority,
+                      prepared,history,verdict_raw,actors,base_policy,base_capacity,
+                      base_workflows,head_workflows,api,linear_read,receiver,
+                      complete_issue=None,readback_only=False):
+    """Explicit future existing owner invocation; no caller/model authority.
+
+    Caller independently verifies enrolled owner, reviewed artifact/script
+    generation, immutable prepared PR and independent native review. Supply
+    the incumbent fresh-authority callback, not a cached/caller-supplied scope.
+    Existing effect receiver remains the sole merge lock. Done requires the
+    separately retained actual owner full-issue acceptance record.
+    """
+    from offmenu_profile_flow import settlement_profile_material,profile_full_acceptance
+    retained=material_read(material_ref["path"],material_ref["sha256"],Path(runtime["claimRoot"]))
+    fresh=read_fresh_authority()
+    initial=profile_transport_scope(staged,pinned,fresh,enrollment,settlement=True)
+    stage=initial["stage"];proof=initial["proof"]
+    from offmenu_profile_selection import _read
+    saved,_=_read(enrollment["validation_root"],"offmenu-prepared-"+proof["request"]["operation_key"]+".json")
+    require(saved==prepared,"exact independently retained prepared profile original absent")
+    recomputed=settlement_profile_material(staged,pinned,fresh,enrollment,prepared,history,verdict_raw,
+        actors=actors,base_policy=base_policy,base_capacity=base_capacity,base_workflows=base_workflows,
+        head_workflows=head_workflows,trusted_head=stage["head"],trusted_tree=stage["tree"],
+        tracked_test_blobs=proof["tracked_test_blobs"],outputs=proof["validation"]["outputs"])
+    key=recomputed["operation_key"];acceptance=retained.get("full_issue_acceptance")
+    require(recomputed["stage"]==stage and recomputed["material"]==retained
+            and (acceptance is None or callable(complete_issue))
+            and (not readback_only or acceptance is not None)
+            and Path(material_ref["path"])==Path(runtime["claimRoot"])/("offmenu-reviewed-"+key+".json"),
+            "immutable independently reviewed profile material differs")
+    scope=(stage["identifier"],tuple(stage["owner_profile_projection"]["source_authority"]["paths"]))
+    def observe():
+        # Existing parent invokes this under its effect lock immediately
+        # before merge; recheck the current source, owner and immutable proof.
+        current=profile_transport_scope(staged,pinned,read_fresh_authority(),enrollment,settlement=True)
+        require(current==initial and material_read(material_ref["path"],material_ref["sha256"],Path(runtime["claimRoot"]))==retained
+                and profile_full_acceptance(enrollment["validation_root"],key,stage,retained["publisher_owner"])==acceptance,
+                "profile owner transport changed")
+        obs=_original_observation(stage,retained,api,linear_read,scope)
+        if readback_only:
+            require(obs["github"]["merged"] is True and obs["linear"]["state"]=="Done",
+                    "profile Done original readback only")
+        return obs
+    def no_done(*args,**kwargs):
+        raise ValueError("profile full issue acceptance not enrolled")
+    transport=dict(proof=proof,ownerConfigSHA=initial["owner_config_sha256"])
+    if acceptance is not None:transport["fullIssueAcceptance"]=dict(operation_key=key,receipt=acceptance)
+    return _run_owner(runtime,stage,material_ref,retained,observe=observe,api=api,
+        complete_issue=complete_issue if acceptance is not None else no_done,
+        receiver=receiver,complete_issue_owns_custody=acceptance is not None,
+        profile_transport=transport)
+
+
+def _run_owner(runtime,stage,material_ref,retained,*,observe,api,complete_issue,receiver,
+               complete_issue_owns_custody,profile_transport=None):
     node = Path(runtime["node"])
     info = node.lstat()
     require(node.is_absolute() and node.resolve() == node and stat.S_ISREG(info.st_mode)
@@ -184,8 +319,6 @@ def run_owner(runtime, stage, material_ref, *, api, linear_read, complete_issue,
     key = stage["identifier"]
     original = stage["issue_id"]
     number = retained["github"]["number"]
-    def observe():
-        return original_observation(stage,retained,api,linear_read)
     def invoke(action,args):
         if action=="observe" and args==[]:
             return observe()
@@ -205,6 +338,10 @@ def run_owner(runtime, stage, material_ref, *, api, linear_read, complete_issue,
                 return api(f"repos/{REPO}/pulls/{number}/merge","-X","PUT",
                            "-f","sha="+stage["head"],"-f","merge_method=merge",timeout=60)
         if action=="completeIssue" and len(args)==2 and args[0]==original:
+            require(profile_transport is None or (retained.get("full_issue_acceptance") is not None
+                    and profile_transport.get("fullIssueAcceptance")==dict(
+                      operation_key=retained["validation"]["operation_key"],receipt=retained["full_issue_acceptance"])),
+                    "profile full issue acceptance not enrolled")
             meta=args[1]
             require(meta["validation_operation_key"]==retained["validation"]["operation_key"]
                     and _sha(meta["merge_commit_sha"]),"OffMenu exact settlement scope")
@@ -223,6 +360,8 @@ def run_owner(runtime, stage, material_ref, *, api, linear_read, complete_issue,
         raise ValueError("OffMenu foreign typed effect")
     config=dict(runtime={k:v for k,v in runtime.items() if k not in ("node","nodeHash")},
                 stage=stage,materialRef=material_ref)
+    if profile_transport is not None:
+        config["profileTransport"]=profile_transport
     child=subprocess.Popen([str(node),str(HERE/"offmenu-owner-rpc.mjs")],
         env={"PATH":"/usr/bin:/bin","LANG":"C.UTF-8"},stdin=subprocess.PIPE,stdout=subprocess.PIPE,
         stderr=subprocess.DEVNULL,bufsize=0,start_new_session=True)

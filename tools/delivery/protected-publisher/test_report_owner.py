@@ -251,6 +251,29 @@ class ReportOwner(unittest.TestCase):
         pinned["source_authority"].update(evidence_only=False,ordinary_source=True)
         with self.assertRaises(SystemExit):verify(pinned,new_model)
 
+    def test_new_cloud_v2_launcher_is_report_only(self):
+        digest="1c47dadefb035835a4bde81cd07ac8f4c1cbcf7cae47e65e0cdf57a1e9a45bd3"
+        self.assertEqual(sha((H.parent/"local/cloud-report-author-terminal-opencode").read_bytes()),digest)
+        verify=self.m["cloud_v2_report_launcher"]
+        pinned={"route":{"key":"cloud-report","source_evidence_only":True},
+                "source_authority":{"evidence_only":True,"ordinary_source":False}}
+        self.assertTrue(verify(pinned,digest))
+        self.assertNotIn(digest,self.m["TRUSTED_LAUNCHER_SHA256"])
+        for route in ("cix-public-general","anqr-report","cloud-general","uif"):
+            bad=json.loads(json.dumps(pinned));bad["route"]["key"]=route
+            self.assertFalse(verify(bad,digest))
+        for key,value in (("evidence_only",False),("ordinary_source",True)):
+            bad=json.loads(json.dumps(pinned));bad["source_authority"][key]=value
+            self.assertFalse(verify(bad,digest))
+        self.assertFalse(verify(pinned,"0"*64))
+        transport=self.m["verify_report_transport"]
+        for key in ("cix-public-general","anqr-report","cloud-general","uif"):
+            bad=json.loads(json.dumps(pinned));bad["route"]["key"]=key
+            with self.assertRaises(SystemExit):
+                transport(bad,dict(launcher_sha256=digest,role="read",stage="evidence"))
+        with self.assertRaises(SystemExit):
+            transport(pinned,dict(launcher_sha256=digest,role="edit",stage="evidence"))
+
     def test_anqr_report_route_is_distinct_and_not_ordinary_source(self):
         route,authority=self.m["report_route_binding"](json.loads(self.routepath.read_text()),self.item)
         candidate=json.loads(self.routepath.read_text())
@@ -303,7 +326,23 @@ class ReportOwner(unittest.TestCase):
         self.corrected_report_revision(False)
     def test_corrected_report_missing_verdict_requalifies_same_revision_only(self):
         self.corrected_report_revision(True)
-    def corrected_report_revision(self,missing):
+    def test_unqualified_trailing_brace_block_is_never_semantic(self):
+        check=self.m["unqualified_report_block_artifact"]
+        prefix=b'{"verdict":"block","reasons":["fixture"],"comments":[]}'
+        self.assertTrue(check(prefix+b"\n}\n"))
+        self.assertTrue(check(b"{}\n"))
+        for raw in (prefix,prefix+b"}}",prefix+b"} extra",prefix+b"}{}",prefix.replace(b'"block"',b'"approve"')+b"}",
+                    prefix.replace(b'"fixture"',b'null')+b"}",prefix.replace(b'"fixture"',b'" "')+b"}",
+                    prefix.replace(b'"comments":[]',b'"comments":null')+b"}",
+                    prefix.replace(b'"comments":[]',b'"comments":[NaN]')+b"}",
+                    b'{"verdict":"approve","verdict":"block","reasons":["fixture"],"comments":[]} }',
+                    b'{"verdict":"block","reasons":["fixture"],"comments":[{"k":1,"k":2}]} }',
+                    b'{"verdict":"block","reasons":["fixture"],"comments":[{"k":1,"\\u006b":2}]} }',
+                    prefix.replace(b'"comments":[]',b'"comments":[],"extra":true')+b"}"):
+            self.assertFalse(check(raw))
+    def test_corrected_report_trailing_brace_block_requalifies_same_revision_only(self):
+        self.corrected_report_revision(True, trailing=True)
+    def corrected_report_revision(self,missing,trailing=False):
         key=sha(UID.encode());pinned=json.loads(self.routepath.read_text())
         self.write(self.verdict,dict(verdict="block",reasons=["missing fixture evidence"]))
         old_verdict=self.verdict.read_bytes();old=self.reviewer
@@ -346,7 +385,8 @@ class ReportOwner(unittest.TestCase):
             archive_path=self.reg/("evidence-malformed-"+key+"-"+rid+".json")
             history_path=self.reg/(archive_path.name+".history");self.write(history_path,parked)
             model_path=self.reg/("model-turn-"+key+"-"+sha(rid.encode())+".json")
-            placeholder=b"{}\n"
+            placeholder=(b'{"verdict":"block","reasons":["fixture evidence"],"comments":[]}\n}\n'
+                         if trailing else b"{}\n")
             arc=dict(issue_id=UID,identifier=KEY,author_run=cid,review_run=rid,review_stage=next_stage,
                 review_session=parked["agentSessionID"],base=revision["base"],tree=revision["tree"],
                 report_sha256=revision["handoff_sha256"],input_sha256=sha(raw),verdict_sha256=sha(placeholder),

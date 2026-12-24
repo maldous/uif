@@ -437,7 +437,9 @@ class NativeProjectRoute(unittest.TestCase):
                 "4d3dc286fc87a1d92e19b889ce919fcbaf89b6d9:tools/delivery/local/opencode"],timeout=5)
             self.assertEqual(hashlib.sha256(prior_raw).hexdigest(),"fb0a4fe815aa1b57ab9991a6e87184bd411c906eeb29c3abfd834ed4f6aa9d53")
             prior_report.write_bytes(prior_raw);prior_report.chmod(0o700)
-            for candidate in (prior_report,report_launcher,(ROOT.parent/"local/opencode").resolve()):
+            cloud_v2_launcher=(ROOT.parent/"local/cloud-report-author-terminal-opencode").resolve()
+            self.assertEqual(hashlib.sha256(cloud_v2_launcher.read_bytes()).hexdigest(),"1c47dadefb035835a4bde81cd07ac8f4c1cbcf7cae47e65e0cdf57a1e9a45bd3")
+            for candidate in (prior_report,report_launcher,(ROOT.parent/"local/opencode").resolve(),cloud_v2_launcher):
                 self.uif_run["repositoryRoute"]["route"]["trusted_launcher"]=str(candidate)
                 self.write_original(self.uif,self.uif_run["repositoryRoute"])
                 with self.assertRaisesRegex(SystemExit,"not reviewed source"):

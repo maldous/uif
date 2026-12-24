@@ -56,7 +56,7 @@ def _route(record, stage, pinned):
     require(route["issue_id"]==stage["issue_id"]
             and route["identifier"]==stage["identifier"] and route["branch_name"]==stage["branch"]
             and route["route"]==pinned["route"]
-            and ("owner_source_projection" not in stage or route.get("source_authority")==pinned.get("source_authority")),
+            and (not ("owner_source_projection" in stage or "owner_profile_projection" in stage) or route.get("source_authority")==pinned.get("source_authority")),
             "exact native original route")
     return route
 
@@ -69,6 +69,12 @@ def review_receipt(stage, validation, history, pinned, verdict_raw, *, implement
     reviews; it does not manufacture a reviewer identity or infer model use.
     """
     visible=review_input(stage,validation)
+    return _review_receipt_with_input(stage,visible,history,pinned,verdict_raw,implementation_actors=implementation_actors,continuation_run_id=continuation_run_id,host_source=host_source)
+
+
+def _review_receipt_with_input(stage,visible,history,pinned,verdict_raw,*,implementation_actors,continuation_run_id=None,host_source=None):
+    """Shared native review lineage; callers must independently validate the
+    exact v1/v2 input first, never accept arbitrary caller/model projection."""
     receipt_sha=visible["validation_receipt_sha256"]
     input_sha=fingerprint(visible)
     require(pinned["issue_id"]==stage["issue_id"] and pinned["identifier"]==stage["identifier"]
@@ -81,6 +87,11 @@ def review_receipt(stage, validation, history, pinned, verdict_raw, *, implement
     if "owner_source_projection" in stage:
         require(pinned.get("source_authority")==stage["owner_source_projection"]["source_authority"],
                 "pinned OffMenu owner source authority changed")
+    if "owner_profile_projection" in stage:
+        require(pinned.get("source_authority")==stage["owner_profile_projection"]["source_authority"]
+                and visible.get("version")=="offmenu-post-validation/v2"
+                and continuation_run_id is None and host_source is None,
+                "pinned OffMenu profile owner source authority changed")
     original=[(i,a) for i,a in enumerate(history) if a.get("Identifier")==stage["identifier"]
               and (a.get("runID")==stage["run_id"] if host_source is None else a.get("nativeCommittedStageRecovery") is True
                    and a.get("nativeCommittedStageSourceRunID")==stage["run_id"]) and not a.get("Kind") and a.get("Status")=="succeeded"]
