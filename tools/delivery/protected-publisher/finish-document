@@ -4341,9 +4341,18 @@ def continue_offmenu_original(item,run,*,receiver):
     finally:sys.path.pop(0)
     settlement=item["State"]=="Done"
     staged,pinned=offmenu_owner_stage(item,run,settlement=settlement)
-    fresh,_=offmenu_fresh_authority(item,run,pinned,settlement=settlement)
     continuation=offmenu_prehost_continuation(pinned,run)
-    stage=project_ordinary_stage(staged,pinned,fresh,continuation_run_id=continuation);request=request_for(stage);key=request["operation_key"]
+    # The pinned authority may project immutable *local* receipt identities,
+    # never remote authority. Reject exact local negative prerequisites before
+    # spending another Linear read on the same held original. Every possible
+    # continuation/effect below still requires the existing fresh owner check.
+    retained_authority=dict(pinned["source_authority"])
+    stage=project_ordinary_stage(staged,pinned,retained_authority,continuation_run_id=continuation);request=request_for(stage);key=request["operation_key"]
+    def fresh_projected_authority():
+        fresh,_=offmenu_fresh_authority(item,run,pinned,settlement=settlement)
+        require(fresh==retained_authority and project_ordinary_stage(staged,pinned,fresh,continuation_run_id=continuation)==stage,
+                "OffMenu fresh owner projection changed")
+        return fresh
     root=Path(pinned["route"]["owner_validation_root"]);d=load_enrollment(state)
     require(root==Path(d["validation_root"]),"OffMenu owner installed namespace differs")
     host_source=None
@@ -4355,6 +4364,7 @@ def continue_offmenu_original(item,run,*,receiver):
     if not path.exists() and not path.is_symlink():
         require(not settlement,"OffMenu Done without verified validation")
         generation=toolchain_generation(d)
+        fresh_projected_authority()  # preserve pre-review fresh check before existing begin entry
         return begin_offmenu_original(item,run,receiver=receiver,enrollment=dict(
             validation_root=d["validation_root"],script_hashes=d["script_hashes"],
             policy_sha256=d["policy_sha256"],capacity_policy_sha256=d["capacity_policy_sha256"],
@@ -4376,6 +4386,7 @@ def continue_offmenu_original(item,run,*,receiver):
     exact=[r for r in reviewers if claim and r.get("nativeOriginalRunID")==claim.get("run_id")]
     if not exact:
         require(not settlement,"OffMenu Done without independent review")
+        fresh_projected_authority()  # preserve current owner status before returning this observation
         return {"issue":item["Identifier"],"status":"awaiting-independent-review"}
     require(len(exact)==1,"OffMenu repeated reviewer original")
     review=exact[0]
@@ -4403,6 +4414,7 @@ def continue_offmenu_original(item,run,*,receiver):
         if "full_issue_acceptance" not in old and "full_issue_acceptance" in material:
             # Existing merge-only original cannot acquire another binding.
             raise SystemExit("OffMenu existing original full issue acceptance requires owner reconciliation")
+    fresh=fresh_projected_authority()
     def current():
         # Preserve real source identity and fresh issue ownership even after a
         # confirmed state effect. Cache lag alone cannot authorize mutation.
