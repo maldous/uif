@@ -180,9 +180,22 @@ advertised push permission is not an enrolled protected publisher.
 | OffMenu | `ce60c1ab-a732-4a71-8471-14c9dc393886` / `ccd080f4f6f0` | `maldous/offmenu`, develop `a671ae2f3f7457d52ba69b048d4dc4ddc0c8335f` | UIF-1614; existing integration owner, publisher adoption and current branch-protection gap. No host recovery or product release implied. |
 | ANQR | `e780fce4-7412-4060-90bc-68b1fc000502` / `d89f5658aa84` | `maldous/anqr-v3`, develop `c20133cfca3fcab4dde8d52d7036ae1918c35677` | UIF-1646; existing owner-led PR path, unattended publisher and project checks unverified. |
 | Cloud | `b434235f-cc3f-4077-b031-1ff52d7b63cf` / `8f2fed722b90` | `maldous/aldous-info-platform`, develop `6eec52b7bfe5f884d3a141a4754de59d6b2376ae` | UIF-1562; source build/test only, separate Cloud source publisher not verified. Published infrastructure main baseline remains unchanged. |
-| CircularQuay | `98c8070a-2fb0-438c-9358-634064bf3cca` / `656f1967b41c` | `maldous/CircularQuay`, empty develop `faf8e0242847d9a0026139762d6558ecd39debac` | UIF-1640 and existing PR #1 initial implementation. Existing eight hosted checks and scanner failures; no baseline assumption or bypass. |
+| CircularQuay | `98c8070a-2fb0-438c-9358-634064bf3cca` / `656f1967b41c` | `maldous/CircularQuay`, empty develop `faf8e0242847d9a0026139762d6558ecd39debac` | Dormant platform transport fixture (new); incumbent `UIF-1640` normal protected bootstrap; then authenticated CQ source-owner/project slug and exact actual source paths, isolated staging and native/protected independent-review/effect custody, one shared capacity pool without pilot issue lists, plus normal existing hosted checks. Existing eight hosted checks and scanner failures; no baseline assumption or bypass. |
 | CIX public | `9015ca89-b012-4b29-98f9-dbc17c9b8eb6` / `36ab0f59f007` | `cix-project/cix`, develop `882480da5a734de0ac3650f394961397011221b7` | UIF-1647 candidate; public route needs independently verified exact issue UUID list and enrolled owner. Existing activation hold. |
 | CIX private | same project and slug as CIX public | `cix-project/cix-operations`, develop `bc86bcdbc56c9f09d6aab6693a736e8f1a78d43b` | Existing private operations custody; UIF-1597 excludes publication, not a delivery pilot. Exact independent UUID list, isolated owner and existing release hold. |
+
+UIF-1677 leaves CircularQuay as a dormant platform transport fixture only: the
+exact public `maldous/CircularQuay` repository/project mapping is recognized by
+the shared launcher, while deployed ordinary publisher transport does not yet
+enroll it. The current ordinary UIF edit scope (`docs/`, `src/uif/`, `tests/`)
+does not permit protected publisher or launcher source edits (`tools/` is
+read-only), so the incumbent `UIF-1640` normal protected bootstrap and the
+owner-controlled `UIF-1632` delivery steps remain explicit: authenticated CQ
+source-owner/project slug and exact actual source paths, isolated staging and
+native/protected independent-review/effect custody, one shared capacity pool
+without pilot issue lists, and normal existing hosted checks. Future normal
+merge and source identities remain unqualified until independently observed;
+the fixture does not implement or claim them.
 
 When a sibling's existing authority is verified, add its project slug (the native Linear filter matches slugId) to the
 same native tracker filter and one route entry with the row's exact
