@@ -63,7 +63,67 @@ class RecoveryMode(unittest.TestCase):
         self.assertIn("ExecStart=:/usr/bin/env -i HOME=%h PATH=/usr/bin:/bin LANG=C.UTF-8 XDG_RUNTIME_DIR=%t",text)
         self.assertNotIn("DBUS_SESSION_BUS_ADDRESS",text)
         self.assertNotIn("EnvironmentFile=",text)
-        self.assertIn("finish-document --recover-and-scan",text)
+        self.assertIn("finish-document --recover-source-done",text)
+
+    def _recover_source_done(self, receiver, admission, observer):
+        enroll=Mock(return_value=receiver)
+        auto=Mock(side_effect=AssertionError("automatic scan"))
+        with patch.dict(self.m["cli"].__globals__,
+                        source_done_admission=admission, automatic=auto), \
+                contextlib.redirect_stdout(io.StringIO()) as output:
+            self.m["cli"](["--recover-source-done"],
+                           enroll_recovery=enroll,
+                           observe_linear_original=observer)
+        auto.assert_not_called()
+        enroll.assert_called_once_with(ROOT)
+        return json.loads(output.getvalue())
+
+    def test_source_done_recovery_excludes_non_done_effects(self):
+        receiver=Pending(GITHUB,LINEAR,DONE)
+        admission=Mock(return_value=True)
+        observer=Mock(side_effect=lambda key:key)
+        self._recover_source_done(receiver,admission,observer)
+        self.assertEqual(receiver.keys,[GITHUB,LINEAR])
+        self.assertEqual(admission.call_args_list,[call(DONE),call(DONE)])
+        observer.assert_called_once_with(DONE)
+
+    def test_source_done_admission_error_keeps_effect(self):
+        receiver=Pending(DONE)
+        admission=Mock(side_effect=RuntimeError("ordinary source unavailable"))
+        observer=Mock()
+        self._recover_source_done(receiver,admission,observer)
+        self.assertEqual(receiver.keys,[DONE])
+        observer.assert_not_called()
+
+    def test_source_done_admission_is_rechecked_after_observation(self):
+        receiver=Pending(DONE)
+        admission=Mock(side_effect=[True,False])
+        observer=Mock(return_value=DONE)
+        self._recover_source_done(receiver,admission,observer)
+        self.assertEqual(receiver.keys,[DONE])
+        self.assertEqual(admission.call_args_list,[call(DONE),call(DONE)])
+        observer.assert_called_once_with(DONE)
+        self.assertEqual(receiver.read,[])
+
+    def test_source_done_mismatched_readback_keeps_effect(self):
+        receiver=Pending(DONE)
+        admission=Mock(return_value=True)
+        observer=Mock(return_value=(*DONE[:-1],"Other"))
+        self._recover_source_done(receiver,admission,observer)
+        self.assertEqual(receiver.keys,[DONE])
+        self.assertEqual(admission.call_count,1)
+        observer.assert_called_once_with(DONE)
+        self.assertEqual(receiver.read,[])
+
+    def test_source_done_exact_readback_settles_effect(self):
+        receiver=Pending(DONE)
+        admission=Mock(return_value=True)
+        observer=Mock(return_value=DONE)
+        self._recover_source_done(receiver,admission,observer)
+        self.assertEqual(receiver.keys,[])
+        self.assertEqual(admission.call_args_list,[call(DONE),call(DONE)])
+        observer.assert_called_once_with(DONE)
+        self.assertEqual(receiver.read,[DONE])
     def test_combined_timer_scans_once_after_original_recovery(self):
         r=Pending();enroll=Mock(return_value=r);auto=Mock()
         recovery=Mock(return_value={"reconciled":0,"held":0,"deferred":0})
