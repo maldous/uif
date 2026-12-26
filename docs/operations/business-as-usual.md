@@ -91,17 +91,21 @@ worker success and In Review alone do not establish settlement.
    capacity is occupied, even if the queue appears empty.
 2. Check Linear for independent Ready work after ownership, dependencies
    and holds. With a free slot and no eligible work, intake is empty.
-3. If `dispatchPressure.eligibleWaiting` is positive while running workers are
-   zero and slots are free, do not draw conclusions from a single completed tick.
-   A backend-limited log may show a row without a candidate original route (an
-   empty hold key); such a row does not prove the intake is empty or that the gap
-   stems from a backend limit. First confirm a matching eligible launch profile
-   (see `docs/agents/environment-profiles.json` and the project slug). If no
-   profile matches, check route qualification and owner scope before attributing
-   the gap to capacity. Also confirm the actual account/runner cooldown window
-   (e.g., subscription-cap error backoff) before attributing idle capacity to
-   throttling or a cooldown. Only then treat the tick as evidence of workflow
-   eligibility.
+3. `dispatchPressure.eligibleWaiting` counts workflow eligibility for one tick
+   with the slot limit raised, excludes running issues and in-flight claim checks,
+   and does not prove repository or source eligibility. If
+   `dispatchPressure.eligibleWaiting` is positive while running workers are zero
+   and slots are free, do not draw conclusions from a single completed tick.
+   A backend-limited log may show a
+   row without a candidate original route (an empty hold key); such a row does
+   not prove the intake is empty or that the gap stems from a backend limit.
+   A backend-limited log with an empty hold key alone cannot identify its cause.
+   Check current scheduler launch profiles and owner scope, not the agent
+   environment profile catalog. If no profile matches,
+   check route qualification and owner scope before attributing the gap to capacity.
+   Also confirm the actual account/runner cooldown window (e.g., subscription-cap
+   error backoff) before attributing idle capacity to throttling or a cooldown. Only
+   then treat the tick as evidence of workflow eligibility.
    In a read-only check, match Ready UUIDs from the fresh Linear pull to that
    tick’s reservations, completed claim results and running workers. Check
    current route and source authority for fresh work. Match `recovery_only`
@@ -112,20 +116,22 @@ worker success and In Review alone do not establish settlement.
    Do not dispatch manually, change routes or replay.
 4. If there is an eligible `Ready` issue and at least one free slot, do a
    read-only check for a native runner-wide account/provider cooldown (for
-   example a subscription-cap error backoff) **only after** confirming a matching
-   eligible launch profile and the actual account/runner cooldown window. Compare
+   example a subscription-cap error backoff) **only after** confirming a
+   matching current scheduler launch profile and owner scope, and the actual
+   account/runner cooldown window. Compare
    (a) the eligible issue’s UUID, (b) free capacity, and (c) the runner/account
    cooldown window. A cooldown that blocks dispatch matches the
    [UIF-1633](https://linear.app/maldous/issue/UIF-1633/keep-independent-providers-usable-after-a-subscription-cap-reaches)
    failure mode.
 5. When a cooldown is present, distinguish what actually happens:
-   - **Immediate failover**: another eligible provider dispatches a different
-     issue while the cooled-down account remains blocked.
+   - **Immediate failover**: another eligible profile may serve the same
+     issue or independent work while the cooled-down account remains blocked.
    - **Recovery of the interrupted original**: the held issue resumes (or is
      retried) once the cooldown clears.
    - **Fresh continuation after the hold**: once the cooldown clears, the next
      eligible issue begins without intervention even if the interrupted issue
      remains held.
+   After cooldown an eligible issue may start, with no guarantee of queue order.
    A cleared timer alone proves neither resumption nor retry of an interrupted
    original. Require a matching original run and receipt before reporting
    recovery, and keep the distinction between fresh continuation and recovery.
