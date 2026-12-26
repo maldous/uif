@@ -32,6 +32,23 @@ Illustrative incomplete example — no deployment result asserted:
 Review is advisory; self-review suffices. Read existing checks and receipts
 without rerunning the original operation.
 
+- **Successful run in In Review with no source stage** – Match the original
+  issue, delivery mode, run, branch and requested paths. A report delivered
+  for report-only work needs no source stage. A worker report that all requested
+  paths were outside its writable scope does not make implementation report-only.
+  1. Compare the run's committed tree with its base at the requested paths.
+     Look for a `publicationPending` stage receipt that matches the run, branch
+     and committed revision. Neither worker success nor In Review establishes Done.
+  2. Before any correction, check pending writes, the remote branch head and
+     the PR for that branch. Leave uncertain writes or conflicting evidence
+     unresolved with the original owner; never repeat an uncertain write or
+     invent a stage.
+  3. If those checks confirm no committed delta at the requested paths, no
+     matching stage and no pending or published change, preserve the original
+     issue, run and evidence. Keep settlement closed and route a linked
+     correction through the existing qualified owner for those paths, subject
+     to existing holds.
+
 - **Lost GitHub `develop` merge response** – Read back the develop evidence (reviewed branch head, applicable checks, PR merge, resulting commit, parents and tree). Preserve the original owner and receipt; leave the result unresolved with its original owner if it cannot be confirmed.
 
 - **Uncertain installed revision (Installed software)** – Read the selected version at the actual consumer and compare it with existing build receipts and the previously published version. Preserve the original owner and receipt; leave uncertain results with their original owner.
