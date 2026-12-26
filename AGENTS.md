@@ -2,7 +2,7 @@
 
 Native Linear supplies issue scope, owners, dependencies and acceptance. Use
 [UIF-1348](https://linear.app/maldous/issue/UIF-1348) for commissioning. The
-appointed Foo-local Codex coordinator holds rollout authority. No chat session
+appointed Foo-local coordinator holds rollout authority. No chat session
 is a production dependency. Keep project grants, explicit stops, original
 receipts and uncertain outcomes intact. Never dispatch from a
 historical inventory. Leave the separate proof programme and Lean hold untouched.
@@ -13,7 +13,8 @@ At startup compare the installed policy to its own verified manifest. Read the
 [continuation guide](docs/agents/delivery-continuation.md) and
 [recovery guide](docs/white-room/startup-and-recovery.md). Use
 [environment alignment](.agents/skills/uif-environment-alignment/SKILL.md)
-for the selected work. Use Codex directly on Foo. For Morgan use the ChatGPT client.
+for the selected work. Select currently available, authorized capabilities
+for each operation. No named client, provider or model is required.
 Windmill is retired from this rollout. Preserve its historical receipts.
 Operate as the verified checkout owner. Keep restricted data in its project.
 
@@ -23,8 +24,9 @@ recovery with the product wherever possible. Check the [qualification record](do
 before enabling any route. No purchases, paid fallback or purchased credits,
 including during outages. Keep unavailable or uncertain routes closed.
 
-For this rollout request gpt-6.3-astra at medium effort for new Foo Codex work.
-Record the actual model and effort separately. Keep unrelated sessions intact.
+For model-driven work use the [shared pool](docs/operations/client-capabilities.md).
+Refresh availability at pickup and before each independent request. Record the
+actual model and effort where observable. Keep unrelated sessions intact.
 Use one shared ceiling of 64 concurrent issues across all six projects.
 Respect actual host headroom, provider capacity and ownership of each effect.
 On 26 December 2026 the owner superseded the sibling commissioning restriction

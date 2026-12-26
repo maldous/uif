@@ -1,6 +1,6 @@
 # Exact-branch deterministic checks on Foo
 
-Use Codex directly on Foo, or the ChatGPT client for Morgan. Windmill
+Use any available authorized client with the required capabilities. Windmill
 is retired. No current project check depends on a Windmill job.
 
 1. Reconcile the native Linear scope, existing owner, claims and original
