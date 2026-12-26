@@ -17,17 +17,26 @@ Leave their files in custody and their service disabled.
 | Host tests, protected publication, destination verification and settlement | Deterministic operations outside the model pool. |
 
 No separate analyst or reviewer runs automatically. A failed host check
-does not establish an automatic correction cycle. The installed shared pool
-now spans four account families under the same unordered route. Five
-seeded OpenRouter Free deployments share a single zero-budget key
-including BYOK. Cloudflare Workers AI GPT-OSS 20B and 120B share the
-named UIF Workers Free allowance. The native account hard stop is 10,000
-neurons per UTC day. The signed-in ChatGPT plan shared with Codex and the
-direct OpenAI Responses API project service identity are separate families
-with distinct credentials and allowances even when they expose the same
-model name. Direct API models must pass linked tool calls and use the
-linked subscription API grant. There is no routine paid fallback,
-automatic top-up or local fallback. The prepaid cutoff can lag slightly.
+does not establish an automatic correction cycle.
+
+The 26 December 2026 Foo gateway starts with an empty model list. An
+approved account binding is optional: support for an integration does not
+mean an account is enrolled. The gateway discovers and qualifies eligible
+models on demand, with no fixed provider priority. A missing binding or
+malformed entry must not hide healthy siblings.
+
+Apply these restrictions only to bindings that are present and approved:
+
+- OpenRouter Free deployments, including BYOK, share one zero-budget key.
+- Models admitted through the named UIF Workers Free account share its
+  allowance, with a hard stop at 10,000 neurons per UTC day.
+- The signed-in ChatGPT plan shared with Codex and the direct OpenAI
+  Responses API project service identity use distinct credentials and
+  allowances, even when they expose the same model name. Direct API models
+  must pass linked tool calls and use the linked subscription API grant.
+
+Keep inference at zero spend: no paid fallback, automatic top-up or local
+fallback. The prepaid cutoff can lag slightly.
 The gateway checks token status, expiry and model availability on demand.
 New eligible OpenRouter endpoints receive a public tool check before
 selection. If one account family is exhausted, keep the other eligible
