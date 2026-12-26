@@ -13,7 +13,8 @@ At startup compare the installed policy to its own verified manifest. Read the
 [continuation guide](docs/agents/delivery-continuation.md) and
 [recovery guide](docs/white-room/startup-and-recovery.md). Use
 [environment alignment](.agents/skills/uif-environment-alignment/SKILL.md)
-for the selected work. Before Foo MCP access check [workspace routing](docs/agents/windmill-workspace.md).
+for the selected work. Use Codex directly on Foo. For Morgan use the ChatGPT client.
+Windmill is retired from this rollout. Preserve its historical receipts.
 Operate as the verified checkout owner. Keep restricted data in its project.
 
 Prefer unmodified products and native settings. For a demonstrated gap, use
