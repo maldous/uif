@@ -256,6 +256,28 @@ class ReceiptIdentity(unittest.TestCase):
                 self.assertEqual(index.lookup(scope.name, issue="UIF-9")[0].snapshot, first)
 
 
+class SandboxIdentity(unittest.TestCase):
+    def test_account_is_synthetic_read_only_and_only_for_tests(self):
+        check = runpy.run_path(str(ROOT / "verify-test"))["check"]
+
+        def observe(args, **options):
+            self.assertIn("--unshare-all", args)
+            self.assertEqual(options["env"]["HOME"], "/tmp")
+            if args[-1] == "python3":
+                fd, = options["pass_fds"]
+                self.assertEqual(args[-4:-1], ["--ro-bind-data", str(fd), "/etc/passwd"])
+                self.assertEqual(os.read(fd, 4096),
+                                 f"fixture:x:{os.getuid()}:{os.getgid()}::/tmp:/bin/false\n".encode("ascii"))
+            else:
+                self.assertEqual(options["pass_fds"], ())
+                self.assertNotIn("/etc/passwd", args)
+            return subprocess.CompletedProcess(args, 0, b"", b"")
+
+        with patch.object(subprocess, "run", side_effect=observe):
+            check(ROOT, "python3", tests=True)
+            check(ROOT, "bandit")
+
+
 class HostFeedback(unittest.TestCase):
     def test_feedback_goes_to_the_original_run_without_test_output(self):
         host = runpy.run_path(str(ROOT / "finish-document"))
