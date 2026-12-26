@@ -120,6 +120,11 @@ class GenericPortfolioAcceptance(unittest.TestCase):
         transport = module["public_transport"](selected, create_receipts=True)
         self.assertEqual((transport["REPO"], transport["PUBLIC_OWNER"]), (REPOSITORY, "synthetic"))
         self.assertEqual(runpy.run_path(str(self.publisher / "synthetic_owner.py"))["REPO_ID"], 9001)
+        self.assertEqual(transport["BOUND_SOURCE"], (IDENTIFIER, self.record["branch_name"]))
+        for branch in ("feature/other-1-delivery", self.record["branch_name"] + "-other"):
+            with self.assertRaisesRegex(SystemExit, "publication branch differs"):
+                transport["publish"](self.stage, branch, "a"*40, "b"*40, None, "c"*40,
+                                     check_scope=lambda: self.fail("unexpected effect"))
         self.write_publisher_profile(enabled=False)
         with patch.dict(globals_, pending=lambda _: False):
             with self.assertRaises(SystemExit):

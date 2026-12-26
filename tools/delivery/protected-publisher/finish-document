@@ -2913,7 +2913,11 @@ def public_transport(selected, *, create_receipts=False):
     # ANQR has no configured GitHub status checks. Its project-pinned checks
     # run on the original candidate and every validated rebase via verify_tree.
     # The normal merge API still enforces GitHub's exact effective policy.
-    globals_.update(REPO=owner["REPO"],PUBLIC_SELECTOR=selected,PUBLIC_OWNER=owner_key,URL="https://github.com/"+owner["REPO"]+".git",
+    require(binding["identifier"] == _REGISTERED_SOURCES[selected][0]
+            and binding["identifier"].split("-",1)[0] == spec["team_key"],
+            "registered publication issue differs")
+    globals_.update(BOUND_SOURCE=(binding["identifier"],binding["branch_name"]),
+                    REPO=owner["REPO"],PUBLIC_SELECTOR=selected,PUBLIC_OWNER=owner_key,URL="https://github.com/"+owner["REPO"]+".git",
                     RECEIPTS=receipts,verify_tree=owner["qualification"],
                     check_publisher=lambda:owner["check_scope"](globals_["api"]),
                     destination_readback=readback)
