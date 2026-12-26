@@ -117,6 +117,20 @@ def require_source_delta(description, git):
     return True
 
 
+def uif_storage(key):
+    """Two fixed local generations share the same protected UIF destination."""
+    root = svc / "home/.local/share/uif/local-inference"
+    if key == "uif-included":
+        root = root / "project-routes/uif-included"
+        require(root.resolve() == root, "included UIF storage alias")
+    return root
+
+
+def uif_stage_path(staged):
+    # Only called after native_uif_stage has verified the private original.
+    return uif_storage(staged["route_key"] if staged else None) / "outgoing.git"
+
+
 def implementation_feedback():
     """Enforce only owner-defined source delta for the current native run.
 
@@ -133,7 +147,7 @@ def implementation_feedback():
         if (os.environ.get("ITERVOX_ROUTE_TEAM_ID")!=UIF_TEAM or
                 os.environ.get("ITERVOX_ROUTE_PROJECT_ID")!=UIF_PROJECT):
             return
-        root=svc/"home/.local/share/uif/local-inference/workspaces"
+        root=uif_storage(os.environ["ITERVOX_ROUTE_KEY"])/"workspaces"
         uid=os.environ.get("ITERVOX_ROUTE_ISSUE_ID","")
         require(re.fullmatch(r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}",uid),
                 "native implementation issue identity unavailable")
@@ -2560,6 +2574,7 @@ def native_uif_binding(item, run, *, active_feedback=False):
             and re.fullmatch(r"feature/"+pinned["identifier"].lower()+r"-[a-z0-9_-]+", pinned["branch_name"] or ""),
             "native completion differs from original route")
     route = pinned["route"]
+    storage = uif_storage(route.get("key") if type(route) is dict else None)
     fields = {"key", "team_id", "project_id", "clone_url", "base_branch", "root", "staging_url"}
     require(type(route) is dict
             and fields <= set(route) <= fields | {"existing_labels", "issue_ids", "trusted_launcher", "trusted_inputs"}
@@ -2570,8 +2585,9 @@ def native_uif_binding(item, run, *, active_feedback=False):
             and item.get("RouteIdentityKnown") is True
             and route["clone_url"] == "https://github.com/maldous/uif.git"
             and route["base_branch"] == "develop"
-            and route["root"] == str((svc / "home/.local/share/uif/local-inference/workspaces").resolve())
-            and route["staging_url"] == str(svc / "home/.local/share/uif/local-inference/outgoing.git")
+            and route["root"] == str(storage / "workspaces")
+            and (storage / "workspaces").resolve() == storage / "workspaces"
+            and route["staging_url"] == str(storage / "outgoing.git")
             and type(route.get("trusted_inputs", [])) is list
             and all(type(p) is str and Path(p).is_absolute() and str(Path(p))==p for p in route.get("trusted_inputs", []))
             and route.get("existing_labels", []) == []
@@ -3986,7 +4002,7 @@ def recover_reserved_wakes(receiver, *, wake=wake_native_publisher):
         require(not pending(item),"native tracker effects pending")
         branch=run["branchName"]
         require(re.fullmatch("feature/"+key.lower()+r"-[a-z0-9_-]+",branch),"unknown stage branch")
-        stage=svc/"home/.local/share/uif/local-inference/outgoing.git"
+        stage=uif_stage_path(staged)
         head=pub["run"]("git","--no-replace-objects","--git-dir="+str(stage),"rev-parse","--verify",
                         "refs/heads/"+branch,timeout=4).decode().strip()
         pending_keys=receiver.pending_originals_snapshot()
@@ -4020,7 +4036,7 @@ def reconcile(item, run, *, effect_receiver=None, observe_linear_original=None):
     route = native_uif_binding(item,run)
     staged_original = native_uif_stage(item,run,route)
     description = item["Description"]
-    stage = svc/"home/.local/share/uif/local-inference/outgoing.git"
+    stage = uif_stage_path(staged_original)
     def git(*args):
         return pub["run"]("git","--no-replace-objects","--git-dir="+str(stage),*args)
     head = git("rev-parse","--verify","refs/heads/"+branch).decode().strip()
@@ -5504,6 +5520,8 @@ def finish(branch, base, head, path, digest, correction=None, *, event=None,
         if "repositoryRoute" in run or (state / "repository-routes").exists() or (state / "repository-routes").is_symlink():
             route = native_uif_binding(original,run)
         original_stage = native_uif_stage(original,run,route)
+        if original_stage is not None:
+            stage = uif_stage_path(original_stage)
     if original_stage is not None:
         require(not correction and (branch,base,head,digest)==tuple(original_stage[k] for k in ("branch","base","head","tree")), "native publication candidate changed")
     retained=None;original_publication_run=run["runID"]

@@ -417,6 +417,35 @@ class NativeProjectRoute(unittest.TestCase):
         self.intent_path.write_text(json.dumps(value))
         self.intent_path.chmod(0o600)
 
+    def test_included_source_uses_its_own_stage_and_original(self):
+        storage = self.stage.parent / "project-routes/uif-included"
+        storage.mkdir(mode=0o700, parents=True)
+        stage = storage / "outgoing.git"
+        self.stage.rename(stage)
+        binding = self.uif_run["repositoryRoute"]
+        route = binding["route"]
+        old = self.copy(route)
+        route.update(key="uif-included", root=str(storage/"workspaces"), staging_url=str(stage))
+        self.write_original(self.uif, binding)
+        intent = dict(self.intent, route_key=route["key"], stage=str(stage))
+        self.write_intent(intent)
+        self.uif_run["publicationPending"] = intent
+        verified = self.binding(self.uif, self.uif_run)
+        staged = self.stage_check(self.uif, self.uif_run, verified)
+        self.assertEqual(self.module["uif_stage_path"](staged), stage)
+        self.assertEqual(self.module["uif_stage_path"](None), self.stage)
+        for field in ("key", "root", "staging_url"):
+            with self.subTest(field=field), patch.dict(route, {field:old[field]}):
+                self.write_original(self.uif, binding)
+                with self.assertRaises(SystemExit):
+                    self.binding(self.uif, self.uif_run)
+        self.write_original(self.uif, binding)
+        moved = storage.with_name("alias")
+        storage.rename(moved)
+        storage.symlink_to(moved)
+        with self.assertRaisesRegex(SystemExit, "storage alias"):
+            self.binding(self.uif, self.uif_run)
+
     def test_native_stage_exact_original_or_no_effect(self):
         binding=self.binding(self.uif,self.uif_run)
         self.assertEqual(self.stage_check(self.uif,self.uif_run,binding),self.intent)
