@@ -3917,6 +3917,10 @@ def automatic(selected=None, *, effect_receiver=None, observe_linear_original=No
 
 
 def source_watch_admission(item, run):
+    return ordinary_source_admission(item, run, "In Review")
+
+
+def ordinary_source_admission(item, run, expected_state):
     """Admit one immutable ordinary-source original to the opt-in watcher.
 
     This is deliberately narrower than ``automatic``.  The historical scan
@@ -3928,7 +3932,7 @@ def source_watch_admission(item, run):
     """
     require(item.get("TeamKey") == "UIF" and item.get("TeamID") == UIF_TEAM,
             "source watcher project identity unavailable")
-    require(run.get("Status") == "succeeded" and item.get("State") == "In Review"
+    require(run.get("Status") == "succeeded" and item.get("State") == expected_state
             and not pending(item), "source watcher candidate is not pending ordinary publication")
     require(type(run.get("publicationPending")) is dict,
             "source watcher original publication intent unavailable")
@@ -5873,16 +5877,41 @@ def observe_original_linear(original):
     return None
 
 
+def source_done_admission(original):
+    """Require the exact finished source run before observing an uncertain Done."""
+    _, uid, run_id, branch, head, _, _, _ = original
+    item, = [row for row in read(state / "tracker_store.json")["Issues"].values()
+             if row["ID"] == uid]
+    key = item["Identifier"]
+    run = latest()[key]
+    stage = run["publicationPending"]
+    require(run["runID"] == run_id == stage["run_id"] and stage["issue_id"] == uid
+            and key == run["Identifier"] == stage["identifier"]
+            and branch == run["branchName"] == stage["branch"] == item["BranchName"]
+            and head == stage["head"] and item["Title"] == run["Title"],
+            "original terminal source identity changed")
+    _, selected = ordinary_source_admission(item, run, "Done")
+    return recovery_route(original) == (selected + "_linear" if selected else "linear")
+
+
 def recover_originals(receiver, *, observe_linear_original=None, observe_github_ref=None,
-                      recover_merge_sidecars=None, snapshot_merge_sidecars=None):
+                      recover_merge_sidecars=None, snapshot_merge_sidecars=None,
+                      source_done_only=False):
     """Reconcile only durable sending intents. No scheduler, publish or send."""
-    hydrate_public_originals()
+    if source_done_only:
+        require(recover_merge_sidecars is None and snapshot_merge_sidecars is None,
+                "terminal source readback excludes sidecars")
+    else:
+        hydrate_public_originals()
     observers = {"linear": observe_linear_original or observe_original_linear, "linear_report":observe_original_report,
                  "github_ref": observe_github_ref or observe_original_ref,
                  **{k+"_linear":observe_original_linear for k in _PUBLIC_TRANSPORTS},
                  **{k+"_ref":observe_original_ref for k in _PUBLIC_TRANSPORTS}}
     reconciled = held = 0
     snapshot = receiver.pending_originals_snapshot()
+    if source_done_only:
+        snapshot = tuple(op for op in snapshot if len(op) == 8 and op[0] == "linear-publication"
+                         and op[-2:] == ("state", "Done"))
     batch = receiver.next_recovery_batch(snapshot,lane="effects",size=2)
     merge_snapshot = merge_batch = ()
     if recover_merge_sidecars is not None:
@@ -5890,8 +5919,18 @@ def recover_originals(receiver, *, observe_linear_original=None, observe_github_
         merge_snapshot = snapshot_merge_sidecars()
         merge_batch = receiver.next_recovery_batch(merge_snapshot,lane="merge-sidecars",size=2)
     for original in batch:
-        route = recovery_route(original)
-        observer = observers.get(route)
+        if source_done_only:
+            try:
+                if not source_done_admission(original):
+                    held += 1
+                    continue
+            except (Exception, SystemExit):
+                held += 1
+                continue
+            # A generic sibling selector is registered during local admission.
+            observer = observe_linear_original or observe_original_linear
+        else:
+            observer = observers.get(recovery_route(original))
         if observer is None:
             held += 1
             continue
@@ -5899,7 +5938,7 @@ def recover_originals(receiver, *, observe_linear_original=None, observe_github_
             # Observe remote state before taking the shared commit lock. Only
             # local journal compare/settle is serialized with other publishers.
             observed = observer(original)
-            if observed != original:
+            if observed != original or (source_done_only and not source_done_admission(original)):
                 held += 1
             else:
                 def verify(key):
@@ -6507,6 +6546,12 @@ def cli(argv, *, enroll_issue=None, enroll_recovery=None, observe_linear_origina
         automatic()
     elif argv==["--source-watch"]:
         source_watch()
+    elif argv == ["--recover-source-done"]:
+        if enroll_recovery is None:
+            enroll_recovery = runpy.run_path(str(here / "publisher_entry.py"))["enrolled_recovery_receiver"]
+        result = recover_originals(enroll_recovery(here), source_done_only=True,
+                                   observe_linear_original=observe_linear_original)
+        print(json.dumps(result), flush=True)
     elif argv==["--recover-and-scan"]:
         # One existing bounded timer owns both scans. Enrol first so a call
         # from an unenrolled checkout never starts publication units.

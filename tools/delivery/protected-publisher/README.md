@@ -71,14 +71,17 @@ integration or publication.
 
 ## Native events on Foo
 
-The existing uif-publisher-recovery.timer coalesces run history and tracker
-queue changes into one full finish-document --auto state scan per recovery
-cycle. The timer uses its existing 60-second inactive interval, no additional
-scheduler or unbounded event-triggered start loop. Disable the legacy
-uif-document.path when enabling this combined timer source; preserve the
-legacy path/service files for rollback. Recovery retains its original
-receiver and the scan only wakes the existing independently enrolled issue
-units. No worker gets the operator identity.
+Use the source watcher path and timer for ordinary staged originals in
+review. The separate `uif-publisher-recovery.timer` runs
+`finish-document --recover-source-done` through the existing readback-only
+receiver. If Linear accepted Done before the local journal settled, the
+watcher can no longer see an In Review issue. Each recovery wake checks
+up to two outstanding Done sends against the original UIF, ANQR or Cloud
+source stage, current Linear state, PR receipt and verified merge. Only an
+exact observation can settle that local intent. Missing or changed evidence
+holds the original. This unit cannot send, wake publishers or scan for work.
+Keep the broader historical scan and legacy document triggers disabled.
+
 Itervox 0.3.3 runs after_run before terminal success and may invoke it on failure.
 GitHub auto-merge is disabled and cannot verify Linear ownership or the deployed
 destination. Neither is a substitute for reconciliation after tracker delivery.
