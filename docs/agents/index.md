@@ -2,7 +2,7 @@
 
 Scope **maldous/uif** · uif · UIF 2.1.0 when selected.
 
-Use the environment-owned policy. Installation, acknowledgement and execution require separate evidence.
+This index supplements AGENTS.md. Follow its startup instructions to verify the policy manifest and environment profile. Installation, acknowledgement and execution require separate evidence.
 
 Read the root instructions and applicable nested instructions before acting.
 Current owners, holds and project checks remain in force. Use native Linear for live UIF work.

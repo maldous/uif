@@ -15,6 +15,9 @@ name: UIF offline qualification
       - AGENTS.md
       - .agents/**
       - docs/agents/**
+      - docs/adr/**
+      - docs/documentation-map.md
+      - README.md
       - docs/architecture/state-machines/*.md
       - docs/operations/receipt-index.md
       - docs/operations/business-as-usual.md
@@ -42,6 +45,9 @@ name: UIF offline qualification
       - AGENTS.md
       - .agents/**
       - docs/agents/**
+      - docs/adr/**
+      - docs/documentation-map.md
+      - README.md
       - docs/architecture/state-machines/*.md
       - docs/operations/receipt-index.md
       - docs/operations/business-as-usual.md
