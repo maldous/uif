@@ -12,6 +12,7 @@ import unittest
 from unittest.mock import patch
 
 from custody_receiver import Authority, Receiver
+from test_pilot_fixtures import with_archived_bindings
 
 ROOT=Path(__file__).parent
 REPO="maldous/anqr-v3"
@@ -22,12 +23,13 @@ BRANCH="feature/uif-1646-test"
 SOURCE="src/capabilities/distribution/mcpdelivery.ts"
 REPO_ID=1355302295
 PROJECT_SLUG="d89f5658aa84"
+_DEFAULT_ASSIGNEE=object()
 
 
 class ScopedForge(unittest.TestCase):
     def setUp(self):
         self.temp=Path(self.enterContext(tempfile.TemporaryDirectory(dir=ROOT)))
-        self.module=runpy.run_path(str(ROOT/"finish-document"))
+        self.module=with_archived_bindings(runpy.run_path(str(ROOT/"finish-document")))
         pub=self.module["anqr_transport"]
         self.enterContext(patch.dict(pub.__globals__,pub={"RECEIPTS":self.temp/"receipts"}))
         (self.temp/"receipts").mkdir(mode=0o700)
@@ -56,7 +58,7 @@ class ScopedForge(unittest.TestCase):
         self.enterContext(patch.dict(self.transport,api=self.api,run=self.run_fake,verify_tree=self.check_tree))
 
     def make_transport(self,pub):
-        return self.module["public_transport"](next(k for k,v in self.module["_SCOPED_PILOTS"].items() if v[0]==ISSUE),create_receipts=True)
+        return self.module["public_transport"](next(k for k,v in self.module["_REGISTERED_SOURCES"].items() if v[0]==ISSUE),create_receipts=True)
 
     def git(self,*args):
         return self.real_run("git","-c","user.name=Test","-c","user.email=test@example.invalid",*args,env=self.env).decode().strip()
@@ -151,11 +153,24 @@ class ScopedForge(unittest.TestCase):
             self.dispatch()
         self.assertEqual(self.effects,["push","create"])
 
-    def finish(self, *, wrong_project=False, lost_attachment=False, cache_missing=False, reconcile=False, project_slug=None,owner="owner",assignee=None):
+    def finish(self, *, wrong_project=False, lost_attachment=False, cache_missing=False, reconcile=False, project_slug=None,owner="owner",assignee=_DEFAULT_ASSIGNEE):
         stage=dict(stage=str(self.stage),base=self.base,head=self.head,tree=self.tree,branch=BRANCH,
                    issue_id=UID,identifier=ISSUE,run_id="run-anqr",paths=[SOURCE],repository="https://github.com/"+REPO+".git")
         item=dict(ID=UID,Identifier=ISSUE,ProjectID="" if cache_missing else PROJECT,
                   ProjectSlug=project_slug or PROJECT_SLUG,TeamKey="UIF",Title="Scoped source",Description="exact source",State="In Review")
+        # A generic public original is owner-bound for the whole publication
+        # operation.  The normal fixture is assigned to that owner; callers
+        # can still explicitly pass None to exercise the unassigned refusal.
+        if assignee is _DEFAULT_ASSIGNEE:
+            assignee=owner
+        selected=next(key for key,value in self.module["_REGISTERED_SOURCES"].items() if value[0]==ISSUE)
+        binding={selected:{
+            "identifier":ISSUE,
+            "route":{"key":self.module["_PUBLIC_TRANSPORTS"][selected]+"-general",
+                     "team_id":self.module["_SCOPE_TEAM"]},
+            "source_authority":{"owner_id":owner,
+                                "description_sha256":hashlib.sha256(item["Description"].encode()).hexdigest()},
+        }}
         run=dict(Identifier=ISSUE,runID="run-anqr",Status="succeeded",Kind="",branchName=BRANCH,Title=item["Title"])
         if not hasattr(self,"linear_state"):
             self.linear_state="In Review";self.links=set();self.linear_effects=[]
@@ -183,13 +198,15 @@ class ScopedForge(unittest.TestCase):
             self.linear_effects.append("done");self.linear_state="Done"
         event=(ISSUE,run["runID"],UID,item["Description"])
         finish=self.module["finish"]
-        with patch.dict(finish.__globals__,latest=lambda:{ISSUE:run},read=lambda _ :{"Issues":{UID:item}},
-                    verify_public_stage=lambda *_:stage,verify_cix_review=lambda *_:"run-review",pending=lambda _:False,linear=linear,operator=operator,
-                    anqr_transport=lambda **kw:self.transport,public_transport=lambda *a,**kw:self.transport),redirect_stdout(io.StringIO()):
-            if reconcile:
-                return self.module["reconcile_anqr"](item,run,effect_receiver=self.receiver)
-            return finish(BRANCH,self.base,self.head,None,self.tree,event=event,effect_receiver=self.receiver,
-                          scoped_owner=self.transport,scoped_stage=stage)
+        with patch.dict(finish.__globals__["_GENERIC_ORIGINALS"],binding):
+            with patch.dict(finish.__globals__,latest=lambda:{ISSUE:run},read=lambda _ :{"Issues":{UID:item}},
+                        verify_public_stage=lambda *_:stage,verify_cix_review=lambda *_:"run-review",pending=lambda _:False,linear=linear,operator=operator,
+                        source_creation_scope=lambda *_:False,
+                        anqr_transport=lambda **kw:self.transport,public_transport=lambda *a,**kw:self.transport),redirect_stdout(io.StringIO()):
+                if reconcile:
+                    return self.module["reconcile_anqr"](item,run,effect_receiver=self.receiver)
+                return finish(BRANCH,self.base,self.head,None,self.tree,event=event,effect_receiver=self.receiver,
+                              scoped_owner=self.transport,scoped_stage=stage)
 
     def test_merged_scoped_linear_exact_issue_and_lost_attachment_recovery(self):
         with self.assertRaises(subprocess.TimeoutExpired):self.finish(lost_attachment=True)
@@ -211,6 +228,12 @@ class ScopedForge(unittest.TestCase):
 
     def test_linear_wrong_project_no_forge_effects(self):
         with self.assertRaisesRegex(SystemExit,"current ownership or scope"):self.finish(wrong_project=True,cache_missing=True)
+        self.assertEqual(self.effects,[])
+        self.assertEqual(self.linear_effects,[])
+
+    def test_unassigned_generic_original_never_permits_source_effect(self):
+        with self.assertRaisesRegex(SystemExit,"current ownership or scope"):
+            self.finish(cache_missing=True,assignee=None)
         self.assertEqual(self.effects,[])
         self.assertEqual(self.linear_effects,[])
 

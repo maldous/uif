@@ -10,6 +10,7 @@ import runpy
 import subprocess
 import tempfile
 import unittest
+from test_offmenu_fixture_scope import SCOPE, projected
 from unittest.mock import patch
 
 from custody_receiver import Authority, Receiver
@@ -60,10 +61,11 @@ class OffMenuPRPreparationTests(unittest.TestCase):
         self.native=self.transport["run"]
         self.transport.update(REPO=REPO,URL=URL,PUBLIC_SELECTOR="offmenu",PUBLIC_OWNER="offmenu",
                               ALLOW_REBASE=False,RECEIPTS=self.receipts,api=self.api,run=self.run_fake)
-        self.enterContext(patch.dict(offmenu_owner.SCOPE,{ISSUE:(IDENTIFIER,tuple(PATHS))}))
-        self.stage_doc=dict(stage=str(self.stage),branch=BRANCH,run_id="a"*64,
+        self.stage_doc=dict(stage=str(self.stage),branch=BRANCH,run_id="run-"+"c"*16,public_branch=self.public,
                             identifier=IDENTIFIER,issue_id=ISSUE,repository=REPO,route_key="offmenu",
                             base=self.base,head=self.head,tree=self.tree,paths=PATHS)
+
+        projected(self.stage_doc)
 
     def write_files(self, value):
         implementation,test=(self.work/p for p in PATHS)
@@ -156,14 +158,13 @@ class OffMenuPRPreparationTests(unittest.TestCase):
         self.assertEqual(self.git("--git-dir="+str(self.remote),"rev-parse",self.public),self.head)
         self.assertEqual(self.git("--git-dir="+str(self.remote),"rev-parse","develop"),self.base)
         retained=json.loads((self.receipts/"17.json").read_text())
-        self.assertEqual(retained,dict(binding=["a"*64,self.head,BRANCH],node="PR_17",owner=42,
+        self.assertEqual(retained,dict(binding=[self.stage_doc["run_id"],self.head,BRANCH],node="PR_17",owner=42,
                                        base=self.base,head=self.head,tree=self.tree))
         self.assertFalse((self.receipts/"merge-17.json").exists())
         self.assertGreater(self.scope_calls,0)
 
     def test_generic_nonpilot_owner_projection_prepares_exact_same_pr(self):
         from offmenu_source_authority import OWNER,TEAM,PROJECT,URL as PUBLIC_URL,project_original
-        del offmenu_owner.SCOPE[ISSUE]
         stage=dict(self.stage_doc,run_id="run-"+"c"*16,public_branch=self.public,handoff_sha256="d"*64)
         authority=dict(owner_id=OWNER, issue_id=ISSUE, team_id=TEAM,project_id=PROJECT,repository=PUBLIC_URL,
                        public=True,ordinary_source=True,description_sha256="a"*64,paths=PATHS)

@@ -17,7 +17,8 @@ class CloudReportScope(unittest.TestCase):
             route=dict(team=TEAM,project=PROJECT,repository=REPO,base="develop",
                        root=str(base/"workspaces"),staging=str(base/"outgoing.git"),
                        source_owner_id=OWNER,source_paths=[],source_roots=[],source_registry_root=str(reg),
-                       source_evidence_only=True,editable_roots=[],issue_scopes={})
+                       source_evidence_only=True,editable_roots=[],issue_scopes={},
+                       reviewer_profile="cloud-reviewer",source_explicit_repository=True,route_key="cloud-report")
             auth=dict(owner_id=OWNER,issue_id=UID,team_id=TEAM,project_id=PROJECT,repository=REPO,
                       public=True,ordinary_source=False,evidence_only=True,description_sha256="a"*64)
             binding=dict(key="cloud-report",team_id=TEAM,project_id=PROJECT,clone_url=REPO,

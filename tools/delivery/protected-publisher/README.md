@@ -1,5 +1,51 @@
 # UIF protected publication
 
+## Current generic delivery contract
+
+An issue describes an outcome. Only a separately reviewed enrollment can
+authorize an effect. This contract applies equally to new and existing issues.
+
+| Boundary | Required evidence | On disagreement |
+| --- | --- | --- |
+| Native Linear | Current identifier and UUID, team, project, owner, outcome, repository, exact scope, dependencies and acceptance destination | Correct the metadata on that record. If the outcome has changed, link a replacement after checking for prior effects. |
+| Scheduler | Enrolled repository, base, private roots, owner, selected capabilities, live route availability and one immutable original | Skip the affected issue. An ambiguous grant must never fall through to a broader route. |
+| Launcher | The private native binding agrees with the launcher policy, issue, branch and exact writable authority | Reject before a model request. An issue description cannot add paths or a capability. |
+| Publisher | Current enrollment, original stage, source owner, checked adapter digest, matching repository name and numeric ID | Refuse the effect. Preserve the original and its evidence. |
+| Settlement | Verified destination commit, required checks and current Linear readback | Observe an uncertain send by its original identity. Never create another issue to repeat it. |
+
+### Enrolling a route
+
+The owner selects a compatible checked adapter and pins its file digest and
+destination in [publisher-owner-routes.json](publisher-owner-routes.json).
+An adapter supplies qualification, publisher permission checks and
+destination readback. Approving a profile never transfers its repository
+authority to another project. New protocols need an independently qualified
+adapter. Shared routing must not branch on the product, project, provider,
+model, issue identifier or a diagnostic message.
+
+The [handoff enrollment](handoff-routes.json) describes additional protected
+handoffs. The [report enrollment](report-routes.json) authorizes evidence
+readback separately. Neither creates a public source grant. A grant must be
+present at every required boundary before activation. Remove a capability
+to stop dependent work, let independent work continue and require fresh
+qualification before reuse. Unknown, unavailable or ambiguous routes stay
+closed. All projects share one scheduler and one concurrency ceiling.
+
+### Qualification and rollout
+
+Use a synthetic unfamiliar team, project, issue prefix, owner and repository.
+Check the original private route against the launcher and publisher. Change
+one identity, withdraw the adapter and swap the destination. Each must
+refuse before an effect. Repeat after restoring the adapter. Keep test
+fixtures outside the installed execution path.
+
+Stage the native binary, launcher configurations, adapters and publisher
+as one reviewed release. Compare existing grants and retained bindings
+before changing any service. Verify the package manifest, live scheduler
+ownership and outstanding effects. Record pickup, publication, destination
+readback, settlement and refill separately. An isolated test or a merged
+pull request alone cannot establish unattended delivery.
+
 ## Historical single-file receipt recovery
 
 Run once from trusted publisher custody, after confirming current Linear scope,
@@ -86,7 +132,7 @@ Itervox 0.3.3 runs after_run before terminal success and may invoke it on failur
 GitHub auto-merge is disabled and cannot verify Linear ownership or the deployed
 destination. Neither is a substitute for reconciliation after tracker delivery.
 
-Each current issue uses uif-publish@UIF-N.service. The user manager coalesces concurrent starts for that same unit. Only that issue's pending tracker writes defer it. The unit verifies issuer, latest description editor, current issue and ownership, children, explicit dependencies, stage, author, source, and the exact Git tree. Changed text can span docs, tests and src/uif. There is no required replacement syntax. Whole-tree readback uses a dash for the path and the 40-character tree OID. Preserve older path and SHA-256 inputs solely for original receipts.
+Each current issue uses the uif-publish@ service with its enrolled Linear identifier. The user manager coalesces concurrent starts for that same unit. Only that issue's pending tracker writes defer it. The unit verifies issuer, latest description editor, current issue and ownership, children, explicit dependencies, stage, author, source, and the exact Git tree. Changed text can span docs, tests and src/uif. There is no required replacement syntax. Whole-tree readback uses a dash for the path and the 40-character tree OID. Preserve older path and SHA-256 inputs solely for original receipts.
 
 CI waits run independently. The local lock covers final stage, permission, Linear and GitHub readback plus expected-head merge. When develop advances after automatic PR creation, only the publisher's own unchanged open PR can use GitHub REBASE with its expected old head. The original stage stays intact. Local writers share the final write lock. GitHub has no base lease for this operation. A changed parent, overlap, conflict, missing binding, ownership change or uncertain response requires reconciliation. Inspect pr-receipts/<number>.json, the original stage, Linear run and both remote refs before recovery. Preserve a pending intent and any observed result. Never resend an uncertain mutation. Revalidate exact file deltas, authorship, isolated checks, CI and destination against the refreshed head before settlement. If develop advances before the first push, only a bound whole-tree run with no public ref, proven ancestry and disjoint file changes may open a PR with the original head. Refresh remains confined to the owned open PR. No historical receipt migration. A clean handoff with no stage requires report review. Successful tests cannot establish semantic completeness of arbitrary work. An existing public CIX evidence-only original can settle without a source stage only after the independently selected CIX reviewer approves the exact immutable report and source revision, with its own trusted model/session and raw verdict. The protected owner retains that proof, delivers the report unchanged through the existing caller-keyed Linear comment operation, verifies exact issue, author, body and key, and settles Done using the same original-effect journal. Unknown sends remain readback-only. This does not confer a source, GitHub, deployment, or new reviewer authority; routes lacking an incumbent reviewer remain unqualified.
 
@@ -214,44 +260,12 @@ operation. Do not delete the record or reissue the POST. A changed base
 still requires the existing disjoint-path, rebase and verification checks.
 Existing numbered receipts do not need retrospective creation records.
 
-## Scoped publisher metadata verification (operator diagnostic only)
+## Historical commissioning evidence
 
-The owning operator may invoke `finish-document --verify-scoped-project uif`
-(or exactly `anqr`, `cloud`, `offmenu`, `cq`) using the existing protected publisher's
-private environment binding, unchanged. Use the same registered local account,
-clean HOME/PATH and existing `LINEAR_UIF_KEY` injection as the installed
-publisher. Do not copy that binding to a worker, expose its value, or invoke an
-existing `--issue`, `--auto` or `--recover-originals` unit for this diagnostic.
-The original units do not have a metadata-verification parameter; any invocation
-must be an explicitly authorized owner-only execution of this reviewed mode.
-
-This mode reads only an exact known UIF baseline and the selected pilot's
-Linear viewer, issue, team/project and status, and the exact GitHub login,
-repository identity, advertised push/merge permissions and `develop` metadata.
-The closed selector cannot supply external query text, an arbitrary URL, issue,
-repository or branch. Every read is bounded and errors omit remote response
-bodies. Unprotected branches are reported as such without changing settings.
-The result is diagnostic readback only: it establishes neither write authority,
-registration, worker eligibility, claims, readiness to merge, permission to
-add checks, nor permission to release. It does not open a journal or receiver,
-enroll a route, run dispatch, or send any mutation.
-
-### Public owner route original-stage readback
-
-`finish-document --verify-scoped-project cix-public` checks the public
-CIX repository identity, not the private operations repository; the
-authenticated publisher is still the existing account. CIX's required checks
-are reported rather than bypassed. The same scoped metadata readback remains
-available for ANQR, OffMenu, Cloud and CircularQuay.
-
-`finish-document --verify-public-stage <cix-public|anqr|offmenu>` verifies an
-exact successful pilot's original scheduler route, staged commit, handoff bytes,
-signer, and owner-approved tracked file scope before incumbent owner review.
-This command is read-only and does not enroll another publisher, attach or
-merge a pull request, or advance a Linear issue. It must not be used as
-evidence of source qualification or completed delivery. Cloud and CircularQuay
-retain their incumbent source owner and existing protected bootstrap scopes,
-rather than accepting ordinary source stages through this route.
+The following commissioning notes describe prior grants and receipts.
+Their historical identifiers and commands are not enrollment instructions.
+The runtime no longer preloads pilots. Only an independently verified
+original can populate the publication catalog.
 
 ### ANQR existing owner route
 
@@ -362,7 +376,7 @@ immutable `source_authority` with exact owner-authored tracked paths, current
 project/team/public repository and description digest. The publisher verifies
 that retained authority against the original route, approved owner and current
 live tracker, then applies only the original Git delta within those paths.
-Legacy exact pilots retain their immutable bindings and receipt namespaces.
+Archived bindings remain evidence and confer no new publication authority.
 No worker-generated scope, repo inference, public/private switching, main,
 release or deployment is admitted. Existing pinned ANQR and Cloud checks and
 CIX independent review plus strict hosted checks remain in force; specialized

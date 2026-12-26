@@ -24,6 +24,38 @@ an authenticated exact-account failure and original-attempt disposition
 contract at the native runner boundary; recording the baseline does not
 establish that end state.
 
+## UIF-1632 trusted dynamic adapter migration
+
+The gateway no longer embeds vendor or model allowlists for optional free
+providers. An owner may make a reviewed OpenAI-compatible adapter discoverable
+by creating `$HOME/.config/uif/provider-adapters/<id>.json` in an existing
+owner-only mode-0700 directory. The record itself must be a single-link,
+owner-owned mode-0400 regular file and contain exactly:
+
+```json
+{"schema":"uif-provider-adapter/1","id":"example","base_url":"https://example.invalid/v1/","catalog_path":"models","model_prefix":"openai/","zero_price_only":true}
+```
+
+Optional integer fields describe capacity. `qualification_parallelism` ranges
+from 1 to 128 and `input_token_limit` caps the catalog window for a model.
+Changing either field or the endpoint invalidates the last qualification.
+Use a relative catalog path under the approved HTTPS base.
+
+The separately owner-bound credential remains
+`$HOME/.config/uif/<id>-delivery`, mode 0400, and must be named by
+`UIF_<ID>_KEY_FILE`; discovery never creates, imports or enrolls a key.
+Each current catalog row must prove active function-tool support, no training,
+zero input/output prices, and a positive context window. The existing linked
+tool continuation must also report zero cost before registration. Any malformed
+record, missing binding, positive/unknown cost, provider loss, or changed
+binding is closed out without fallback or spending.
+
+Adapter discovery is re-read for each selection. Loss removes only that
+adapter's qualified routes. Reappearance does not resurrect a prior route: it
+must pass the same fresh qualification. Existing already-qualified routes for
+unaffected adapters remain available; no adapter is auto-enrolled by a catalog,
+credential file, or source update.
+
 ## Boundary correction (not standalone rollout)
 
 The successor filters narrowly recognized pre-observable subscription

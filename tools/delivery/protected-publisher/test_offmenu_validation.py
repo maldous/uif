@@ -6,8 +6,9 @@ from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+from test_offmenu_fixture_scope import SCOPE, projected
 from offmenu_validation import (request_for,launch_or_observe,terminal_readback,terminal_readback_scoped,local_source_readback,
-    validation_receipt,sha,COMMANDS,SCOPE,REPO,VALIDATOR,INNER,SCRIPT)
+    validation_receipt,sha,COMMANDS,REPO,VALIDATOR,INNER,SCRIPT)
 
 
 class Fixture(unittest.TestCase):
@@ -30,7 +31,7 @@ class Fixture(unittest.TestCase):
         for path in paths:(self.work/path).write_text("new\n")
         self.git("commit","-qam","candidate")
         head=self.git("rev-parse","HEAD").decode().strip();tree=self.git("rev-parse","HEAD^{tree}").decode().strip()
-        self.stage=dict(issue_id=self.uid,identifier=key,repository=REPO,route_key="offmenu",run_id="fixture-original",
+        self.stage=dict(issue_id=self.uid,identifier=key,repository=REPO,route_key="offmenu",run_id="run-"+"c"*16,
                         branch="feature/"+key.lower()+"-delivery",public_branch="feature/"+key.lower()+"-"+head[:12],
                         base=base,head=head,tree=tree,paths=list(paths))
         if getattr(self,"generic",False):
@@ -44,6 +45,7 @@ class Fixture(unittest.TestCase):
                      owner_validation_root="/fixture/private/validation",staging_url=self.stage["stage"]),
                 source_authority=authority,native_launch={"run_id":self.stage["run_id"]})
             self.stage["owner_source_projection"]=project_original(self.stage,original,authority)
+        if "owner_source_projection" not in self.stage:projected(self.stage)
         self.request=request_for(self.stage);op=self.request["operation_id"]
         target=self.root/("offmenu-"+op)/"work/source";target.parent.mkdir(parents=True)
         self.work.rename(target);self.work=target
@@ -101,7 +103,7 @@ class Fixture(unittest.TestCase):
         class Transport:
             def get_job(_,job_id,*,path,parent=None):
                 if path.endswith("/offmenu_native_validation"):
-                    return dict(status="success",args=dict(action="run",original=self.request["identity"],
+                    return dict(status="success",args=dict(action="run",original=self.request["identity"],authority=self.request["authority"],
                        operation_id=self.request["operation_id"]),result=dict(version="offmenu-native-validation/1",
                        operation_id=self.request["operation_id"],action="run",project_checks_job_id=self.outer_id))
                 if path==SCRIPT:
@@ -144,7 +146,7 @@ class Fixture(unittest.TestCase):
         op=self.request["operation_id"]
         scoped=dict(run=dict(job_id="cccccccc-cccc-4ccc-8ccc-cccccccccccc",status="success",
             path="u/admin/offmenu_native_validation",
-            args=dict(action="status",original=self.request["identity"],operation_id=op),
+            args=dict(action="status",original=self.request["identity"],authority=self.request["authority"],operation_id=op),
             result=dict(version="offmenu-native-validation/1",operation_id=op,
                 project_checks_job_id=self.outer_id,action="status")))
         t=terminal_readback_scoped(self.request,scoped,self.outer,self.child)

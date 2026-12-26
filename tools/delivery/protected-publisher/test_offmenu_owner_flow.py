@@ -150,7 +150,7 @@ class SettlementTest(unittest.TestCase):
         import tempfile
         from pathlib import Path
         from test_offmenu_review_receipt import ReviewTest
-        from offmenu_validation import SCOPE
+        from test_offmenu_fixture_scope import SCOPE
         from offmenu_owner_flow import settle_reviewed_original
         s,v,h,p,verdict=ReviewTest().setup_original(next(iter(SCOPE)))
         material=dict(implementation_actors=["native:author"],policy_adoption={"actual":"fixture"},

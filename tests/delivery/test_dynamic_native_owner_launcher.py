@@ -37,7 +37,8 @@ class DynamicNativeOwnerLauncher(unittest.TestCase):
                           root=str(self.workroot),staging=str(self.stage),
                           editable_roots=[],issue_scopes={},source_owner_id=OWNER,
                           source_paths=["README.md"],source_roots=["src", "tests"],
-                          source_registry_root=str(self.registry))
+                          source_registry_root=str(self.registry), reviewer_profile="",
+                          source_explicit_repository=False)
         self.routes = {"ordinary":self.route}
         self.policy = self.launcher / "native-launcher-routes.json"
         self.write_policy()
@@ -59,7 +60,8 @@ class DynamicNativeOwnerLauncher(unittest.TestCase):
                        paths=sorted(files))
         binding=dict(key="ordinary",team_id=TEAM,project_id=PROJECT,clone_url=REPO,
                      base_branch="develop",root=str(self.workroot),staging_url=str(self.stage),
-                     source_owner_id=OWNER,source_paths=self.route["source_paths"],source_roots=self.route["source_roots"])
+                     source_owner_id=OWNER,source_paths=self.route["source_paths"],source_roots=self.route["source_roots"],
+                     reviewer_profile=self.route["reviewer_profile"],source_explicit_repository=self.route["source_explicit_repository"])
         record=dict(issue_id=uid,identifier=identifier,branch_name=branch,
                     source_authority=authority,route=binding)
         filename=self.registry / ("route-"+hashlib.sha256(uid.encode()).hexdigest()+".json")
@@ -88,7 +90,7 @@ print(json.dumps({"files":m["editable_files"](),"roots":m["editable_roots"]()}))
             self.assertEqual(result.returncode,0,result.stderr)
             self.assertEqual(json.loads(result.stdout),{"files":files,"roots":[]})
         static=dict(self.route)
-        for key in ("source_owner_id","source_paths","source_roots","source_registry_root"): static.pop(key)
+        for key in ("source_owner_id","source_paths","source_roots","source_registry_root","reviewer_profile","source_explicit_repository"): static.pop(key)
         static["issue_scopes"]={a[3]["issue_id"]:["src/a.ts"]}
         self.routes={"ordinary":static};self.write_policy()
         legacy=dict(a[0]);legacy.pop("ITERVOX_ROUTE_SOURCE_AUTHORITY")
@@ -219,6 +221,7 @@ m=runpy.run_path(sys.argv[1]);original=m['verify_owner_original'](m['ROUTE'],m['
     def test_anqr_report_route_zero_scope_and_distinct_review_role(self):
         env,work,_,record,filename=self.fixture("bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb","UIF-2001",[])
         self.route.update(source_paths=[],source_roots=[],source_evidence_only=True)
+        self.route.update(reviewer_profile="anqr-reviewer",source_explicit_repository=True)
         self.routes={"anqr-report":self.route};self.write_policy()
         auth=record["source_authority"];auth.pop("paths");auth.update(ordinary_source=False,evidence_only=True)
         record["route"].update(key="anqr-report",source_paths=[],source_roots=[],source_evidence_only=True,source_explicit_repository=True,reviewer_profile="anqr-reviewer")
@@ -282,7 +285,8 @@ print(json.dumps(m["expanded_owner_files"](Path.cwd())))"""
         self.assertNotEqual(self.read_scope(env,work,verify=True).returncode,0)
         # A matching private CIX tuple is still not a generic public grant.
         self.route.update(project="9015ca89-b012-4b29-98f9-dbc17c9b8eb6",
-                          repository="https://github.com/cix-project/cix-operations.git")
+                          repository="https://github.com/cix-project/cix-operations.git",
+                          source_explicit_repository=True)
         self.write_policy()
         env.update(ITERVOX_ROUTE_PROJECT_ID=self.route["project"],ITERVOX_ROUTE_REPOSITORY=self.route["repository"],
                    ITERVOX_ROUTE_SOURCE_AUTHORITY=json.dumps(original|{"project_id":self.route["project"],"repository":self.route["repository"]}))
@@ -291,6 +295,7 @@ print(json.dumps(m["expanded_owner_files"](Path.cwd())))"""
         # resolution from the native owner source adapter, not merely a
         # matching public repository string in a caller envelope.
         self.route["repository"]="https://github.com/cix-project/cix.git"
+        self.route["source_explicit_repository"]=True
         self.write_policy()
         public=original|{"project_id":self.route["project"],"repository":self.route["repository"]}
         env.update(ITERVOX_ROUTE_REPOSITORY=self.route["repository"],

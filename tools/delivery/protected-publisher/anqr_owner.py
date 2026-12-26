@@ -15,17 +15,6 @@ import tempfile
 
 REPO = "maldous/anqr-v3"
 REPO_ID = 1355302295
-ISSUE = "UIF-1646"
-ISSUE_ID = "5f8ec101-755a-41ae-b9ec-162d1a099c19"
-PATHS = frozenset(("src/capabilities/distribution/mcpdelivery.ts",
-                   "tests/conformance/distribution/mcpdelivery.conformance.test.ts"))
-SOURCE_SCOPES={
-    ISSUE:PATHS,
-    "UIF-1586":frozenset(("src/capabilities/analysis/qrdecoding.ts",
-                         "tests/conformance/analysis/qrdecoding.conformance.test.ts")),
-    "UIF-1527":frozenset(("docs/reference/delivery-models.md",
-                         "tests/conformance/distribution/mcpdelivery.conformance.test.ts")),
-}
 HERE = Path(__file__).resolve().parent
 
 
@@ -124,10 +113,11 @@ def assertion_failure(result, changed, check):
                 diagnostic_codes=["ERR_ASSERTION"],diagnostic_paths=sorted(paths))
 
 
-def qualification(git, base, head, *, assets=None, issue=ISSUE, paths_scope=None,allow_added=False):
+def qualification(git, base, head, *, assets=None, paths_scope, allow_added=False):
     """Run the existing pinned owner checks in disposable networkless isolation."""
-    require(issue in SOURCE_SCOPES or paths_scope is not None,"unknown ANQR public source issue")
-    scope=SOURCE_SCOPES[issue] if paths_scope is None else frozenset(paths_scope)
+    require(isinstance(paths_scope, (frozenset, set, tuple, list)) and bool(paths_scope)
+            and all(isinstance(path, str) and path for path in paths_scope), "ANQR source scope required")
+    scope = frozenset(paths_scope)
     files = runpy.run_path(str(HERE/"verify-test"))["files"]
     old,new = files(git,base),files(git,head)
     changed = {n for n in old.keys() | new.keys() if old.get(n) != new.get(n)}
@@ -187,13 +177,6 @@ def qualification(git, base, head, *, assets=None, issue=ISSUE, paths_scope=None
         isolated(["--ro-bind",str(work),"/work"], 'npm run test:conformance',classify="test:conformance")
     return git("rev-parse",head+"^{tree}").decode().strip()
 
-
-def destination(api, phase, number, public, base, head, path, digest, *, timeout=30):
-    """Check original scope, real PR files and immutable Git object identities."""
-    match=re.fullmatch(r"feature/(uif-[1-9][0-9]*)-[a-f0-9]{12}",public)
-    derived=match[1].upper() if match else None
-    require(derived in SOURCE_SCOPES,"invalid ANQR destination scope")
-    return destination_bound(api,phase,number,public,base,head,path,digest,issue=derived,paths_scope=SOURCE_SCOPES[derived],timeout=timeout)
 
 def destination_bound(api,phase,number,public,base,head,path,digest,*,issue,paths_scope,timeout=30,allow_added=False):
     return scoped_destination(api,phase,number,public,base,head,path,digest,repo=REPO,issue=issue,paths_scope=frozenset(paths_scope),check_scope=check_scope,timeout=timeout,allow_added=allow_added)

@@ -7,6 +7,7 @@ import tempfile
 import json
 from pathlib import Path
 import runpy
+from test_pilot_fixtures import with_archived_bindings
 import unittest
 from unittest.mock import Mock, patch
 
@@ -17,8 +18,8 @@ HEAD = 'a' * 40
 
 class ScopedProjectVerification(unittest.TestCase):
     def setUp(self):
-        self.module = runpy.run_path(str(ROOT / 'finish-document'))
-        self.scope = self.module['_SCOPED_PILOTS']
+        self.module = with_archived_bindings(runpy.run_path(str(ROOT / 'finish-document')))
+        self.scope = self.module['_REGISTERED_SOURCES']
         self.verify = self.module['verify_scoped_project']
 
     def clients(self, selected):
@@ -62,7 +63,7 @@ class ScopedProjectVerification(unittest.TestCase):
                 self.assertTrue(result['github_push_advertised'])
                 self.assertEqual(result['branch_protected'], selected == 'cq')
                 self.assertEqual(api.call_count, 4)
-                self.assertEqual(linear.call_count, 1 if selected == 'uif' else 2)
+                self.assertEqual(linear.call_count, 2)
                 self.assertNotIn('NOT OUTPUT', json.dumps(result))
                 if selected == 'cq':
                     self.assertEqual(result['required_known_checks'], ['Source assurance gate'])
@@ -77,7 +78,7 @@ class ScopedProjectVerification(unittest.TestCase):
 
     def test_wrong_project_or_viewer_refused_before_github(self):
         linear, api = self.clients('anqr')
-        baseline = linear.side_effect(self.module['_SCOPE_QUERY'], _timeout=4, id=self.scope['uif'][1])
+        baseline = linear.side_effect(self.module['_SCOPE_QUERY'], _timeout=4, id=self.scope['anqr'][1])
         other = linear.side_effect(self.module['_SCOPE_QUERY'], _timeout=4, id=self.scope['anqr'][1])
         other['issue']['project']['id'] = self.scope['cloud'][2]
         linear.side_effect = (baseline, other)

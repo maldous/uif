@@ -38,7 +38,7 @@ class PreparedWire(fixture.TestNativeRebase):
         self.write(self.rc/"17.json",self.saved)
         self.write(self.rc/("create-"+self.head+".json"),dict(binding=self.binding,owner=42,base=self.base,tree=self.saved["tree"],repository=REPO,title=KEY+" Update related files",body="Refs "+KEY))
         self.enterContext(patch.dict(self.g,state=self.reg.parent,cix_reviewer=lambda *_a,**_k:self.review,
-            _PUBLIC_TRANSPORTS={"cix-public":"cix-public"},_SCOPED_PILOTS={"cix-public":(KEY,UID,"project",REPO,7)}))
+            _PUBLIC_TRANSPORTS={"cix-public":"cix-public"},_REGISTERED_SOURCES={"cix-public":(KEY,UID,"project",REPO,7)}))
         self.receiver=SimpleNamespace(pending_originals_snapshot=lambda:())
         self.callbacks=self.m["prepared_rebase_callbacks"]("cix-public",self.item,self.run_record,self.stage_record,{"RECEIPTS":self.rc},self.receiver)
         self.callbacks["snapshot"]()

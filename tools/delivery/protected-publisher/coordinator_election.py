@@ -17,10 +17,10 @@ class DeliveryScope:
     original_digest: str
 
     def __post_init__(self):
-        if (not re.fullmatch(r"UIF-[1-9][0-9]*", self.issue)
+        if (not re.fullmatch(r"[A-Z][A-Z0-9]*-[1-9][0-9]*", self.issue)
                 or not re.fullmatch(r"run-[0-9a-f]{16}", self.run)
                 or not re.fullmatch(r"[0-9a-f]{64}", self.original_digest)):
-            raise ValueError("exact UIF issue, original run and binding digest required")
+            raise ValueError("exact issue, original run and binding digest required")
 
 
 class Participant:

@@ -9,12 +9,12 @@ import unittest
 from unittest.mock import patch
 
 HERE=Path(__file__).resolve().parent
-UID="a77f68a7-2fdb-4071-8ad5-71c1387dd19b"
-ISSUE="UIF-1652"
+UID="122368a7-2fdb-4071-8ad5-71c1387dd19b"
+ISSUE="SAMPLE-52"
 ORIGINAL="run-aaa"
 FAILED="run-bbb"
 RECOVERED="run-ccc"
-BRANCH="feature/uif-1652-test"
+BRANCH="feature/sample-52-test"
 def sha(value):return hashlib.sha256(value).hexdigest()
 
 class PostModelProof(unittest.TestCase):
@@ -25,7 +25,7 @@ class PostModelProof(unittest.TestCase):
         (self.svc/"logs").mkdir(parents=True)
         self.key=sha(UID.encode())
         launch=dict(run_id=ORIGINAL,profile="owner",backend="opencode",pool="",host="",command_sha256="a"*64,session="model-session")
-        self.pinned=dict(issue_id=UID,identifier=ISSUE,branch_name=BRANCH,route=dict(key="uif"),native_launch=launch)
+        self.pinned=dict(issue_id=UID,identifier=ISSUE,branch_name=BRANCH,route=dict(key="example",post_model_recovery=True),native_launch=launch)
         old=deepcopy(self.pinned);old["native_launch"].pop("session")
         base=dict(Identifier=ISSUE,Title="Exact",branchName=BRANCH,Kind="",nativeOriginalRunID=ORIGINAL,
                   nativeProviderProfile="owner",profileName="owner",Backend="opencode")
@@ -58,6 +58,11 @@ class PostModelProof(unittest.TestCase):
     def verify(self):return self.m["native_route_history"](self.pinned,self.done["repositoryRoute"],self.done)
     def test_exact_completed_model_host_only_stage(self):
         self.assertEqual(self.verify(),self.receipt)
+    def test_unrelated_route_or_review_requirement_refused(self):
+        for key, value in (("key","elsewhere"),("reviewer_profile","independent")):
+            with patch.dict(self.pinned["route"], {key:value}),self.assertRaises(SystemExit):
+                self.verify()
+
     def test_replayed_model_or_wrong_history_refused(self):
         for row,key,v in ((self.done,"TotalTokens",1),(self.done,"agentSessionID","model-session"),
                           (self.failed,"nativeVerifiedUnsent",False),(self.failed,"Status","succeeded"),

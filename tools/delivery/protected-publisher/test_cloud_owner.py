@@ -56,32 +56,38 @@ class CloudOwnerTests(unittest.TestCase):
 
     def test_malformed_or_owner_only_scope_refused_before_execution(self):
         qualify = MODULE["qualification"]
+        with self.assertRaises(TypeError):
+            qualify(lambda *_: self.fail("git used"), "a" * 40, "b" * 40)
         with self.assertRaisesRegex(SystemExit, "immutable"):
-            qualify(lambda *_: self.fail("git used"), "develop", "a" * 40)
+            qualify(lambda *_: self.fail("git used"), "develop", "a" * 40,
+                    paths_scope=("scripts/check-export.py",))
         old = {"AGENTS.md": ("100644", "1" * 40)}
         new = {"AGENTS.md": ("100644", "2" * 40)}
         with patch.dict(qualify.__globals__, runpy=type("Fake", (), {
                 "run_path": staticmethod(lambda *_: {"files":
                     lambda _, rev: old if rev == "a" * 40 else new})})):
             with self.assertRaisesRegex(SystemExit, "scope changed"):
-                qualify(lambda *_: self.fail("source read"), "a" * 40, "b" * 40)
+                qualify(lambda *_: self.fail("source read"), "a" * 40, "b" * 40,
+                        paths_scope=("scripts/check-export.py",))
 
     def test_route_reuses_existing_destination_only(self):
-        destination = MODULE["destination"]
+        destination = MODULE["destination_bound"]
         observed = []
         def capture(*args, **kwargs):
             observed.append((args, kwargs))
             return {"tree": "a" * 40}
         with patch.dict(destination.__globals__, runpy=type("Fake", (), {
                 "run_path": staticmethod(lambda *_: {"scoped_destination": capture})})):
-            self.assertEqual(destination(self.api, "before", 1, "branch", "b", "h", "-", "t"), {"tree": "a" * 40})
+            self.assertEqual(destination(self.api, "before", 1, "branch", "b", "h", "-", "t",
+                                         issue="UIF-1653",
+                                         paths_scope=("scripts/check-export.py", "scripts/test_check_export.py")),
+                             {"tree": "a" * 40})
         self.assertEqual(observed[0][1]["repo"], REPO)
-        self.assertEqual(observed[0][1]["paths_scope"], MODULE["PATHS"])
+        self.assertEqual(observed[0][1]["paths_scope"], frozenset(("scripts/check-export.py", "scripts/test_check_export.py")))
         self.assertEqual(observed[0][1]["issue"], "UIF-1653")
-        self.assertEqual(MODULE["ISSUE_ID"], "38952c5c-6764-445b-b7a6-aa926b5f2074")
-        self.assertEqual(MODULE["PROJECT_ID"], "b434235f-cc3f-4077-b031-1ff52d7b63cf")
         with self.assertRaises(TypeError):
-            destination(self.api, "before", 1, "branch", "b", "h", "-", "t", issue="UIF-1234")
+            destination(self.api, "before", 1, "branch", "b", "h", "-", "t",
+                        paths_scope=("scripts/check-export.py",))
 
 
 if __name__ == "__main__":

@@ -50,11 +50,11 @@ class SourceDoneAdmission(unittest.TestCase):
         for owner, slug in (("anqr", "d89f5658aa84"), ("cloud", "8f2fed722b90")):
             self.item.update(ProjectSlug=slug, ProjectID="project")
             selected = "original-" + self.item["ID"]
-            route = {"key": owner+"-included"}
+            route = {"key": owner+"-included", "team_id": self.item["TeamID"]}
             verify = Mock()
             with patch.dict(self.admit.__globals__, public_selector=lambda _: selected,
-                            _GENERIC_ORIGINALS={selected: {"route": route}},
-                            _SCOPED_PILOTS={selected: ("UIF-9", self.item["ID"], "project", "org/test", None)},
+                            _GENERIC_ORIGINALS={selected: {"route": route, "identifier": self.item["Identifier"]}},
+                            _REGISTERED_SOURCES={selected: ("UIF-9", self.item["ID"], "project", "org/test", None)},
                             _PUBLIC_TRANSPORTS={selected: owner}, verify_public_stage=verify):
                 self.assertTrue(self.admit(self.op))
                 verify.assert_called_once_with(selected, self.item, self.run)

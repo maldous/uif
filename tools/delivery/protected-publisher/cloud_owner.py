@@ -8,12 +8,6 @@ import tempfile
 
 REPO = "maldous/aldous-info-platform"
 REPO_ID = 1455889950
-ISSUE = "UIF-1653"
-ISSUE_ID = "38952c5c-6764-445b-b7a6-aa926b5f2074"
-PROJECT_ID = "b434235f-cc3f-4077-b031-1ff52d7b63cf"
-# Only this ordinary export-confinement source pilot, not the owner-only
-# AGENTS/README records or any other project issue.
-PATHS = frozenset(("scripts/check-export.py", "scripts/test_check_export.py"))
 HERE = Path(__file__).resolve().parent
 
 # This owned fixture checks the specific pilot acceptance independently of the
@@ -88,14 +82,17 @@ def check_scope(api, *, timeout=30):
     return viewer["id"]
 
 
-def qualification(git, base, head, *, paths_scope=None,allow_added=False):
+def qualification(git, base, head, *, paths_scope, allow_added=False):
     """Use the project's existing checks against exact immutable Git source."""
     require(all(re.fullmatch(r"[a-f0-9]{40}", rev) for rev in (base, head)),
             "Cloud immutable revisions required")
     files = runpy.run_path(str(HERE / "verify-test"))["files"]
     old, new = files(git, base), files(git, head)
     changed = {name for name in old.keys() | new.keys() if old.get(name) != new.get(name)}
-    require((changed == PATHS if paths_scope is None else bool(changed) and changed <= frozenset(paths_scope)) and all(name in new and new[name][0]=="100644" and (old[name][0]=="100644" if name in old else allow_added) for name in changed),
+    require(isinstance(paths_scope, (frozenset, set, tuple, list)) and bool(paths_scope)
+            and all(isinstance(name, str) and name for name in paths_scope), "Cloud source scope required")
+    scope = frozenset(paths_scope)
+    require(bool(changed) and changed <= scope and all(name in new and new[name][0]=="100644" and (old[name][0]=="100644" if name in old else allow_added) for name in changed),
             "Cloud approved export-confinement source scope changed")
     git("diff", "--check", base, head)
     with tempfile.TemporaryDirectory() as temp:
@@ -153,17 +150,14 @@ def qualification(git, base, head, *, paths_scope=None,allow_added=False):
         isolated(False, "npm run lint; npm run test:lint; npm test; "
                         "python3 -I -B scripts/test_check_export.py; "
                         "python3 -I -O -B scripts/test_check_export.py")
-        if paths_scope is None or PATHS & changed:
+        if "scripts/check-export.py" in changed:
             isolated(False,"python3 -I -B -c " + shlex.quote(EXPORT_CONFINEMENT_PROBE))
     return git("rev-parse", head + "^{tree}").decode().strip()
 
-
-def destination(api, phase, number, public, base, head, path, digest, *, timeout=30):
-    return destination_bound(api,phase,number,public,base,head,path,digest,timeout=timeout,issue=ISSUE,paths_scope=PATHS)
 
 def destination_bound(api, phase, number, public, base, head, path, digest, *, timeout=30, issue, paths_scope,allow_added=False):
     """Reuse current source-only expected-head readback for exact bound issue."""
     module = runpy.run_path(str(HERE / "anqr_owner.py"))
     return module["scoped_destination"](api, phase, number, public, base, head, path, digest,
-                  repo=REPO, issue=issue, paths_scope=paths_scope, check_scope=check_scope,
+                  repo=REPO, issue=issue, paths_scope=frozenset(paths_scope), check_scope=check_scope,
                   timeout=timeout,allow_added=allow_added)

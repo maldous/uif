@@ -77,7 +77,7 @@ class AutomaticTest(BindingTest):
         from offmenu_review_receipt import review_input
         from offmenu_validation import request_for,VALIDATOR,fingerprint
         from test_offmenu_review_receipt import ReviewTest
-        from offmenu_validation import SCOPE
+        from test_offmenu_fixture_scope import SCOPE
         pinned=copy.deepcopy(self.original)
         pinned["route"]["root"]=str(self.root/"workspaces")
         pinned["native_launch"].update(profile="fixture-author",session="ses_author",backend="opencode",

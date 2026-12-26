@@ -12,7 +12,7 @@ import re
 
 REPO = "maldous/uif"
 PROJECT = "21558318e036"
-KEY = re.compile(r"UIF-[1-9][0-9]*")
+KEY = re.compile(r"[A-Z][A-Z0-9]*-[1-9][0-9]*")
 PR = re.compile(r"[1-9][0-9]*")
 SHA = re.compile(r"[0-9a-f]{40}")
 IDENTITY = re.compile(r"[0-9a-f]{64}")

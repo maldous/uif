@@ -289,11 +289,11 @@ class EvidenceLauncherPlaceholderRefused(ExactSourcePlaceholderRefused):
 
 class NativeHandoffLauncherExactNewSourceForge(ExactNewSourceForge):
     issue,uid="UIF-1995","00000000-0000-4000-8000-000000001995"
-    creation_generation="b4903a8705a9d4686f99b3aa1ff4c81cb6d64d4971ee1c86e608cbb3212f32fb"
+    creation_generation="a03f5cb4a0a1f481cbddfb575a9d87ab9c03a850b6cd3dd85737847e26734e27"
 
 class NativeHandoffLauncherPlaceholderRefused(ExactSourcePlaceholderRefused):
     issue,uid="UIF-1996","00000000-0000-4000-8000-000000001996"
-    creation_generation="b4903a8705a9d4686f99b3aa1ff4c81cb6d64d4971ee1c86e608cbb3212f32fb"
+    creation_generation="a03f5cb4a0a1f481cbddfb575a9d87ab9c03a850b6cd3dd85737847e26734e27"
 
 class RootAuthorityRefill(AuthorityRefill):
     test_refill_two_unlisted_authorities_same_owner_namespace=None
@@ -324,21 +324,25 @@ class PublicRecoveryCursor(unittest.TestCase):
             for owner in ("anqr","cix-public","cloud"):(public/owner).mkdir(mode=0o700)
             authority=Authority(receipt,clock=lambda:0,boot_id="synthetic")
             receiver=EnrolledInvocationReceiver(authority,"recovery",ttl_seconds=5)
-            # Bounded catalog uses actual namespace, not selector directory.
+            # Recovery consumes only freshly admitted originals; retired pilot
+            # names must not recreate a runtime catalog.
+            fresh={"original-00000000-0000-4000-8000-000000001801":"anqr",
+                   "original-00000000-0000-4000-8000-000000001802":"cloud"}
             calls=[]
             def recover(k,r):
-                namespace=m["_PUBLIC_TRANSPORTS"][k]
+                namespace=fresh[k]
                 assert (public/namespace).is_dir()
                 calls.append(k)
                 return dict(held=0)
             with patch.dict(m["cli"].__globals__,pub={"RECEIPTS":receipt},
+                           _PUBLIC_TRANSPORTS=fresh,
                            hydrate_public_originals=lambda:None,
                            recover_originals=lambda *a,**kw:{},recover_public_sidecars=recover):
                 with redirect_stdout(io.StringIO()):
                     m["cli"](["--recover-originals"],enroll_recovery=lambda _:receiver,reenter_reserved=lambda _: {})
-            self.assertEqual(set(calls),{"anqr","anqr-1586","anqr-1527","cix-public","cloud-source"})
-            self.assertEqual(len(calls),5)
-            keys=tuple(calls)+("original-00000000-0000-4000-8000-000000001801","original-00000000-0000-4000-8000-000000001802")
+            self.assertEqual(set(calls),set(fresh))
+            self.assertEqual(len(calls),2)
+            keys=tuple(calls)
             pages=[receiver.next_recovery_batch(keys,lane="public-recovery-originals",size=2) for _ in range(4)]
             self.assertEqual(set(sum((list(x) for x in pages),[])),set(keys))
             for key in keys:

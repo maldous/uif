@@ -122,7 +122,8 @@ class NativePoolFixture(unittest.TestCase):
                      root=str(workspace), staging=str(project / "outgoing.git"),
                      editable_roots=[], issue_scopes={}, source_owner_id=owner,
                      source_paths=[], source_roots=["docs", "src/uif", "tests"],
-                     source_registry_root=str(registry))
+                     source_registry_root=str(registry), reviewer_profile="",
+                     source_explicit_repository=False)
         policy = root / "native-launcher-routes.json"
         policy.write_text(json.dumps(dict(asset_root=str(assets), routes={"uif-owner-grant": route})))
         policy.chmod(0o600)
@@ -132,7 +133,8 @@ class NativePoolFixture(unittest.TestCase):
         binding = dict(key="uif-owner-grant", team_id=TEAM, project_id=route["project"],
                        clone_url=route["repository"], base_branch="develop", root=route["root"],
                        staging_url=route["staging"], source_owner_id=owner,
-                       source_paths=[], source_roots=["docs", "src/uif", "tests"])
+                       source_paths=[], source_roots=["docs", "src/uif", "tests"],
+                       reviewer_profile="", source_explicit_repository=False)
         record = dict(issue_id=uid, identifier="UIF-1654", branch_name="feature/uif-1654-exact",
                       source_authority=authority, route=binding)
         record_path = registry / ("route-" + hashlib.sha256(uid.encode()).hexdigest() + ".json")

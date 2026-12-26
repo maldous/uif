@@ -9,12 +9,6 @@ import {createHash} from 'node:crypto';
 const PROJECT = 'ce60c1ab-a732-4a71-8471-14c9dc393886';
 const REPO = 'maldous/offmenu';
 const OWNER = 'offmenu-policy-integration-worker';
-const ISSUES = {
-  'cefa6f67-3694-4bf6-b7bf-2bddc4c8fa9e': {
-    identifier: 'UIF-1614', paths: ['scripts/mobile-preflight.mjs','tests/web/mobile-preflight.test.mjs'] },
-  'b882a9d0-8c1c-4a70-94cb-4308b8c55cb3': {
-    identifier: 'UIF-1611', paths: ['apps/web/src/recall-scope-model.js','tests/web/recall-scope-model.test.mjs'] }
-};
 const fail = reason => { throw Error('offmenu-owner-binding-held: '+reason); };
 const sha = (v,n=40) => typeof v === 'string' && new RegExp('^[0-9a-f]{'+n+'}$').test(v);
 const eq = (a,b) => JSON.stringify(a) === JSON.stringify(b);
@@ -38,7 +32,9 @@ const webPath=p=>typeof p==='string'&&/^(?:(?:apps\/web\/(?:src|server|assets)|t
 // new approval, externally callable API or source authority from model text.
 function stageScope(stage) {
   const p=stage?.owner_source_projection;
-  if(p===undefined)return ISSUES[stage?.issue_id];
+  // Every current issue is bound by the owner-produced projection. Historical
+  // issue-ID/path tables are evidence only and cannot authorize a new stage.
+  if(p===undefined) fail('owner-source-projection');
   if(!exactFields(p,PROJECTION_FIELDS)||p.version!=='offmenu-original-ordinary-source/v1'||
       !ID_FIELDS.every(k=>eq(p[k],stage[k]))||p.identifier!==stage.identifier||p.handoff_sha256!==stage.handoff_sha256||
       !/^UIF-[1-9][0-9]*$/.test(p.identifier)||!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(p.issue_id)||
