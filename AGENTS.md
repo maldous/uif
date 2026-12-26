@@ -24,9 +24,14 @@ including during outages. Keep unavailable or uncertain routes closed.
 
 For this rollout request gpt-6.3-astra at medium effort for new Foo Codex work.
 Record the actual model and effort separately. Keep unrelated sessions intact.
-The shared ceiling is 64 concurrent issues. Only UIF is active. Respect
-actual host headroom, provider capacity and ownership of each effect.
-No other project inherits permission to dispatch.
+Use one shared ceiling of 64 concurrent issues across all six projects.
+Respect actual host headroom, provider capacity and ownership of each effect.
+On 26 December 2026 the owner superseded the sibling commissioning restriction
+in UIF-1348 for qualified ANQR, Cloud, CircularQuay and OffMenu source work.
+Verify each project's current grant, route and publication authority before
+execution. No project inherits another project's permission to dispatch.
+Preserve the observed CIX control state, production holds and all narrower
+project holds. See the [delivery acceptance checks](docs/operations/business-as-usual.md).
 Use the [operating procedure](docs/operating-procedure.md) and report only
 effects verified at their destination.
 
