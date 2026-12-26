@@ -141,8 +141,8 @@ def validate(stage, *, repo, cache, root, tools, policy_sha256, capacity_policy_
                    implementation_actors=implementation_actors)
 
 
-def observe(stage, *, root, policy_sha256, capacity_policy_sha256, implementation_actors):
-    """Read an existing local result without executing any source or retry."""
+def _observed_triple(stage, *, root, policy_sha256, capacity_policy_sha256, implementation_actors):
+    """Read one retained request, receipt and completion without a retry."""
     root = Path(root)
     require(root.resolve() == root and root.is_dir()
             and root.stat().st_uid == os.geteuid()
@@ -180,4 +180,31 @@ def observe(stage, *, root, policy_sha256, capacity_policy_sha256, implementatio
             "original local receipt")
     _verify_result({k: record[k] for k in ("checks", "versions", "environment_sha256", "dependencies_sha256")},
                    record["outputs"], stage["paths"])
-    return record
+    return intent, record, completion
+
+
+def observe(stage, *, root, policy_sha256, capacity_policy_sha256, implementation_actors):
+    """Read an existing local result without executing any source or retry."""
+    return _observed_triple(
+        stage, root=root, policy_sha256=policy_sha256,
+        capacity_policy_sha256=capacity_policy_sha256,
+        implementation_actors=implementation_actors,
+    )[1]
+
+
+def controller_input(stage, *, root, policy_sha256, capacity_policy_sha256, implementation_actors):
+    """Return the exact raw-verified triple required by the adopted reader.
+
+    This is only an offline projection.  It neither observes a remote system
+    nor grants any installation, dispatch, merge, or release authority.
+    """
+    request, receipt, complete = _observed_triple(
+        stage, root=root, policy_sha256=policy_sha256,
+        capacity_policy_sha256=capacity_policy_sha256,
+        implementation_actors=implementation_actors,
+    )
+    return {
+        "validation": receipt,
+        "validation_request": request,
+        "validation_complete": complete,
+    }

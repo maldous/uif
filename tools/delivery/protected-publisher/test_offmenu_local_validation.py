@@ -200,6 +200,37 @@ class OffMenuLocalValidation(unittest.TestCase):
         self.assertEqual(export.call_count, 2)
         self.assertEqual(checks.call_count, 1)
 
+    def test_controller_input_returns_exact_verified_triple_and_rejects_bad_completion(self):
+        import json
+        import offmenu_local_validation as module
+        export = Mock(return_value=self.outputs)
+        checks = Mock(return_value=self.checked)
+        with patch.object(module, "export_source", export), patch.object(module, "run_checks", checks):
+            receipt = self.call(module)
+        triple = module.controller_input(
+            self.stage, root=self.root, policy_sha256=self.policy,
+            capacity_policy_sha256=self.capacity,
+            implementation_actors=["native:" + self.stage["run_id"]],
+        )
+        self.assertEqual(set(triple), {"validation", "validation_request", "validation_complete"})
+        self.assertEqual(triple["validation"], receipt)
+        self.assertEqual(triple["validation_request"]["identity"], receipt["identity"])
+        self.assertEqual(triple["validation_complete"], {
+            "request_sha256": module.fingerprint(triple["validation_request"]),
+            "receipt_sha256": module.fingerprint(receipt),
+        })
+        prefix = "offmenu-validation-" + self.request["operation_key"]
+        complete_path = self.root / (prefix + ".foo-local.complete.json")
+        complete_path.write_text(json.dumps({"request_sha256": "0" * 64,
+                                             "receipt_sha256": module.fingerprint(receipt)},
+                                            sort_keys=True, separators=(",", ":")) + "\n")
+        with self.assertRaises(ValueError):
+            module.controller_input(
+                self.stage, root=self.root, policy_sha256=self.policy,
+                capacity_policy_sha256=self.capacity,
+                implementation_actors=["native:" + self.stage["run_id"]],
+            )
+
 
 if __name__ == "__main__":
     unittest.main()

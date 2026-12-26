@@ -31,6 +31,12 @@ incomplete result, changed actor, changed source or mismatched digest holds
 the operation for reconciliation. Do not delete reservations to permit retries.
 Successful local checks do not grant permission to merge or settle.
 
+For an adopted controller reader only, `controller_input` returns the same
+raw-verified request, receipt and completion records as the bounded keys
+`validation`, `validation_request` and `validation_complete`. It performs no
+source execution and does not alter the receipt. Ordinary `observe` remains
+receipt-only for historical callers.
+
 Before installation the project owner must adopt a distinct local route in
 the integration policy and approve the matching validator and toolchain.
 The native review reader, publisher review adapter and OffMenu controller
