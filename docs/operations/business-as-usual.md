@@ -92,11 +92,16 @@ worker success and In Review alone do not establish settlement.
 2. Check Linear for independent Ready work after ownership, dependencies
    and holds. With a free slot and no eligible work, intake is empty.
 3. If `dispatchPressure.eligibleWaiting` is positive while running workers are
-   zero and slots are free, check one completed tick. On the observed Foo
-   0.3.3 deployment, a row without a candidate original route skips claim
-   reservation. The pressure count tests workflow eligibility with capacity
-   raised, excludes in-flight claim checks and does not recheck repository or
-   source eligibility. It measures that tick, not permission to start work.
+   zero and slots are free, do not draw conclusions from a single completed tick.
+   A backend-limited log may show a row without a candidate original route (an
+   empty hold key); such a row does not prove the intake is empty or that the gap
+   stems from a backend limit. First confirm a matching eligible launch profile
+   (see `docs/agents/environment-profiles.json` and the project slug). If no
+   profile matches, check route qualification and owner scope before attributing
+   the gap to capacity. Also confirm the actual account/runner cooldown window
+   (e.g., subscription-cap error backoff) before attributing idle capacity to
+   throttling or a cooldown. Only then treat the tick as evidence of workflow
+   eligibility.
    In a read-only check, match Ready UUIDs from the fresh Linear pull to that
    tick’s reservations, completed claim results and running workers. Check
    current route and source authority for fresh work. Match `recovery_only`
@@ -107,9 +112,10 @@ worker success and In Review alone do not establish settlement.
    Do not dispatch manually, change routes or replay.
 4. If there is an eligible `Ready` issue and at least one free slot, do a
    read-only check for a native runner-wide account/provider cooldown (for
-   example a subscription-cap error backoff) before concluding intake is empty.
-   Compare (a) the eligible issue’s UUID, (b) free capacity, and (c) the
-   runner/account cooldown window. A cooldown that blocks dispatch matches the
+   example a subscription-cap error backoff) **only after** confirming a matching
+   eligible launch profile and the actual account/runner cooldown window. Compare
+   (a) the eligible issue’s UUID, (b) free capacity, and (c) the runner/account
+   cooldown window. A cooldown that blocks dispatch matches the
    [UIF-1633](https://linear.app/maldous/issue/UIF-1633/keep-independent-providers-usable-after-a-subscription-cap-reaches)
    failure mode.
 5. When a cooldown is present, distinguish what actually happens:
@@ -120,6 +126,9 @@ worker success and In Review alone do not establish settlement.
    - **Fresh continuation after the hold**: once the cooldown clears, the next
      eligible issue begins without intervention even if the interrupted issue
      remains held.
+   A cleared timer alone proves neither resumption nor retry of an interrupted
+   original. Require a matching original run and receipt before reporting
+   recovery, and keep the distinction between fresh continuation and recovery.
    Use the completed unattended-refill evidence under
    [UIF-1348](https://linear.app/maldous/issue/UIF-1348/uif-commission-autonomous-delivery-on-foo-and-verify-unattended-refill)
    as the ordinary-work baseline and record which path you observed.
