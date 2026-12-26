@@ -59,10 +59,12 @@ class PacingFixture(unittest.IsolatedAsyncioTestCase):
         other = 'external:requesty/google/gemma-4-31b-it'
         slow = 'external:xkiro/qwen/slow:free'
         def mock_ready(*,require_window=True): return set(ready)
+        allowance.external_keys = {'requesty': 'fixture', 'xkiro': 'fixture'}
         async def qualify(router, route):
             if route == slow:
                 slow_started.set()
                 await blocked.wait()
+            allowance.external_qualified[route] = allowance.external_key_id("fixture")
             ready.add(route)
         def rows(*args,**kwargs):
             vals = []

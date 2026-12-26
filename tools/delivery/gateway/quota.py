@@ -10,6 +10,7 @@ import sys
 import time
 import re
 import json
+import hashlib
 from pathlib import Path
 from urllib3.util import Retry
 from urllib3.exceptions import InvalidHeader
@@ -21,6 +22,7 @@ import external_free as external
 
 
 DAILY = "Rate limit exceeded: free-models-per-day-high-balance."
+PROBE_TIMEOUT_SECONDS = 10
 
 
 async def read(client, path):
@@ -281,11 +283,12 @@ class SharedAllowance(CustomLogger):
                 self.api_key = Path(os.environ['UIF_RESPONSES_KEY_FILE']).read_text().strip()
             except OSError:
                 pass
-        self.external_keys = {provider: key for provider in external.BASES
-                              if (key := external.load_key(provider))}
-        self.external_holds = {}
-        self.xkiro_qualification = XKiroQualificationPacer()
         self.pending = {}
+        self.external_keys = {}
+        self.refresh_external_keys()
+        self.external_holds = {}
+        self.external_qualified = {}
+        self.xkiro_qualification = XKiroQualificationPacer()
         self.windows = {}
         self.selection = ContextVar('uif_selection', default=None)
         self.checking = {}
@@ -293,6 +296,37 @@ class SharedAllowance(CustomLogger):
         self.backoff = {}
         self.owner_quota_receipt = OwnerQuotaReceipt(Path(__file__).resolve().parent)
         self.retry_diversity = RetryAccountDiversity(Path(__file__).resolve().parent)
+
+    def refresh_external_keys(self):
+        """Read the bounded owner-bound free bindings for this selection only.
+
+        A daemon can lose or gain a separately owned free-account binding without
+        restarting the shared router.  Do not let a stale startup snapshot make a
+        paid subscription look like a prerequisite, and never reuse an
+        in-flight lookup for a removed or replaced binding.
+        """
+        keys = {provider: key for provider in external.BASES
+                if (key := external.load_key(provider))}
+        current = {(provider, self.external_key_id(key)) for provider, key in keys.items()}
+        for task_key, task in tuple(self.pending.items()):
+            if (isinstance(task_key, tuple) and len(task_key) == 2
+                    and task_key[0] in external.BASES and task_key not in current and task.done()):
+                self.pending.pop(task_key, None)
+        self.external_keys = keys
+        return keys
+
+    @staticmethod
+    def external_key_id(key):
+        """Scope task state without retaining raw credential bytes as a key."""
+        return hashlib.sha256(key.encode('utf-8')).digest()
+
+    def external_binding_ready(self, route):
+        ext = external.split(route)
+        if not ext:
+            return True
+        provider, _ = ext
+        key = self.external_keys.get(provider)
+        return bool(key and self.external_qualified.get(route) == self.external_key_id(key))
 
     async def qualify(self, router, route):
         """Only a public tool example goes to a previously unseen free endpoint."""
@@ -302,6 +336,7 @@ class SharedAllowance(CustomLogger):
         plan = isinstance(route, str) and route.startswith('openai/responses/')
         api = isinstance(route, str) and route.startswith(DIRECT)
         ext = external.split(route)
+        external_key_id = None
         if ext:
             tag, name = ext
             model = external.native_model(tag, name)
@@ -325,7 +360,9 @@ class SharedAllowance(CustomLogger):
                 if ext:
                     if not self.external_keys.get(tag) or self.external_held(route):
                         return
-                    binding = dict(api_base=external.BASES[tag], api_key=self.external_keys[tag])
+                    key = self.external_keys[tag]
+                    external_key_id = self.external_key_id(key)
+                    binding = dict(api_base=external.BASES[tag], api_key=key)
                     if tag == 'bazaarlink':
                         binding['extra_headers'] = external.bazaarlink_headers({})
                 elif api:
@@ -390,6 +427,10 @@ class SharedAllowance(CustomLogger):
                         dict(role='user', content='Now call record_color once with red.')])
                 if (workers and workers_held()) or (api and await direct_cooling()) or (ext and self.external_held(route)):
                     return
+                # Do not let a new binding inherit a deployment qualified by a
+                # replaced credential while this probe was in flight.
+                if ext and self.external_keys.get(tag) != key:
+                    return
                 params = LiteLLM_Params(model=model, **binding)
                 info = {'id': route, 'supports_function_calling': True,
                         'max_input_tokens': self.windows[route]}
@@ -430,6 +471,8 @@ class SharedAllowance(CustomLogger):
                     model_info={'id': f'{name}@{tag}', 'supports_function_calling': True})
             await router.aapply(ChangeSet(upsert=[deployment], refresh_model_info=not (workers or plan or api or ext)))
             admitted = True
+            if ext:
+                self.external_qualified[route] = external_key_id
             self.backoff.pop(route, None)
             print('UIF tool check passed', name, tag, result.get('id'), file=sys.stderr, flush=True)
         except Exception as error:
@@ -461,7 +504,8 @@ class SharedAllowance(CustomLogger):
         from litellm.proxy.proxy_server import llm_router
         if llm_router is None:
             return
-        registered = self.ready_routes(require_window=False)
+        registered = {route for route in self.ready_routes(require_window=False)
+                      if self.external_binding_ready(route)}
         tasks = []
         for route in available - registered:
             if self.retry.get(route, 0) > time.monotonic():
@@ -477,7 +521,8 @@ class SharedAllowance(CustomLogger):
         pending = set(tasks)
         while pending:
             rows = llm_router.registry().deployments('uif-tools', source='named') or ()
-            ready = available & self.ready_routes()
+            ready = {route for route in available & self.ready_routes()
+                     if self.external_binding_ready(route)}
             ids = [row['model_info']['id'] for row in rows
                    if identity(row['litellm_params']) in ready and not row['model_info'].get('blocked')]
             cooling = await llm_router.health().cooldowns.async_get_active_cooldowns(ids, None)
@@ -653,12 +698,15 @@ class SharedAllowance(CustomLogger):
             self.external_holds[ext[0]] = max(self.external_holds.get(ext[0], 0),
                                                time.monotonic() + delay)
 
-    async def external_eligible(self, provider):
+    async def external_eligible(self, provider, key=None):
+        key = key if key is not None else self.external_keys.get(provider)
+        if not key:
+            return False
         if self.external_holds.get(provider, 0) > time.monotonic():
             return None
         try:
             async with httpx.AsyncClient(base_url=external.BASES[provider], trust_env=False,
-                    headers={'Authorization': 'Bearer ' + self.external_keys[provider]}) as client:
+                    headers={'Authorization': 'Bearer ' + key}) as client:
                 if provider == 'xkiro':
                     eligible = external.xkiro_entitlement(await read(client, 'usage'))
                     if eligible is not True:
@@ -671,11 +719,14 @@ class SharedAllowance(CustomLogger):
         except (httpx.HTTPError, LookupError, ValueError, TypeError, AttributeError):
             return False
 
-    async def external_current(self, provider):
-        task = self.pending.get(provider)
+    async def external_current(self, provider, key):
+        task_key = (provider, self.external_key_id(key))
+        task = self.pending.get(task_key)
         if task is None or task.done():
-            task = asyncio.create_task(self.external_eligible(provider))
-            self.pending[provider] = task
+            task = asyncio.create_task(asyncio.wait_for(
+                self.external_eligible(provider, key), timeout=PROBE_TIMEOUT_SECONDS))
+            self.pending[task_key] = task
+        # Caller cancellation must not cancel another selection sharing this probe.
         return await asyncio.shield(task)
 
     async def async_post_call_failure_deployment_hook(self, request_data, exception, call_type, fallback_depth=None):
@@ -762,11 +813,13 @@ class SharedAllowance(CustomLogger):
         # Concurrent selections share only the in-flight account read.
         task = self.pending.get(check)
         if task is None or task.done():
-            task = asyncio.create_task(self.eligible(check, url, key))
+            task = asyncio.create_task(asyncio.wait_for(
+                self.eligible(check, url, key), timeout=PROBE_TIMEOUT_SECONDS))
             self.pending[check] = task
         return await asyncio.shield(task)
 
     async def availability(self):
+        external_keys = self.refresh_external_keys()
         probes = []
         if os.getenv('OPENROUTER_API_KEY'):
             probes.append(self.current(openrouter, 'https://openrouter.ai/api/v1/', 'OPENROUTER_API_KEY'))
@@ -780,8 +833,20 @@ class SharedAllowance(CustomLogger):
         if self.api_key and not await direct_cooling():
             probes.append(self.current(direct, DIRECT_URL, None))
         existing_probe_count = len(probes)
-        probes.extend(self.external_current(provider) for provider in self.external_keys)
-        results = await asyncio.gather(*probes)
+        # The fixed provider map bounds the work.  A failing optional account
+        # excludes only itself; it cannot turn an independently verified free
+        # route into an unavailable one.
+        probes.extend(self.external_current(provider, key) for provider, key in external_keys.items())
+        results = await asyncio.gather(*probes, return_exceptions=True)
+        # Recheck even when there was no concurrent caller during discovery.
+        self.refresh_external_keys()
+        # A concurrent selection may have observed a newer owner binding.
+        # A late response for the old account cannot authorize the new one.
+        for index, (provider, key) in enumerate(external_keys.items(), existing_probe_count):
+            if key != self.external_keys.get(provider):
+                results[index] = False
+        results = [result if result is None or isinstance(result, (dict, set)) else False
+                   for result in results]
         for result in results:
             if isinstance(result, dict):
                 self.windows.update(result)
@@ -790,7 +855,8 @@ class SharedAllowance(CustomLogger):
         available = set().union(*(result for result in results if result))
         if available:
             await self.discover(available)
-        eligible = {route for route in available & self.ready_routes() if not self.external_held(route)}
+        eligible = {route for route in available & self.ready_routes()
+                    if not self.external_held(route) and self.external_binding_ready(route)}
         if workers_held():
             eligible = {route for route in eligible if not is_cloudflare(route)}
         # Missing metadata and qualification backoff are not quota receipts.
@@ -821,8 +887,12 @@ class SharedAllowance(CustomLogger):
             eligible = {route for route in eligible if not is_cloudflare(route)}
         if self.api_key and await direct_cooling():
             eligible = {r for r in eligible if not (isinstance(r, str) and r.startswith(DIRECT))}
-        rows = [d for d in healthy_deployments if identity(d['litellm_params']) in eligible
-                and not self.external_held(identity(d['litellm_params']))]
+        # Metadata and dispatch are separated by awaits in the stock router.
+        # Re-read only explicitly bound accounts before returning candidates.
+        self.refresh_external_keys()
+        rows = [d for d in healthy_deployments
+                if (route := identity(d['litellm_params'])) in eligible
+                and self.external_binding_ready(route) and not self.external_held(route)]
         retry = overflow.CURRENT.get()
         if retry is not None and retry.second:
             current_ready = self.ready_routes()

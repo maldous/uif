@@ -97,6 +97,8 @@ class ExternalFixtures(unittest.IsolatedAsyncioTestCase):
         routes={'external:xkiro/qwen/model:free','external:xkiro/other/model:free',
                 'external:requesty/google/gemma-4-31b-it','openai/responses/gpt'}
         allowance.selection.set(routes)
+        allowance.external_qualified = {r: allowance.external_key_id('fixture') for r in routes if ext.split(r)}
+        self.enterContext(patch.object(ext, 'load_key', return_value='fixture'))
         error=SimpleNamespace(status_code=429,body={'error':{'code':'free_token_quota_exceeded'}})
         allowance.external_quota('external:xkiro/qwen/model:free',error)
         def deployment(route):
