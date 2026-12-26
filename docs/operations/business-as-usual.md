@@ -77,14 +77,28 @@ worker success and In Review alone do not establish settlement.
    capacity is occupied, even if the queue appears empty.
 2. Check Linear for independent Ready work after ownership, dependencies
    and holds. With a free slot and no eligible work, intake is empty.
-3. If there is an eligible `Ready` issue and at least one free slot, do a
+3. If `dispatchPressure.eligibleWaiting` is positive while running workers are
+   zero and slots are free, check one completed tick. On the observed Foo
+   0.3.3 deployment, a row without a candidate original route skips claim
+   reservation. The pressure count tests workflow eligibility with capacity
+   raised, excludes in-flight claim checks and does not recheck repository or
+   source eligibility. It measures that tick, not permission to start work.
+   In a read-only check, match Ready UUIDs from the fresh Linear pull to that
+   tick’s reservations, completed claim results and running workers. Check
+   current route and source authority for fresh work. Match `recovery_only`
+   results to retained originals and receipts; they are not fresh starts.
+   If none of the waiting rows has a matching fresh route and source candidate,
+   no worker can start fresh work even with free slots. Check this before
+   attributing the gap to capacity, a provider cooldown or stale intake.
+   Do not dispatch manually, change routes or replay.
+4. If there is an eligible `Ready` issue and at least one free slot, do a
    read-only check for a native runner-wide account/provider cooldown (for
    example a subscription-cap error backoff) before concluding intake is empty.
    Compare (a) the eligible issue’s UUID, (b) free capacity, and (c) the
    runner/account cooldown window. A cooldown that blocks dispatch matches the
    [UIF-1633](https://linear.app/maldous/issue/UIF-1633/keep-independent-providers-usable-after-a-subscription-cap-reaches)
    failure mode.
-4. When a cooldown is present, distinguish what actually happens:
+5. When a cooldown is present, distinguish what actually happens:
    - **Immediate failover**: another eligible provider dispatches a different
      issue while the cooled-down account remains blocked.
    - **Recovery of the interrupted original**: the held issue resumes (or is
@@ -95,11 +109,11 @@ worker success and In Review alone do not establish settlement.
    Use the completed unattended-refill evidence under
    [UIF-1348](https://linear.app/maldous/issue/UIF-1348/uif-commission-autonomous-delivery-on-foo-and-verify-unattended-refill)
    as the ordinary-work baseline and record which path you observed.
-5. Compare the protected Foo checkout’s HEAD and local `origin/develop`
+6. Compare the protected Foo checkout’s HEAD and local `origin/develop`
    with `git ls-remote origin refs/heads/develop`. Report any mismatch to
    the source owner under the [operating procedure](../operating-procedure.md).
    Matching revisions are necessary for fresh work and grant no admission.
-6. For an existing attempt, use authenticated status and the original
+7. For an existing attempt, use authenticated status and the original
    receipt to check its destination. Follow [delivery continuation](../agents/delivery-continuation.md)
    with the owner if access or the outcome is uncertain. Do not resubmit.
 
