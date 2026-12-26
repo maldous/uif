@@ -1,8 +1,10 @@
 """Synthetic discovery with no real account, endpoint or model invocation."""
 import asyncio
+import builtins
 import os
 import unittest
 from unittest.mock import AsyncMock, patch
+from pathlib import Path
 
 import quota
 
@@ -188,3 +190,48 @@ class DynamicAvailability(unittest.IsolatedAsyncioTestCase):
             self.assertFalse(self.pool.external_binding_ready(route))
         self.pool.refresh_external_keys()
         self.assertFalse(self.pool.external_binding_ready(route))
+
+    async def test_partial_registry_removal_keeps_stock_request_path(self):
+        request = {"model": "openrouter/fixture", "api_base": "https://stock.invalid/v1/"}
+        with patch.dict(quota.external.BASES):
+            del quota.external.BASES["bazaarlink"]
+            del quota.external.BASES["groq"]
+            self.assertIsNone(await self.pool.async_pre_call_deployment_hook(request, "acompletion"))
+
+    async def test_missing_optional_registry_keeps_stock_discovery(self):
+        source = Path(quota.__file__).read_text()
+        original_import = builtins.__import__
+
+        def without_external(name, globals=None, locals=None, fromlist=(), level=0):
+            if name == "external_free":
+                raise ModuleNotFoundError("synthetic missing optional registry", name=name)
+            return original_import(name, globals, locals, fromlist, level)
+
+        isolated = {"__name__": "quota_without_external", "__file__": quota.__file__}
+        with patch("builtins.__import__", side_effect=without_external):
+            exec(compile(source, quota.__file__, "exec"), isolated)
+        alternative = isolated["SharedAllowance"]()
+        stock = ("openrouter/fixture/one:free", "fixture")
+        alternative.ready_routes = lambda: {stock}
+        alternative.discover = AsyncMock()
+        alternative.current = AsyncMock(return_value={stock})
+        with patch.dict(os.environ, {"OPENROUTER_API_KEY": "fixture"}, clear=True):
+            self.assertEqual(await alternative.availability(), {stock})
+        request = {"model": "openrouter/fixture", "api_base": "https://stock.invalid/v1/"}
+        self.assertIsNone(await alternative.async_pre_call_deployment_hook(request, "acompletion"))
+        self.assertFalse(alternative.external_binding_ready("external:requesty/fixture/model"))
+
+    def test_nested_optional_registry_import_error_is_not_hidden(self):
+        source = Path(quota.__file__).read_text()
+        original_import = builtins.__import__
+
+        def broken_external(name, globals=None, locals=None, fromlist=(), level=0):
+            if name == "external_free":
+                raise ModuleNotFoundError("synthetic nested dependency error", name="urllib3")
+            return original_import(name, globals, locals, fromlist, level)
+
+        with patch("builtins.__import__", side_effect=broken_external):
+            with self.assertRaises(ModuleNotFoundError) as error:
+                exec(compile(source, quota.__file__, "exec"),
+                     {"__name__": "quota_with_broken_external", "__file__": quota.__file__})
+        self.assertEqual(error.exception.name, "urllib3")
