@@ -86,4 +86,28 @@ class DiversityTests(unittest.IsolatedAsyncioTestCase):
                 finally:_PICK_SCOPE.reset(scope)
                 self.assertEqual([r['model_info']['id'] for r in result],expected)
 
+    async def test_unproven_combined_estimate_leaves_chat_and_responses_routing_to_stock(self):
+        from copy import deepcopy
+        rows=[{'model_name':'uif-tools','litellm_params':{'model':'openai/responses/gpt-4.1','api_base':DIRECT_URL,'api_key':'fixture'},'model_info':{'id':ROUTE,'max_input_tokens':131072}},
+              {'model_name':'uif-tools','litellm_params':{'model':'groq/openai/gpt-oss-20b','api_base':'https://api.groq.com/openai/v1/','api_key':'fixture'},'model_info':{'id':'external:groq/openai/gpt-oss-20b','max_input_tokens':8000}}]
+        router=Router(model_list=rows,enable_pre_call_checks=True,num_retries=0,set_verbose=False)
+        allowance=SharedAllowance();allowance.retry_diversity=self.div
+        from quota import identity
+        eligible={identity(row['litellm_params']) for row in rows}
+        cases=(
+            ({'max_tokens':1},[{'role':'user','content':'fixture'}],None),
+            ({'max_output_tokens':1},None,[{'role':'user','content':'fixture'}]),
+        )
+        with patch('litellm.proxy.proxy_server.llm_router',router), patch('quota.workers_held',return_value=False):
+            for request,messages,input_value in cases:
+                with self.subTest(request=request):
+                    before=deepcopy(request)
+                    self.rejected();self.receipt();allowance.owner_quota_receipt.state.set(SimpleNamespace(original=original(CALL2)))
+                    allowance.selection.set(eligible);scope=_PICK_SCOPE.set(_PickScope('uif-tools',input_value))
+                    try:
+                        result=await allowance.async_filter_deployments('uif-tools',deepcopy(rows),messages=messages,request_kwargs=request)
+                    finally:_PICK_SCOPE.reset(scope)
+                    self.assertEqual([row['model_info']['id'] for row in result],['external:groq/openai/gpt-oss-20b'])
+                    self.assertEqual(request,before)
+
 if __name__=='__main__':unittest.main()

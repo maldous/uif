@@ -394,10 +394,13 @@ class SharedAllowance(CustomLogger):
                 info = {'id': route, 'supports_function_calling': True,
                         'max_input_tokens': self.windows[route]}
                 if ext and tag == 'groq':
-                    # Both eligible GPT-OSS Free deployments have a verified 8K
-                    # combined TPM limit, distinct from their catalogue context.
-                    # The native pre-call fit check already consumes this bound.
-                    # Do not speculate about unobserved cache credit.
+                    # The authenticated refusal proves an 8K TPM ceiling, while
+                    # stock exposes an input-fit contract here. It does not
+                    # expose a verified combined input-plus-completion estimate,
+                    # so preserve stock selection rather than inventing one.
+                    # LiteLLM precall._fit compares only the counted input with
+                    # this window. Vendor output reservation and cache credit
+                    # are unknown. See test_stock_input_fit_excludes_output.
                     info['uif_catalog_context_window'] = self.windows[route]
                     info['max_input_tokens'] = min(self.windows[route], 8000)
                 deployment = Deployment(model_name='uif-tools', litellm_params=params,
