@@ -3782,7 +3782,8 @@ def observe_original_report(op):
     return op if action=="comment" and status in ("In Review","Done") or action=="state" and status=="Done" else None
 
 
-def automatic(selected=None, *, effect_receiver=None, observe_linear_original=None):
+def automatic(selected=None, *, effect_receiver=None, observe_linear_original=None,
+              ordinary_source_only=False):
     runs = latest()
     for item in read(state/"tracker_store.json")["Issues"].values():
         key = item["Identifier"]
@@ -3791,6 +3792,21 @@ def automatic(selected=None, *, effect_receiver=None, observe_linear_original=No
         run = runs.get(key)
         if (not run or run["Status"]!="succeeded"
                 or not re.fullmatch(r"UIF-[1-9][0-9]*",key) or pending(item)):
+            continue
+        if ordinary_source_only:
+            if item.get("State") != "In Review" or not run.get("publicationPending"):
+                continue
+            try:
+                source_watch_admission(item, run)
+                # Keep the watcher outside the credentialed publisher path:
+                # admission is read-only, while the already enrolled per-issue
+                # unit alone owns receivers, reviewers and transports.
+                subprocess.run(["systemctl", "--user", "start", "--no-block",
+                                "uif-publish@"+key+".service"], check=True)
+            except (Exception, SystemExit) as error:
+                print(json.dumps({"issue": key, "run": run["runID"],
+                                  "held": str(error) if isinstance(error, SystemExit)
+                                          else type(error).__name__}), flush=True)
             continue
         if offmenu_ordinary_selected(item,run):
             if item["State"]=="Ready" and offmenu_terminal_candidate(item,run) is not None:
@@ -3877,6 +3893,66 @@ def automatic(selected=None, *, effect_receiver=None, observe_linear_original=No
                               else type(error).__name__}),flush=True)
             if selected:
                 raise SystemExit(1) from None
+
+
+def source_watch_admission(item, run):
+    """Admit one immutable ordinary-source original to the opt-in watcher.
+
+    This is deliberately narrower than ``automatic``.  The historical scan
+    retains its report, CIX and OffMenu recovery responsibilities; the source
+    watcher may only continue an already staged UIF, ANQR or Cloud ordinary
+    source publication.  All admission checks are local/read-only and run
+    before a publisher receiver (and therefore a transport or reviewer) is
+    constructed.
+    """
+    require(item.get("TeamKey") == "UIF" and item.get("TeamID") == UIF_TEAM,
+            "source watcher project identity unavailable")
+    require(run.get("Status") == "succeeded" and item.get("State") == "In Review"
+            and not pending(item), "source watcher candidate is not pending ordinary publication")
+    require(type(run.get("publicationPending")) is dict,
+            "source watcher original publication intent unavailable")
+    require(run.get("evidencePending") is None and not run.get("Kind")
+            and not run.get("nativeClaimStage"),
+            "source watcher excludes report, evidence and successor runs")
+
+    require(item.get("ProjectSlug") in (UIF_PROJECT_SLUG, "d89f5658aa84", "8f2fed722b90"),
+            "source watcher project not enrolled")
+    # Only generic ordinary source bindings can authorize sibling publication.  Their
+    # immutable route contracts distinguish ordinary ANQR/Cloud source from
+    # CIX and evidence-only/report routes; tracker prose is never authority.
+    selected = public_selector(item)
+    if selected:
+        owner = _PUBLIC_TRANSPORTS.get(selected)
+        binding = _GENERIC_ORIGINALS.get(selected)
+        require(binding is not None and owner in ("anqr", "cloud"),
+                "source watcher excludes non-ordinary public route")
+        route = binding["route"]
+        require(route.get("key") in ("anqr-general", "cloud-general")
+                and not route.get("source_evidence_only"),
+                "source watcher excludes report route")
+        verify_public_stage(selected, item, run)
+        return ("public", selected)
+
+    # UIF is bound by its native, private route record and its original exact
+    # publicationPending bytes.  A legacy/unrouted completion is held rather
+    # than being inferred from a branch or issue list.
+    require(item.get("ProjectID") in ("", UIF_PROJECT)
+            and item.get("ProjectSlug") == UIF_PROJECT_SLUG,
+            "source watcher excludes foreign project")
+    binding = native_uif_binding(item, run)
+    require(binding is not None, "source watcher requires immutable UIF route")
+    native_uif_stage(item, run, binding)
+    return ("uif", None)
+
+
+def source_watch():
+    """Run the opt-in ordinary-source watcher without widening --auto.
+
+    The shared scan retains its default historical behavior.  This opt-in
+    mode only changes its admission predicate and wakes the existing enrolled
+    per-issue publisher; it never loads credentials or a receiver itself.
+    """
+    automatic(ordinary_source_only=True)
 
 index_source = here.parent / "candidate/source-2bd9911d6f29b4071c23d401a766fc79b6c8858d/src/uif/evidence_index.py"
 
@@ -6404,6 +6480,8 @@ def cli(argv, *, enroll_issue=None, enroll_recovery=None, observe_linear_origina
         feedback()
     elif argv==["--auto"]:
         automatic()
+    elif argv==["--source-watch"]:
+        source_watch()
     elif argv==["--recover-and-scan"]:
         # One existing bounded timer owns both scans. Enrol first so a call
         # from an unenrolled checkout never starts publication units.

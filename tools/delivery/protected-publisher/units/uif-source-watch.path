@@ -1,0 +1,13 @@
+[Unit]
+Description=Watch qualified UIF ordinary source publications
+
+[Path]
+# This is an opt-in replacement for uif-document.path, not an additional
+# scheduler.  It observes the same native completion records but admits only
+# immutable UIF, ANQR and Cloud ordinary-source originals.
+PathChanged=%h/.local/share/uif/stock-1348/service/logs/paused.json
+PathChanged=%h/.local/share/uif/stock-1348/service/logs/history.json
+PathChanged=%h/.local/share/uif/stock-1348/service/state/.itervox/outbox.json
+
+[Install]
+WantedBy=default.target
