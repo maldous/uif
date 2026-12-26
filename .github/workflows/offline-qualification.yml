@@ -15,6 +15,9 @@ name: UIF offline qualification
       - AGENTS.md
       - .agents/**
       - docs/agents/**
+      - docs/adr/**
+      - docs/documentation-map.md
+      - README.md
       - docs/architecture/state-machines/*.md
       - docs/operations/receipt-index.md
       - docs/operations/business-as-usual.md
@@ -42,6 +45,9 @@ name: UIF offline qualification
       - AGENTS.md
       - .agents/**
       - docs/agents/**
+      - docs/adr/**
+      - docs/documentation-map.md
+      - README.md
       - docs/architecture/state-machines/*.md
       - docs/operations/receipt-index.md
       - docs/operations/business-as-usual.md
@@ -86,6 +92,8 @@ jobs:
       - name: Validate environment policy and conformance tests
         run: |
           python tools/agents/check_policy.py --bundle .
+          python tools/agents/docs/catalog.py . check
+          python -m unittest discover -s tools/agents/docs -v
           python -m unittest discover -s tests/agents -v
       - name: Run retained evidence tests
         run: |

@@ -1,0 +1,7 @@
+{
+  "dependencies": {
+    "agnix": "0.62.0",
+    "madr": "4.0.0",
+    "markdownlint-cli2": "0.24.2"
+  }
+}
