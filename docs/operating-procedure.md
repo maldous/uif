@@ -63,9 +63,34 @@ creator, assignment requirements and dependencies. Creating the issue grants
 neither dispatch nor publication authority: `Todo` does not dispatch, and
 `Ready` pickup still requires the live eligibility checks above. Automatic pickup
 is not verified publication: check the protected publisher's requirements and
-confirm the published destination separately. For
-coordination or report-only work, name the decision or report and its delivery
-destination instead of requesting tracked edits.
+confirm the published destination separately. Keep coordination requests separate:
+name the decision and its destination instead of requesting tracked edits.
+
+### Author a report-only issue
+
+A report has a separate intake contract. Verify the project's enrolled report
+route, current report grant and route-specific assignment requirements; a source
+grant alone cannot authorize a report. Existing ownership, prior-operation
+safeguards and project holds still apply. This example grants no new permissions.
+Replace the placeholders with two identified public commit revisions and their
+source links before marking the issue ready; branch names alone are not pins.
+
+```text
+Repository: maldous/aldous-info-platform
+Delivery mode: report-only
+
+Compare public revision <BASE_COMMIT_SHA> (<BASE_PUBLIC_SOURCE_URL>) with
+public revision <TARGET_COMMIT_SHA> (<TARGET_PUBLIC_SOURCE_URL>), read-only.
+Report the source differences with evidence tied to each revision.
+Report destination: a comment on this originating Linear issue, identified by
+its verified issue UUID. Verify the delivered comment on that same issue.
+Before comparison, verify that both exact revisions are accessible to the
+authorized worker. Missing or inaccessible revisions, evidence or destination
+inputs stay unresolved; identify the gap rather than infer a comparison result.
+```
+
+This report example requests no tracked edits. Do not substitute a coordination
+request for the report contract or infer report eligibility from repository access.
 
 ## Client checks
 
