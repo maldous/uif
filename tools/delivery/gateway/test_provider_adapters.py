@@ -9,10 +9,12 @@ from unittest.mock import patch
 import external_free as adapters
 
 
-def descriptor(identifier='unfamiliar'):
-    return {'schema': 'uif-provider-adapter/1', 'id': identifier,
+def descriptor(identifier='unfamiliar', **changes):
+    value = {'schema': 'uif-provider-adapter/1', 'id': identifier,
             'base_url': 'https://example.invalid/v1/', 'catalog_path': 'models',
             'model_prefix': 'openai/', 'zero_price_only': True}
+    value.update(changes)
+    return value
 
 
 class TrustedAdapterDiscovery(unittest.TestCase):
@@ -27,24 +29,31 @@ class TrustedAdapterDiscovery(unittest.TestCase):
                 path.write_text(raw)
                 path.chmod(0o400)
                 return adapters.adapters(root)
-            valid = dict(descriptor(), input_token_limit=8192, qualification_parallelism=2)
+            valid = dict(descriptor(), input_token_limit=8192, qualification_parallelism=2,
+                         allowed_models=['vendor/model'])
             self.assertEqual(load(json.dumps(valid))["unfamiliar"].input_token_limit, 8192)
+            self.assertEqual(load(json.dumps(valid))["unfamiliar"].allowed_models, ('vendor/model',))
             self.assertFalse(load('{"id":"unfamiliar",' + json.dumps(valid)[1:]))
             for change in (dict(base_url="https://user@example.invalid/v1/"),
                            dict(catalog_path="../models"), dict(catalog_path="//other.invalid"),
-                           dict(input_token_limit=0), dict(qualification_parallelism=129)):
+                           dict(input_token_limit=0), dict(qualification_parallelism=129),
+                           dict(allowed_models=[]), dict(allowed_models=['vendor/model', 'vendor/model']),
+                           dict(allowed_models=['../model']), dict(allowed_models='vendor/model'),
+                           dict(unrecognized_capability=True)):
                 self.assertFalse(load(json.dumps(valid | change)))
 
     def test_secure_unfamiliar_adapter_admits_only_zero_price_tool_models(self):
         with tempfile.TemporaryDirectory() as name:
             root = Path(name); root.chmod(0o700)
             directory = root / 'provider-adapters'; directory.mkdir(mode=0o700)
-            record = directory / 'unfamiliar.json'; record.write_text(json.dumps(descriptor())); record.chmod(0o400)
+            record = directory / 'unfamiliar.json'; record.write_text(json.dumps(descriptor(allowed_models=['vendor/model']))); record.chmod(0o400)
             found = adapters.adapters(root)
             self.assertEqual(set(found), {'unfamiliar'})
             with patch.object(adapters, 'adapters', return_value=found):
                 accepted = adapters.catalog_routes('unfamiliar', {'data': [
                     {'id': 'vendor/model', 'active': True, 'capabilities': {'tools': True},
+                     'data_used_for_training': False, 'pricing': {'input': '0', 'output': 0}, 'context_length': 42},
+                    {'id': 'vendor/other', 'active': True, 'capabilities': {'tools': True},
                      'data_used_for_training': False, 'pricing': {'input': '0', 'output': 0}, 'context_length': 42},
                     {'id': 'vendor/paid', 'active': True, 'capabilities': {'tools': True},
                      'data_used_for_training': False, 'pricing': {'input': '0.01', 'output': 0}, 'context_length': 42},
@@ -53,6 +62,9 @@ class TrustedAdapterDiscovery(unittest.TestCase):
                 self.assertEqual(adapters.identity({'api_base': 'https://example.invalid/v1',
                                                     'model': 'openai/vendor/model'}),
                                  'external:unfamiliar/vendor/model')
+                self.assertIsNone(adapters.identity({'api_base': 'https://example.invalid/v1',
+                                                      'model': 'openai/vendor/other'}))
+                self.assertIsNone(adapters.split('external:unfamiliar/vendor/other'))
 
     def test_insecure_or_malformed_record_is_not_an_adapter(self):
         with tempfile.TemporaryDirectory() as name:

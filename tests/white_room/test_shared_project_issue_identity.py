@@ -104,9 +104,16 @@ class SharedProjectIssueIdentityTests(unittest.TestCase):
 class GenericRuntimeIsolationTests(unittest.TestCase):
     def test_active_core_has_no_retired_validator_or_literal_issue_branches(self):
         """Retired integrations remain inert unless a separate adapter owns them."""
-        issue_identifier = re.compile(r"(?:UIF|ANQR|CIX|OFF)-[1-9][0-9]*")
+        issue_identifier = re.compile(r"(?<![A-Za-z0-9-])[A-Z][A-Z0-9]{1,31}-[1-9][0-9]*(?![A-Za-z0-9])")
         retired = ("offmenu_native_validation", "tools.delivery.windmill")
-        for path in sorted((ROOT / "src" / "uif").glob("*.py")):
+        delivery = ROOT / "tools" / "delivery"
+        publisher = delivery / "protected-publisher"
+        paths = [*sorted((ROOT / "src" / "uif").rglob("*.py")),
+                 delivery / "local" / "opencode",
+                 delivery / "gateway" / "external_free.py", delivery / "gateway" / "quota.py",
+                 publisher / "finish-document", publisher / "publish-document",
+                 *sorted(p for p in publisher.glob("*.py") if not p.name.startswith("test_"))]
+        for path in paths:
             with self.subTest(path=path.name):
                 source = path.read_text(encoding="utf-8")
                 tree = ast.parse(source, filename=str(path))
@@ -117,7 +124,16 @@ class GenericRuntimeIsolationTests(unittest.TestCase):
                     elif isinstance(node, ast.ImportFrom) and node.module:
                         imports.append(node.module)
                 self.assertFalse(any(value.startswith(retired) for value in imports))
-                self.assertIsNone(issue_identifier.search(source))
+                # Historical descriptions can mention issues. Executable choices
+                # must use current authority, never a named pilot.
+                for node in ast.walk(tree):
+                    if isinstance(node, (ast.If, ast.IfExp, ast.While, ast.Compare,
+                                         ast.Dict, ast.Set, ast.Match)):
+                        condition = getattr(node, "test", node)
+                        for value in ast.walk(condition):
+                            if isinstance(value, ast.Constant) and isinstance(value.value, str):
+                                self.assertIsNone(issue_identifier.search(value.value.replace("C.UTF-8", "")),
+                                                  f"{path}:{value.lineno}")
 
 
 if __name__ == "__main__":

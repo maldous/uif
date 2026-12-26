@@ -24,6 +24,8 @@ class Adapter:
     # bound for this adapter. Generic discovery never invents a limit.
     qualification_parallelism: int | None = None
     input_token_limit: int | None = None
+    # A reviewed narrow source grant may restrict discovery to exact names.
+    allowed_models: tuple[str, ...] | None = None
 
 def zero(value):
     if isinstance(value, bool) or not isinstance(value, (str, int, float, Decimal)):
@@ -60,7 +62,7 @@ def adapters(root=ROOT):
     try: entries = list(directory.iterdir())
     except OSError: return {}
     required = {'schema', 'id', 'base_url', 'catalog_path', 'model_prefix', 'zero_price_only'}
-    optional = {'qualification_parallelism', 'input_token_limit'}
+    optional = {'qualification_parallelism', 'input_token_limit', 'allowed_models'}
     for path in entries:
         if path.suffix != '.json' or not _safe(path): continue
         try:
@@ -74,9 +76,13 @@ def adapters(root=ROOT):
                     or not isinstance(row['model_prefix'], str) or not re.fullmatch(r'[A-Za-z0-9_./-]{0,64}', row['model_prefix'])
                     or row['zero_price_only'] is not True or row['id'] in result
                     or any(name in row and (type(row[name]) is not int or not 1 <= row[name] <= (128 if name == "qualification_parallelism" else 2**31-1))
-                           for name in optional)): continue
+                           for name in optional - {'allowed_models'})
+                    or ('allowed_models' in row and (not isinstance(row['allowed_models'], list) or not row['allowed_models']
+                        or any(not isinstance(name, str) or not MODEL.fullmatch(name) for name in row['allowed_models'])
+                        or len(set(row['allowed_models'])) != len(row['allowed_models'])))): continue
             result[row['id']] = Adapter(row['id'], row['base_url'], row['catalog_path'], row['model_prefix'],
-                                        row.get('qualification_parallelism'), row.get('input_token_limit'))
+                                        row.get('qualification_parallelism'), row.get('input_token_limit'),
+                                        tuple(row['allowed_models']) if 'allowed_models' in row else None)
         except (OSError, UnicodeError, ValueError, TypeError):
             continue
     return result
@@ -100,7 +106,9 @@ def load_key(provider, root=ROOT):
     except (OSError, UnicodeError): return ''
 
 def known_model(provider, name):
-    return provider in adapters() and isinstance(name, str) and bool(MODEL.fullmatch(name))
+    adapter = adapters().get(provider)
+    return (adapter is not None and isinstance(name, str) and bool(MODEL.fullmatch(name))
+            and (adapter.allowed_models is None or name in adapter.allowed_models))
 
 def native_model(provider, name):
     adapter = adapters().get(provider)

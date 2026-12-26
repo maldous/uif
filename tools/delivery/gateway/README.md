@@ -41,6 +41,11 @@ from 1 to 128 and `input_token_limit` caps the catalog window for a model.
 Changing either field or the endpoint invalidates the last qualification.
 Use a relative catalog path under the approved HTTPS base.
 
+For a narrow reviewed grant, `allowed_models` may be a nonempty, duplicate-free
+array of exact catalog model IDs. It is checked at catalog admission and again
+when parsing or resolving a route; an absent field permits only the remaining
+zero-price/tool/training checks, not a broader account grant.
+
 The separately owner-bound credential remains
 `$HOME/.config/uif/<id>-delivery`, mode 0400, and must be named by
 `UIF_<ID>_KEY_FILE`; discovery never creates, imports or enrolls a key.
