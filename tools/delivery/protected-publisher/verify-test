@@ -1,6 +1,7 @@
 #!/usr/bin/python3 -I
 """Check a complete Git candidate without publisher credentials or network access."""
 import json
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -52,10 +53,22 @@ def check(root, *command, baseline=None, tests=False, changed_python=(), statuse
     if baseline:
         isolated.extend(["--ro-bind", baseline, "/baseline.json"])
     env = {"PATH": "/usr/bin:/bin", "HOME": "/tmp", "LANG": "C.UTF-8"}
+    def invoke(*, pass_fds=()):
+        return subprocess.run([*isolated, *command], env=env, stdin=subprocess.DEVNULL,
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE if tests else subprocess.DEVNULL,
+                              pass_fds=pass_fds, timeout=60)
+
     if tests:
         env["PYTHONPATH"] = "/work/src"
-    run = subprocess.run([*isolated, *command], env=env, stdin=subprocess.DEVNULL,
-                         stdout=subprocess.PIPE, stderr=subprocess.PIPE if tests else subprocess.DEVNULL, timeout=60)
+        # Historical tests clear HOME. Give getpwuid the same disposable home
+        # without mounting host account data or changing the candidate tree.
+        with tempfile.TemporaryFile() as identity:
+            identity.write(f"fixture:x:{os.getuid()}:{os.getgid()}::/tmp:/bin/false\n".encode("ascii"))
+            identity.seek(0)
+            isolated.extend(["--ro-bind-data", str(identity.fileno()), "/etc/passwd"])
+            run = invoke(pass_fds=(identity.fileno(),))
+    else:
+        run = invoke()
     if tests and run.returncode == 1:
         failure = re.search(rb"^(?:FAIL|ERROR): (test_\w+) \((\w+(?:\.\w+)*\.\1)\)(?: |$)", run.stderr, re.M)
         if failure:
