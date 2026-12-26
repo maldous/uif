@@ -34,10 +34,21 @@ async def read(client, path):
 async def endpoints(client, model):
     try:
         data = (await read(client, f'models/{model}/endpoints'))['data']
-        return {(f'openrouter/{model}', row['tag']) for row in data['endpoints']
-                if data['id'] == model and row['status'] == 0
-                and {'tools', 'max_tokens'} <= set(row['supported_parameters'])
-                and row['pricing']['prompt'] == row['pricing']['completion'] == '0'}
+        if data['id'] != model:
+            return set()
+        routes = set()
+        for row in data['endpoints']:
+            try:
+                parameters = row['supported_parameters']
+                if (isinstance(row['tag'], str) and row['tag'].strip()
+                        and type(row['status']) is int and row['status'] == 0
+                        and isinstance(parameters, list) and all(isinstance(item, str) for item in parameters)
+                        and {'tools', 'max_tokens'} <= set(parameters)
+                        and row['pricing']['prompt'] == row['pricing']['completion'] == '0'):
+                    routes.add((f'openrouter/{model}', row['tag']))
+            except (KeyError, TypeError, ValueError):
+                continue
+        return routes
     except (httpx.HTTPError, LookupError, ValueError, TypeError, AttributeError):
         return set()
 
@@ -87,12 +98,20 @@ async def openrouter(client):
     if remaining == 0:
         return None  # Verified account exhaustion, distinct from a failed lookup.
     deferred = set(os.environ['UIF_OPENROUTER_DEFERRED'].split())
-    models = {m['id'] for m in catalog['data']
-              if re.fullmatch(r'[\w.-]+/[\w.-]+:free', m['id'])
-              and m['id'].removesuffix(':free') not in deferred
-              and m.get('canonical_slug') not in deferred
-              and {'tools', 'max_tokens'} <= set(m.get('supported_parameters') or [])
-              and m['pricing']['prompt'] == m['pricing']['completion'] == '0'}
+    models = set()
+    for row in catalog['data']:
+        try:
+            name = row['id']
+            parameters = row.get('supported_parameters')
+            if (isinstance(parameters, list) and all(isinstance(item, str) for item in parameters)
+                    and re.fullmatch(r'[\w.-]+/[\w.-]+:free', name)
+                    and name.removesuffix(':free') not in deferred
+                    and row.get('canonical_slug') not in deferred
+                    and {'tools', 'max_tokens'} <= set(parameters)
+                    and row['pricing']['prompt'] == row['pricing']['completion'] == '0'):
+                models.add(name)
+        except (KeyError, TypeError, ValueError):
+            continue
     available = set().union(*await asyncio.gather(*(endpoints(client, m) for m in models)))
     return VerifiedFreeSet(available, datetime.fromisoformat(expiry) if expiry is not None else None)
 
@@ -120,7 +139,8 @@ async def responses(client, api):
     from litellm import get_model_info
     routes = {}
     for row in (await read(client, 'models'))['data']:
-        name = row['id']
+        if not isinstance(row, dict) or not isinstance((name := row.get('id')), str):
+            continue
         if not re.fullmatch(r'[a-zA-Z0-9._-]+', name):
             continue
         # Subscription credits cover ordinary Responses, not Codex API traffic.
@@ -130,13 +150,18 @@ async def responses(client, api):
             info = get_model_info('openai/' + name)
         except Exception:
             continue
+        if not isinstance(info, dict):
+            continue
         window = info.get('max_input_tokens')
-        if info.get('supports_function_calling') and type(window) is int and window > 0:
+        if info.get('supports_function_calling') is True and type(window) is int and window > 0:
             if api:
                 # GPT Audio requires audio input or output even on Chat Completions.
                 if name.startswith('gpt-audio') and info.get('supports_audio_output'):
                     continue
                 endpoints = info.get('supported_endpoints')
+                if endpoints is not None and (not isinstance(endpoints, list)
+                                              or not all(isinstance(value, str) for value in endpoints)):
+                    continue
                 # Some tool-capable text models have no endpoint metadata.
                 # Require the actual Responses tool exchange, avoiding hosted search.
                 if endpoints and '/v1/responses' not in endpoints:

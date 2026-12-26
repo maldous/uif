@@ -2,10 +2,11 @@
 import unittest
 from copy import deepcopy
 from types import SimpleNamespace
-from unittest.mock import Mock, patch
+from unittest.mock import AsyncMock, Mock, patch
 from litellm import RateLimitError
 import httpx
 
+import quota
 from quota import SharedAllowance, DIRECT, DIRECT_URL
 from litellm.router_rust.steps import precall
 
@@ -189,6 +190,57 @@ class DirectQuotaTests(unittest.TestCase):
             self.allowance.direct_quota(route, error)
         self.cache.add_deployment_to_cooldown.assert_not_called()
 
+
+class CatalogSiblingTests(unittest.IsolatedAsyncioTestCase):
+    async def test_malformed_openrouter_catalog_and_endpoint_rows_keep_valid_siblings(self):
+        left = 'fixture/sibling-left:free'
+        right = 'fixture/sibling-right:free'
+        endpoint = lambda model: {'data': {'id': model, 'endpoints': [
+            {'tag': 'malformed'},
+            {'tag': '  ', 'status': 0, 'supported_parameters': ['tools', 'max_tokens'],
+             'pricing': {'prompt': '0', 'completion': '0'}},
+            {'tag': 'false-status', 'status': False, 'supported_parameters': ['tools', 'max_tokens'],
+             'pricing': {'prompt': '0', 'completion': '0'}},
+            {'tag': 'bad-parameters', 'status': 0, 'supported_parameters': 'tools max_tokens',
+             'pricing': {'prompt': '0', 'completion': '0'}},
+            {'tag': 'fixture-provider', 'status': 0,
+             'supported_parameters': ['tools', 'max_tokens'],
+             'pricing': {'prompt': '0', 'completion': '0'}},
+        ]}}
+        async def fixture_read(_, path):
+            if path == 'key':
+                return {'data': {'expires_at': None, 'limit': 0,
+                                 'include_byok_in_limit': True,
+                                 'free_model_daily_requests': {'remaining': 1}}}
+            if path == 'models/user':
+                valid = {'canonical_slug': None, 'supported_parameters': ['tools', 'max_tokens'],
+                         'pricing': {'prompt': '0', 'completion': '0'}}
+                return {'data': [{'id': left, **valid},
+                                 None, {'id': 'malformed'},
+                                 {'id': 'fixture/bad-parameters:free', 'supported_parameters': 'tools max_tokens',
+                                  'pricing': {'prompt': '0', 'completion': '0'}},
+                                 {'id': right, **valid}]}
+            return endpoint(path.removeprefix('models/').removesuffix('/endpoints'))
+        with patch.dict('os.environ', {'UIF_OPENROUTER_DEFERRED': ''}, clear=False), \
+             patch.object(quota, 'read', new=AsyncMock(side_effect=fixture_read)):
+            routes = await quota.openrouter(object())
+        self.assertEqual(routes, {('openrouter/' + left, 'fixture-provider'),
+                                  ('openrouter/' + right, 'fixture-provider')})
+
+    async def test_malformed_responses_catalog_row_keeps_valid_unseen_sibling(self):
+        name = 'fixture-unseen-sibling'
+        malformed_endpoints = 'fixture-malformed-endpoints'
+        async def fixture_read(_, path):
+            self.assertEqual(path, 'models')
+            return {'data': [{'id': None}, {'id': malformed_endpoints}, {'id': name}]}
+        def info(model):
+            return {'supports_function_calling': True, 'max_input_tokens': 8192,
+                    'supported_endpoints': 17 if model.endswith(malformed_endpoints)
+                    else ['/v1/responses']}
+        with patch.object(quota, 'read', new=AsyncMock(side_effect=fixture_read)), \
+             patch('litellm.get_model_info', side_effect=info):
+            self.assertEqual(await quota.responses(object(), True),
+                             {DIRECT + name: 8192})
 
 if __name__ == '__main__':
     unittest.main()
