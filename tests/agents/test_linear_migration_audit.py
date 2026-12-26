@@ -36,6 +36,42 @@ class MigrationAuditTests(unittest.TestCase):
         self.assertFalse(result['scope_accounting_complete'])
         self.assertEqual(result['missing_action_ids'], ['CIX-507:second'])
 
+    def test_colon_prefixed_primary_identifier_is_not_its_shorter_prefix(self):
+        for action_lines in (
+                ('- **CIX-507**: First action.\n',
+                 '- **CIX-507:second**: Second action.\n'),
+                ('- **CIX-507:second**: Second action.\n',
+                 '- **CIX-507**: First action.\n')):
+            source = ''.join(action_lines) + (
+                '## 11 nonadditive references\n'
+                '- **rollup**: Historical nonadditive context.\n'
+            )
+            for primary, missing in (
+                    ('* **CIX-507**: Retained.', ['CIX-507:second']),
+                    ('* **CIX-507:second**: Retained.', ['CIX-507'])):
+                with self.subTest(action_lines=action_lines, primary=primary):
+                    result = module.audit(source, [self.issue('UIF-116', primary)])
+                    self.assertFalse(result['scope_accounting_complete'])
+                    self.assertEqual(result['primary_unique_action_count'], 1)
+                    self.assertEqual(result['missing_action_ids'], missing)
+
+    def test_unknown_colon_suffix_does_not_cover_known_identifier(self):
+        source = ('- **CIX-507**: First action.\n'
+                  '## 11 nonadditive references\n')
+        result = module.audit(source, [self.issue(
+            'UIF-116', '* **CIX-507:other**: Unknown sibling.')])
+        self.assertFalse(result['scope_accounting_complete'])
+        self.assertEqual(result['primary_unique_action_count'], 0)
+        self.assertEqual(result['missing_action_ids'], ['CIX-507'])
+
+    def test_colon_in_primary_body_preserves_exact_identifier(self):
+        source = ('- **CIX-507**: First action.\n'
+                  '## 11 nonadditive references\n')
+        result = module.audit(source, [self.issue(
+            'UIF-116', '* **CIX-507**: Retained: with a colon in the body.')])
+        self.assertTrue(result['scope_accounting_complete'])
+        self.assertEqual(result['primary_unique_action_count'], 1)
+
     def test_repeated_original_and_later_wording_is_one_unique_scope(self):
         issue = self.issue('UIF-116', '* **source-one**: Original.\n'
                            '* **source-one**: Later disposition.\n'

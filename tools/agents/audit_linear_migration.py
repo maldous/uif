@@ -44,11 +44,14 @@ def audit(source, issues):
         normalized = re.sub(r'<issue\b[^>]*\blabel="([^"]+)"[^>]*/>', r'\1', primary).replace('**', '')
         matches = []
         for line in normalized.splitlines():
-            for action in action_ids:
-                if line.startswith('* ' + action + ':'):
-                    matches.append(action)
-                    occurrences[action].append(identity)
-                    break
+            # A rendered primary identifier ends at a colon followed by
+            # whitespace or line end. Colons inside an identifier remain part
+            # of it, while a colon in the body cannot alter membership.
+            match = re.match(r'^\* (.*?)(?=:\s|:$)', line)
+            if match and match.group(1) in action_ids:
+                action = match.group(1)
+                matches.append(action)
+                occurrences[action].append(identity)
         evidence.append({
             'issue': identity, 'url': issue.get('url'), 'updated_at': issue.get('updatedAt'),
             'description_sha256': hashlib.sha256(description.encode()).hexdigest(),
