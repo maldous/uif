@@ -1,9 +1,26 @@
 # Unattended delivery acceptance
 
 The UIF service runs Itervox 0.3.3 with OpenCode 2.3.2 and a shared
-tool pool. The 64-issue ceiling is shared across authorized work. Count active
-claims, model requests and verified completions separately. Automatic pickup and refill can succeed even when publication needs
-operator assistance. Record assistance. Only UIF is active. The Foo rollout owner drains active work before using systemctl --user stop uif-1348.service. For rollback, restore verified configuration and matching source, reconcile outstanding effects, then use systemctl --user start uif-1348.service and check native Linear intake.
+tool pool. Native Linear intake covers six projects: UIF, ANQR, Cloud,
+CircularQuay, OffMenu and CIX. A single shared 64-issue ceiling applies across
+authorized work, not per project. Count active claims, model requests and
+verified completions separately. Automatic pickup and refill can succeed even
+when publication needs operator assistance. Record assistance.
+
+As of 26 December 2026, installed fresh ordinary source profiles cover UIF
+and qualified ANQR and Cloud source work only. The rollout owner's updated
+scope supersedes the sibling commissioning restriction for qualified source
+work. Intake discoverability is not permission to execute; qualified source
+execution is not actual delivery. Delivery still requires verified destination
+and Linear evidence under the checks below. This does not establish sibling
+delivery or authorize activation. CircularQuay retains its existing bootstrap
+owner and PR; OffMenu requires its own acceptance evidence and publisher.
+Preserve CIX control state and all production and Lean holds.
+
+The Foo rollout owner drains active work before using
+`systemctl --user stop uif-1348.service`. For rollback, restore verified
+configuration and matching source, reconcile outstanding effects, then use
+`systemctl --user start uif-1348.service` and check native Linear intake.
 
 The [product comparison](../stock-products.md) records an incompatible
 combination. Itervox 0.3.3 supplied sandbox flags that Codex 0.177.4
