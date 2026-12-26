@@ -7,9 +7,67 @@ from litellm import RateLimitError
 import httpx
 
 from quota import SharedAllowance, DIRECT, DIRECT_URL
+from litellm.router_rust.steps import precall
+
+
+def requested_completion_bound(request):
+    """Read only a positive, explicit, non-conflicting output limit."""
+    if not isinstance(request, dict):
+        return None
+    values = [request.get(key) for key in ("max_tokens", "max_completion_tokens", "max_output_tokens")
+              if key in request]
+    if not values or any(type(value) is not int or value <= 0 for value in values):
+        return None
+    return values[0] if all(value == values[0] for value in values) else None
+
+def combined_tpm_fit(stock_input_tokens, request, limit=8000):
+    """Combine only a stock-provided exact input count with an explicit output limit.
+
+    Synthetic comparison only. No verified vendor reservation rule exists.
+    """
+    output = requested_completion_bound(request)
+    if (type(stock_input_tokens) is not int or stock_input_tokens < 0
+            or type(limit) is not int or limit <= 0 or output is None):
+        return None
+    return stock_input_tokens + output <= limit
 
 
 class ResponsesDialectTests(unittest.IsolatedAsyncioTestCase):
+    def test_explicit_completion_bound_requires_one_positive_agreeing_value(self):
+        for request in ({}, {'max_tokens':0}, {'max_output_tokens':True},
+                        {'max_tokens':1,'max_output_tokens':2},
+                        {'max_completion_tokens':'1'}):
+            self.assertIsNone(requested_completion_bound(request))
+        self.assertEqual(requested_completion_bound({'max_completion_tokens':1}),1)
+        self.assertEqual(requested_completion_bound({'max_tokens':1,'max_output_tokens':1}),1)
+
+    def test_combined_bound_is_observational_at_exact_boundary(self):
+        for input_tokens, expected in ((7998,True),(7999,True),(8000,False),(8001,False)):
+            with self.subTest(input_tokens=input_tokens):
+                self.assertEqual(combined_tpm_fit(input_tokens,{'max_output_tokens':1}),expected)
+        self.assertIsNone(combined_tpm_fit(None,{'max_output_tokens':1}))
+
+    def test_stock_input_fit_excludes_output(self):
+        # Exercise stock request projection and fit with a synthetic tokenizer.
+        tools = [{"type": "function", "function": {"name": "fixture", "parameters": {}}}]
+        messages = [{"role": "user", "content": "fixture"}]
+        for field in ("max_tokens", "max_completion_tokens", "max_output_tokens"):
+            for output in (1, 2, 3):
+                with self.subTest(field=field, output=output):
+                    request = {field: output, "tools": tools}
+                    before = deepcopy((request, messages))
+                    counter = Mock(return_value=7998)
+                    responses = field == "max_output_tokens"
+                    count = precall._count_tokens(
+                        Mock(), counter, None if responses else messages,
+                        messages if responses else None, request, [], 8000)
+                    self.assertTrue(counter.call_args.kwargs["messages"])
+                    self.assertEqual(counter.call_args.kwargs["tools"], tools)
+                    self.assertEqual(precall._fit(8000, precall._DeploymentCount(count, False)),
+                                     precall._Fit.FITS)
+                    self.assertEqual(combined_tpm_fit(count, request), output <= 2)
+                    self.assertEqual((request, messages), before)
+
     async def test_responses_without_messages_is_not_rewritten(self):
         request = {'model': 'cloudflare/@cf/openai/gpt-oss-20b', 'input': [{'role': 'user', 'content': 'fixture'}]}
         self.assertIsNone(await SharedAllowance().async_pre_call_deployment_hook(request, 'aresponses'))

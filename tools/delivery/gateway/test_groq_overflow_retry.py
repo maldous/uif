@@ -135,7 +135,7 @@ class ExactRefusal(unittest.TestCase):
         route="external:groq/openai/gpt-oss-20b"
         with patch.dict(sys.modules,modules):
             self.assertTrue(exact_overflow(error(),route))
-            from groq_overflow_retry import failure,finish,pre,Request
+            from groq_overflow_retry import decision_receipt, failure,finish,pre,Request
             from owner_quota_receipt import Original
             original=Original("11111111-1111-4111-8111-111111111111","run-0123456789abcdef","ses_fixture","22222222-2222-4222-8222-222222222222","a"*64)
             data={"litellm_call_id":original.call_id,"proxy_server_request":{"headers":{"x-litellm-call-id":original.call_id,"x-uif-run-id":original.run_id,"x-opencode-session-id":original.native_session_id,"x-uif-issue-id":original.issue_id}}}
@@ -168,3 +168,26 @@ class ExactRefusal(unittest.TestCase):
                 lambda e:e.response.payload["error"].update(message="generic throttled")
             ):
                 e=error();change(e);self.assertFalse(exact_overflow(e,route))
+
+            state=Request(original=original,last=(error(),route),exact_first_refusal=True,
+                          decision="prior_exact_retry")
+            receipt=decision_receipt(state)
+            self.assertEqual(receipt["reason"],"prior_exact_retry")
+            self.assertEqual(set(receipt),{"event","version","call_id","run_id","session_id","reason"})
+            self.assertNotIn("synthetic",str(receipt))
+            for change in (
+                lambda e:setattr(e,"origin",400),
+                lambda e:setattr(e.response,"status_code",200),
+                lambda e:e.response.payload["error"].update(code="insufficient_quota"),
+                lambda e:e.response.payload["error"].update(type="requests"),
+            ):
+                refused=error();change(refused)
+                state.last=(refused,route)
+                self.assertIsNone(decision_receipt(state))
+            state.last=(error(),route)
+            state.exact_first_refusal=False
+            self.assertIsNone(decision_receipt(state))
+            state.last=(Exception("ordinary error"),route)
+            self.assertIsNone(decision_receipt(state))
+            state.last=(error(),"external:groq/openai/gpt-oss-120b")
+            self.assertIsNone(decision_receipt(state))

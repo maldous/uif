@@ -18,6 +18,8 @@ CURRENT = ContextVar("uif_groq_overflow_request", default=None)
 MAX_CAPTURE = 2 * 1024 * 1024
 MAX_ERROR = 65536
 MODELS = {"external:groq/openai/gpt-oss-20b", "external:groq/openai/gpt-oss-120b"}
+DECISIONS = frozenset({"prior_exact_retry", "ambiguous_binding", "no_distinct_free_route",
+                       "stock_fit_rejected", "disconnect", "incomplete_or_output", "unknown"})
 OVERFLOW = re.compile(
     r'''^Request too large for model [`'"](?P<model>openai/gpt-oss-(?:20|120)b)[`'"]'''
     r"[^\r\n]*?on tokens per minute \(TPM\): Limit (?P<limit>[0-9]+), Requested (?P<requested>[0-9]+)(?:[., ]|$)"
@@ -101,6 +103,13 @@ class Request:
     alternate_vendor_status: int | None = None
     client_status: int | None = None
     client_complete: bool = False
+    decision: str = "unknown"
+    exact_first_refusal: bool = False
+
+def set_decision(state, value):
+    """Keep only an allowlisted reason. It never changes transport flow."""
+    if value in DECISIONS:
+        state.decision = value
 
 def exact_binding(original, data):
     return original is not None and binding(data) == (original.call_id, original.run_id,
@@ -202,6 +211,17 @@ def audit_receipt(s):
             "alternate_vendor_status":s.alternate_vendor_status,
             "client_status":s.client_status,"client_complete":s.client_complete}
 
+def decision_receipt(s):
+    """Bounded evidence for an exact authenticated Groq refusal only."""
+    if (s.original is None or not s.exact_first_refusal or s.second_provider_started
+            or not s.last or s.last[1] not in MODELS
+            or not exact_overflow(s.last[0], s.last[1])):
+        return None
+    return {"event":"uif_groq_overflow_decision","version":1,
+            "call_id":s.original.call_id,"run_id":s.original.run_id,
+            "session_id":s.original.native_session_id,
+            "reason":s.decision if s.decision in DECISIONS else "unknown"}
+
 def failure(original,data,error,account,deployment,route=None):
     s = CURRENT.get()
     if s is None:
@@ -216,6 +236,7 @@ def failure(original,data,error,account,deployment,route=None):
     if not exact or (s.last is not None and s.last != (error,deployment)):
         s.ambiguous = True
     s.last = (error,deployment) if exact else None
+    s.exact_first_refusal = exact
 
 def finish(original,data,error):
     s = CURRENT.get()
@@ -224,6 +245,9 @@ def finish(original,data,error):
     s.armed = bool(not s.ambiguous and not s.prior_retry and s.last and s.original == original and exact_binding(original,data)
         and original_http_error(s.last[0]) is original_http_error(error)
         and exact_overflow(error,s.last[1]))
+    if not s.armed:
+        set_decision(s, "prior_exact_retry" if s.prior_retry else
+                     "ambiguous_binding" if s.ambiguous or s.last is not None else "unknown")
 
 def select_alternative(rows, account_for, route_for, stock_fit):
     """Only the same stock current healthy+eligible fit set can qualify."""
@@ -235,12 +259,15 @@ def select_alternative(rows, account_for, route_for, stock_fit):
     free = [r for r in rows if (account := account_for(r)) not in
             (None,"groq","direct-openai","subscription") and account not in s.attempted and currently_free(s,route_for(r))]
     if not free:
+        set_decision(s, "no_distinct_free_route")
         return []
     try:
         fit = list(stock_fit(free))
     except Exception:
+        set_decision(s, "stock_fit_rejected")
         return []
     if not fit or any(row not in free for row in fit):
+        set_decision(s, "stock_fit_rejected")
         return []
     s.selected_routes = {route_for(row) for row in fit}
     s.alternate_selected = bool(s.selected_routes)
@@ -280,6 +307,7 @@ class OneGroqOversizeFallback:
                     complete = True
             elif msg.get("type") == "http.disconnect":
                 capture_ok = False
+                set_decision(state, "disconnect")
             return msg
         async def first_send(msg):
             nonlocal holding,output_committed,deferred_bytes
@@ -307,6 +335,13 @@ class OneGroqOversizeFallback:
                     and (state.eligible_accounts-state.attempted)
                     and deferred and deferred[-1].get("type")=="http.response.body"
                     and not deferred[-1].get("more_body",False)):
+                if state.armed and state.decision == "unknown":
+                    if (not holding or output_committed or not capture_ok or not complete
+                            or not deferred or deferred[-1].get("type") != "http.response.body"
+                            or deferred[-1].get("more_body", False)):
+                        set_decision(state, "incomplete_or_output")
+                    elif not (state.eligible_accounts - state.attempted):
+                        set_decision(state, "no_distinct_free_route")
                 if deferred:
                     for event in deferred: await send(event)
                 return
@@ -326,6 +361,7 @@ class OneGroqOversizeFallback:
                 except Exception:
                     event = {"type":"http.disconnect"}
                 if event.get("type") == "http.disconnect":
+                    set_decision(state, "disconnect")
                     return
                 # Unexpected additional ingress means exact replay isn't proven.
                 for msg in deferred: await send(msg)
@@ -372,7 +408,7 @@ class OneGroqOversizeFallback:
                 state.disconnect_observer.cancel()
             captured.clear()
             try:
-                record=audit_receipt(state)
+                record=audit_receipt(state) or decision_receipt(state)
                 if record is not None:
                     logging.getLogger("uvicorn.error").info("%s",json.dumps(record,sort_keys=True,separators=(",",":")))
             except Exception:
