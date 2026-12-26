@@ -63,6 +63,25 @@ class AuthorityRefill(unittest.TestCase):
             self.assertIsNone(self.m["public_selector"](dict(item,Description="changed")))
         self.assertEqual(len(self.m["_GENERIC_ORIGINALS"]),2)
 
+    def test_bound_qualification_uses_common_adapter_signature(self):
+        path,_=record(self.svc,self.state,UID,ISSUE,SOURCE)
+        selected=self.m["register_public_original"](path)
+        transport=self.m["public_transport"](selected,create_receipts=True)
+        # Reach the real validator and require its scope check on an empty diff.
+        git=Mock(return_value=b"")
+        with self.assertRaisesRegex(SystemExit,"source scope changed"):
+            transport["verify_tree"](git,"a"*40,"b"*40)
+        self.assertEqual(git.call_count,2)
+
+    def test_reject_untyped_profile_and_incompatible_rebase_grants(self):
+        for invalid in ({"allow_rebase":1},{"owner_managed_checks":"true"},
+                        {"prepared_linear_history":True,"allow_rebase":True}):
+            cfg=self.m["owner_route_config"]()
+            cfg["profiles"]["anqr"].update(invalid)
+            with patch.dict(self.g,read_enrollment=lambda _:cfg):
+                with self.assertRaises(SystemExit):
+                    self.m["owner_route_config"]()
+
     def test_included_successors_keep_dedicated_immutable_roots(self):
         cases=(("anqr-included", REPO, PROJECT, "src/included/fresh.ts", ("src",)),
                ("cloud-included", "maldous/aldous-info-platform", "b434235f-cc3f-4077-b031-1ff52d7b63cf",
@@ -350,6 +369,41 @@ class PublicRecoveryCursor(unittest.TestCase):
                 self.assertEqual(receiver.next_recovery_batch(("merge-1.json","merge-2.json"),lane=key+"-reserved-wakes",size=1),("merge-2.json",))
             for invalid in ("foreign-merge-sidecars","original-malformed-reserved-wakes"):
                 with self.assertRaises(ValueError):receiver.next_recovery_batch(("merge-1.json",),lane=invalid,size=1)
+
+    def test_generic_selector_never_consumes_foreign_or_malformed_profile_sidecars(self):
+        """A shared owner profile is not shared recovery custody."""
+        m=runpy.run_path(str(HERE/"finish-document"))
+        with tempfile.TemporaryDirectory() as t:
+            root=Path(t);receipts=root/"receipts";receipts.mkdir(mode=0o700)
+            selected="original-00000000-0000-4000-8000-000000001901"
+            own="NOVA-1901";foreign="NOVA-1902"
+            for number,issue in (("17",own),("18",foreign)):
+                (receipts/("merge-"+number+".json")).write_text(json.dumps({"phase":"sending","issue":issue}))
+            (receipts/"merge-19.json").write_text("{")
+            (receipts/"merge-20.json").write_text("[]")
+            (receipts/"merge-21.json").write_text('"not an original"')
+            seen=[]
+            class Receiver:
+                def next_recovery_batch(self,snapshot,*,lane,size):
+                    seen.append((tuple(snapshot),lane,size));return tuple(snapshot)
+                def readback(self):raise AssertionError("foreign recovery must not read back")
+            scoped={"RECEIPTS":receipts,
+                    "pending_merge_snapshot":lambda:("merge-17.json","merge-18.json","merge-19.json","merge-20.json","merge-21.json"),
+                    "recover_original_merges":lambda **kw:dict(snapshot=tuple(kw["snapshot"])),
+                    "record":lambda *_:None}
+            with patch.dict(m["recover_public_sidecars"].__globals__,
+                            _REGISTERED_SOURCES={selected:(own,"00000000-0000-4000-8000-000000001901","project","example/unfamiliar-product",9001)},
+                            _PUBLIC_TRANSPORTS={selected:"synthetic"},
+                            _GENERIC_ORIGINALS={selected:{"issue_id":"00000000-0000-4000-8000-000000001901"}},
+                            public_transport=lambda _:scoped,
+                            anqr_transport=lambda **_:self.fail("generic selector used incumbent transport"),
+                            read=lambda _:{"Issues":{}},
+                            original_reentry_module=lambda:runpy.run_path(str(HERE/"original_reentry.py"))):
+                result=m["recover_public_sidecars"](selected,Receiver(),wake=lambda _:self.fail("no sidecar may wake"))
+            self.assertEqual(seen,[(('merge-17.json',),selected+"-merge-sidecars",1),
+                                   ((),selected+"-reserved-wakes",1)])
+            self.assertEqual(result["merge_sidecars"]["snapshot"],("merge-17.json",))
+            self.assertEqual(result["merge_deferred"],0)
 
 class CIXCurrentExactSourceCreation(AuthorityRefill):
     test_refill_two_unlisted_authorities_same_owner_namespace=None
