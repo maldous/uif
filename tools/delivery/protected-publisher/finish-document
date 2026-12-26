@@ -119,6 +119,7 @@ def require_source_delta(description, git):
 
 def uif_storage(key):
     """Two fixed local generations share the same protected UIF destination."""
+    require(key in ("uif", "uif-included"), "unknown UIF storage route")
     root = svc / "home/.local/share/uif/local-inference"
     if key == "uif-included":
         root = root / "project-routes/uif-included"
@@ -128,7 +129,7 @@ def uif_storage(key):
 
 def uif_stage_path(staged):
     # Only called after native_uif_stage has verified the private original.
-    return uif_storage(staged["route_key"] if staged else None) / "outgoing.git"
+    return uif_storage(staged["route_key"] if staged is not None else "uif") / "outgoing.git"
 
 
 def implementation_feedback():

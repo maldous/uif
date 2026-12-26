@@ -504,6 +504,17 @@ class NativeProjectRoute(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, "storage alias"):
             self.binding(self.uif, self.uif_run)
 
+    def test_unrecognized_route_cannot_inherit_legacy_storage(self):
+        binding = self.uif_run["repositoryRoute"]
+        for key in ("unknown", "anqr-general", "", None):
+            with self.subTest(key=key):
+                binding["route"]["key"] = key
+                self.write_original(self.uif, binding)
+                with self.assertRaises(SystemExit):
+                    self.binding(self.uif, self.uif_run)
+                with self.assertRaises(SystemExit):
+                    self.module["uif_stage_path"]({"route_key":key})
+
     def test_native_stage_exact_original_or_no_effect(self):
         binding=self.binding(self.uif,self.uif_run)
         self.assertEqual(self.stage_check(self.uif,self.uif_run,binding),self.intent)
