@@ -95,6 +95,89 @@ class NativePoolFixture(unittest.TestCase):
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn("route context differs", result.stderr)
 
+    def test_uif_owner_grant_accepts_one_immutable_named_path_under_static_roots(self):
+        """A broad static root list never turns an ordinary owner grant broad.
+
+        The installed route has the conventional UIF roots, but the original
+        owner record supplies exactly one immutable path.  This is deliberately
+        different from the older route fixture, where the route itself carried
+        the single source path.
+        """
+        root = Path(self.enterContext(tempfile.TemporaryDirectory(prefix="uif-owner-grant-"))).resolve()
+        launcher = root / "opencode"
+        shutil.copy2(SOURCE / "opencode", launcher)
+        assets = root / "gateway-assets"
+        assets.mkdir()
+        project = root / "project-routes/uif-owner-grant"
+        workspace = project / "workspaces"
+        work = workspace / "UIF-1654"
+        work.mkdir(parents=True)
+        registry = root / "private-registry"
+        registry.mkdir(mode=0o700)
+        uid = "11111111-1111-4111-8111-111111111111"
+        owner = "ba297b04-d7be-4b25-b9ae-27cecdf3d411"
+        path = "docs/new-ordinary-source.md"
+        route = dict(team=TEAM, project="ffb6c7d9-4eff-46eb-a805-99f0cc2edfa0",
+                     repository="https://github.com/maldous/uif.git", base="develop",
+                     root=str(workspace), staging=str(project / "outgoing.git"),
+                     editable_roots=[], issue_scopes={}, source_owner_id=owner,
+                     source_paths=[], source_roots=["docs", "src/uif", "tests"],
+                     source_registry_root=str(registry))
+        policy = root / "native-launcher-routes.json"
+        policy.write_text(json.dumps(dict(asset_root=str(assets), routes={"uif-owner-grant": route})))
+        policy.chmod(0o600)
+        authority = dict(owner_id=owner, issue_id=uid, team_id=TEAM, project_id=route["project"],
+                         repository=route["repository"], public=True, ordinary_source=True,
+                         description_sha256="a" * 64, paths=[path], roots=[])
+        binding = dict(key="uif-owner-grant", team_id=TEAM, project_id=route["project"],
+                       clone_url=route["repository"], base_branch="develop", root=route["root"],
+                       staging_url=route["staging"], source_owner_id=owner,
+                       source_paths=[], source_roots=["docs", "src/uif", "tests"])
+        record = dict(issue_id=uid, identifier="UIF-1654", branch_name="feature/uif-1654-exact",
+                      source_authority=authority, route=binding)
+        record_path = registry / ("route-" + hashlib.sha256(uid.encode()).hexdigest() + ".json")
+        record_path.write_text(json.dumps(record))
+        record_path.chmod(0o600)
+        env = {"HOME": str(root), "PATH": "/usr/bin:/bin",
+               "ITERVOX_ROUTE_SOURCE_AUTHORITY": json.dumps(authority)}
+        env.update({"ITERVOX_ROUTE_" + k: v for k, v in dict(
+            KEY="uif-owner-grant", ISSUE_ID=uid, TEAM_ID=TEAM, PROJECT_ID=route["project"],
+            REPOSITORY=route["repository"], BASE="develop", ROOT=route["root"],
+            STAGING=route["staging"], BRANCH=record["branch_name"]).items()})
+        code = ("import runpy,sys; m=runpy.run_path(sys.argv[1]); "
+                "m['verify_owner_original'](m['ROUTE'],m['ROUTE']['source_authority'])")
+
+        def run(context=env):
+            return subprocess.run(["/usr/bin/python3", "-I", "-c", code, str(launcher)], cwd=work,
+                                  env=context, text=True, capture_output=True, timeout=10)
+
+        self.assertEqual(run().returncode, 0)
+        # The grant must name an ordinary path under a static UIF root.
+        bad_authority = dict(authority, paths=["tools/delivery/escape.py"])
+        with self.subTest("authority-path-outside-static-roots"):
+            result = run(dict(env, ITERVOX_ROUTE_SOURCE_AUTHORITY=json.dumps(bad_authority)))
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("ordinary source authority exceeds owner bound", result.stderr)
+        # The private record is an immutable duplicate binding, not a second
+        # authority source: either a path or root-list mismatch is refused.
+        for field, value in (("source_paths", [path]), ("source_roots", ["docs"])):
+            with self.subTest("record-" + field):
+                original = binding[field]
+                binding[field] = value
+                record_path.write_text(json.dumps(record))
+                result = run()
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("original source authority record differs", result.stderr)
+                binding[field] = original
+                record_path.write_text(json.dumps(record))
+        # A route-side grant mismatch cannot convert the static roots into an
+        # implicit editable-file list.
+        route["source_paths"] = [path]
+        policy.write_text(json.dumps(dict(asset_root=str(assets), routes={"uif-owner-grant": route})))
+        result = run()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("original source authority record differs", result.stderr)
+
     def test_two_exact_routes_share_pool(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory(prefix="nr-", dir="/tmp")))
         if not shutil.which("bwrap") or not shutil.which("socat"):

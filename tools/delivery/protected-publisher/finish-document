@@ -117,12 +117,16 @@ def require_source_delta(description, git):
     return True
 
 
+UIF_EXACT_OWNER_ROUTE="uif-exact-owner"
+UIF_EXACT_OWNER="ba297b04-d7be-4b25-b9ae-27cecdf3d411"
+UIF_EXACT_ROOTS=["docs","src/uif","tests"]
+
 def uif_storage(key):
-    """Two fixed local generations share the same protected UIF destination."""
-    require(key in ("uif", "uif-included"), "native route is not the enrolled UIF destination")
+    """Enrolled local generations share the same protected UIF destination."""
+    require(key in ("uif", "uif-included", UIF_EXACT_OWNER_ROUTE), "native route is not the enrolled UIF destination")
     root = svc / "home/.local/share/uif/local-inference"
-    if key == "uif-included":
-        root = root / "project-routes/uif-included"
+    if key in ("uif-included", UIF_EXACT_OWNER_ROUTE):
+        root = root / "project-routes" / key
         require(root.resolve() == root, "included UIF storage alias")
     return root
 
@@ -250,18 +254,19 @@ TRUSTED_LAUNCHER_SHA256 = frozenset((
 ))
 
 
-# Fresh ordinary handoff correction is reviewed only for these three
+# Fresh ordinary handoff correction is reviewed only for the
 # currently enrolled source owner routes. Historical evidence transports and
 # the mixed CIX-general route deliberately retain their earlier generations.
 ORDINARY_HANDOFF_LAUNCHER_SHA256="b4903a8705a9d4686f99b3aa1ff4c81cb6d64d4971ee1c86e608cbb3212f32fb"
 def reviewed_ordinary_handoff_launcher(digest, original):
     included = (type(original) is dict and type(original.get("route")) is dict
-                and original["route"].get("key") in ("anqr-included", "cloud-included"))
+                and original["route"].get("key") in ("anqr-included", "cloud-included", UIF_EXACT_OWNER_ROUTE))
     if digest in TRUSTED_LAUNCHER_SHA256 and not included:return True
     if digest!=ORDINARY_HANDOFF_LAUNCHER_SHA256 or type(original) is not dict:return False
     route=original.get("route",{});auth=original.get("source_authority",{})
     if type(route) is not dict or type(auth) is not dict:return False
     expected={
+        UIF_EXACT_OWNER_ROUTE:(UIF_PROJECT,"https://github.com/maldous/uif.git"),
         "anqr-general":("e780fce4-7412-4060-90bc-68b1fc000502","https://github.com/maldous/anqr-v3.git"),
         "anqr-included":("e780fce4-7412-4060-90bc-68b1fc000502","https://github.com/maldous/anqr-v3.git"),
         "cloud-general":("b434235f-cc3f-4077-b031-1ff52d7b63cf","https://github.com/maldous/aldous-info-platform.git"),
@@ -2581,8 +2586,10 @@ def native_uif_binding(item, run, *, active_feedback=False):
     route = pinned["route"]
     storage = uif_storage(route.get("key") if type(route) is dict else None)
     fields = {"key", "team_id", "project_id", "clone_url", "base_branch", "root", "staging_url"}
+    extras={"existing_labels", "issue_ids", "trusted_launcher", "trusted_inputs"}
+    if type(route) is dict and route.get("key")==UIF_EXACT_OWNER_ROUTE: extras|={"source_owner_id","source_paths","source_roots"}
     require(type(route) is dict
-            and fields <= set(route) <= fields | {"existing_labels", "issue_ids", "trusted_launcher", "trusted_inputs"}
+            and fields <= set(route) <= fields | extras
             and type(route["key"]) is str and bool(route["key"])
             and route["team_id"] == item.get("TeamID") == UIF_TEAM
             and route["project_id"] == UIF_PROJECT
@@ -2679,10 +2686,81 @@ def verify_projected_outgoing_patch(binding,run,stage,proof,receipt,archived):
             "projected outgoing canonical full object patch changed")
 
 
+def source_model_receipts(pinned, run):
+    uid=pinned["issue_id"]
+    source=run
+    if run.get("nativeReviewedRebase"):
+        source=verify_native_reviewed_rebase(pinned,run["repositoryRoute"],run)
+    elif run.get("nativeCommittedStageRecovery"):
+        source,_=verify_native_committed_stage(pinned,run["repositoryRoute"],run)
+    elif run.get("nativeStageRecovery"):
+        source=verify_native_stage_recovery(pinned,run["repositoryRoute"],run)
+    source_id=source["runID"]
+    matches=[];model_configs=[]
+    for f in (state/"repository-routes").glob("model-turn-"+hashlib.sha256(uid.encode()).hexdigest()+"-*.json"):
+        m=json.loads(private_unsent_evidence(f))
+        if m.get("run_id")!=source_id:continue
+        require(m.get("issue_id")==uid and m.get("role_original_run")==source_id and m.get("role")=="edit"
+                and m.get("stage","")==source.get("nativeClaimStage","") and m.get("role_profile")==source.get("profileName")
+                and m.get("phase")=="finished" and type(m.get("exit")) is int and m["exit"]==0
+                and re.fullmatch(r"[a-f0-9]{64}",m.get("stream_sha256","")),
+                "versioned source creation model receipt differs")
+        matches.append(m.get("launcher_sha256"));model_configs.append(m.get("config_sha256"))
+    return source,matches,model_configs
+
+
+def exact_uif_generation(binding, run):
+    route=binding["route"]
+    if route["key"]!=UIF_EXACT_OWNER_ROUTE:return
+    auth=binding.get("source_authority",{})
+    require(type(auth) is dict and _AUTHORITY_FIELDS <= set(auth) <= _AUTHORITY_FIELDS|{"evidence_only"}
+            and reviewed_ordinary_handoff_launcher(ORDINARY_HANDOFF_LAUNCHER_SHA256,binding)
+            and re.fullmatch(r"[a-f0-9]{64}",auth["description_sha256"]),
+            "exact UIF source authority differs")
+    paths=auth["paths"]
+    require(route.get("source_owner_id")==UIF_EXACT_OWNER and route.get("source_paths",[])==[] and route.get("source_roots")==UIF_EXACT_ROOTS
+            and authority_paths(paths) and paths and paths==sorted(paths)
+            and all(ordinary_authority_path(p) and any(p.startswith(root+"/") for root in UIF_EXACT_ROOTS) for p in paths),
+            "exact UIF source authority differs")
+    launcher=Path(route.get("trusted_launcher",""))
+    require(launcher.is_file() and hashlib.sha256(evidence_transport_file(launcher)).hexdigest()==ORDINARY_HANDOFF_LAUNCHER_SHA256,
+            "exact UIF launcher generation differs")
+    config,policy=evidence_transport_config(launcher)
+    expected=dict(team=UIF_TEAM,project=UIF_PROJECT,repository="https://github.com/maldous/uif.git",base="develop",
+                  root=route["root"],staging=route["staging_url"],source_owner_id=UIF_EXACT_OWNER,
+                  source_registry_root=str(state/"repository-routes"),source_paths=[],source_roots=UIF_EXACT_ROOTS,
+                  editable_roots=[],issue_scopes={})
+    require(policy.get("routes",{}).get(UIF_EXACT_OWNER_ROUTE)==expected and config,
+            "exact UIF launcher policy differs")
+
+    source,launchers,configs=source_model_receipts(binding,run)
+    require(binding.get("native_launch") and source.get("profileName") and launchers and all(v==ORDINARY_HANDOFF_LAUNCHER_SHA256 for v in launchers)
+            and all(v==config for v in configs),"exact UIF model receipt generation differs")
+
+
+def exact_uif_delta(item, binding, git, base, head):
+    auth=binding["source_authority"]
+    description=item["Description"]
+    paths=set(auth["paths"])
+    require(hashlib.sha256(description.encode()).hexdigest()==auth["description_sha256"]
+            and requested_source_paths(description)==paths,"exact UIF requested scope differs")
+    # Disable rename detection so a move always exposes the forbidden deletion.
+    rows=git("diff","--raw","--no-renames","--no-abbrev","-z",base,head,"--").split("\0")
+    require(len(rows)>=3 and len(rows)%2==1 and rows[-1]=="","exact UIF delta missing")
+    for meta,path in zip(rows[::2],rows[1::2]):
+        require(path in paths,"exact UIF staged path outside authority")
+        old,new,_,_,op=meta.split()
+        require((op=="M" and old==":"+new and new in ("100644","100755"))
+                or (op=="A" and old==":000000" and new=="100644"
+                    and git("cat-file","-t",base+":"+str(Path(path).parent))=="tree"),
+                "exact UIF staged operation differs")
+
+
 def native_uif_stage(item, run, binding):
     if binding is None:
         require("publicationPending" not in run, "native publication has no original route")
         return None
+    exact_uif_generation(binding,run)
     stage = Path(binding["route"]["staging_url"])
     info = stage.lstat()
     require(stage.resolve() == stage and stat.S_ISDIR(info.st_mode)
@@ -2726,6 +2804,8 @@ def native_uif_stage(item, run, binding):
                     stage=str(stage), branch=branch, run_id=source_run_id,
                     head=head, base=effective_base, tree=tree, handoff_sha256=handoff_digest)
     require(original == expected, "native stage differs from original intent")
+    if binding["route"]["key"]==UIF_EXACT_OWNER_ROUTE:
+        exact_uif_delta(item,binding,git,effective_base,head)
     if run.get("nativeCommittedStageRecovery") is True:
         _,proof=verify_native_committed_stage(binding,run.get("repositoryRoute"),run)
         raw=pub["run"]("git","--no-replace-objects","--git-dir="+str(stage),"diff","--binary","--no-ext-diff",parents[1],head,
@@ -2976,24 +3056,7 @@ def source_creation_scope(selected, run=None):
     if run is None:
         run=latest().get(key)
     if not run:return False
-    source=run
-    if run.get("nativeReviewedRebase"):
-        source=verify_native_reviewed_rebase(pinned,run["repositoryRoute"],run)
-    elif run.get("nativeCommittedStageRecovery"):
-        source,_=verify_native_committed_stage(pinned,run["repositoryRoute"],run)
-    elif run.get("nativeStageRecovery"):
-        source=verify_native_stage_recovery(pinned,run["repositoryRoute"],run)
-    source_id=source["runID"]
-    matches=[];model_configs=[]
-    for f in (state/"repository-routes").glob("model-turn-"+hashlib.sha256(uid.encode()).hexdigest()+"-*.json"):
-        m=json.loads(private_unsent_evidence(f))
-        if m.get("run_id")!=source_id:continue
-        require(m.get("issue_id")==uid and m.get("role_original_run")==source_id and m.get("role")=="edit"
-                and m.get("stage","")==source.get("nativeClaimStage","") and m.get("role_profile")==source.get("profileName")
-                and m.get("phase")=="finished" and type(m.get("exit")) is int and m["exit"]==0
-                and re.fullmatch(r"[a-f0-9]{64}",m.get("stream_sha256","")),
-                "versioned source creation model receipt differs")
-        matches.append(m.get("launcher_sha256"));model_configs.append(m.get("config_sha256"))
+    source,matches,model_configs=source_model_receipts(pinned,run)
     if not matches:return False
     # Multiple same-author model turns may use one reviewed launcher; never
     # accept a mixed older/newer generation.
@@ -3010,7 +3073,7 @@ def source_creation_scope(selected, run=None):
     # this capability also remains confined to ordinary owner authority.
     if generation==ORDINARY_HANDOFF_LAUNCHER_SHA256:return reviewed_ordinary_handoff_launcher(generation,pinned)
     if generation=="c865cba1b93b1f6a901c0cccfeeb50bc711b955d3e5e34c7dd6396942bf45e75":
-        bridge=pinned.get("ordinary_resume_transports",{}).get(source_id)
+        bridge=pinned.get("ordinary_resume_transports",{}).get(source["runID"])
         if not bridge:return False
         sys.path.insert(0,str(here))
         try:from ordinary_resume_transport import verify as verify_ordinary_resume
@@ -3966,7 +4029,7 @@ def ordinary_source_admission(item, run, expected_state):
             "source watcher excludes foreign project")
     binding = native_uif_binding(item, run)
     require(binding is not None, "source watcher requires immutable UIF route")
-    require(binding.get("route", {}).get("key") in ("uif", "uif-included"),
+    require(binding.get("route", {}).get("key") in ("uif", "uif-included", UIF_EXACT_OWNER_ROUTE),
             "source watcher UIF receipt route is not enrolled")
     native_uif_stage(item, run, binding)
     return ("uif", None)
