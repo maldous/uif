@@ -18,7 +18,27 @@ import httpx
 from litellm.integrations.custom_logger import CustomLogger
 from owner_quota_receipt import OwnerQuotaReceipt, RetryAccountDiversity, CAP
 import groq_overflow_retry as overflow
-import external_free as external
+try:
+    import external_free as external
+except ModuleNotFoundError as error:
+    if error.name != 'external_free':
+        raise
+
+    class UnavailableExternalRegistry:
+        BASES = {}
+        DOCUMENTED = {}
+        NATIVE_PREFIX = {}
+        PREFIX = 'external:'
+
+        @staticmethod
+        def split(route):
+            return None
+
+        @staticmethod
+        def identity(params):
+            return None
+
+    external = UnavailableExternalRegistry()
 
 
 DAILY = "Rate limit exceeded: free-models-per-day-high-balance."
@@ -593,14 +613,14 @@ class SharedAllowance(CustomLogger):
         model = str(kwargs.get('model'))
         base = (kwargs.get('api_base') or '').rstrip('/') + '/'
         provider = kwargs.get('custom_llm_provider')
-        if base == external.BASES['bazaarlink']:
+        if base == external.BASES.get('bazaarlink'):
             if (not any(external.known_model('bazaarlink', name)
                         for name in (model, model.removeprefix('openai/')))
                     or not external.bazaarlink_request(kwargs)):
                 raise HTTPException(400, 'Selected free provider supports named local function tools only.')
             return {**kwargs, 'extra_headers': external.bazaarlink_headers(kwargs.get('extra_headers')),
                     'headers': external.bazaarlink_headers(kwargs.get('headers'))}
-        direct_free = next((tag for tag in external.DOCUMENTED if base == external.BASES[tag]
+        direct_free = next((tag for tag in external.DOCUMENTED if base == external.BASES.get(tag)
                             and (model.startswith(external.NATIVE_PREFIX[tag])
                                  or provider == tag)), None)
         if direct_free:
@@ -721,8 +741,12 @@ class SharedAllowance(CustomLogger):
     async def bazaarlink_zero_receipt(self, model, response_id):
         if not isinstance(response_id, str) or not re.fullmatch(r'[A-Za-z0-9_.-]{1,200}', response_id):
             return False
-        async with httpx.AsyncClient(base_url=external.BASES['bazaarlink'], trust_env=False,
-                    headers={'Authorization': 'Bearer ' + self.external_keys['bazaarlink']}) as client:
+        base = external.BASES.get('bazaarlink')
+        key = self.external_keys.get('bazaarlink')
+        if not base or not key:
+            return False
+        async with httpx.AsyncClient(base_url=base, trust_env=False,
+                    headers={'Authorization': 'Bearer ' + key}) as client:
             for attempt in range(3):
                 response = await client.get('generation', params={'id': response_id})
                 if response.status_code == 404 and attempt < 2:
@@ -747,12 +771,13 @@ class SharedAllowance(CustomLogger):
 
     async def external_eligible(self, provider, key=None):
         key = key if key is not None else self.external_keys.get(provider)
-        if not key:
+        base = external.BASES.get(provider)
+        if not key or not base:
             return False
         if self.external_holds.get(provider, 0) > time.monotonic():
             return None
         try:
-            async with httpx.AsyncClient(base_url=external.BASES[provider], trust_env=False,
+            async with httpx.AsyncClient(base_url=base, trust_env=False,
                     headers={'Authorization': 'Bearer ' + key}) as client:
                 if provider == 'xkiro':
                     eligible = external.xkiro_entitlement(await read(client, 'usage'))
