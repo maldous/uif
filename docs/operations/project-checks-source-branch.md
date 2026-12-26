@@ -1,11 +1,29 @@
 # Exact-branch deterministic checks on Foo
 
+Use Codex directly on Foo, or the ChatGPT client for Morgan. Windmill
+is retired. No current project check depends on a Windmill job.
+
+1. Reconcile the native Linear scope, existing owner, claims and original
+   effects. Verify the accepted repository, branch, commit and tree.
+2. Run the project's documented checks as the verified checkout owner in
+   an isolated workspace. Respect the project's resource and data limits.
+   Record the target, source revision, working changes and terminal result.
+3. Recheck the exact candidate and base before publication. Use the
+   owning project's protected publisher and verify destination evidence.
+   A local check alone cannot qualify hosted CI or a deployment.
+
+## Historical Windmill procedure
+
+The following describes earlier receipts only. Do not invoke these steps
+or resubmit historical operations. Preserve uncertain results and original
+identifiers under their existing owner.
+
 Where the project uses Windmill for checks, inspect the deployed
 `u/admin/project_checks` script and schema in workspace `foo`. Use only
 the caller’s existing access. The check cannot grant publication rights,
 transfer ownership or deploy to production.
 
-## Normal source flow
+### Former source flow
 
 1. Reconcile current Linear scope, owned paths, active claims and original effects.
    Work on an isolated project branch based on the selected accepted source.
@@ -63,7 +81,7 @@ The source profiles and project boundaries below identify each project repositor
 
 Profiles and branches: `docs/agents/environment-profiles.json`, `docs/project-integration.md`. Handoff limits: `docs/operations/uif-publication-destinations.md`, `docs/windmill/reviewed-release-contract.md`, and `docs/windmill/qualification.md`. These references do not prove live qualification or authorize changing settings.
 
-## Scope of the result
+### Historical scope of the result
 
 The 16 November 2026 UIF catalog listed `check`, `test`, `compile`, `build`
 and `environment` and no lint or publication target. The current deployed
