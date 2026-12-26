@@ -305,6 +305,48 @@ print(json.dumps(m["expanded_owner_files"](Path.cwd())))"""
         verified=self.read_scope(env,work,verify=True)
         self.assertEqual(verified.returncode,0,verified.stderr)
 
+    def test_circularquay_dormant_ordinary_source_admission(self):
+        # Synthetic CircularQuay route/owner/issue/source paths on the exact
+        # public repository/project mapping; no real owner, source or network.
+        global PROJECT, REPO, OWNER
+        defaults=(PROJECT, REPO, OWNER)
+        try:
+            PROJECT="98c8070a-2fb0-438c-9358-634064bf3cca"
+            REPO="https://github.com/maldous/CircularQuay.git"
+            OWNER="99999999-9999-4999-8999-999999999999"
+            CQ_UID="88888888-8888-4888-8888-888888888888"
+            self.route.update(project=PROJECT, repository=REPO, source_owner_id=OWNER,
+                              source_paths=["src/circular-quay-a.ts"], source_roots=["src"])
+            self.routes={"ordinary":self.route}
+            self.write_policy()
+            env,work,home,record,filename=self.fixture(CQ_UID,"UIF-1600",["src/circular-quay-a.ts"])
+            result=self.read_scope(env,work,verify=True)
+            self.assertEqual(result.returncode,0,result.stderr)
+            out=json.loads(result.stdout)
+            self.assertEqual(out,{"files":["src/circular-quay-a.ts"],"roots":[]})
+            for name in ("src/other.ts","src/AGENTS.md","src/.hidden","src/credentials.json"):
+                self.assertNotIn(name,out["files"])
+            original=json.loads(env["ITERVOX_ROUTE_SOURCE_AUTHORITY"])
+            for variant in ({"project_id":"wrong"},{"repository":"https://github.com/maldous/uif.git"},
+                            {"owner_id":"wrong"},{"issue_id":"cccccccc-cccc-4ccc-8ccc-cccccccccccc"}):
+                bad=dict(env,ITERVOX_ROUTE_SOURCE_AUTHORITY=json.dumps(original|variant))
+                self.assertNotEqual(self.read_scope(bad,work,verify=True).returncode,0,variant)
+            cross=dict(env,ITERVOX_ROUTE_SOURCE_AUTHORITY=json.dumps(
+                original|{"project_id":defaults[0],"repository":defaults[1]}))
+            self.assertNotEqual(self.read_scope(cross,work,verify=True).returncode,0)
+            for field,value in (("PROJECT_ID","wrong"),("REPOSITORY","https://github.com/maldous/uif.git")):
+                bad=dict(env,**{"ITERVOX_ROUTE_"+field:value})
+                self.assertNotEqual(self.read_scope(bad,work,verify=True).returncode,0,field)
+            stale=dict(env,ITERVOX_ROUTE_BRANCH="feature/other-delivery")
+            self.assertNotEqual(self.read_scope(stale,work,verify=True).returncode,0)
+            self.route["source_registry_root"]=str(self.root/"missing-registry")
+            self.write_policy()
+            self.assertNotEqual(self.read_scope(env,work,verify=True).returncode,0)
+            self.route["source_registry_root"]=str(self.registry)
+            self.write_policy()
+        finally:
+            PROJECT, REPO, OWNER = defaults
+
     def git(self,cwd,*args,home=None):
         return subprocess.check_output(["/usr/bin/git",*args],cwd=cwd,
                  env={"PATH":"/usr/bin:/bin","HOME":str(home or self.root)},text=True).strip()
