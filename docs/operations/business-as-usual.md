@@ -33,15 +33,26 @@ advance otherwise eligible work.
 
 ## Check automatic refill
 
+For a Foo cutover, apply the [nonprivileged cutover checks](native-provider-successor.md#qualifying-nonprivileged-foo-cutovers).
+
 1. Confirm the first issue reached its intended destination. Record the
    verified revision, settlement and release of the worker slot.
-2. Match the waiting issue's distinct Linear UUID to the next scheduler
-   claim. Confirm it was eligible before the slot became available.
-3. Check the dispatch event and the new worktree. Its starting commit must
-   match remote `develop` at pickup, including the first publication.
-4. Record how the second issue finished. Separate queue wait, tracker sync, checkout and inference time. Compare settlement to the next claim alongside accepted work and host pressure. A free slot alone shows capacity.
+2. Match the waiting issue's original Linear UUID to the next scheduler
+   claim. Require a UUID distinct from the first issue, not a retry or
+   continuation of it. Confirm it was eligible before the slot became available.
+3. Verify independent automatic dispatch and the new worktree. Its fresh
+   starting commit must match remote `develop` at pickup and include the
+   prior verified destination revision.
+4. Require real subsequent settlement of the second issue, with destination
+   evidence and Linear readback. Separate queue wait, tracker sync, checkout
+   and inference time. Compare settlement to the next claim alongside accepted
+   work and host pressure. A free slot alone shows capacity.
    Manual dispatch and synthetic runs do not demonstrate automatic refill
    from the live queue.
+
+An implementation missing a source stage remains unresolved, even after the
+worker releases its slot. Follow the [missing-stage recovery instructions](uif-publication-destinations.md#recovery-instructions);
+worker success and In Review alone do not establish settlement.
 
 ## Distinguish empty intake from stale source
 
@@ -98,9 +109,10 @@ their own evidence. A successful startup alone cannot establish delivery.
 For an authorized issue, follow [delivery continuation](../agents/delivery-continuation.md).
 Apply the [publication checks](../operating-procedure.md#publication-checks).
 Keep the exact revision, checks, disposition of findings, destination and
-Linear outcome together. To establish unattended continuation, observe a
-second eligible issue begin without intervention. If an outcome is uncertain, reconcile the
-original with its owner before any retry. Preserve the original receipt even
+Linear outcome together. To establish unattended continuation, verify a
+second eligible issue's independent dispatch and subsequent settlement under
+[Check automatic refill](#check-automatic-refill). If an outcome is uncertain,
+reconcile the original with its owner before any retry. Preserve the original receipt even
 after a later correction.
 
 [Earlier issue records](../agents/ordinary-issue-pickup.md) document specific
