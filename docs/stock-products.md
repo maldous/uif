@@ -1,5 +1,11 @@
 # Stock product qualification on Foo
 
+26 December 2026 · UIF-1696
+
+Qualification update: The five seeded OpenRouter Free deployments and the Cloudflare Workers AI models referenced in the 21 December record are historical observations only. Preserve their measurements, links and restrictions: the OpenRouter deployments shared one zero-budget key including BYOK; GPT‑OSS 20B and 120B shared the named UIF Workers Free allowance with a 10,000-neuron-per-UTC-day hard stop; and the gateway checked token status, expiry and model availability on demand. The 26 December gateway starts with an empty registry and qualifies eligible models on demand; that qualified selection is not proof of live outage failover, universal enrollment or a currently enabled route.
+
+Before enabling a route, verify its current model eligibility and availability, approved account binding, token status and expiry, shared-quota state, project and data scope, tool capability, and zero-spend controls (no paid or local fallback). This documentation-only update makes no change to approved products or spending.
+
 21 December 2026 · UIF-1348
 
 [UIF-1408](https://github.com/maldous/uif/pull/406) and
