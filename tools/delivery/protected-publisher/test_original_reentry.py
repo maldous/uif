@@ -158,7 +158,7 @@ class TestOriginalReentry(unittest.TestCase):
         m=runpy.run_path(str(Path(__file__).with_name("finish-document")))
         hook=m["recover_reserved_wakes"]
         self.item["ProjectID"]=""
-        stage=dict(issue_id=self.item["ID"],identifier=self.key,run_id=self.run["runID"],
+        stage=dict(route_key="uif",issue_id=self.item["ID"],identifier=self.key,run_id=self.run["runID"],
                    branch=self.branch,repository="https://github.com/maldous/uif.git",
                    head=self.head,base=self.base,tree=self.tree)
         (self.root/"merge-17.json").unlink()

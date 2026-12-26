@@ -3941,6 +3941,8 @@ def source_watch_admission(item, run):
             "source watcher excludes foreign project")
     binding = native_uif_binding(item, run)
     require(binding is not None, "source watcher requires immutable UIF route")
+    require(binding.get("route", {}).get("key") in ("uif", "uif-included"),
+            "source watcher UIF receipt route is not enrolled")
     native_uif_stage(item, run, binding)
     return ("uif", None)
 

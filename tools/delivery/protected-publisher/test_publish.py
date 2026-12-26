@@ -258,10 +258,13 @@ class SourceWatchAdmission(unittest.TestCase):
     def test_empty_native_kind_and_claim_stage_are_not_report_markers(self):
         stage = Mock()
         with patch.dict(self.admit.__globals__, pending=lambda _: False, public_selector=lambda _: None,
-                        native_uif_binding=lambda *_: {"route": "immutable"}, native_uif_stage=stage):
-            self.assertEqual(self.admit(self.item, dict(self.run, Kind="", nativeClaimStage="")),
-                             ("uif", None))
-        stage.assert_called_once()
+                        native_uif_stage=stage):
+            for route_key in ("uif", "uif-included"):
+                with self.subTest(route_key=route_key), patch.dict(
+                        self.admit.__globals__, native_uif_binding=lambda *_: {"route": {"key": route_key}}):
+                    self.assertEqual(self.admit(self.item, dict(self.run, Kind="", nativeClaimStage="")),
+                                     ("uif", None))
+        self.assertEqual(stage.call_count, 2)
 
 
 class ReceiptIdentity(unittest.TestCase):
