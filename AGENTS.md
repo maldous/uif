@@ -1,5 +1,8 @@
 # UIF project instructions
 
+For scoped documentation and current decisions, use the
+[instruction index](docs/agents/index.md) and applicable nested instructions.
+
 Native Linear supplies issue scope, owners, dependencies and acceptance. Use
 [UIF-1348](https://linear.app/maldous/issue/UIF-1348) for commissioning. The
 appointed Foo-local coordinator holds rollout authority. No chat session
