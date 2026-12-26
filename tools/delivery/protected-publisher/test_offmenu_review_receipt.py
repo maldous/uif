@@ -2,7 +2,8 @@
 import copy
 import json
 import unittest
-from offmenu_validation import request_for, SCOPE, COMMANDS, fingerprint, sha, VALIDATOR
+from test_offmenu_fixture_scope import SCOPE, projected
+from offmenu_validation import request_for, COMMANDS, fingerprint, sha, VALIDATOR
 from offmenu_review_receipt import review_input, review_receipt, PROJECT, TEAM, REPO
 
 
@@ -13,7 +14,7 @@ class ReviewTest(unittest.TestCase):
             run_id="run-"+"1"*16,branch="feature/"+key.lower()+"-delivery",
             public_branch="feature/"+key.lower()+"-"+"a"*12,base="b"*40,head="a"*40,tree="c"*40,
             paths=list(paths),handoff_sha256="d"*64)
-        r=request_for(stage)
+        r=request_for(projected(stage))
         v=dict(operation_key=r["operation_key"],status="succeeded",head=stage["head"],base=stage["base"],
             tree=stage["tree"],repository=stage["repository"],branch=stage["public_branch"],source_paths=list(paths),
             outputs={p:"e"*64 for p in paths},route="windmill",executor_actor=VALIDATOR,independent=True,
@@ -28,7 +29,7 @@ class ReviewTest(unittest.TestCase):
         claim=dict(stage="review:offmenu-reviewer",role_profile="offmenu-reviewer",run_id="run-"+"2"*16,
             session="reviewer-session",profile="public-gateway",backend="opencode",requested_model="pool/uif-tools",
             reviewed_validation_sha=rv["validation_receipt_sha256"],reviewed_validation_input_sha=fingerprint(rv))
-        pinned=dict(issue_id=uid,identifier=key,branch_name=stage["branch"],route=dict(key="offmenu",
+        pinned=dict(source_authority=stage["owner_source_projection"]["source_authority"],issue_id=uid,identifier=key,branch_name=stage["branch"],route=dict(key="offmenu",
             team_id=TEAM,project_id=PROJECT,clone_url=REPO,base_branch="develop",reviewer_profile="offmenu-reviewer"),
             native_launch=launch,native_stages={claim["stage"]:claim})
         source=dict(stage,repository=REPO)

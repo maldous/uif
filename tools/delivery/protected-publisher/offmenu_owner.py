@@ -22,10 +22,6 @@ HERE = Path(__file__).resolve().parent
 REPO = "maldous/offmenu"
 TEAM = "53f584e7-70a1-4b1e-b982-b815210e47d4"
 PROJECT = "ce60c1ab-a732-4a71-8471-14c9dc393886"
-SCOPE = {
-    "cefa6f67-3694-4bf6-b7bf-2bddc4c8fa9e": ("UIF-1614", ("scripts/mobile-preflight.mjs", "tests/web/mobile-preflight.test.mjs")),
-    "b882a9d0-8c1c-4a70-94cb-4308b8c55cb3": ("UIF-1611", ("apps/web/src/recall-scope-model.js", "tests/web/recall-scope-model.test.mjs")),
-}
 MAX = 1024 * 1024
 
 
@@ -109,8 +105,9 @@ def profile_transport_scope(staged,pinned,fresh,enrollment,*,settlement=False):
 def original_observation(stage, retained, api, linear_read):
     """Observe current facts, preserving independent owner validation/review."""
     scoped=stage_projection(stage)
+    require(scoped is not None,"original owner projection required")
     return _original_observation(stage,retained,api,linear_read,
-                                 scoped if scoped is not None else SCOPE[stage["issue_id"]])
+                                 scoped)
 
 
 def _original_observation(stage,retained,api,linear_read,scope):
@@ -201,7 +198,8 @@ def prepare_original_pr(stage, transport, *, check_scope, linear_read, receiver)
     require(transport["REPO"]==REPO and transport.get("PUBLIC_SELECTOR")=="offmenu"
             and transport.get("ALLOW_REBASE") is False,"OffMenu original transport mismatch")
     scoped=stage_projection(stage)
-    scope=scoped if scoped is not None else SCOPE[stage["issue_id"]]
+    require(scoped is not None,"original owner projection required")
+    scope=scoped
     return _prepare_original_pr(stage,transport,scope,check_scope=check_scope,receiver=receiver,
         destination=lambda phase,number,public,base,head,path,digest,**kw:prepare_destination(
           stage,transport["api"],linear_read,phase,number,public,base,head,path,digest,**kw))

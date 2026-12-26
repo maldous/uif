@@ -703,7 +703,7 @@ def recover_original_merges(*, readback, snapshot=None, limit=64, after=0, read_
                 continue
             pr, key = original["pr"], original["issue"]
             require(re.fullmatch(r"[1-9][0-9]*", pr) and file.name == "merge-"+pr+".json"
-                    and re.fullmatch(r"UIF-[1-9][0-9]*", key), "wrong original issue or PR")
+                    and re.fullmatch(r"[A-Z][A-Z0-9]*-[1-9][0-9]*", key), "wrong original issue or PR")
             require(original["repo"] == REPO and all(
                 re.fullmatch(r"[0-9a-f]{40}", original[o]) for o in ("base", "head", "tree")),
                 "invalid original merge identity")

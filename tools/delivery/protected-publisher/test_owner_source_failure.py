@@ -4,6 +4,7 @@ import hashlib
 import json
 from pathlib import Path
 import runpy
+from test_pilot_fixtures import with_archived_bindings
 import subprocess
 import tempfile
 import unittest
@@ -62,7 +63,7 @@ class CheckFailure(unittest.TestCase):
         self.assertIsNone(check(result,{path},"test:conformance"))
 
     def test_owner_assertion_receipt_requires_exact_stage_changed_test_and_no_fake_code(self):
-        m=runpy.run_path(str(HERE/"finish-document"))
+        m=with_archived_bindings(runpy.run_path(str(HERE/"finish-document")))
         path="tests/conformance/analysis/qrdecoding.conformance.test.ts"
         receipt=dict(check="test",exit_code=1,diagnostic_sha256="a"*64,diagnostic_codes=["ERR_ASSERTION"],diagnostic_paths=[path])
         check=m["owner_source_diagnostic"]
@@ -74,7 +75,7 @@ class CheckFailure(unittest.TestCase):
         with self.assertRaises(SystemExit):check(receipt,"anqr")
 
     def test_second_owner_correction_requires_exact_pre_stage_predecessor(self):
-        m=runpy.run_path(str(HERE/"finish-document"));verify=m["verify_native_owner_correction"];g=verify.__globals__
+        m=with_archived_bindings(runpy.run_path(str(HERE/"finish-document")));verify=m["verify_native_owner_correction"];g=verify.__globals__
         first="owner-correction:run-aaaa";pre="pre-stage-correction:run-bbbb";final="owner-correction:run-cccc"
         failed=dict(runID="run-bbbb",nativeClaimStage=first)
         old=dict(runID="run-cccc",Identifier=ISSUE,Status="succeeded",Kind="",nativeClaimStage=pre,
@@ -131,7 +132,7 @@ class Receiver:
 
 class FailureReceipt(unittest.TestCase):
     def setUp(self):
-        self.m=runpy.run_path(str(HERE/"finish-document"));self.record=self.m["record_source_failure"]
+        self.m=with_archived_bindings(runpy.run_path(str(HERE/"finish-document")));self.record=self.m["record_source_failure"]
         self.root=Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.state=self.root/"state";self.registry=self.state/"repository-routes";self.registry.mkdir(parents=True,mode=0o700)
         self.receipts=self.root/"receipts";self.receipts.mkdir(mode=0o700)

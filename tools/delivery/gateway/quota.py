@@ -26,8 +26,6 @@ except ModuleNotFoundError as error:
 
     class UnavailableExternalRegistry:
         BASES = {}
-        DOCUMENTED = {}
-        NATIVE_PREFIX = {}
         PREFIX = 'external:'
 
         @staticmethod
@@ -37,6 +35,14 @@ except ModuleNotFoundError as error:
         @staticmethod
         def identity(params):
             return None
+
+        @staticmethod
+        def adapters():
+            return {}
+
+        @staticmethod
+        def retain_qualified(qualified, current):
+            return {}
 
     external = UnavailableExternalRegistry()
 
@@ -258,19 +264,16 @@ def registered_routes(*, require_window=False):
     return routes
 
 
-class XKiroQualificationPacer:
-    """Only synthetic qualification; ordinary model dispatch stays native.
+class QualificationPacer:
+    """Pace optional synthetic qualification without affecting dispatch.
 
-    The official Free/no-plan group limits are GLM=1 and Qwen:free=2;
-    account RPM is not a published number. Stagger synthetic starts to
-    avoid a cold catalogue burst; do not pace or restrict ordinary requests.
-    https://docs.xkiro.com/api/concurrency-limits/
-    https://docs.xkiro.com/api/rate-limits/
+    Descriptor-proven per-adapter parallelism is opt-in. Starts remain
+    staggered globally and a refusal pauses qualification only.
     """
     def __init__(self, spacing=10):
         self.spacing = spacing
         self.lock = asyncio.Lock()
-        self.groups = {'glm': asyncio.Semaphore(1), 'qwen': asyncio.Semaphore(2)}
+        self.groups = {}
         self.next_start = 0.0
         self.retry_until = 0.0
 
@@ -287,10 +290,14 @@ class XKiroQualificationPacer:
         self.retry_until = max(self.retry_until, time.monotonic() + delay)
 
     @asynccontextmanager
-    async def slot(self, model):
-        group = ('glm' if model.startswith('z-ai/') else
-                 'qwen' if model.startswith('qwen/') and model.endswith(':free') else None)
-        sem = self.groups.get(group)
+    async def slot(self, adapter):
+        parallelism = getattr(adapter, 'qualification_parallelism', None)
+        sem = None
+        if parallelism is not None:
+            key = (adapter.identifier, parallelism)
+            sem = self.groups.get(key)
+            if sem is None:
+                sem = self.groups[key] = asyncio.Semaphore(parallelism)
         if sem is not None:
             await sem.acquire()
         try:
@@ -330,11 +337,12 @@ class SharedAllowance(CustomLogger):
                 pass
         self.pending = {}
         self.external_keys = {}
+        self.external_adapters = {}
         self.external_binding_epochs = {}
         self.external_qualified = {}
         self.refresh_external_keys()
         self.external_holds = {}
-        self.xkiro_qualification = XKiroQualificationPacer()
+        self.qualification = QualificationPacer()
         self.windows = {}
         self.selection = ContextVar('uif_selection', default=None)
         self.checking = {}
@@ -352,24 +360,29 @@ class SharedAllowance(CustomLogger):
         in-flight lookup for a removed or replaced binding.
         """
         previous = self.external_keys
-        keys = {provider: key for provider in external.BASES
+        previous_adapters = self.external_adapters
+        adapters = external.adapters()
+        keys = {provider: key for provider in adapters
                 if (key := external.load_key(provider))}
-        changed = {provider for provider in set(previous) | set(keys)
-                   if previous.get(provider) != keys.get(provider)}
-        invalidated = {provider for provider in previous
-                       if previous.get(provider) != keys.get(provider)}
+        changed = {provider for provider in set(previous) | set(keys) | set(previous_adapters) | set(adapters)
+                   if previous.get(provider) != keys.get(provider)
+                   or previous_adapters.get(provider) != adapters.get(provider)}
+        invalidated = {provider for provider in changed
+                       if provider in previous or provider in previous_adapters}
         for provider in changed:
             self.external_binding_epochs[provider] = self.external_binding_epochs.get(provider, 0) + 1
-        for route in tuple(self.external_qualified):
-            # A removed module may no longer be recognized by split().
-            if any(route.startswith(external.PREFIX + provider + '/') for provider in invalidated):
-                self.external_qualified.pop(route, None)
+        # A missing adapter removes only its prior admission; restoring its
+        # descriptor deliberately does not restore a stale qualification.
+        self.external_qualified = {route: value for route, value in
+                                   external.retain_qualified(self.external_qualified, set(keys)).items()
+                                   if not any(route.startswith(external.PREFIX + provider + '/') for provider in invalidated)}
         current = {(provider, self.external_key_id(key)) for provider, key in keys.items()}
         for task_key in tuple(self.pending):
             if (isinstance(task_key, tuple) and len(task_key) == 2
                     and task_key[0] in invalidated and task_key not in current):
                 self.pending.pop(task_key, None)
         self.external_keys = keys
+        self.external_adapters = adapters
         return keys
 
     def external_binding_current(self, provider, key, epoch):
@@ -389,7 +402,7 @@ class SharedAllowance(CustomLogger):
         key = self.external_keys.get(provider)
         return bool(key and self.external_qualified.get(route) == self.external_key_id(key))
 
-    async def qualify(self, router, route):
+    async def qualify(self, router, route, *, _paced=False):
         """Only a public tool example goes to a previously unseen free endpoint."""
         from litellm.router_api import ChangeSet
         from litellm.types.router import Deployment, LiteLLM_Params
@@ -397,10 +410,22 @@ class SharedAllowance(CustomLogger):
         plan = isinstance(route, str) and route.startswith('openai/responses/')
         api = isinstance(route, str) and route.startswith(DIRECT)
         ext = external.split(route)
+        if ext and not _paced:
+            adapter = self.external_adapters.get(ext[0])
+            if adapter is None:
+                return
+            async with self.qualification.slot(adapter) as allowed:
+                if allowed:
+                    await self.qualify(router, route, _paced=True)
+            return
         external_key_id = None
         binding_epoch = None
+        adapter = None
         if ext:
             tag, name = ext
+            adapter = self.external_adapters.get(tag)
+            if adapter is None:
+                return
             model = external.native_model(tag, name)
         elif api:
             model, tag = route.removeprefix('direct:'), 'direct-api'
@@ -425,9 +450,7 @@ class SharedAllowance(CustomLogger):
                     key = self.external_keys[tag]
                     external_key_id = self.external_key_id(key)
                     binding_epoch = self.external_binding_epochs.get(tag, 0)
-                    binding = dict(api_base=external.BASES[tag], api_key=key)
-                    if tag == 'bazaarlink':
-                        binding['extra_headers'] = external.bazaarlink_headers({})
+                    binding = dict(api_base=adapter.base_url, api_key=key)
                 elif api:
                     if not self.api_key:
                         return
@@ -440,47 +463,22 @@ class SharedAllowance(CustomLogger):
                 test['model'] = model
                 test['stream'] = True
                 test['num_retries'] = 0
-                if ext and (tag in ('requesty', 'bazaarlink') or tag in external.DOCUMENTED):
+                if ext:
                     test['stream_options'] = {'include_usage': True}
                 for color in ('blue', 'red'):
                     if ext and not self.external_binding_current(tag, key, binding_epoch):
                         return
                     if (workers and workers_held()) or (api and await direct_cooling()) or (ext and self.external_held(route)):
                         return
-                    if ext and tag == 'xkiro':
-                        async with self.xkiro_qualification.slot(name) as allowed:
-                            # Recheck the owner allowance after waiting for
-                            # a group place, not only at initial election.
-                            if not allowed or self.external_held(route) or not self.external_binding_current(tag, key, binding_epoch):
-                                return
-                            stream = await acompletion(**test)
-                            chunks = [part async for part in stream]
-                    else:
-                        stream = await acompletion(**test)
-                        chunks = [part async for part in stream]
-                    if ext and (tag == 'requesty' or tag in external.DOCUMENTED):
+                    stream = await acompletion(**test)
+                    chunks = [part async for part in stream]
+                    if ext:
                         usage = [part.usage for part in chunks if getattr(part, 'usage', None) is not None]
-                        if tag == 'requesty':
-                            if not usage or not external.zero(getattr(usage[-1], 'cost', None)):
-                                return
-                        elif tag == 'zai' and any(getattr(part, 'cost', None) is not None
-                                                and not external.zero(part.cost) for part in usage):
-                            # Z.ai stock map has zero price for these models.
-                            # Groq's stock standard pricing is a nominal estimate,
-                            # not an actual billed charge on a Free account.
-                            # Never use either as owner-account entitlement.
+                        if not usage or not external.zero(getattr(usage[-1], 'cost', None)):
                             return
                     reply = stream_chunk_builder(chunks=chunks)
                     choice = reply.choices[0]
                     observed_model = reply.model
-                    if ext and tag == 'bazaarlink':
-                        # Exact named free variant or its same canonical base;
-                        # actual cost/host must be confirmed by vendor readback.
-                        if observed_model not in (name, name.removesuffix(':free')) or not reply.id:
-                            return
-                        if not await self.bazaarlink_zero_receipt(name, reply.id):
-                            return
-                        observed_model = name
                     call, = choice.message.tool_calls
                     if (not call.id or observed_model not in (model, name if ext else model.removeprefix('cloudflare/').removeprefix('openai/responses/'))
                             or choice.finish_reason != 'tool_calls' or call.function.name != 'record_color'
@@ -499,16 +497,11 @@ class SharedAllowance(CustomLogger):
                 params = LiteLLM_Params(model=model, **binding)
                 info = {'id': route, 'supports_function_calling': True,
                         'max_input_tokens': self.windows[route]}
-                if ext and tag == 'groq':
-                    # The authenticated refusal proves an 8K TPM ceiling, while
-                    # stock exposes an input-fit contract here. It does not
-                    # expose a verified combined input-plus-completion estimate,
-                    # so preserve stock selection rather than inventing one.
-                    # LiteLLM precall._fit compares only the counted input with
-                    # this window. Vendor output reservation and cache credit
-                    # are unknown. See test_stock_input_fit_excludes_output.
+                if ext and adapter.input_token_limit is not None:
+                    # An owner-proven input-only bound permits stock input-fit
+                    # checks without inventing a combined token reservation.
                     info['uif_catalog_context_window'] = self.windows[route]
-                    info['max_input_tokens'] = min(self.windows[route], 8000)
+                    info['max_input_tokens'] = min(self.windows[route], adapter.input_token_limit)
                 deployment = Deployment(model_name='uif-tools', litellm_params=params,
                                         model_info=info)
                 result = {}
@@ -543,6 +536,8 @@ class SharedAllowance(CustomLogger):
             self.backoff.pop(route, None)
             print('UIF tool check passed', name, tag, result.get('id'), file=sys.stderr, flush=True)
         except Exception as error:
+            if ext:
+                self.qualification.refused(error)
             self.direct_quota(route, error)
             self.external_quota(route, error)
             if workers and daily_limit(error):
@@ -606,41 +601,15 @@ class SharedAllowance(CustomLogger):
                 route = None
             if (route not in self.ready_routes() or self.external_held(route)
                     or (is_cloudflare(route) and workers_held()) or not overflow.reserve_invocation(route,self.route_account(route))):
-                raise HTTPException(429, "Exact approved Groq alternative unavailable.")
+                raise HTTPException(429, "Exact approved free alternative unavailable.")
         # Workers AI chat requires string content, even for assistant tool calls.
         # Native Responses enters this hook before LiteLLM translates it.
         # Its bridged chat call re-enters with messages for the same normalization.
         model = str(kwargs.get('model'))
         base = (kwargs.get('api_base') or '').rstrip('/') + '/'
-        provider = kwargs.get('custom_llm_provider')
-        if base == external.BASES.get('bazaarlink'):
-            if (not any(external.known_model('bazaarlink', name)
-                        for name in (model, model.removeprefix('openai/')))
-                    or not external.bazaarlink_request(kwargs)):
-                raise HTTPException(400, 'Selected free provider supports named local function tools only.')
-            return {**kwargs, 'extra_headers': external.bazaarlink_headers(kwargs.get('extra_headers')),
-                    'headers': external.bazaarlink_headers(kwargs.get('headers'))}
-        direct_free = next((tag for tag in external.DOCUMENTED if base == external.BASES.get(tag)
-                            and (model.startswith(external.NATIVE_PREFIX[tag])
-                                 or provider == tag)), None)
-        if direct_free:
+        if any(base == url for _, url in external.BASES.items()):
             if not external.local_function_request(kwargs):
                 raise HTTPException(400, 'Selected free provider supports local function tools only.')
-            # Neutral caller auto/default requests are standard service, never
-            # the provider's auto-upgrade path. Groq's native chat and
-            # Responses wire have different names for their standard tier.
-            if direct_free == 'groq':
-                result = {**kwargs, 'service_tier': 'default' if call_type in
-                          ('aresponses', 'responses') else 'on_demand'}
-                # Groq chat rejects OpenRouter's response-only reasoning_details
-                # in prior assistant messages. Keep visible content, tool IDs
-                # and all other providers' original request history unchanged.
-                if isinstance(kwargs.get('messages'), list):
-                    result['messages'] = [
-                        {k: v for k, v in message.items() if k != 'reasoning_details'}
-                        if isinstance(message, dict) and message.get('role') == 'assistant'
-                        else message for message in kwargs['messages']]
-                return result
             if 'service_tier' in kwargs:
                 return {k: v for k, v in kwargs.items() if k != 'service_tier'}
             return
@@ -738,24 +707,6 @@ class SharedAllowance(CustomLogger):
                 continue
             cache.add_deployment_to_cooldown(key, error, 429, ttl)
 
-    async def bazaarlink_zero_receipt(self, model, response_id):
-        if not isinstance(response_id, str) or not re.fullmatch(r'[A-Za-z0-9_.-]{1,200}', response_id):
-            return False
-        base = external.BASES.get('bazaarlink')
-        key = self.external_keys.get('bazaarlink')
-        if not base or not key:
-            return False
-        async with httpx.AsyncClient(base_url=base, trust_env=False,
-                    headers={'Authorization': 'Bearer ' + key}) as client:
-            for attempt in range(3):
-                response = await client.get('generation', params={'id': response_id})
-                if response.status_code == 404 and attempt < 2:
-                    await asyncio.sleep(0.5 * (attempt + 1))
-                    continue
-                response.raise_for_status()
-                return external.bazaarlink_receipt(model, response_id, response.json())
-        return False
-
     def external_held(self, route):
         ext = external.split(route)
         return bool(ext and self.external_holds.get(ext[0], 0) > time.monotonic())
@@ -779,15 +730,10 @@ class SharedAllowance(CustomLogger):
         try:
             async with httpx.AsyncClient(base_url=base, trust_env=False,
                     headers={'Authorization': 'Bearer ' + key}) as client:
-                if provider == 'xkiro':
-                    eligible = external.xkiro_entitlement(await read(client, 'usage'))
-                    if eligible is not True:
-                        return eligible
-                elif provider == 'bazaarlink':
-                    key, credits = await asyncio.gather(read(client, 'key'), read(client, 'credits'))
-                    if not external.bazaarlink_entitlement(key, credits):
-                        return False
-                return external.catalog_routes(provider, await read(client, 'models'))
+                adapter = external.adapters().get(provider)
+                if adapter is None:
+                    return False
+                return external.catalog_routes(provider, await read(client, adapter.catalog_path))
         except (httpx.HTTPError, LookupError, ValueError, TypeError, AttributeError):
             return False
 

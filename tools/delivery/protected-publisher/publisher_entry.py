@@ -13,7 +13,7 @@ def native_actor(cgroup_text, uid, selected=None, *, recovery=False):
             raise RuntimeError("unexpected recovery issue parameter")
         unit = "uif-publisher-recovery.service"
     else:
-        if type(selected) is not str or not re.fullmatch(r"UIF-[1-9][0-9]*", selected):
+        if type(selected) is not str or not re.fullmatch(r"[A-Z][A-Z0-9]{0,31}-[1-9][0-9]*", selected):
             raise RuntimeError("unsupported publisher issue")
         unit = f"uif-publish@{selected}.service"
     unified = [line[3:] for line in cgroup_text.splitlines() if line.startswith("0::")]
@@ -75,12 +75,11 @@ def enrolled_receiver(here, selected=None, *, recovery=False):
     private_owned(installed / "verify-test", uid)
     private_owned(installed / "finish-document", uid)
     private_owned(installed / "publish-document", uid)
-    for issue,filename in (("UIF-1646","anqr_owner.py"),("UIF-1586","anqr_owner.py"),("UIF-1527","anqr_owner.py"),("UIF-1647","cix_owner.py"),("UIF-1653","cloud_owner.py")):
-        owner=installed/filename
-        # Generic original source routes are not enumerated by issue UUID;
-        # validate every installed owner module before any invocation.
-        if owner.exists() or owner.is_symlink() or selected==issue:
-            private_owned(owner,uid)
+    for policy in ("publisher-owner-routes.json", "handoff-routes.json", "report-routes.json"):
+        private_owned(installed / policy, uid)
+    # Check custody of all installed adapters independently of the issue.
+    for owner in installed.glob("*_owner.py"):
+        private_owned(owner, uid)
     # OffMenu uses the same protected per-issue receiver; if installed,
     # ensure all owner-specific source modules retain existing custody.
     for filename in ("offmenu_enrollment.py","offmenu_owner.py","offmenu_owner_flow.py",

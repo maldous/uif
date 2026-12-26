@@ -201,7 +201,7 @@ def _observe_locked(svc, reg, receipts, uid, original):
     b = strict_json(read_exact(reg/f"route-{ih}.json"))
     a,route,authority=b["native_launch"],b["route"],b["source_authority"]
     ident=b["identifier"]
-    need(re.fullmatch(r"UIF-[0-9]+",ident) is not None)
+    need(re.fullmatch(r"[A-Z][A-Z0-9]*-[1-9][0-9]*",ident) is not None)
     project,repo,reviewer=ROUTES[route["key"]]
     base_root=svc/"home/.local/share/uif/local-inference/project-routes"/route["key"]
     need(b["issue_id"]==uid and not b.get("native_stages") and a["run_id"]==original and a.get("session")

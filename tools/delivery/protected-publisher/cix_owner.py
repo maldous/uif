@@ -7,9 +7,6 @@ import tempfile
 
 REPO="cix-project/cix"
 REPO_ID=1404986815
-ISSUE="UIF-1647"
-ISSUE_ID="0e5dd4f5-5779-402e-a5e3-f93adb963cd7"
-PATHS=frozenset(("rust/cix-native/Makefile",))
 HERE=Path(__file__).resolve().parent
 CHECKS=frozenset(("Repository checks","Gitflow policy","Dependency review"))
 ACTIVATION="cb4626269a49cc85a7addb35345a867fd5ccd680"
@@ -76,11 +73,14 @@ def check_required(api,number,head,phase, *, timeout=30):
             for r in sorted(selected,key=lambda r:r["name"])]
 
 
-def qualification(git,base,head,*,paths_scope=None,allow_added=False):
+def qualification(git,base,head,*,paths_scope,allow_added=False):
     files=runpy.run_path(str(HERE/"verify-test"))["files"]
     old,new=files(git,base),files(git,head)
     changed={n for n in old.keys()|new.keys() if old.get(n)!=new.get(n)}
-    require((changed==PATHS if paths_scope is None else bool(changed) and changed<=frozenset(paths_scope)) and all(n in new and new[n][0]=="100644" and (old[n][0]=="100644" if n in old else allow_added) for n in changed),
+    require(isinstance(paths_scope,(frozenset,set,tuple,list)) and bool(paths_scope)
+            and all(isinstance(path,str) and path for path in paths_scope),"CIX source scope required")
+    scope=frozenset(paths_scope)
+    require(bool(changed) and changed<=scope and all(n in new and new[n][0]=="100644" and (old[n][0]=="100644" if n in old else allow_added) for n in changed),
             "CIX approved native Makefile scope changed")
     git("diff","--check",base,head)
     # Exact ordinary CIX owner source remains subject to independent review
@@ -89,9 +89,9 @@ def qualification(git,base,head,*,paths_scope=None,allow_added=False):
     for name in changed:
         data=git("cat-file","blob",new[name][1]);data.decode("utf-8")
         require(b"\0" not in data,"CIX source is not text")
-    if not PATHS & changed:
+    if "rust/cix-native/Makefile" not in changed:
         return git("rev-parse",head+"^{tree}").decode().strip()
-    content=git("cat-file","blob",new[next(iter(PATHS))][1]);content.decode("utf-8")
+    content=git("cat-file","blob",new["rust/cix-native/Makefile"][1]);content.decode("utf-8")
     require(b"\0" not in content,"CIX source is not text")
     with tempfile.TemporaryDirectory() as tmp:
         work=Path(tmp)
@@ -118,12 +118,9 @@ def qualification(git,base,head,*,paths_scope=None,allow_added=False):
     return git("rev-parse",head+"^{tree}").decode().strip()
 
 
-def destination(api,phase,number,public,base,head,path,digest,*,timeout=30,append_parent=None,linear_heads=None):
-    return destination_bound(api,phase,number,public,base,head,path,digest,timeout=timeout,issue=ISSUE,paths_scope=PATHS,append_parent=append_parent,linear_heads=linear_heads)
-
 def destination_bound(api,phase,number,public,base,head,path,digest,*,timeout=30,issue,paths_scope,allow_added=False,append_parent=None,linear_heads=None):
     module=runpy.run_path(str(HERE/"anqr_owner.py"))
     result=module["scoped_destination"](api,phase,number,public,base,head,path,digest,
-                    repo=REPO,issue=issue,paths_scope=paths_scope,check_scope=check_scope,timeout=timeout,allow_added=allow_added,append_parent=append_parent,linear_heads=linear_heads)
+                    repo=REPO,issue=issue,paths_scope=frozenset(paths_scope),check_scope=check_scope,timeout=timeout,allow_added=allow_added,append_parent=append_parent,linear_heads=linear_heads)
     result["checks"]=check_required(api,number,head,phase,timeout=timeout)
     return result

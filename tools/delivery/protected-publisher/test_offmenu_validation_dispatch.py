@@ -5,8 +5,9 @@ from pathlib import Path
 import runpy
 import sys
 import unittest
+from test_offmenu_fixture_scope import SCOPE, projected
 from unittest.mock import patch,Mock
-from offmenu_validation import request_for,SCOPE
+from offmenu_validation import request_for
 
 ROOT=Path(__file__).resolve().parents[1]
 wrapper=runpy.run_path(str(ROOT/"windmill/offmenu_native_validation.py"))
@@ -83,7 +84,7 @@ class TestWrapper(unittest.TestCase):
             stage=dict(issue_id=uid,identifier=key,repository="maldous/offmenu",route_key="offmenu",
                 run_id="run-"+"7"*16,branch="feature/"+key.lower()+"-delivery",
                 public_branch="feature/"+key.lower()+"-"+"a"*12,base="b"*40,head="a"*40,tree="c"*40,paths=list(paths))
-            original=request_for(stage)
+            original=request_for(projected(stage))
             self.assertEqual(len(original["operation_id"]),35)
             self.assertLessEqual(len(original["operation_id"]),38)
             legacy=key.lower()+"-"+stage["head"][:12]+"-"+original["operation_key"][:12]+"-test"

@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import tempfile
 import unittest
+from test_offmenu_fixture_scope import SCOPE, projected
 
 from custody_receiver import Authority,EnrolledInvocationReceiver
 from offmenu_review_terminal import canonical,digest
@@ -13,7 +14,7 @@ from offmenu_review_terminal_owner import (prepared_identity,controller_no_revie
                                            existing_owner_lock,locked_owner_observation,observe_original_pr)
 from offmenu_source_authority import OWNER,URL,project_original
 from offmenu_review_receipt import TEAM,PROJECT,REPO as URL_REPO
-from offmenu_validation import request_for,SCOPE
+from offmenu_validation import request_for
 from test_offmenu_review_receipt import ReviewTest
 
 REPO='maldous/offmenu'

@@ -235,7 +235,7 @@ class SourceWatchAdmission(unittest.TestCase):
                         read=lambda _: {"Issues": {"cix": cix_item}}, pending=lambda _: False,
                         public_selector=lambda _: "original-cix",
                         _PUBLIC_TRANSPORTS={"original-cix": "cix-public"},
-                        _GENERIC_ORIGINALS={"original-cix": {"route": {}}}), \
+                        _GENERIC_ORIGINALS={"original-cix": {"identifier": cix_item["Identifier"],"route": {"team_id": cix_item["TeamID"], "key": "cix-public-general"}}}), \
              patch.object(subprocess, "run") as wake:
             self.watch()
         wake.assert_not_called()
@@ -253,7 +253,7 @@ class SourceWatchAdmission(unittest.TestCase):
                     read=lambda _: {"Issues": {"ordinary": ordinary}}, pending=lambda _: False,
                     public_selector=lambda _: "original-anqr",
                     _PUBLIC_TRANSPORTS={"original-anqr": owner},
-                    _GENERIC_ORIGINALS={"original-anqr": {"route": {"key": route_key}}},
+                    _GENERIC_ORIGINALS={"original-anqr": {"identifier": ordinary["Identifier"],"route": {"team_id": ordinary["TeamID"], "key": route_key}}},
                     verify_public_stage=validate), patch.object(subprocess, "run") as wake:
                 self.watch()
             validate.assert_called_once_with("original-anqr", ordinary, self.run)
@@ -886,8 +886,8 @@ class NativeProjectRoute(unittest.TestCase):
             target.chmod(0o700 if relative in ("opencode","entry") else 0o600)
         policy_route=dict(team=self.module["UIF_TEAM"],project=self.module["UIF_PROJECT"],
             repository="https://github.com/maldous/uif.git",base="develop",root=str(root),staging=str(stage),
-            source_owner_id=self.module["UIF_EXACT_OWNER"],source_registry_root=str(self.registry),
-            source_paths=[],source_roots=self.module["UIF_EXACT_ROOTS"],editable_roots=[],issue_scopes={})
+            source_owner_id=self.module["exact_enrollment"]("uif-exact-owner")["source_owner_id"],source_registry_root=str(self.registry),
+            source_explicit_repository=False,reviewer_profile="",source_paths=[],source_roots=self.module["exact_enrollment"]("uif-exact-owner")["exact_roots"],editable_roots=[],issue_scopes={})
         policy=transport/"native-launcher-routes.json"
         policy.write_text(json.dumps({"asset_root":str(storage),"routes":{"uif-exact-owner":policy_route}},sort_keys=True));policy.chmod(0o600)
         config,_=self.module["evidence_transport_config"](transport/"opencode")
@@ -895,12 +895,12 @@ class NativeProjectRoute(unittest.TestCase):
 
         binding=self.uif_run["repositoryRoute"]
         binding["route"].update(key="uif-exact-owner",root=str(root),staging_url=str(stage),
-            trusted_launcher=str((transport/"opencode").resolve()),source_owner_id=self.module["UIF_EXACT_OWNER"],
-            source_roots=self.module["UIF_EXACT_ROOTS"])
+            trusted_launcher=str((transport/"opencode").resolve()),source_owner_id=self.module["exact_enrollment"]("uif-exact-owner")["source_owner_id"],
+            source_roots=self.module["exact_enrollment"]("uif-exact-owner")["exact_roots"])
         binding["route"].pop("source_paths",None)  # omitted is intentional; policy must pin [].
         self.uif["Description"]=("Delivery mode: implementation\nRequested tracked files: "
                                  "docs/exact.md, src/uif/exact.py, tests/test_exact.py")
-        binding["source_authority"]=dict(owner_id=self.module["UIF_EXACT_OWNER"],issue_id=self.uif["ID"],
+        binding["source_authority"]=dict(owner_id=self.module["exact_enrollment"]("uif-exact-owner")["source_owner_id"],issue_id=self.uif["ID"],
             team_id=self.uif["TeamID"],project_id=self.uif["ProjectID"],repository="https://github.com/maldous/uif.git",
             public=True,ordinary_source=True,description_sha256=hashlib.sha256(self.uif["Description"].encode()).hexdigest(),paths=paths)
         # Reuse the native completion fixture so the pinned launch and run
@@ -1009,10 +1009,10 @@ class ExactOwnerPublication(unittest.TestCase):
     def test_assignee_requires_same_verified_native_scope(self):
         mod = runpy.run_path(str(ROOT / "finish-document"))
         check = mod["public_assignee_ok"]
-        owner = mod["UIF_EXACT_OWNER"]
+        owner = mod["exact_enrollment"]("uif-exact-owner")["source_owner_id"]
         repo = "https://github.com/maldous/uif.git"
         ids = dict(team_id=mod["UIF_TEAM"], project_id=mod["UIF_PROJECT"])
-        native = dict(key=mod["UIF_EXACT_OWNER_ROUTE"], source_owner_id=owner,
+        native = dict(key="uif-exact-owner", source_owner_id=owner,
                       clone_url=repo, base_branch="develop", **ids)
         auth = dict(owner_id=owner, issue_id="original", repository=repo,
                     ordinary_source=True, public=True, paths=[DOC],

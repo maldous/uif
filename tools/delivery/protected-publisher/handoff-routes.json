@@ -1,0 +1,23 @@
+{
+  "uif-exact-owner": {
+    "team_id": "53f584e7-70a1-4b1e-b982-b815210e47d4",
+    "source_owner_id": "ba297b04-d7be-4b25-b9ae-27cecdf3d411",
+    "project_id": "ffb6c7d9-4eff-46eb-a805-99f0cc2edfa0",
+    "repository": "maldous/uif",
+    "base_branch": "develop",
+    "reviewer_profile": "",
+    "exact_roots": [
+      "docs",
+      "src/uif",
+      "tests"
+    ]
+  },
+  "offmenu": {
+    "team_id": "53f584e7-70a1-4b1e-b982-b815210e47d4",
+    "source_owner_id": "ba297b04-d7be-4b25-b9ae-27cecdf3d411",
+    "project_id": "ce60c1ab-a732-4a71-8471-14c9dc393886",
+    "repository": "maldous/offmenu",
+    "base_branch": "develop",
+    "reviewer_profile": "offmenu-reviewer"
+  }
+}

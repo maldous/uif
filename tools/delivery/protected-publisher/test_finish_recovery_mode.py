@@ -4,6 +4,7 @@ import hashlib
 import tempfile
 import json
 import runpy
+from test_pilot_fixtures import with_archived_bindings
 import subprocess
 import sys
 import unittest
@@ -43,7 +44,7 @@ class Pending:
 
 class RecoveryMode(unittest.TestCase):
     def setUp(self):
-        self.m=runpy.run_path(str(ROOT/'finish-document'))
+        self.m=with_archived_bindings(runpy.run_path(str(ROOT/'finish-document')))
     def test_cli_reads_originals_without_scheduler_or_mutation(self):
         receiver=Pending(GITHUB,LINEAR,DONE)
         enroll=Mock(return_value=receiver)

@@ -117,15 +117,21 @@ def require_source_delta(description, git):
     return True
 
 
-UIF_EXACT_OWNER_ROUTE="uif-exact-owner"
-UIF_EXACT_OWNER="ba297b04-d7be-4b25-b9ae-27cecdf3d411"
-UIF_EXACT_ROOTS=["docs","src/uif","tests"]
+def exact_enrollment(key):
+    """A separately approved exact-file grant, independent of the issue label."""
+    spec=read_enrollment(here/"handoff-routes.json").get(key)
+    if not spec or "exact_roots" not in spec:return None
+    require(authority_paths(spec["exact_roots"]) and spec["exact_roots"]
+            and all(ordinary_authority_path(p) for p in spec["exact_roots"]),
+            "invalid exact enrollment roots")
+    return spec
+
 
 def uif_storage(key):
     """Enrolled local generations share the same protected UIF destination."""
-    require(key in ("uif", "uif-included", UIF_EXACT_OWNER_ROUTE), "native route is not the enrolled UIF destination")
+    require(key in ("uif", "uif-included") or exact_enrollment(key), "native route is not the enrolled UIF destination")
     root = svc / "home/.local/share/uif/local-inference"
-    if key in ("uif-included", UIF_EXACT_OWNER_ROUTE):
+    if key=="uif-included" or exact_enrollment(key):
         root = root / "project-routes" / key
         require(root.resolve() == root, "included UIF storage alias")
     return root
@@ -257,30 +263,34 @@ TRUSTED_LAUNCHER_SHA256 = frozenset((
 # Fresh ordinary handoff correction is reviewed only for the
 # currently enrolled source owner routes. Historical evidence transports and
 # the mixed CIX-general route deliberately retain their earlier generations.
-ORDINARY_HANDOFF_LAUNCHER_SHA256="b4903a8705a9d4686f99b3aa1ff4c81cb6d64d4971ee1c86e608cbb3212f32fb"
+ORDINARY_HANDOFF_LAUNCHER_SHA256="a03f5cb4a0a1f481cbddfb575a9d87ab9c03a850b6cd3dd85737847e26734e27"
 def reviewed_ordinary_handoff_launcher(digest, original):
-    included = (type(original) is dict and type(original.get("route")) is dict
-                and original["route"].get("key") in ("anqr-included", "cloud-included", UIF_EXACT_OWNER_ROUTE))
-    if digest in TRUSTED_LAUNCHER_SHA256 and not included:return True
-    if digest!=ORDINARY_HANDOFF_LAUNCHER_SHA256 or type(original) is not dict:return False
+    """Use the enrolled owner and exact route, never a project inferred from prose."""
+    if type(original) is not dict:return False
     route=original.get("route",{});auth=original.get("source_authority",{})
     if type(route) is not dict or type(auth) is not dict:return False
-    expected={
-        UIF_EXACT_OWNER_ROUTE:(UIF_PROJECT,"https://github.com/maldous/uif.git"),
-        "anqr-general":("e780fce4-7412-4060-90bc-68b1fc000502","https://github.com/maldous/anqr-v3.git"),
-        "anqr-included":("e780fce4-7412-4060-90bc-68b1fc000502","https://github.com/maldous/anqr-v3.git"),
-        "cloud-general":("b434235f-cc3f-4077-b031-1ff52d7b63cf","https://github.com/maldous/aldous-info-platform.git"),
-        "cloud-included":("b434235f-cc3f-4077-b031-1ff52d7b63cf","https://github.com/maldous/aldous-info-platform.git"),
-        "offmenu":("ce60c1ab-a732-4a71-8471-14c9dc393886","https://github.com/maldous/offmenu.git"),
-    }.get(route.get("key"))
-    if not expected:return False
-    project,repo=expected;owner="ba297b04-d7be-4b25-b9ae-27cecdf3d411"
-    return (route.get("team_id")==UIF_TEAM and route.get("project_id")==project and route.get("clone_url")==repo and route.get("base_branch")=="develop"
-            and route.get("source_owner_id")==owner and auth.get("owner_id")==owner and auth.get("issue_id")==original.get("issue_id")
-            and auth.get("team_id")==UIF_TEAM and auth.get("project_id")==project and auth.get("repository")==repo
-            and auth.get("public") is True and auth.get("ordinary_source") is True and auth.get("evidence_only",False) is False
+    key=route.get("key")
+    if digest in TRUSTED_LAUNCHER_SHA256:
+        return not key or (key not in read_enrollment(here/"handoff-routes.json")
+                           and key not in owner_route_config()["routes"])
+    if digest!=ORDINARY_HANDOFF_LAUNCHER_SHA256 or type(key) is not str:return False
+    spec=read_enrollment(here/"handoff-routes.json").get(key)
+    public=owner_route_config()["routes"].get(key)
+    if public is not None:
+        if spec or public.get("ordinary_watch") is not True:return False
+        spec=public
+    if not spec:return False
+    repo="https://github.com/"+spec["repository"]+".git"
+    return (route.get("team_id")==auth.get("team_id")==spec["team_id"]
+            and route.get("project_id")==auth.get("project_id")==spec["project_id"]
+            and route.get("clone_url")==auth.get("repository")==repo
+            and route.get("base_branch")==spec["base_branch"]
+            and route.get("source_owner_id")==auth.get("owner_id")==spec["source_owner_id"]
+            and auth.get("issue_id") and auth.get("issue_id")==original.get("issue_id")
+            and auth.get("public") is True and auth.get("ordinary_source") is True
+            and auth.get("evidence_only",False) is False and not route.get("source_evidence_only")
             and bool(auth.get("paths") or auth.get("roots"))
-            and (route.get("key")!="offmenu" or route.get("reviewer_profile")=="offmenu-reviewer"))
+            and route.get("reviewer_profile","")==spec.get("reviewer_profile",""))
 
 
 def feedback_launcher(work):
@@ -710,15 +720,16 @@ def match_native_role(claim, run, *, role):
 def verify_native_cix_correction(pinned, candidate, run, *, historical=False, parked_stage=None,lineage=None,held_source=False):
     """Check the native correction lineage; existing independent review follows."""
     route=pinned.get("route",{});authority=pinned.get("source_authority",{})
-    static=(pinned.get("identifier")=="UIF-1647" and pinned.get("issue_id")=="0e5dd4f5-5779-402e-a5e3-f93adb963cd7"
-            and route.get("key")=="cix-public")
-    generic=(route.get("key") in ("cix-public-general","cix-public") and route.get("issue_ids",[])==[] and route.get("source_explicit_repository") is True
-            and authority.get("owner_id")==_GENERIC_OWNER_ID and authority.get("issue_id")==pinned.get("issue_id")
-            and authority.get("project_id")==route.get("project_id")=="9015ca89-b012-4b29-98f9-dbc17c9b8eb6"
-            and authority.get("repository")==route.get("clone_url")=="https://github.com/cix-project/cix.git"
-            and authority.get("public") is True and authority.get("ordinary_source") is True)
-    require((static or generic)
-            and pinned["route"].get("reviewer_profile")=="cix-reviewer"
+    spec=owner_route_config()["routes"].get(route.get("key"))
+    require(spec and route.get("source_correction") is True and route.get("public_source") is True
+            and route.get("issue_ids",[])==[] and route.get("source_explicit_repository") is True
+            and authority.get("owner_id")==route.get("source_owner_id")==spec["source_owner_id"]
+            and authority.get("issue_id")==pinned.get("issue_id")
+            and authority.get("team_id")==route.get("team_id")==spec["team_id"]
+            and authority.get("project_id")==route.get("project_id")==spec["project_id"]
+            and authority.get("repository")==route.get("clone_url")=="https://github.com/"+spec["repository"]+".git"
+            and authority.get("public") is True and authority.get("ordinary_source") is True
+            and route.get("reviewer_profile")=="cix-reviewer"
             and not run.get("Kind") and run.get("Status")==("input_required" if held_source else "stage_approval_pending" if parked_stage else "succeeded"),
             "native correction is not approved CIX source")
     pending_stage=parked_stage or run.get("publicationPending")
@@ -1361,8 +1372,12 @@ def verify_prestage_failure_archive(selected,item,run,pinned,stage_git,*,held_ho
 
 def verify_native_postmodel(pinned,candidate,run):
     """A host-only stage of already completed model output; no new model turn."""
-    require(pinned.get("issue_id")=="a77f68a7-2fdb-4071-8ad5-71c1387dd19b"
-            and pinned.get("identifier")=="UIF-1652" and pinned.get("route",{}).get("key")=="uif"
+    require(re.fullmatch(r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}",pinned.get("issue_id",""))
+            and re.fullmatch(r"[A-Z][A-Z0-9]{0,31}-[1-9][0-9]*",pinned.get("identifier",""))
+            and pinned["identifier"]==run.get("Identifier")
+            and pinned.get("route",{}).get("key")
+            and pinned["route"].get("post_model_recovery") is True
+            and not pinned["route"].get("reviewer_profile")
             and not pinned.get("native_stages") and candidate==pinned
             and run.get("nativePostModelRecovery") is True and run.get("Status")=="succeeded"
             and not run.get("Kind") and not any(run.get(k) for k in ("nativeClaimStage","nativeResumed","nativeVerifiedUnsent","nativeSessionMismatch","agentSessionID","nativeExitSessionID"))
@@ -1403,7 +1418,7 @@ def verify_native_postmodel(pinned,candidate,run):
                model_receipt_sha256=hashlib.sha256(model).hexdigest(),failed_session=failed["agentSessionID"],
                reason="trusted-host-commit-author-identity-missing")
     require(type(r) is dict and set(r)==set(known)|{"original_head","candidate_tree","staged_diff_sha256"}
-            and all(r[k]==v for k,v in known.items()) and json.loads(claimed)==r
+            and all(r[k]==v for k,v in known.items()) and json.loads(claimed)==r and json.loads(route)==pinned
             and hashlib.sha256(raw).hexdigest()==run.get("nativeRecoveryEvidenceSHA256")
             and all(re.fullmatch(r"[a-f0-9]{40}",r[k]) for k in ("original_head","candidate_tree"))
             and re.fullmatch(r"[a-f0-9]{64}",r["staged_diff_sha256"])
@@ -2587,7 +2602,17 @@ def native_uif_binding(item, run, *, active_feedback=False):
     storage = uif_storage(route.get("key") if type(route) is dict else None)
     fields = {"key", "team_id", "project_id", "clone_url", "base_branch", "root", "staging_url"}
     extras={"existing_labels", "issue_ids", "trusted_launcher", "trusted_inputs"}
-    if type(route) is dict and route.get("key")==UIF_EXACT_OWNER_ROUTE: extras|={"source_owner_id","source_paths","source_roots"}
+    for flag in ("private_stage","post_model_recovery","exact_source_paths"):
+        if flag in route:
+            require(type(route[flag]) is bool,"invalid native capability")
+            extras.add(flag)
+    if route.get("exact_source_paths"):
+        require(exact_enrollment(route.get("key")),"unregistered exact path grant")
+    if "precedes_route_key" in route:
+        require(exact_enrollment(route.get("key")) and type(route["precedes_route_key"]) is str
+                and re.fullmatch(r"[a-z][a-z0-9-]*",route["precedes_route_key"]),"invalid precedence grant")
+        extras.add("precedes_route_key")
+    if type(route) is dict and exact_enrollment(route.get("key")): extras|={"source_owner_id","source_paths","source_roots"}
     require(type(route) is dict
             and fields <= set(route) <= fields | extras
             and type(route["key"]) is str and bool(route["key"])
@@ -2711,26 +2736,28 @@ def source_model_receipts(pinned, run):
 
 def exact_uif_generation(binding, run):
     route=binding["route"]
-    if route["key"]!=UIF_EXACT_OWNER_ROUTE:return
+    spec=exact_enrollment(route["key"])
+    if not spec:return
     auth=binding.get("source_authority",{})
     require(type(auth) is dict and _AUTHORITY_FIELDS <= set(auth) <= _AUTHORITY_FIELDS|{"evidence_only"}
             and reviewed_ordinary_handoff_launcher(ORDINARY_HANDOFF_LAUNCHER_SHA256,binding)
             and re.fullmatch(r"[a-f0-9]{64}",auth["description_sha256"]),
             "exact UIF source authority differs")
     paths=auth["paths"]
-    require(route.get("source_owner_id")==UIF_EXACT_OWNER and route.get("source_paths",[])==[] and route.get("source_roots")==UIF_EXACT_ROOTS
+    require(route.get("source_owner_id")==spec["source_owner_id"] and route.get("source_paths",[])==[] and route.get("source_roots")==spec["exact_roots"]
             and authority_paths(paths) and paths and paths==sorted(paths)
-            and all(ordinary_authority_path(p) and any(p.startswith(root+"/") for root in UIF_EXACT_ROOTS) for p in paths),
+            and all(ordinary_authority_path(p) and any(p.startswith(root+"/") for root in spec["exact_roots"]) for p in paths),
             "exact UIF source authority differs")
     launcher=Path(route.get("trusted_launcher",""))
     require(launcher.is_file() and hashlib.sha256(evidence_transport_file(launcher)).hexdigest()==ORDINARY_HANDOFF_LAUNCHER_SHA256,
             "exact UIF launcher generation differs")
     config,policy=evidence_transport_config(launcher)
-    expected=dict(team=UIF_TEAM,project=UIF_PROJECT,repository="https://github.com/maldous/uif.git",base="develop",
-                  root=route["root"],staging=route["staging_url"],source_owner_id=UIF_EXACT_OWNER,
-                  source_registry_root=str(state/"repository-routes"),source_paths=[],source_roots=UIF_EXACT_ROOTS,
+    expected=dict(team=spec["team_id"],project=spec["project_id"],repository="https://github.com/"+spec["repository"]+".git",base=spec["base_branch"],
+                  root=route["root"],staging=route["staging_url"],source_owner_id=spec["source_owner_id"],
+                  source_registry_root=str(state/"repository-routes"),source_paths=[],source_roots=spec["exact_roots"],
+                  source_explicit_repository=route.get("source_explicit_repository",False),reviewer_profile=spec["reviewer_profile"],
                   editable_roots=[],issue_scopes={})
-    require(policy.get("routes",{}).get(UIF_EXACT_OWNER_ROUTE)==expected and config,
+    require(policy.get("routes",{}).get(route["key"])==expected and config,
             "exact UIF launcher policy differs")
 
     source,launchers,configs=source_model_receipts(binding,run)
@@ -2804,7 +2831,7 @@ def native_uif_stage(item, run, binding):
                     stage=str(stage), branch=branch, run_id=source_run_id,
                     head=head, base=effective_base, tree=tree, handoff_sha256=handoff_digest)
     require(original == expected, "native stage differs from original intent")
-    if binding["route"]["key"]==UIF_EXACT_OWNER_ROUTE:
+    if exact_enrollment(binding["route"]["key"]):
         exact_uif_delta(item,binding,git,effective_base,head)
     if run.get("nativeCommittedStageRecovery") is True:
         _,proof=verify_native_committed_stage(binding,run.get("repositoryRoute"),run)
@@ -2841,10 +2868,23 @@ def native_uif_stage(item, run, binding):
 
 
 def public_transport(selected, *, create_receipts=False):
-    """Bind a fresh instance of the existing publisher to one fixed public owner."""
-    require(selected in _PUBLIC_TRANSPORTS,"unapproved public publisher route")
-    owner_key = _PUBLIC_TRANSPORTS[selected]
-    owner = runpy.run_path(str(here/({"anqr":"anqr_owner.py","cix-public":"cix_owner.py","cloud":"cloud_owner.py"}[owner_key])))
+    """Bind one native original to its reviewed, pinned owner profile."""
+    binding=_GENERIC_ORIGINALS.get(selected)
+    require(binding is not None,"public transport requires a registered native original")
+    config=owner_route_config();spec=config["routes"].get(binding["route"].get("key"))
+    require(spec is not None,"public transport route is not owner-enrolled")
+    owner_key=spec["profile"];profile=config["profiles"].get(owner_key)
+    require(profile is not None,"public transport owner profile unavailable")
+    module=here/profile["module"]
+    info=module.lstat()
+    require(module.parent==here and stat.S_ISREG(info.st_mode) and not module.is_symlink()
+            and hashlib.sha256(module.read_bytes()).hexdigest()==profile["module_sha256"],
+            "public transport owner profile changed")
+    owner = runpy.run_path(str(module))
+    require(owner.get("REPO")==spec["repository"]==_REGISTERED_SOURCES[selected][3]
+            and owner.get("REPO_ID")==spec["repository_id"]==_REGISTERED_SOURCES[selected][4]
+            and owner_key==_PUBLIC_TRANSPORTS[selected],
+            "adapter and enrolled repository differ")
     scoped = runpy.run_path(str(here/"publish-document"))
     globals_ = scoped["publish"].__globals__
     receipts = pub["RECEIPTS"] / "public" / owner_key
@@ -2862,16 +2902,14 @@ def public_transport(selected, *, create_receipts=False):
                 require(stat.S_ISDIR(info.st_mode) and info.st_uid==os.geteuid()
                         and not (info.st_mode & 0o077),"public receipt namespace not private")
     def readback(phase,number,public,base,head,path,digest,**kw):
-        require(re.fullmatch(r"feature/"+_SCOPED_PILOTS[selected][0].lower()+r"-[a-f0-9]{12}",public),"public readback issue mismatch")
+        require(re.fullmatch(r"feature/"+_REGISTERED_SOURCES[selected][0].lower()+r"-[a-f0-9]{12}",public),"public readback issue mismatch")
         if owner_key=="cix-public" and (svc/"logs/history.json").is_file():
-            current=latest().get(_SCOPED_PILOTS[selected][0],{})
+            current=latest().get(_REGISTERED_SOURCES[selected][0],{})
             if current.get("nativePreparedRebase"):
                 append_parent=prepared_append_parent(current["repositoryRoute"],current)
                 if append_parent:kw["linear_heads"]=prepared_linear_chain(current["repositoryRoute"],current)
-        if selected in _GENERIC_ORIGINALS:
-            return owner["destination_bound"](globals_["api"],phase,number,public,base,head,path or "-",digest,
-                  issue=_SCOPED_PILOTS[selected][0],paths_scope=exact_original_scope(selected),allow_added=source_creation_scope(selected),**kw)
-        return owner["destination"](globals_["api"],phase,number,public,base,head,path or "-",digest,**kw)
+        return owner["destination_bound"](globals_["api"],phase,number,public,base,head,path or "-",digest,
+              issue=_REGISTERED_SOURCES[selected][0],paths_scope=exact_original_scope(selected),allow_added=source_creation_scope(selected),**kw)
     # ANQR has no configured GitHub status checks. Its project-pinned checks
     # run on the original candidate and every validated rebase via verify_tree.
     # The normal merge API still enforces GitHub's exact effective policy.
@@ -2879,16 +2917,13 @@ def public_transport(selected, *, create_receipts=False):
                     RECEIPTS=receipts,verify_tree=owner["qualification"],
                     check_publisher=lambda:owner["check_scope"](globals_["api"]),
                     destination_readback=readback)
-    if selected in _GENERIC_ORIGINALS:
-        def qualify(git,base,head):
-            kwargs={"paths_scope":exact_original_scope(selected),"allow_added":source_creation_scope(selected)}
-            if owner_key=="anqr":kwargs["issue"]=_SCOPED_PILOTS[selected][0]
-            return owner["qualification"](git,base,head,**kwargs)
-        globals_["verify_tree"]=qualify
-        if owner_key=="anqr":globals_["SOURCE_CHECK_FAILURE"]=owner["SourceCheckFailure"]
-    elif owner_key=="anqr":
+    def qualify(git,base,head):
+        kwargs={"paths_scope":exact_original_scope(selected),"allow_added":source_creation_scope(selected)}
+        if owner_key=="anqr":kwargs["issue"]=_REGISTERED_SOURCES[selected][0]
+        return owner["qualification"](git,base,head,**kwargs)
+    globals_["verify_tree"]=qualify
+    if "SourceCheckFailure" in owner:
         globals_["SOURCE_CHECK_FAILURE"]=owner["SourceCheckFailure"]
-        globals_["verify_tree"]=lambda git,base,head:owner["qualification"](git,base,head,issue=_SCOPED_PILOTS[selected][0])
     if owner_key in ("anqr","cloud"):
         globals_["wait_checks"]=lambda number:owner["check_scope"](globals_["api"])
     else:
@@ -2904,24 +2939,73 @@ def anqr_transport(*,create_receipts=False):
 # slugs for these two enrolled public pilots can stand in for a blank cache
 # field. Immutable original route and live full Linear UUID still bind every
 # publication effect. Unknown, missing or mismatched nonempty UUIDs refuse.
-_PUBLIC_TRANSPORTS={"anqr":"anqr","anqr-1586":"anqr","anqr-1527":"anqr","cix-public":"cix-public","cloud-source":"cloud"}
-_CACHED_PUBLIC_PROJECT_SLUGS={"anqr":"d89f5658aa84","anqr-1586":"d89f5658aa84","anqr-1527":"d89f5658aa84","cix-public":"36ab0f59f007","cloud-source":"8f2fed722b90"}
+_PUBLIC_TRANSPORTS = {}
+_CACHED_PUBLIC_PROJECT_SLUGS = {}
 
 
 # Project owner contracts already approved for ordinary public source.
 # OffMenu remains a distinct incumbent Controller transport; CQ is protected
 # bootstrap-only until its own ordinary source owner route is qualified.
-_GENERIC_PUBLIC_ROUTES={
-    "anqr-general":("anqr","e780fce4-7412-4060-90bc-68b1fc000502","maldous/anqr-v3",1355302295,"d89f5658aa84"),
-    "anqr-included":("anqr","e780fce4-7412-4060-90bc-68b1fc000502","maldous/anqr-v3",1355302295,"d89f5658aa84"),
-    "cix-public-general":("cix-public","9015ca89-b012-4b29-98f9-dbc17c9b8eb6","cix-project/cix",1404986815,"36ab0f59f007"),
-    "cloud-general":("cloud","b434235f-cc3f-4077-b031-1ff52d7b63cf","maldous/aldous-info-platform",1455889950,"8f2fed722b90"),
-    "cloud-included":("cloud","b434235f-cc3f-4077-b031-1ff52d7b63cf","maldous/aldous-info-platform",1455889950,"8f2fed722b90"),
-}
-_GENERIC_OWNER_ID="ba297b04-d7be-4b25-b9ae-27cecdf3d411"
+_OWNER_ROUTE_CONFIG=here/"publisher-owner-routes.json"
+_OWNER_ROUTE_FIELDS={"profile","team_id","team_key","project_id","project_slug","repository","repository_id","base_branch","source_owner_id","reviewer_profile","source_explicit_repository"}
+_OWNER_PROFILE_FIELDS={"module","module_sha256","incumbent_owner"}
 _GENERIC_ORIGINALS={}
 _AUTHORITY_FIELDS={"owner_id","issue_id","team_id","project_id","repository","public","ordinary_source","description_sha256","paths"}
 _SCOPE_PATH=r"[A-Za-z0-9_-]+(?:[.][A-Za-z0-9_-]+)*(?:/[A-Za-z0-9_-]+(?:[.][A-Za-z0-9_-]+)*)*"
+
+
+def read_enrollment(path):
+    fd=os.open(path,os.O_RDONLY|os.O_NOFOLLOW|os.O_CLOEXEC)
+    with os.fdopen(fd,"rb") as source:
+        info=os.fstat(source.fileno())
+        require(stat.S_ISREG(info.st_mode) and info.st_uid==os.geteuid(),
+                "owner route enrollment configuration is not a source file")
+        raw=source.read(65537)
+    require(len(raw)<=65536,"owner route enrollment configuration too large")
+    def unique(pairs):
+        result={}
+        for key,value in pairs:
+            require(key not in result,"duplicate owner route enrollment field")
+            result[key]=value
+        return result
+    return json.loads(raw,object_pairs_hook=unique)
+
+
+def owner_route_config():
+    """Load the reviewed publisher enrollment; the native registry is not policy."""
+    data=read_enrollment(_OWNER_ROUTE_CONFIG)
+    require(set(data)=={"schema","profiles","routes"}
+            and data["schema"]=="uif-protected-publisher-owner-routes-v1"
+            and type(data["profiles"]) is dict and type(data["routes"]) is dict,
+            "owner route enrollment configuration differs")
+    profiles=data["profiles"];routes=data["routes"]
+    require(profiles and routes,"owner route enrollment is empty")
+    for name,profile in profiles.items():
+        require(type(name) is str and re.fullmatch(r"[a-z][a-z0-9-]*",name)
+                and type(profile) is dict and set(profile)==_OWNER_PROFILE_FIELDS
+                and type(profile["module"]) is str and re.fullmatch(r"[a-z][a-z0-9_]*_owner[.]py",profile["module"])
+                and type(profile["module_sha256"]) is str and re.fullmatch(r"[a-f0-9]{64}",profile["module_sha256"])
+                and type(profile["incumbent_owner"]) is str and profile["incumbent_owner"].strip(),
+                "owner profile enrollment differs")
+    for route,spec in routes.items():
+        fields=_OWNER_ROUTE_FIELDS|({"ordinary_watch"} if type(spec) is dict and "ordinary_watch" in spec else set())
+        require(type(route) is str and re.fullmatch(r"[a-z][a-z0-9-]*",route)
+                and type(spec) is dict and set(spec)==fields and spec.get("profile") in profiles
+                and all(type(spec[name]) is str and spec[name] for name in _OWNER_ROUTE_FIELDS-{"repository_id","reviewer_profile","source_explicit_repository"})
+                and type(spec["repository_id"]) is int and type(spec.get("ordinary_watch",False)) is bool
+                and type(spec["source_explicit_repository"]) is bool and type(spec["reviewer_profile"]) is str
+                and re.fullmatch(r"[A-Za-z][A-Za-z0-9]*",spec["team_key"])
+                and re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+",spec["repository"]),
+                "owner route enrollment differs")
+    return data
+
+
+def ordinary_watch_allowed(route):
+    """Only an explicit owner enrollment permits source-watch publication."""
+    config=owner_route_config()
+    spec=config["routes"].get(route.get("key")) if type(route) is dict else None
+    return bool(spec and spec.get("ordinary_watch") is True and not route.get("source_evidence_only")
+                and spec["profile"] in config["profiles"] and not route.get("reviewer_profile"))
 
 
 def authority_paths(value):
@@ -2949,9 +3033,13 @@ def register_public_original(path):
     require(registry.resolve()==registry and stat.S_ISDIR(info.st_mode) and info.st_uid==os.geteuid() and not info.st_mode&0o077,"generic native route registry not private")
     original=private_original(path,limit=1024*1024)
     route=original.get("route",{});auth=original.get("source_authority")
-    if route.get("key") not in _GENERIC_PUBLIC_ROUTES or auth is None:
+    config=owner_route_config()
+    spec=config["routes"].get(route.get("key"))
+    if spec is None or auth is None:
         return None
-    owner,project,repository,repo_id,slug=_GENERIC_PUBLIC_ROUTES[route["key"]]
+    profile=config["profiles"][spec["profile"]]
+    owner=spec["profile"];project=spec["project_id"];repository=spec["repository"]
+    repo_id=spec["repository_id"];slug=spec["project_slug"]
     uid=original.get("issue_id","");key=original.get("identifier","");branch=original.get("branch_name","")
     registry=state/"repository-routes"
     expected_path=registry/("route-"+hashlib.sha256(uid.encode()).hexdigest()+".json")
@@ -2961,18 +3049,19 @@ def register_public_original(path):
     authority_roots=auth.get("roots",[]) if type(auth) is dict else None
     bounds=route.get("source_paths",[]);roots=route.get("source_roots",[])
     require(path==expected_path and re.fullmatch(r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}",uid)
-            and re.fullmatch(r"UIF-[1-9][0-9]*",key)
+            and re.fullmatch(r"[A-Za-z][A-Za-z0-9]*-[1-9][0-9]*",key)
+            and key.split("-",1)[0]==spec["team_key"]
             and re.fullmatch("feature/"+key.lower()+r"-[a-z0-9_-]+",branch)
-            and route.get("team_id")==UIF_TEAM and route.get("project_id")==project
+            and route.get("team_id")==spec["team_id"] and route.get("project_id")==project
             and route.get("clone_url")=="https://github.com/"+repository+".git"
-            and route.get("base_branch")=="develop" and route.get("source_owner_id")==_GENERIC_OWNER_ID
+            and route.get("base_branch")==spec["base_branch"] and route.get("source_owner_id")==spec["source_owner_id"]
+            and route.get("reviewer_profile","")==spec["reviewer_profile"]
+            and route.get("source_explicit_repository",False) is spec["source_explicit_repository"]
             and route.get("root")==str(root/"workspaces") and route.get("staging_url")==str(root/"outgoing.git")
             and route.get("issue_ids",[])==[] and route.get("existing_labels",[])==[]
-            and (owner!="cix-public" or route.get("source_explicit_repository") is True and route.get("reviewer_profile")=="cix-reviewer")
-            and (owner=="cix-public" or not route.get("reviewer_profile"))
             and (_AUTHORITY_FIELDS-{"paths"})<=fields<=_AUTHORITY_FIELDS|{"roots"}
-            and auth.get("owner_id")==_GENERIC_OWNER_ID
-            and auth.get("issue_id")==uid and auth.get("team_id")==UIF_TEAM and auth.get("project_id")==project
+            and auth.get("owner_id")==spec["source_owner_id"]
+            and auth.get("issue_id")==uid and auth.get("team_id")==spec["team_id"] and auth.get("project_id")==project
             and auth.get("repository")==route["clone_url"] and auth.get("public") is True and auth.get("ordinary_source") is True
             and re.fullmatch(r"[a-f0-9]{64}",auth.get("description_sha256",""))
             and authority_paths(paths) and authority_paths(authority_roots) and bool(paths or authority_roots)
@@ -2983,17 +3072,20 @@ def register_public_original(path):
             and all(ordinary_authority_path(p) and (p in bounds or any(p.startswith(r+"/") for r in roots)) for p in paths),
             "generic public original source authority differs")
     selector="original-"+uid
-    require(not any(k!=selector and (v[0]==key or v[1]==uid) for k,v in _SCOPED_PILOTS.items()),
+    require(not any(k!=selector and (v[0]==key or v[1]==uid) for k,v in _REGISTERED_SOURCES.items()),
             "generic public source conflicts with retained original")
-    binding=dict(issue_id=uid,identifier=key,branch_name=branch,route=route,source_authority=auth)
+    # Retain the complete native serialization.  Optional stage/correction
+    # fields are native authority, not a publisher-generated descriptor.
+    binding=original
     require(selector not in _GENERIC_ORIGINALS or _GENERIC_ORIGINALS[selector]==binding,
             "generic original authority changed")
     _GENERIC_ORIGINALS[selector]=binding
-    _SCOPED_PILOTS[selector]=(key,uid,project,repository,repo_id)
+    _REGISTERED_SOURCES[selector]=(key,uid,project,repository,repo_id)
+    _BOUND_ROUTE_KEYS[selector]=route["key"]
     _PUBLIC_TRANSPORTS[selector]=owner
     _CACHED_PUBLIC_PROJECT_SLUGS[selector]=slug
     _PUBLIC_SOURCE_PATHS[selector]=frozenset(paths)
-    _PUBLIC_OWNER_ROUTES[selector]=_PUBLIC_OWNER_ROUTES[{"anqr":"anqr","cix-public":"cix-public","cloud":"cloud-source"}[owner]]
+    _PUBLIC_OWNER_ROUTES[selector]=profile["incumbent_owner"]
     return selector
 
 
@@ -3008,12 +3100,13 @@ def source_path_authorized(selected,path):
 def cix_current_exact_source_creation(pinned,source,generation,model_configs):
     """Current CIX editor parity: exact typed public paths only, never report/root expansion."""
     route=pinned["route"];auth=pinned["source_authority"]
-    if not (route.get("key")=="cix-public-general" and route.get("project_id")=="9015ca89-b012-4b29-98f9-dbc17c9b8eb6"
+    spec=owner_route_config()["routes"].get(route.get("key"))
+    if not (spec and route.get("key")=="cix-public-general" and route.get("project_id")=="9015ca89-b012-4b29-98f9-dbc17c9b8eb6"
             and route.get("team_id")==UIF_TEAM and route.get("clone_url")=="https://github.com/cix-project/cix.git"
-            and route.get("base_branch")=="develop" and route.get("source_owner_id")==_GENERIC_OWNER_ID
+            and route.get("base_branch")=="develop" and route.get("source_owner_id")==spec["source_owner_id"]
             and route.get("source_explicit_repository") is True and not route.get("source_evidence_only")
             and route.get("reviewer_profile")=="cix-reviewer" and route.get("source_roots")==["rust","tests"]
-            and route.get("source_paths",[])==[] and auth.get("owner_id")==_GENERIC_OWNER_ID
+            and route.get("source_paths",[])==[] and auth.get("owner_id")==spec["source_owner_id"]
             and auth.get("repository")==route["clone_url"] and auth.get("team_id")==UIF_TEAM
             and auth.get("project_id")==route["project_id"] and auth.get("issue_id")==pinned.get("issue_id")
             and auth.get("public") is True and auth.get("ordinary_source") is True and not auth.get("evidence_only")
@@ -3095,7 +3188,7 @@ def exact_original_scope(selected):
     """
     if selected not in _GENERIC_ORIGINALS or not _GENERIC_ORIGINALS[selected]["source_authority"].get("roots"):
         return _PUBLIC_SOURCE_PATHS[selected]
-    key,uid,_,_,_=_SCOPED_PILOTS[selected]
+    key,uid,_,_,_=_REGISTERED_SOURCES[selected]
     item,=[i for i in read(state/"tracker_store.json")["Issues"].values() if i["ID"]==uid]
     run=latest().get(key)
     require(run is not None,"root-scoped original run unavailable")
@@ -3126,7 +3219,8 @@ def cached_public_project(selected,item,project):
 
 
 def public_selected(selected,item):
-    key,uid,project,_,_=_SCOPED_PILOTS[selected]
+    if selected not in _REGISTERED_SOURCES:return False
+    key,uid,project,_,_=_REGISTERED_SOURCES[selected]
     return (item.get("ID")==uid and item.get("Identifier")==key
             and cached_public_project(selected,item,project)
             and (selected not in _GENERIC_ORIGINALS or
@@ -3152,14 +3246,22 @@ def public_selector(item):
 def public_assignee_ok(selected,issue,viewer,*,binding=None):
     # Only the verified native UIF stage supplies this binding. Recheck
     # the live assignee against its original owner at every effect.
-    if binding and binding["route"]["key"]==UIF_EXACT_OWNER_ROUTE:
+    spec=exact_enrollment(binding["route"]["key"]) if binding else None
+    if spec:
         return (selected is None and issue.get("assignee") is not None
-                and issue["assignee"]["id"]==viewer==issue["creator"]["id"]==UIF_EXACT_OWNER
+                and issue["assignee"]["id"]==viewer==issue["creator"]["id"]==spec["source_owner_id"]
                 and issue["id"]==binding["issue_id"]
                 and reviewed_ordinary_handoff_launcher(ORDINARY_HANDOFF_LAUNCHER_SHA256,binding)
                 and hashlib.sha256(issue["description"].encode()).hexdigest()
                     ==binding["source_authority"]["description_sha256"])
-    return (not issue["assignee"] or ((selected in ("anqr-1586","anqr-1527") or selected in _GENERIC_ORIGINALS) and issue["assignee"]["id"]==viewer==issue["creator"]["id"]=="ba297b04-d7be-4b25-b9ae-27cecdf3d411"))
+    binding=_GENERIC_ORIGINALS.get(selected)
+    if selected is None and binding is None:
+        # The retained UIF route has its own native binding validation; its
+        # historical unassigned state is not an owner-publication grant.
+        return not issue.get("assignee")
+    return (binding is not None and issue.get("assignee") is not None
+            and issue["assignee"]["id"]==viewer==issue["creator"]["id"]
+            ==binding["source_authority"]["owner_id"])
 
 def anqr_selected(item):
     return public_selected("anqr",item)
@@ -3170,20 +3272,22 @@ def cix_selected(item):
 def report_route_binding(pinned,item):
     """Exact enrolled public report scope, never a source/PR permission."""
     uid=item["ID"];key=item["Identifier"];route=pinned["route"];authority=pinned["source_authority"]
-    allowed={"cix-public-general":("9015ca89-b012-4b29-98f9-dbc17c9b8eb6","https://github.com/cix-project/cix.git","cix-reviewer","36ab0f59f007"),
-             "anqr-report":("e780fce4-7412-4060-90bc-68b1fc000502","https://github.com/maldous/anqr-v3.git","anqr-reviewer","d89f5658aa84"),
-             "cloud-report":("b434235f-cc3f-4077-b031-1ff52d7b63cf","https://github.com/maldous/aldous-info-platform.git","cloud-reviewer","8f2fed722b90")}
+    allowed=read_enrollment(here/"report-routes.json")
     require(route.get("key") in allowed,"original report route is not enrolled")
-    project,repo,reviewer,slug=allowed[route["key"]]
+    spec=allowed[route["key"]]
+    require(re.fullmatch(r"[a-z][a-z0-9-]*",route["key"]) and type(spec["evidence_only"]) is bool
+            and all(type(x) is str and x for k,x in spec.items() if k!="evidence_only"),
+            "invalid report enrollment")
+    project,repo,reviewer,slug=(spec[k] for k in ("project_id","repository","reviewer","project_slug"))
     root=svc/"home/.local/share/uif/local-inference/project-routes"/route["key"]
-    require(route.get("team_id")==UIF_TEAM and route.get("project_id")==project and route.get("clone_url")==repo
-            and route.get("base_branch")=="develop" and route.get("reviewer_profile")==reviewer
-            and (route["key"] not in ("anqr-report","cloud-report") or route.get("source_evidence_only") is True and not route.get("source_paths") and not route.get("source_roots"))
-            and route.get("source_owner_id")==_GENERIC_OWNER_ID and route.get("source_explicit_repository") is True
+    require(route.get("team_id")==spec["team_id"] and route.get("project_id")==project and route.get("clone_url")==repo
+            and route.get("base_branch")==spec["base"] and route.get("reviewer_profile")==reviewer
+            and (not spec["evidence_only"] or route.get("source_evidence_only") is True and not route.get("source_paths") and not route.get("source_roots"))
+            and route.get("source_owner_id")==spec["owner"] and route.get("source_explicit_repository") is True
             and route.get("root")==str(root/"workspaces") and route.get("staging_url")==str(root/"outgoing.git")
             and not route.get("issue_ids") and not route.get("existing_labels")
-            and authority.get("owner_id")==_GENERIC_OWNER_ID
-            and item.get("TeamKey")=="UIF" and item.get("TeamID")==UIF_TEAM
+            and authority.get("owner_id")==spec["owner"]
+            and item.get("TeamKey")==spec["team_key"] and item.get("TeamID")==spec["team_id"]
             and (item.get("ProjectID")==route["project_id"] or item.get("ProjectID")=="" and item.get("ProjectSlug")==slug)
             and item.get("RouteIdentityKnown") is True,"original report route is not enrolled")
     return route,authority
@@ -3884,7 +3988,7 @@ def automatic(selected=None, *, effect_receiver=None, observe_linear_original=No
             continue
         run = runs.get(key)
         if (not run or run["Status"]!="succeeded"
-                or not re.fullmatch(r"UIF-[1-9][0-9]*",key) or pending(item)):
+                or not re.fullmatch(r"[A-Z][A-Z0-9]{0,31}-[1-9][0-9]*",key) or pending(item)):
             continue
         if ordinary_source_only:
             if item.get("State") != "In Review" or not run.get("publicationPending"):
@@ -3992,6 +4096,14 @@ def source_watch_admission(item, run):
     return ordinary_source_admission(item, run, "In Review")
 
 
+def enrolled_team(selected):
+    """Use only an admitted private binding. Never infer authority from issue prose."""
+    if selected in _GENERIC_ORIGINALS:
+        binding = _GENERIC_ORIGINALS[selected]
+        return {"id": binding["route"]["team_id"], "key": binding["identifier"].split("-", 1)[0]}
+    return {"id": UIF_TEAM, "key": "UIF"}
+
+
 def ordinary_source_admission(item, run, expected_state):
     """Admit one immutable ordinary-source original to the opt-in watcher.
 
@@ -4002,8 +4114,6 @@ def ordinary_source_admission(item, run, expected_state):
     before a publisher receiver (and therefore a transport or reviewer) is
     constructed.
     """
-    require(item.get("TeamKey") == "UIF" and item.get("TeamID") == UIF_TEAM,
-            "source watcher project identity unavailable")
     require(run.get("Status") == "succeeded" and item.get("State") == expected_state
             and not pending(item), "source watcher candidate is not pending ordinary publication")
     require(type(run.get("publicationPending")) is dict,
@@ -4012,21 +4122,14 @@ def ordinary_source_admission(item, run, expected_state):
             and not run.get("nativeClaimStage"),
             "source watcher excludes report, evidence and successor runs")
 
-    require(item.get("ProjectSlug") in (UIF_PROJECT_SLUG, "d89f5658aa84", "8f2fed722b90"),
-            "source watcher project not enrolled")
-    # Only generic ordinary source bindings can authorize sibling publication.  Their
-    # immutable route contracts distinguish ordinary ANQR/Cloud source from
-    # CIX and evidence-only/report routes; tracker prose is never authority.
     selected = public_selector(item)
+    require({"key": item.get("TeamKey"), "id": item.get("TeamID")} == enrolled_team(selected),
+            "source watcher project identity unavailable")
     if selected:
-        owner = _PUBLIC_TRANSPORTS.get(selected)
         binding = _GENERIC_ORIGINALS.get(selected)
-        require(binding is not None and owner in ("anqr", "cloud"),
+        require(binding is not None and ordinary_watch_allowed(binding["route"])
+                and not binding["route"].get("source_evidence_only"),
                 "source watcher excludes non-ordinary public route")
-        route = binding["route"]
-        require(route.get("key") in ("anqr-general", "anqr-included", "cloud-general", "cloud-included")
-                and not route.get("source_evidence_only"),
-                "source watcher excludes report route")
         verify_public_stage(selected, item, run)
         return ("public", selected)
 
@@ -4038,7 +4141,7 @@ def ordinary_source_admission(item, run, expected_state):
             "source watcher excludes foreign project")
     binding = native_uif_binding(item, run)
     require(binding is not None, "source watcher requires immutable UIF route")
-    require(binding.get("route", {}).get("key") in ("uif", "uif-included", UIF_EXACT_OWNER_ROUTE),
+    require(binding.get("route", {}).get("key") in ("uif", "uif-included") or exact_enrollment(binding["route"]["key"]),
             "source watcher UIF receipt route is not enrolled")
     native_uif_stage(item, run, binding)
     return ("uif", None)
@@ -4125,7 +4228,7 @@ def original_reentry_module():
 
 
 def wake_native_publisher(key):
-    require(re.fullmatch(r"UIF-[1-9][0-9]*",key),"wrong original publication issue")
+    require(re.fullmatch(r"[A-Z][A-Z0-9]{0,31}-[1-9][0-9]*",key),"wrong original publication issue")
     subprocess.run(["systemctl","--user","start","--no-block","uif-publish@"+key+".service"],
                    check=True,timeout=4)
 
@@ -4145,7 +4248,7 @@ def recover_reserved_wakes(receiver, *, wake=wake_native_publisher):
     for name in reentry["prepared_snapshot"](receipts):
         try:
             saved=reentry["private_receipt"](receipts/name.removeprefix("merge-"))
-            key=re.fullmatch(r"feature/(uif-[1-9][0-9]*)-[a-z0-9_-]+",saved["binding"][2])
+            key=re.fullmatch(r"feature/([a-z][a-z0-9]{0,31}-[1-9][0-9]*)-[a-z0-9_-]+",saved["binding"][2])
             if key and key[1].upper() in items:snapshot.append(name)
         except (OSError,ValueError,RuntimeError,KeyError,TypeError,IndexError):
             continue
@@ -4166,11 +4269,11 @@ def recover_reserved_wakes(receiver, *, wake=wake_native_publisher):
         original=None if prepared else reentry["read_json"](sidecar)
         if prepared:
             saved=reentry["private_receipt"](receipts/slot.removeprefix("merge-"))
-            match=re.fullmatch(r"feature/(uif-[1-9][0-9]*)-[a-z0-9_-]+",saved["binding"][2])
+            match=re.fullmatch(r"feature/([a-z][a-z0-9]{0,31}-[1-9][0-9]*)-[a-z0-9_-]+",saved["binding"][2])
             require(match is not None,"prepared original branch differs")
             key=match[1].upper()
         else:key=original["issue"]
-        require(re.fullmatch(r"UIF-[1-9][0-9]*",key),"wrong original publication issue")
+        require(re.fullmatch(r"[A-Z][A-Z0-9]{0,31}-[1-9][0-9]*",key),"wrong original publication issue")
         item=items[key]
         run=latest()[key]
         staged=native_uif_stage(item, run, native_uif_binding(item,run))
@@ -4206,7 +4309,7 @@ def recover_reserved_wakes(receiver, *, wake=wake_native_publisher):
 
 def reconcile(item, run, *, effect_receiver=None, observe_linear_original=None):
     key, branch = run["Identifier"], run["branchName"]
-    require(re.fullmatch(r"UIF-[1-9][0-9]*",key) and
+    require(re.fullmatch(r"[A-Z][A-Z0-9]{0,31}-[1-9][0-9]*",key) and
             re.fullmatch("feature/"+key.lower()+r"-[a-z0-9_-]+",branch),"unknown run")
     route = native_uif_binding(item,run)
     staged_original = native_uif_stage(item,run,route)
@@ -4279,9 +4382,9 @@ def publication_scope(original,run,branch,key,selected,*,event,route=None):
         writer = next((x["actorId"] for x in history["nodes"] if x["updatedDescription"]),
                       None if history["pageInfo"]["hasNextPage"] else issue["creator"]["id"])
         require(writer==data["viewer"]["id"]==issue["creator"]["id"],"reconcile edit source")
-    require(issue["id"]==original["ID"] and issue["identifier"]==key and issue["team"]["key"]=="UIF"
+    require(issue["id"]==original["ID"] and issue["identifier"]==key and issue["team"]["key"]==enrolled_team(selected)["key"]
             and ((issue["project"]["slugId"]=="21558318e036") if selected is None else
-                 (issue["project"]["id"]==_SCOPED_PILOTS[selected][2] and issue["team"]["id"]==UIF_TEAM))
+                 (issue["project"]["id"]==_REGISTERED_SOURCES[selected][2] and issue["team"]["id"]==enrolled_team(selected)["id"]))
             and not issue["archivedAt"] and not issue["trashed"]
             and issue["title"]==run["Title"] and issue["description"]==original["Description"]
             and issue["branchName"]==branch and public_assignee_ok(selected,issue,data["viewer"]["id"],binding=route) and not issue["delegate"]
@@ -4384,7 +4487,7 @@ def offmenu_fresh_authority(item,run,original,*,settlement=False):
     issue=data["issue"];auth=original["source_authority"];history=issue["history"]
     writer=next((x["actorId"] for x in history["nodes"] if x["updatedDescription"]),
                 None if history["pageInfo"]["hasNextPage"] else issue["creator"]["id"])
-    require(writer==data["viewer"]["id"]==issue["creator"]["id"]==auth["owner_id"]==_GENERIC_OWNER_ID
+    require(writer==data["viewer"]["id"]==issue["creator"]["id"]==auth["owner_id"]==runpy.run_path(str(here/"offmenu_source_authority.py"))["OWNER"]
             and issue["id"]==item["ID"] and issue["identifier"]==item["Identifier"]
             and issue["team"]=={"id":UIF_TEAM,"key":"UIF"}
             and issue["project"]["id"]==original["route"]["project_id"]
@@ -4569,7 +4672,7 @@ def offmenu_terminal_fresh(item,run,original,failed,working):
       comments(first:50,orderBy:createdAt){nodes{id body createdAt user{id}}pageInfo{hasNextPage}}}}""",id=item["ID"])
     issue=data["issue"];auth=original["source_authority"];history=issue["history"]
     writer=next((x["actorId"] for x in history["nodes"] if x["updatedDescription"]),None if history["pageInfo"]["hasNextPage"] else issue["creator"]["id"])
-    require(writer==data["viewer"]["id"]==issue["creator"]["id"]==auth["owner_id"]==_GENERIC_OWNER_ID
+    require(writer==data["viewer"]["id"]==issue["creator"]["id"]==auth["owner_id"]==runpy.run_path(str(here/"offmenu_source_authority.py"))["OWNER"]
             and issue["id"]==item["ID"] and issue["identifier"]==item["Identifier"] and issue["team"]=={"id":UIF_TEAM,"key":"UIF"}
             and issue["project"]["id"]==original["route"]["project_id"] and issue["state"]["name"]=="Ready" and not issue["archivedAt"] and not issue["trashed"]
             and issue["title"]==item["Title"]==run["Title"]==failed["Title"] and issue["description"]==item["Description"]
@@ -5041,7 +5144,7 @@ def record_prepared_review_block(selected,item,run,staged,scoped,receiver,diagno
     """A genuine independent block retains the existing numbered PR; no mutation of it."""
     require(_PUBLIC_TRANSPORTS.get(selected)=="cix-public" and run.get("nativePreparedRebase") is True,
             "prepared block is outside the original CIX route")
-    root=scoped["RECEIPTS"];uid=item["ID"];key=item["Identifier"];repo=_SCOPED_PILOTS[selected][3]
+    root=scoped["RECEIPTS"];uid=item["ID"];key=item["Identifier"];repo=_REGISTERED_SOURCES[selected][3]
     reentry=original_reentry_module()
     retained=prepared_reentry_binding(item,run)
     require(retained is not None,"prepared block original missing")
@@ -5058,7 +5161,7 @@ def record_prepared_review_block(selected,item,run,staged,scoped,receiver,diagno
         require(publication_scope(item,run,staged["branch"],key,selected,event=True)[0]=="In Review",
                 "prepared blocked owner source changed")
         marker=reentry["resolve_prepared"](root,item,run,staged,pending_keys,original_name="merge-"+number+".json",
-                   repository=repo,project_id=_SCOPED_PILOTS[selected][2],project_slug=_CACHED_PUBLIC_PROJECT_SLUGS.get(selected),retained=retained)
+                   repository=repo,project_id=_REGISTERED_SOURCES[selected][2],project_slug=_CACHED_PUBLIC_PROJECT_SLUGS.get(selected),retained=retained)
         scoped["check_publisher"]()
         pr=scoped["api"]("repos/"+repo+"/pulls/"+number,timeout=4)
         require(pr["head"]["repo"]["full_name"]==repo and pr["base"]["repo"]["full_name"]==repo,"prepared blocked repository differs")
@@ -5102,7 +5205,7 @@ def record_source_failure(selected,item,run,staged,scoped,effect_receiver,diagno
     if review and run.get("nativePreparedRebase"):
         return record_prepared_review_block(selected,item,run,staged,scoped,effect_receiver,diagnostic,review)
     require(not (review and run.get("nativeStageRecovery")),"recovered source block awaits exact source-bound native correction support")
-    key=item["Identifier"];uid=item["ID"];repo=_SCOPED_PILOTS[selected][3]
+    key=item["Identifier"];uid=item["ID"];repo=_REGISTERED_SOURCES[selected][3]
     identity=hashlib.sha256(json.dumps([(key,run["runID"],uid,item["Description"]),run["Title"]]).encode()).hexdigest()
     binding=[identity,staged["head"],staged["branch"]]
     public="feature/"+key.lower()+"-"+staged["head"][:12]
@@ -5167,7 +5270,7 @@ def record_source_failure(selected,item,run,staged,scoped,effect_receiver,diagno
 def record_reviewed_base_advance(selected,item,run,staged,scoped,effect_receiver,new_base):
     """The native rebase can start only after incumbent owner proves no old effect."""
     require(_PUBLIC_TRANSPORTS.get(selected)=="cix-public","unapproved reviewed rebase route")
-    key=item["Identifier"];uid=item["ID"];repo=_SCOPED_PILOTS[selected][3]
+    key=item["Identifier"];uid=item["ID"];repo=_REGISTERED_SOURCES[selected][3]
     identity=hashlib.sha256(json.dumps([(key,run["runID"],uid,item["Description"]),run["Title"]]).encode()).hexdigest()
     binding=[identity,staged["head"],staged["branch"]];public="feature/"+key.lower()+"-"+staged["head"][:12];ref="refs/heads/"+public
     root=scoped["RECEIPTS"];path=root/("base-advanced-"+staged["head"]+".json");side=Path(str(path)+".unsent")
@@ -5254,7 +5357,7 @@ def record_reviewed_base_advance(selected,item,run,staged,scoped,effect_receiver
 def prepared_rebase_callbacks(selected,item,run,stage,scoped,receiver,retained=None):
     """Extend the exact incumbent normal PR rebase; never create a second PR."""
     require(_PUBLIC_TRANSPORTS[selected]=="cix-public","prepared reviewed rebase outside incumbent CIX")
-    uid=item["ID"];key=item["Identifier"];repo=_SCOPED_PILOTS[selected][3];root=scoped["RECEIPTS"]
+    uid=item["ID"];key=item["Identifier"];repo=_REGISTERED_SOURCES[selected][3];root=scoped["RECEIPTS"]
     reg=state/"repository-routes"
     stem=root/("prepared-rebase-"+stage["head"]+".json")
     identity=hashlib.sha256(json.dumps([(key,run["runID"],uid,item["Description"]),run["Title"]]).encode()).hexdigest()
@@ -5405,7 +5508,7 @@ def cix_human_merge(item, run, staged):
 def append_prepared_correction(selected,item,run,staged,scoped,receiver,blocked_host):
     """One expected-head append to the incumbent numbered PR; never create/force/merge."""
     import base64
-    uid=item["ID"];key=item["Identifier"];repo=_SCOPED_PILOTS[selected][3];root=scoped["RECEIPTS"]
+    uid=item["ID"];key=item["Identifier"];repo=_REGISTERED_SOURCES[selected][3];root=scoped["RECEIPTS"]
     reg=state/"repository-routes";pinned=private_original(reg/("route-"+hashlib.sha256(uid.encode()).hexdigest()+".json"),limit=1024*1024)
     old,_=prepared_native_binding(pinned,blocked_host,item,historical=True)
     number=old["pr"];binding=old["binding"];stage=staged["stage"]
@@ -5593,7 +5696,7 @@ def reconcile_public(selected,item, run, *, effect_receiver=None, observe_linear
                       review_session=blocked["agentSessionID"],review_verdict_sha256=blocked["reviewedVerdictSHA"]),review=blocked)
             raise SystemExit("owner independent review block retained") from None
     stage=staged["stage"]
-    repository=_SCOPED_PILOTS[selected][3]
+    repository=_REGISTERED_SOURCES[selected][3]
     def git(*args):
         return scoped["run"]("git","--no-replace-objects","--git-dir="+stage,*args)
     scoped["check_publisher"]()
@@ -5623,14 +5726,14 @@ def reconcile_public(selected,item, run, *, effect_receiver=None, observe_linear
             if prepared:
                 current=reentry["resolve_prepared"](scoped["RECEIPTS"],item,run,staged,
                             effect_receiver.pending_originals_snapshot(),original_name=sidecar.name,
-                            repository=repository,project_id=_SCOPED_PILOTS[selected][2],
+                            repository=repository,project_id=_REGISTERED_SOURCES[selected][2],
                             project_slug=_CACHED_PUBLIC_PROJECT_SLUGS.get(selected),retained=retained)
             else:
                 original=reentry["read_json"](sidecar)
                 merged=original.get("phase")=="verified"
                 current=reentry["resolve_reserved"](scoped["RECEIPTS"],item,run,staged["head"],
                             effect_receiver.pending_originals_snapshot(),original_name=sidecar.name,
-                            repository=repository,project_id=_SCOPED_PILOTS[selected][2],
+                            repository=repository,project_id=_REGISTERED_SOURCES[selected][2],
                             project_slug=_CACHED_PUBLIC_PROJECT_SLUGS.get(selected),phase="verified" if merged else "reserved",retained=retained)
             require(current==marker,"public queued original wake changed")
             if prepared:
@@ -5664,7 +5767,7 @@ def finish(branch, base, head, path, digest, correction=None, *, event=None,
     stage_head = head
     transport = scoped_owner or pub
     selected = scoped_owner.get("PUBLIC_SELECTOR","anqr") if scoped_owner is not None else None
-    repository = _SCOPED_PILOTS[selected][3] if selected is not None else "maldous/uif"
+    repository = _REGISTERED_SOURCES[selected][3] if selected is not None else "maldous/uif"
     stage = svc / "home/.local/share/uif/local-inference/outgoing.git"
     run = latest()[event[0]] if event else read(svc / "logs/history.json")[-1]
     if scoped_owner is not None:
@@ -5680,7 +5783,7 @@ def finish(branch, base, head, path, digest, correction=None, *, event=None,
         stage = source
     key = run["Identifier"]
     require(run["Status"]=="succeeded" and not run["Kind"] and run["branchName"]==branch
-            and re.fullmatch("UIF-[1-9][0-9]*",key) and branch.lower().startswith("feature/"+key.lower()+"-"),
+            and re.fullmatch("[A-Z][A-Z0-9]{0,31}-[1-9][0-9]*",key) and branch.lower().startswith("feature/"+key.lower()+"-"),
             "run and candidate differ")
     original, = [i for i in read(state/"tracker_store.json")["Issues"].values() if i["Identifier"]==key]
     require(original["Title"]==run["Title"] and (path is None or path in original["Description"]),"reconcile issue scope")
@@ -5843,11 +5946,11 @@ def recovery_route(original):
             return "linear_report"
     if len(original) == 8 and original[0] == "linear-publication":
         _, uid, run_id, branch, head, merge, action, target = original
-        selected=next((k for k in _PUBLIC_TRANSPORTS if uid==_SCOPED_PILOTS[k][1]),None)
-        repo=_SCOPED_PILOTS[selected][3] if selected else "maldous/uif"
+        selected=next((k for k in _PUBLIC_TRANSPORTS if uid==_REGISTERED_SOURCES[k][1]),None)
+        repo=_REGISTERED_SOURCES[selected][3] if selected else "maldous/uif"
         if (re.fullmatch(r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}",uid)
                 and re.fullmatch(r"run-[A-Za-z0-9_-]+",run_id)
-                and re.fullmatch(r"feature/uif-[1-9][0-9]*-[a-z0-9_-]+",branch)
+                and re.fullmatch(r"feature/[a-z][a-z0-9]{0,31}-[1-9][0-9]*-[a-z0-9_-]+",branch)
                 and sha(head) and sha(merge) and
                 ((action == "state" and target == "Done") or
                  (action == "attachment" and
@@ -5855,18 +5958,18 @@ def recovery_route(original):
                                re.escape(repo) +
                                r"/pull/[1-9][0-9]*",target)))):
             if selected:
-                return selected+"_linear" if branch.startswith("feature/"+_SCOPED_PILOTS[selected][0].lower()+"-") else None
-            return "linear"
-    if len(original) == 8 and original[0] == "github" and original[1] in {"maldous/uif",*(_SCOPED_PILOTS[k][3] for k in _PUBLIC_TRANSPORTS)}:
+                return selected+"_linear" if branch.startswith("feature/"+_REGISTERED_SOURCES[selected][0].lower()+"-") else None
+            return "linear" if branch.startswith("feature/uif-") else None
+    if len(original) == 8 and original[0] == "github" and original[1] in {"maldous/uif",*(_REGISTERED_SOURCES[k][3] for k in _PUBLIC_TRANSPORTS)}:
         _, _, run_identity, stage, branch, action, dest, head = original
-        match = re.fullmatch(r"feature/(uif-[1-9][0-9]*)-[a-z0-9_-]+",branch)
+        match = re.fullmatch(r"feature/([a-z][a-z0-9]{0,31}-[1-9][0-9]*)-[a-z0-9_-]+",branch)
         if (action == "create-ref" and match and sha(stage) and stage == head
                 and re.fullmatch("[a-f0-9]{64}",run_identity)
                 and dest == f"refs/heads/feature/{match[1]}-{stage[:12]}"):
-            selected=next((k for k in _PUBLIC_TRANSPORTS if original[1]==_SCOPED_PILOTS[k][3] and match[1]==_SCOPED_PILOTS[k][0].lower()),None)
+            selected=next((k for k in _PUBLIC_TRANSPORTS if original[1]==_REGISTERED_SOURCES[k][3] and match[1]==_REGISTERED_SOURCES[k][0].lower()),None)
             if selected:
-                return selected+"_ref" if match[1]==_SCOPED_PILOTS[selected][0].lower() else None
-            return "github_ref" if original[1]=="maldous/uif" else None
+                return selected+"_ref" if match[1]==_REGISTERED_SOURCES[selected][0].lower() else None
+            return "github_ref" if original[1]=="maldous/uif" and match[1].startswith("uif-") else None
     return None
 
 
@@ -5880,7 +5983,7 @@ def observe_original_ref(original):
     if route!="github_ref":
         selected=route.removesuffix("_ref")
         scoped=public_transport(selected)
-        result=scoped["api"]("repos/"+_SCOPED_PILOTS[selected][3]+"/git/ref/"+quote(ref[5:],safe="/"),timeout=4)
+        result=scoped["api"]("repos/"+_REGISTERED_SOURCES[selected][3]+"/git/ref/"+quote(ref[5:],safe="/"),timeout=4)
     else:
         result = pub["api"]("repos/maldous/uif/git/ref/" + quote(ref[5:],safe="/"), timeout=4)
     if (result.get("ref") == ref and result.get("object",{}).get("type") == "commit"
@@ -5896,10 +5999,10 @@ def observe_original_linear(original):
         return None  # No genuine existing publisher binding supplied.
     selected=route.removesuffix("_linear") if route!="linear" else None
     scoped=public_transport(selected) if selected else pub
-    repo=_SCOPED_PILOTS[selected][3] if selected else "maldous/uif"
+    repo=_REGISTERED_SOURCES[selected][3] if selected else "maldous/uif"
     _, uid, run_id, branch, stage, merge, action, target = original
     # The branch suffix can include dashes. Recover the canonical issue prefix.
-    matcher = re.match(r"feature/(uif-[1-9][0-9]*)-",branch)
+    matcher = re.match(r"feature/([a-z][a-z0-9]{0,31}-[1-9][0-9]*)-",branch)
     key = matcher[1].upper()
     data = linear("""query($id:String!){issue(id:$id){id identifier
        title description branchName team{id key} project{id slugId}
@@ -5907,8 +6010,8 @@ def observe_original_linear(original):
        attachments(first:100){nodes{url}pageInfo{hasNextPage}}}}""",id=uid,_timeout=4)
     issue = data["issue"]
     if (not issue or issue["id"] != uid or issue["identifier"] != key
-            or issue["branchName"] != branch or issue["team"]["key"] != "UIF"
-            or ((issue["project"]["id"]!=_SCOPED_PILOTS[selected][2] or issue["team"]["id"]!=UIF_TEAM)
+            or issue["branchName"] != branch or issue["team"]["key"] != enrolled_team(selected)["key"]
+            or ((issue["project"]["id"]!=_REGISTERED_SOURCES[selected][2] or issue["team"]["id"]!=enrolled_team(selected)["id"])
                 if selected else issue["project"]["slugId"] != "21558318e036")
             or issue["archivedAt"] or issue["trashed"]
             or issue["attachments"]["pageInfo"]["hasNextPage"]):
@@ -6036,23 +6139,9 @@ def recover_originals(receiver, *, observe_linear_original=None, observe_github_
 # Diagnostic scope, not a publisher grant or scheduler activation. No input to
 # this mode selects an API query, URL, branch, issue or foreign repository.
 _SCOPE_TEAM = "53f584e7-70a1-4b1e-b982-b815210e47d4"
-_SCOPED_PILOTS = {
-    "uif": ("UIF-1648", "01ad5e63-66a2-4ccb-a884-ea210fd38faa",
-            "ffb6c7d9-4eff-46eb-a805-99f0cc2edfa0", "maldous/uif", 1447590493),
-    "cix-public": ("UIF-1647", "0e5dd4f5-5779-402e-a5e3-f93adb963cd7",
-                   "9015ca89-b012-4b29-98f9-dbc17c9b8eb6", "cix-project/cix", 1404986815),
-    "anqr": ("UIF-1646", "5f8ec101-755a-41ae-b9ec-162d1a099c19",
-             "e780fce4-7412-4060-90bc-68b1fc000502", "maldous/anqr-v3", 1355302295),
-    "anqr-1586": ("UIF-1586","21129456-3a5c-4f0e-8b96-74d36997139f","e780fce4-7412-4060-90bc-68b1fc000502","maldous/anqr-v3",1355302295),
-    "anqr-1527": ("UIF-1527","93afa97c-3176-4d9e-af26-908e29f8f9eb","e780fce4-7412-4060-90bc-68b1fc000502","maldous/anqr-v3",1355302295),
-    "cloud-source": ("UIF-1653","38952c5c-6764-445b-b7a6-aa926b5f2074","b434235f-cc3f-4077-b031-1ff52d7b63cf","maldous/aldous-info-platform",1455889950),
-    "cloud": ("UIF-1562", "4300b780-561f-4916-925a-0b34f74f9e7e",
-              "b434235f-cc3f-4077-b031-1ff52d7b63cf", "maldous/aldous-info-platform", 1455889950),
-    "offmenu": ("UIF-1614", "cefa6f67-3694-4bf6-b7bf-2bddc4c8fa9e",
-                "ce60c1ab-a732-4a71-8471-14c9dc393886", "maldous/offmenu", 1416253963),
-    "cq": ("UIF-1640", "293159af-e805-4b53-b67d-7c6f81b8bbb0",
-           "98c8070a-2fb0-438c-9358-634064bf3cca", "maldous/CircularQuay", 1444116753),
-}
+# Populated only by authenticated native registration during this invocation.
+_REGISTERED_SOURCES = {}
+_BOUND_ROUTE_KEYS = {}
 _SCOPE_QUERY = """query($id:String!){viewer{id} issue(id:$id){id identifier
     team{id key} project{id} state{name}}}"""
 _SCOPE_STATES = frozenset(("Ready", "In Progress", "In Review", "Done", "Blocked",
@@ -6073,11 +6162,11 @@ def verify_scoped_project(selected, *, linear_reader=None, github_reader=None):
     mutation permission, merge readiness, a claim, or a publisher registration.
     Only fixed, validated fields are returned; provider errors are not echoed.
     """
-    require(type(selected) is str and selected in _SCOPED_PILOTS,
+    require(type(selected) is str and selected in _REGISTERED_SOURCES,
             "unsupported verification project")
     linear_reader = linear_reader or linear
     github_reader = github_reader or pub["api"]
-    issue_key, issue_id, project_id, repository, repository_id = _SCOPED_PILOTS[selected]
+    issue_key, issue_id, project_id, repository, repository_id = _REGISTERED_SOURCES[selected]
 
     def require_scope(data, scope):
         expected_key, expected_issue, expected_project, _, _ = scope
@@ -6087,16 +6176,16 @@ def verify_scoped_project(selected, *, linear_reader=None, github_reader=None):
                 "verification viewer identity unavailable")
         issue = data["issue"]
         require(issue["id"] == expected_issue and issue["identifier"] == expected_key
-                and issue["team"] == {"id": _SCOPE_TEAM, "key": "UIF"}
+                and issue["team"] == enrolled_team(selected)
                 and issue["project"] == {"id": expected_project},
                 "verification Linear scope mismatch")
         return viewer
 
     try:
-        baseline = linear_reader(_SCOPE_QUERY, _timeout=4, id=_SCOPED_PILOTS["uif"][1])
-        viewer = require_scope(baseline, _SCOPED_PILOTS["uif"])
-        data = baseline if selected == "uif" else linear_reader(_SCOPE_QUERY, _timeout=4, id=issue_id)
-        require(require_scope(data, _SCOPED_PILOTS[selected]) == viewer,
+        baseline = linear_reader(_SCOPE_QUERY, _timeout=4, id=issue_id)
+        viewer = require_scope(baseline, _REGISTERED_SOURCES[selected])
+        data = linear_reader(_SCOPE_QUERY, _timeout=4, id=issue_id)
+        require(require_scope(data, _REGISTERED_SOURCES[selected]) == viewer,
                 "verification Linear viewer mismatch")
         status = data["issue"]["state"]["name"]
         login = github_reader("user", "-X", "GET", timeout=4)["login"]
@@ -6147,27 +6236,9 @@ def verify_scoped_project(selected, *, linear_reader=None, github_reader=None):
 
 
 
-# Explicit source owner pilot scopes. No authorization is inferred from a
-# work description, generic repo permission, or a different pilot receipt.
-_PUBLIC_SOURCE_PATHS = {
-    "cix-public": frozenset(("rust/cix-native/Makefile",)),
-    "anqr": frozenset(("src/capabilities/distribution/mcpdelivery.ts",
-                       "tests/conformance/distribution/mcpdelivery.conformance.test.ts")),
-    "anqr-1586": frozenset(("src/capabilities/analysis/qrdecoding.ts","tests/conformance/analysis/qrdecoding.conformance.test.ts")),
-    "anqr-1527": frozenset(("docs/reference/delivery-models.md","tests/conformance/distribution/mcpdelivery.conformance.test.ts")),
-    "cloud-source": frozenset(("scripts/check-export.py","scripts/test_check_export.py")),
-    "offmenu": frozenset(("scripts/mobile-preflight.mjs", "tests/web/mobile-preflight.test.mjs")),
-}
-_PUBLIC_OWNER_ROUTES = {
-    "cix-public": "CIX independent source review and protected checks",
-    "anqr": "ANQR pinned source qualification and existing source owner",
-    "anqr-1586": "ANQR pinned source qualification and existing source owner",
-    "anqr-1527": "ANQR pinned source qualification and existing source owner",
-    "cloud-source": "Cloud existing source owner and pinned source checks",
-    "offmenu": "OffMenu incumbent authenticated connector owner/Controller",
-    "cloud": "Cloud source owner; separate scoped issue",
-    "cq": "CircularQuay existing protected bootstrap only",
-}
+# Only registration of a verified original can populate these maps.
+_PUBLIC_SOURCE_PATHS = {}
+_PUBLIC_OWNER_ROUTES = {}
 
 
 def verify_public_stage(selected, item, run):
@@ -6177,10 +6248,10 @@ def verify_public_stage(selected, item, run):
     this original, not a recomputed or substituted patch. Cloud metadata-only
     and CQ bootstrap records cannot enter the ordinary implementation route.
     """
-    require(selected in _PUBLIC_SOURCE_PATHS, "not an ordinary public source pilot")
-    key, uid, project, repository, _ = _SCOPED_PILOTS[selected]
+    require(selected in _REGISTERED_SOURCES and selected in _PUBLIC_SOURCE_PATHS, "not an ordinary public source pilot")
+    key, uid, project, repository, _ = _REGISTERED_SOURCES[selected]
     require(item.get("ID") == uid and item.get("Identifier") == key == run.get("Identifier")
-            and item.get("TeamID") == UIF_TEAM and item.get("TeamKey") == "UIF"
+            and {"id": item.get("TeamID"), "key": item.get("TeamKey")} == enrolled_team(selected)
             and cached_public_project(selected,item,project) and item.get("RouteIdentityKnown") is True
             and run.get("Status") == "succeeded" and not run.get("Kind"),
             "public source pilot identity mismatch")
@@ -6194,12 +6265,12 @@ def verify_public_stage(selected, item, run):
         require(register_public_original(path)==selected and public_selected(selected,item),"generic public stage authority changed")
     native_route_history(original, run.get("repositoryRoute"), run)
     route = original["route"]
-    route_key=_GENERIC_ORIGINALS[selected]["route"]["key"] if selected in _GENERIC_ORIGINALS else "anqr-next" if selected in ("anqr-1586","anqr-1527") else "cloud" if selected=="cloud-source" else selected
+    route_key=_BOUND_ROUTE_KEYS[selected]
     root = svc / "home/.local/share/uif/local-inference/project-routes" / route_key
     require(original["issue_id"] == uid and original["identifier"] == key
             and original["branch_name"] == run.get("branchName")
             and re.fullmatch("feature/" + key.lower() + r"-[a-z0-9_-]+", original["branch_name"])
-            and route["key"] == route_key and route["team_id"] == UIF_TEAM
+            and route["key"] == route_key and route["team_id"] == enrolled_team(selected)["id"]
             and route["project_id"] == project and route["clone_url"] == "https://github.com/" + repository + ".git"
             and route["base_branch"] == "develop"
             and route["root"] == str(root / "workspaces")
@@ -6274,10 +6345,10 @@ def verify_public_stage(selected, item, run):
 
 def recover_public_sidecars(selector,receiver, *, wake=wake_native_publisher):
     scoped=anqr_transport() if selector=="anqr" else public_transport(selector)
-    repository=_SCOPED_PILOTS[selector][3]
+    repository=_REGISTERED_SOURCES[selector][3]
     receipts=scoped["RECEIPTS"]
     reentry=original_reentry_module()
-    key,uid,project,_,_=_SCOPED_PILOTS[selector]
+    key,uid,project,_,_=_REGISTERED_SOURCES[selector]
     snapshot=scoped["pending_merge_snapshot"]()
     if _PUBLIC_TRANSPORTS[selector] in ("anqr","cloud","cix-public"):
         # All ANQR issues share one repo receipt namespace; consume only
@@ -6292,7 +6363,7 @@ def recover_public_sidecars(selector,receiver, *, wake=wake_native_publisher):
             "merge_deferred":len(snapshot)-len(batch)}
     reentry=original_reentry_module()
     reserved=list(reentry["reserved_snapshot"](receipts))
-    key,uid,project,_,_=_SCOPED_PILOTS[selector]
+    key,uid,project,_,_=_REGISTERED_SOURCES[selector]
     items=[i for i in read(state/"tracker_store.json")["Issues"].values() if i["ID"]==uid]
     if len(items)==1 and items[0]["State"]=="In Review":
         reserved.extend(reentry["prepared_snapshot"](receipts))
@@ -6322,7 +6393,7 @@ def recover_public_sidecars(selector,receiver, *, wake=wake_native_publisher):
             sidecar=receipts/selected[0]
             prepared=not sidecar.exists() and not sidecar.is_symlink()
             original=None if prepared else reentry["read_json"](sidecar)
-            key,uid,project,_,_=_SCOPED_PILOTS[selector]
+            key,uid,project,_,_=_REGISTERED_SOURCES[selector]
             item,=[i for i in read(state/"tracker_store.json")["Issues"].values() if i["ID"]==uid]
             run=latest()[key]
             staged=verify_public_stage(selector,item,run)
@@ -6601,8 +6672,8 @@ def cli(argv, *, enroll_issue=None, enroll_recovery=None, observe_linear_origina
         print(json.dumps(verify_scoped_project(argv[1])),flush=True)
     elif len(argv)==2 and argv[0]=="--verify-public-stage":
         selector = argv[1]
-        require(selector in _PUBLIC_SOURCE_PATHS, "not an ordinary public source pilot")
-        key, uid, _, _, _ = _SCOPED_PILOTS[selector]
+        require(selector in _REGISTERED_SOURCES and selector in _PUBLIC_SOURCE_PATHS, "not an ordinary public source pilot")
+        key, uid, _, _, _ = _REGISTERED_SOURCES[selector]
         item, = [i for i in read(state/"tracker_store.json")["Issues"].values() if i["ID"] == uid]
         result = verify_public_stage(selector, item, latest()[key])
         # Verify the same exact live project and repository metadata; no effect.

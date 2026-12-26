@@ -25,10 +25,6 @@ INNER = "u/admin/foo_root_jobs"
 VALIDATOR = "foo-windmill/project_checks"
 ROOT = Path("/var/lib/morgan-project-checks")
 COMMANDS = [["npm","ci","--ignore-scripts","--no-audit","--no-fund"],["npm","test"]]
-SCOPE = {
-    "cefa6f67-3694-4bf6-b7bf-2bddc4c8fa9e": ("UIF-1614", ("scripts/mobile-preflight.mjs","tests/web/mobile-preflight.test.mjs")),
-    "b882a9d0-8c1c-4a70-94cb-4308b8c55cb3": ("UIF-1611", ("apps/web/src/recall-scope-model.js","tests/web/recall-scope-model.test.mjs")),
-}
 MAX = 1024*1024
 
 
@@ -56,7 +52,8 @@ def uuid(value):
 
 def request_for(stage,*,retained_operation_id=None):
     scoped=stage_projection(stage)
-    key,paths=scoped if scoped is not None else SCOPE[stage["issue_id"]]
+    require(scoped is not None,"original owner projection required")
+    key,paths=scoped
     require(stage["identifier"]==key and stage["repository"]==REPO and stage["route_key"]=="offmenu"
             and all(hexsha(stage[k]) for k in ("head","base","tree"))
             and stage["head"]!=stage["base"] and isinstance(stage["run_id"],str) and stage["run_id"]
@@ -82,7 +79,7 @@ def request_for(stage,*,retained_operation_id=None):
                 status=dict(action="status",project=PROJECT,operation_id=operation_id))
     # Native Go and incumbent v4 already bind the nine-field operation hash.
     # Keep the source authority projection separately in the owner reservation.
-    if scoped is not None:request["authority"]=stage["owner_source_projection"]
+    request["authority"]=stage["owner_source_projection"]
     return request
 
 

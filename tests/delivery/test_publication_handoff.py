@@ -62,15 +62,24 @@ class Tests(unittest.TestCase):
     result=h.normalize(x)
     self.assertEqual(result['project'],'Circular Quay')
     self.assertEqual(result['handoff_sha256'],self.expected_handoff_hash(x))
-  def test_project_unknown_refusal(self):
-    x=self.project_handoff('UnknownProj')
-    with self.assertRaises(ValueError):h.normalize(x)
+  def test_generic_project_is_an_unsupported_release_plan(self):
+    x=self.project_handoff('New Project')
+    result=h.normalize(x)
+    self.assertEqual(result['state'],'unsupported_release_route')
+    self.assertEqual(result['project'],'New Project')
+    self.assertFalse(result['publication_executed'])
+    self.assertEqual(result['handoff_sha256'],self.expected_handoff_hash(x))
+    with self.assertRaises(ValueError):h.bind_receipt(x,self.receipt_for(x,'succeeded'))
   def test_project_array_refusal(self):
     x=self.project_handoff(['Cloud'])
     with self.assertRaises(ValueError):h.normalize(x)
   def test_project_object_refusal(self):
     x=self.project_handoff({'name':'Cloud'})
     with self.assertRaises(ValueError):h.normalize(x)
+  def test_project_name_refusal(self):
+    for project in ('', ' New Project', 'New Project ', 'New/Project', 'https://example.test'):
+      with self.subTest(project=project):
+        with self.assertRaises(ValueError):h.normalize(self.project_handoff(project))
   def test_route_array_refusal(self):
     x=self.project_handoff('Cloud');x['route']=['project_release']
     with self.assertRaises(ValueError):h.normalize(x)

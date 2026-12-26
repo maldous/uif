@@ -4,6 +4,7 @@ import hashlib
 import json
 from pathlib import Path
 import runpy
+from test_pilot_fixtures import with_archived_bindings
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -42,7 +43,7 @@ def observed(v, route, *, kind="", verdict=None):
 
 class CorrectionProof(unittest.TestCase):
     def setUp(self):
-        self.m=runpy.run_path(str(HERE/"finish-document"))
+        self.m=with_archived_bindings(runpy.run_path(str(HERE/"finish-document")))
         self.root=Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.state=self.root/"state"; self.svc=self.root/"svc"
         self.registry=self.state/"repository-routes"; self.registry.mkdir(parents=True,mode=0o700)
@@ -50,7 +51,14 @@ class CorrectionProof(unittest.TestCase):
         self.item=dict(ID=UID,Identifier=ISSUE)
         self.staged=dict(head=HEAD,tree=TREE,base=BASE,branch=BRANCH)
         a=claim(AUTHOR,"provider","author-session")
-        self.pinned=dict(issue_id=UID,identifier=ISSUE,branch_name=BRANCH,route=dict(key="cix-public",reviewer_profile="cix-reviewer"),native_launch=a)
+        self.pinned=dict(issue_id=UID,identifier=ISSUE,branch_name=BRANCH,route=dict(key="cix-public-general",reviewer_profile="cix-reviewer"),native_launch=a)
+        project="9015ca89-b012-4b29-98f9-dbc17c9b8eb6"
+        repo="https://github.com/cix-project/cix.git"
+        spec=self.m["owner_route_config"]()["routes"]["cix-public-general"]
+        self.pinned["route"].update(team_id=spec["team_id"],source_owner_id=spec["source_owner_id"],
+            source_correction=True,public_source=True,source_explicit_repository=True,project_id=project,clone_url=repo)
+        self.pinned["source_authority"]=dict(owner_id=spec["source_owner_id"],team_id=spec["team_id"],issue_id=UID,
+            project_id=project,repository=repo,public=True,ordinary_source=True)
         self.author=observed(a,self.pinned)
         b=claim(BLOCK,"cix-reviewer","block-session",BLOCK_STAGE)
         self.pinned["native_stages"]={BLOCK_STAGE:b}

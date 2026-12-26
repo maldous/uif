@@ -4,7 +4,6 @@ No credentials, source bodies, artifact bytes, commands, URLs or provider IDs en
 """
 import copy,datetime,hashlib,json,re
 SCHEMA='native-publication-handoff/1'
-PROJECTS={'Cloud','UIF','OffMenu','Circular Quay','CircularQuay','ANQR','CIX'}
 ROUTES={
  'cloud_worker_assets':{'project':'Cloud','native_tools':['mcp__codex_apps__cloudflare_execute'],'capability':'selected dashboard publisher exercised; destination/artifact/authority must be freshly bound'},
  'cloud_site_source':{'project':'Cloud','native_tools':['mcp__codex_apps__sites_save_site_version','mcp__codex_apps__sites_deploy_site_version','mcp__codex_apps__sites_get_deployment_status'],'capability':'existing original Site native publisher; no replacement Site or provider migration'},
@@ -19,6 +18,11 @@ def ref(value):
  if '://' in value:raise ValueError('Bounded opaque evidence reference required')
  return value
 
+def project_ref(value):
+ if type(value)is not str or not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9 _.:-]{0,159}',value):raise ValueError('Bounded project name required')
+ if value != value.strip() or '://' in value:raise ValueError('Bounded project name required')
+ return value
+
 def sha(value,n):
  if type(value)is not str or not re.fullmatch('[0-9a-f]{'+str(n)+'}',value):raise ValueError('Full immutable digest required')
  return value
@@ -29,8 +33,9 @@ def normalize(value):
  exact(value,['schema','project','route','operation_id','source','artifact','destination_ref','publisher_ref','evidence_refs'],'handoff')
  project=value['project']
  route_key=value['route']
- if value['schema']!=SCHEMA or type(project)is not str or project not in PROJECTS or type(route_key)is not str or route_key not in ROUTES:
+ if value['schema']!=SCHEMA or type(route_key)is not str or route_key not in ROUTES:
   raise ValueError('Unsupported schema/project/route')
+ project_ref(project)
  route=ROUTES[route_key]
  if route['project']is not None and route['project']!=value['project']:raise ValueError('Route/project mismatch')
  ref(value['operation_id']);ref(value['destination_ref']);ref(value['publisher_ref'])

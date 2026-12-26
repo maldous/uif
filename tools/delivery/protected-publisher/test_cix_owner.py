@@ -4,6 +4,7 @@ from pathlib import Path
 import runpy
 import unittest
 from unittest.mock import patch
+from test_pilot_fixtures import with_archived_bindings
 
 import test_anqr_owner as fixture
 
@@ -134,9 +135,13 @@ class PublicForge(fixture.ScopedForge):
         self.work("push",str(self.remote),"HEAD:refs/heads/"+self.public)
         self.pr["head"]["sha"]=self.head
         for check in self.check_results:check["head_sha"]=self.head
-        self.assertEqual(self.owner["destination"](self.api,"before",17,self.public,self.base,self.head,"-",self.tree,append_parent=old)["tree"],self.tree)
-        with self.assertRaises(SystemExit):self.owner["destination"](self.api,"before",17,self.public,self.base,self.head,"-",self.tree)
-        with self.assertRaises(SystemExit):self.owner["destination"](self.api,"before",17,self.public,self.base,self.head,"-",self.tree,append_parent=self.base)
+        destination = self.owner["destination_bound"]
+        arguments = dict(issue=ISSUE, paths_scope=(SOURCE,))
+        self.assertEqual(destination(self.api,"before",17,self.public,self.base,self.head,"-",self.tree,
+                                     append_parent=old,**arguments)["tree"],self.tree)
+        with self.assertRaises(SystemExit):destination(self.api,"before",17,self.public,self.base,self.head,"-",self.tree,**arguments)
+        with self.assertRaises(SystemExit):destination(self.api,"before",17,self.public,self.base,self.head,"-",self.tree,
+                                                       append_parent=self.base,**arguments)
         self.assertNotIn("merge",self.effects)
 
     def test_unaccepted_activation_cannot_send(self):
@@ -154,7 +159,7 @@ class PublicForge(fixture.ScopedForge):
 
 class IndependentOriginal(unittest.TestCase):
     def test_transition_blank_cache_CIX_exact_known_slug_only(self):
-        m=runpy.run_path(str(ROOT/"finish-document"))
+        m=with_archived_bindings(runpy.run_path(str(ROOT/"finish-document")))
         selected=m["cix_selected"]
         item=dict(ID=UID,Identifier=ISSUE,ProjectID="",ProjectSlug="36ab0f59f007")
         self.assertTrue(selected(item))
@@ -165,7 +170,7 @@ class IndependentOriginal(unittest.TestCase):
         self.assertFalse(m["cached_public_project"]("offmenu",item,PROJECT))
 
     def test_verdict_without_exact_review_head_is_not_authority(self):
-        m=runpy.run_path(str(ROOT/"finish-document"))
+        m=with_archived_bindings(runpy.run_path(str(ROOT/"finish-document")))
         verify=m["verify_cix_review"]
         item=dict(ID=UID,Identifier=ISSUE)
         run=dict(Identifier=ISSUE,runID="run-impl",agentSessionID="writer",FinishedAt="01",Kind="",Status="succeeded")
