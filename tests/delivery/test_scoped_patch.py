@@ -16,6 +16,9 @@ git = commands["git"]
 class ScopedPatchTest(unittest.TestCase):
     def setUp(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        # The publisher sandbox has no passwd database for Path.home().
+        self.home = root / "home"
+        self.home.mkdir()
         self.source = root / "source"
         self.work = root / "UIF-1"
         git("init", "-q", "-b", "develop", str(self.source))
@@ -105,7 +108,7 @@ class ScopedPatchTest(unittest.TestCase):
         f.write_text("native original handoff")
         f.chmod(0o600)
         digest=hashlib.sha256(f.read_bytes()).hexdigest()
-        env={"ITERVOX_ROUTE_KEY":"anqr-general","ITERVOX_NATIVE_HANDOFF_METADATA":json.dumps({name:digest})}
+        env={"HOME":str(self.home),"ITERVOX_ROUTE_KEY":"anqr-general","ITERVOX_NATIVE_HANDOFF_METADATA":json.dumps({name:digest})}
         with patch.dict(os.environ,env,clear=True):
             files=commands["patch_files"]
             self.assertEqual(files(self.work),{})
@@ -134,7 +137,7 @@ class ScopedPatchTest(unittest.TestCase):
             git("add",name)
             with self.assertRaisesRegex(SystemExit,"out-of-scope patch"): files(self.work)
         git("reset","--",name)
-        with patch.dict(os.environ,{},clear=True), self.assertRaisesRegex(SystemExit,"out-of-scope path"):
+        with patch.dict(os.environ,{"HOME":str(self.home)},clear=True), self.assertRaisesRegex(SystemExit,"out-of-scope path"):
             commands["patch_files"](self.work)
 
     def test_native_handoff_metadata_is_not_forwarded_to_model_environment(self):
@@ -161,14 +164,14 @@ class ScopedPatchTest(unittest.TestCase):
         shim.write_text("#!/bin/sh\n# itervox-guardrail-shim\n")
         shim.chmod(0o700)
         invoke=Mock(return_value=b"")
-        with patch.dict(os.environ,{"ITERVOX_ROUTE_KEY":"uif"},clear=True), \
+        with patch.dict(os.environ,{"HOME":str(self.home),"ITERVOX_ROUTE_KEY":"uif"},clear=True), \
             patch("shutil.which",return_value=str(shim)),patch("subprocess.check_output",invoke):
             commands["git_bytes"]("commit","-m","source")
         argv=invoke.call_args.args[0]
         self.assertEqual(argv[0],str(shim))
         self.assertEqual(argv[1:3],["--literal-pathspecs","commit"])
         self.assertNotIn("ITERVOX_ROUTE_KEY",invoke.call_args.kwargs["env"])
-        with patch.dict(os.environ,{"ITERVOX_ROUTE_KEY":"uif"},clear=True), \
+        with patch.dict(os.environ,{"HOME":str(self.home),"ITERVOX_ROUTE_KEY":"uif"},clear=True), \
             patch("shutil.which",return_value="/usr/bin/git"),self.assertRaises(SystemExit):
             commands["git_bytes"]("commit","-m","source")
 
