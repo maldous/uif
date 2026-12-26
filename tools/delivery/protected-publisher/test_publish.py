@@ -1003,3 +1003,34 @@ class NativeProjectRoute(unittest.TestCase):
                        dict(TeamID="other")):
             with self.subTest(change=change), self.assertRaisesRegex(SystemExit,"not the enrolled UIF destination"):
                 self.binding(dict(self.uif,**change),self.uif_run)
+
+
+class ExactOwnerPublication(unittest.TestCase):
+    def test_assignee_requires_same_verified_native_scope(self):
+        mod = runpy.run_path(str(ROOT / "finish-document"))
+        check = mod["public_assignee_ok"]
+        owner = mod["UIF_EXACT_OWNER"]
+        repo = "https://github.com/maldous/uif.git"
+        ids = dict(team_id=mod["UIF_TEAM"], project_id=mod["UIF_PROJECT"])
+        native = dict(key=mod["UIF_EXACT_OWNER_ROUTE"], source_owner_id=owner,
+                      clone_url=repo, base_branch="develop", **ids)
+        auth = dict(owner_id=owner, issue_id="original", repository=repo,
+                    ordinary_source=True, public=True, paths=[DOC],
+                    description_sha256=hashlib.sha256(DOC.encode()).hexdigest(), **ids)
+        binding = dict(route=native, issue_id="original", source_authority=auth)
+        issue = dict(id="original", assignee=dict(id=owner), creator=dict(id=owner),
+                     description=DOC)
+        self.assertTrue(check(None, issue, owner, binding=binding))
+        self.assertFalse(check(None, issue, owner))
+        self.assertTrue(check(None, dict(issue, assignee=None), owner))
+        for changed in (dict(id="other"), dict(description="changed"), dict(assignee=None),
+                        dict(assignee=dict(id="other")), dict(creator=dict(id="other"))):
+            self.assertFalse(check(None, dict(issue, **changed), owner, binding=binding))
+        self.assertFalse(check(None, issue, "other", binding=binding))
+        self.assertFalse(check("cloud", issue, owner, binding=binding))
+        for changed in (dict(owner_id="other"), dict(issue_id="other"), dict(team_id="other"),
+                        dict(project_id="other"), dict(evidence_only=True), dict(paths=[])):
+            self.assertFalse(check(None, issue, owner,
+                                   binding=dict(binding, source_authority=dict(auth, **changed))))
+        for key in ("uif", "uif-included", "cloud-included"):
+            self.assertFalse(check(None, issue, owner, binding=dict(binding, route=dict(native, key=key))))
