@@ -204,7 +204,15 @@ def publish(stage, branch, base, head, path, digest, *, check_scope, run_identit
             check_scope()
             return nullcontext()
         return effect_receiver.egress(authorize=check_scope)
-    key = re.fullmatch(r"feature/(uif-[1-9][0-9]*)(?:-[a-z0-9_-]+)?", branch.lower())
+    # Only a verified native original can supply a project-specific branch.
+    bound = globals().get("BOUND_SOURCE")
+    if bound is not None:
+        identifier, expected_branch = bound
+        require(path is None and branch == expected_branch,
+                "publication branch differs from registered original")
+        key = re.fullmatch(r"feature/(" + re.escape(identifier.lower()) + r")-[a-z0-9_-]+", branch)
+    else:
+        key = re.fullmatch(r"feature/(uif-[1-9][0-9]*)(?:-[a-z0-9_-]+)?", branch.lower())
     stage_base, stage_head = base, head
     whole = path is None
     owner = globals().get("PUBLIC_OWNER",globals().get("PUBLIC_SELECTOR"))

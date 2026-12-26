@@ -52,7 +52,9 @@ def with_archived_bindings(module):
         if selected not in _PUBLIC_TRANSPORTS:
             return transport(selected, **kw)
         route=_PUBLIC_TRANSPORTS[selected]+"-general"
-        with patch.dict(module["_GENERIC_ORIGINALS"],{selected:{"route":{"key":route}}}):
+        issue=_REGISTERED_SOURCES[selected][0]
+        binding={"identifier":issue,"branch_name":"feature/"+issue.lower()+"-test","route":{"key":route}}
+        with patch.dict(module["_GENERIC_ORIGINALS"],{selected:binding}):
             return transport(selected, **kw)
     transport.__globals__["public_transport"]=module["public_transport"]=installed
     return module
