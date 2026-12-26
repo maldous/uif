@@ -310,9 +310,10 @@ class SharedAllowance(CustomLogger):
                 pass
         self.pending = {}
         self.external_keys = {}
+        self.external_binding_epochs = {}
+        self.external_qualified = {}
         self.refresh_external_keys()
         self.external_holds = {}
-        self.external_qualified = {}
         self.xkiro_qualification = XKiroQualificationPacer()
         self.windows = {}
         self.selection = ContextVar('uif_selection', default=None)
@@ -330,15 +331,30 @@ class SharedAllowance(CustomLogger):
         paid subscription look like a prerequisite, and never reuse an
         in-flight lookup for a removed or replaced binding.
         """
+        previous = self.external_keys
         keys = {provider: key for provider in external.BASES
                 if (key := external.load_key(provider))}
+        changed = {provider for provider in set(previous) | set(keys)
+                   if previous.get(provider) != keys.get(provider)}
+        invalidated = {provider for provider in previous
+                       if previous.get(provider) != keys.get(provider)}
+        for provider in changed:
+            self.external_binding_epochs[provider] = self.external_binding_epochs.get(provider, 0) + 1
+        for route in tuple(self.external_qualified):
+            # A removed module may no longer be recognized by split().
+            if any(route.startswith(external.PREFIX + provider + '/') for provider in invalidated):
+                self.external_qualified.pop(route, None)
         current = {(provider, self.external_key_id(key)) for provider, key in keys.items()}
-        for task_key, task in tuple(self.pending.items()):
+        for task_key in tuple(self.pending):
             if (isinstance(task_key, tuple) and len(task_key) == 2
-                    and task_key[0] in external.BASES and task_key not in current and task.done()):
+                    and task_key[0] in invalidated and task_key not in current):
                 self.pending.pop(task_key, None)
         self.external_keys = keys
         return keys
+
+    def external_binding_current(self, provider, key, epoch):
+        return (self.external_keys.get(provider) == key
+                and self.external_binding_epochs.get(provider, 0) == epoch)
 
     @staticmethod
     def external_key_id(key):
@@ -348,7 +364,7 @@ class SharedAllowance(CustomLogger):
     def external_binding_ready(self, route):
         ext = external.split(route)
         if not ext:
-            return True
+            return not (isinstance(route, str) and route.startswith(external.PREFIX))
         provider, _ = ext
         key = self.external_keys.get(provider)
         return bool(key and self.external_qualified.get(route) == self.external_key_id(key))
@@ -362,6 +378,7 @@ class SharedAllowance(CustomLogger):
         api = isinstance(route, str) and route.startswith(DIRECT)
         ext = external.split(route)
         external_key_id = None
+        binding_epoch = None
         if ext:
             tag, name = ext
             model = external.native_model(tag, name)
@@ -387,6 +404,7 @@ class SharedAllowance(CustomLogger):
                         return
                     key = self.external_keys[tag]
                     external_key_id = self.external_key_id(key)
+                    binding_epoch = self.external_binding_epochs.get(tag, 0)
                     binding = dict(api_base=external.BASES[tag], api_key=key)
                     if tag == 'bazaarlink':
                         binding['extra_headers'] = external.bazaarlink_headers({})
@@ -405,13 +423,15 @@ class SharedAllowance(CustomLogger):
                 if ext and (tag in ('requesty', 'bazaarlink') or tag in external.DOCUMENTED):
                     test['stream_options'] = {'include_usage': True}
                 for color in ('blue', 'red'):
+                    if ext and not self.external_binding_current(tag, key, binding_epoch):
+                        return
                     if (workers and workers_held()) or (api and await direct_cooling()) or (ext and self.external_held(route)):
                         return
                     if ext and tag == 'xkiro':
                         async with self.xkiro_qualification.slot(name) as allowed:
                             # Recheck the owner allowance after waiting for
                             # a group place, not only at initial election.
-                            if not allowed or self.external_held(route):
+                            if not allowed or self.external_held(route) or not self.external_binding_current(tag, key, binding_epoch):
                                 return
                             stream = await acompletion(**test)
                             chunks = [part async for part in stream]
@@ -454,7 +474,7 @@ class SharedAllowance(CustomLogger):
                     return
                 # Do not let a new binding inherit a deployment qualified by a
                 # replaced credential while this probe was in flight.
-                if ext and self.external_keys.get(tag) != key:
+                if ext and not self.external_binding_current(tag, key, binding_epoch):
                     return
                 params = LiteLLM_Params(model=model, **binding)
                 info = {'id': route, 'supports_function_calling': True,
@@ -495,6 +515,8 @@ class SharedAllowance(CustomLogger):
                 deployment = Deployment(model_name='uif-tools', litellm_params=params,
                     model_info={'id': f'{name}@{tag}', 'supports_function_calling': True})
             await router.aapply(ChangeSet(upsert=[deployment], refresh_model_info=not (workers or plan or api or ext)))
+            if ext and not self.external_binding_current(tag, key, binding_epoch):
+                return
             admitted = True
             if ext:
                 self.external_qualified[route] = external_key_id
@@ -845,6 +867,7 @@ class SharedAllowance(CustomLogger):
 
     async def availability(self):
         external_keys = self.refresh_external_keys()
+        epochs = self.external_binding_epochs.copy()
         probes = []
         if os.getenv('OPENROUTER_API_KEY'):
             probes.append(self.current(openrouter, 'https://openrouter.ai/api/v1/', 'OPENROUTER_API_KEY'))
@@ -868,7 +891,7 @@ class SharedAllowance(CustomLogger):
         # A concurrent selection may have observed a newer owner binding.
         # A late response for the old account cannot authorize the new one.
         for index, (provider, key) in enumerate(external_keys.items(), existing_probe_count):
-            if key != self.external_keys.get(provider):
+            if not self.external_binding_current(provider, key, epochs[provider]):
                 results[index] = False
         results = [result if result is None or isinstance(result, (dict, set)) else False
                    for result in results]

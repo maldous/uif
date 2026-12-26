@@ -398,7 +398,10 @@ class ExternalFixtures(unittest.IsolatedAsyncioTestCase):
             with self.subTest(cost=cost):
                 await self.stock_stream('requesty','google/gemma-4-31b-it',cost,False)
 
-    async def stock_stream(self,provider,name,cost,expected):
+    async def test_binding_disappears_during_router_update(self):
+        await self.stock_stream('requesty','google/gemma-4-31b-it',0,True,rotate=True)
+
+    async def stock_stream(self,provider,name,cost,expected,*,rotate=False):
         allowance=SharedAllowance()
         allowance.external_keys={provider:'synthetic-not-real-key'}
         route=f'external:{provider}/{name}'
@@ -439,6 +442,13 @@ class ExternalFixtures(unittest.IsolatedAsyncioTestCase):
         async def complete(**kw):
             return await original(client=client,timeout=4,**kw)
         router=SimpleNamespace(aapply=AsyncMock(),retry_after=60)
+        if rotate:
+            async def rotate_during_update(*args):
+                with patch.object(ext, "load_key", return_value=""):
+                    allowance.refresh_external_keys()
+                with patch.object(ext, "load_key", side_effect=lambda p: "synthetic-not-real-key" if p == provider else ""):
+                    allowance.refresh_external_keys()
+            router.aapply.side_effect = rotate_during_update
         def receipt_transport(request):
             self.assertEqual(request.url.host,'api.bazaarlink.ai')
             self.assertEqual(request.url.path,'/v1/generation')
@@ -460,6 +470,11 @@ class ExternalFixtures(unittest.IsolatedAsyncioTestCase):
                 else:
                     await asyncio.wait_for(allowance.qualify(router,route),timeout=12)
         await http_client.aclose()
+        if rotate:
+            router.aapply.assert_awaited_once()
+            self.assertFalse(allowance.external_binding_ready(route))
+            self.assertNotIn(route, allowance.external_qualified)
+            return
         if expected:
             self.assertEqual(len(calls),2)
             router.aapply.assert_awaited_once()
