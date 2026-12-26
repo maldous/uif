@@ -77,7 +77,9 @@ class DiversityTests(unittest.IsolatedAsyncioTestCase):
         from quota import identity
         eligible={identity(r['litellm_params']) for r in rows}
         self.assertIn(ROUTE,eligible)
-        with patch('litellm.proxy.proxy_server.llm_router',router), patch('quota.workers_held',return_value=False):
+        allowance.external_qualified['external:groq/openai/gpt-oss-20b'] = allowance.external_key_id('fixture')
+        with patch('quota.external.load_key', side_effect=lambda p: 'fixture' if p == 'groq' else ''), \
+             patch('litellm.proxy.proxy_server.llm_router',router), patch('quota.workers_held',return_value=False):
             for content, expected in [('short',['external:groq/openai/gpt-oss-20b']),('fixture '*17000,[ROUTE,'external:groq/openai/gpt-oss-20b'])]:
                 self.rejected();self.receipt();allowance.owner_quota_receipt.state.set(SimpleNamespace(original=original(CALL2)))
                 allowance.selection.set(eligible);scope=_PICK_SCOPE.set(_PickScope('uif-tools',None))
@@ -98,7 +100,9 @@ class DiversityTests(unittest.IsolatedAsyncioTestCase):
             ({'max_tokens':1},[{'role':'user','content':'fixture'}],None),
             ({'max_output_tokens':1},None,[{'role':'user','content':'fixture'}]),
         )
-        with patch('litellm.proxy.proxy_server.llm_router',router), patch('quota.workers_held',return_value=False):
+        allowance.external_qualified['external:groq/openai/gpt-oss-20b'] = allowance.external_key_id('fixture')
+        with patch('quota.external.load_key', side_effect=lambda p: 'fixture' if p == 'groq' else ''), \
+             patch('litellm.proxy.proxy_server.llm_router',router), patch('quota.workers_held',return_value=False):
             for request,messages,input_value in cases:
                 with self.subTest(request=request):
                     before=deepcopy(request)

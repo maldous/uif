@@ -349,3 +349,22 @@ from its bounded unique exception chain, with the same original object at
 deployment and terminal hooks, exact HTTPS Groq path/status/body type/code,
 and stock Groq vendor-rate-limit category. No guessed or synthesized URL
 qualifies.
+
+## Independent discovery and recovery
+
+Every fresh selection probes the enrolled accounts concurrently. A failed,
+cancelled or timed-out metadata read excludes that account for the selection.
+Only affirmative quota evidence counts as exhaustion. The metadata deadlines
+do not cancel a model invocation. Concurrent callers share only an in-flight
+probe for the same binding. Cancelling a caller still cancels its own request.
+
+External file bindings are rechecked before selection and filtering.
+Replacing a binding requires fresh qualification. Registered routes alone
+cannot supply entitlement. Model availability can change without a restart
+within the installed adapters. New protocols still require an adapter and
+verified cost and data boundaries. No catalogue entry enables an account.
+
+Run the gateway unit suite and `tests/delivery/gateway/test_router_filter.py`
+with synthetic accounts. Check the separate service startup configuration
+before claiming cold-start independence. These checks do not prove live
+delivery, account eligibility or recovery of an uncertain original.
