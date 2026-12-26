@@ -1,13 +1,27 @@
 set -eu
 cd /fixture
+for module in quota.py owner_quota_receipt.py groq_overflow_retry.py external_free.py; do
+    if [ ! -f "$module" ]; then
+        echo "Required gateway module missing: $module" >&2
+        exit 1
+    fi
+done
 mkdir -p /tmp/home shared
 node plan.mjs & a=$!; python3 direct.py & q=$!
 venv=/home/user/.local/share/uif/stock-1348/gateway/.venv
 trap 'kill "$q" "$a" "${b:-}" "${c:-}" "${s:-}" 2>/dev/null || true' EXIT
 env -i HOME=/tmp/home PATH=/usr/bin:/bin CONFIG_FILE_PATH=/fixture/config.yaml UIF_PLAN_URL=http://127.0.0.1:19877/v1/ LITELLM_MASTER_KEY=sk-synthetic-fixture LITELLM_LOCAL_MODEL_COST_MAP=True LITELLM_DISABLE_TELEMETRY=True "$venv/bin/uvicorn" litellm.proxy.proxy_server:app --uds /fixture/backend.sock --no-access-log >/fixture/proxy.log 2>&1 & b=$!
 for i in $(seq 1 200); do [ -S backend.sock ] && break; sleep .1; done
+if [ ! -S backend.sock ]; then
+    echo 'LiteLLM startup timed out: required Unix socket absent' >&2
+    exit 1
+fi
 env -i HOME=/tmp/home PATH=/usr/bin:/bin LITELLM_MASTER_KEY=sk-synthetic-fixture /caddy run --config /fixture/Caddyfile >/fixture/caddy.log 2>&1 & c=$!
 for i in $(seq 1 100); do [ -S shared/pool.sock ] && break; sleep .1; done
+if [ ! -S shared/pool.sock ]; then
+    echo 'Caddy startup timed out: required Unix socket absent' >&2
+    exit 1
+fi
 socat TCP-LISTEN:19879,bind=127.0.0.1,reuseaddr,fork UNIX-CONNECT:/fixture/shared/pool.sock >/fixture/socat.log 2>&1 & s=$!; sleep .2
 python3 native.py run-0123456789abcdef 0d5d808d-a7f6-4268-807d-1bb4df3e7f5b original
 sleep .2

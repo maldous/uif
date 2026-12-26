@@ -3,7 +3,8 @@
 Run only in a disposable Linux network namespace with loopback and no
 provider credentials. This test is opt-in engineering evidence, not a new
 deployment gate. Copy these files and the reviewed gateway `quota.py`,
-`owner_quota_receipt.py`, `endpoint.mjs`, `guard.mjs`, `payload.mjs`
+`owner_quota_receipt.py`, `groq_overflow_retry.py`, `external_free.py`,
+`endpoint.mjs`, `guard.mjs`, `payload.mjs`
 into an owner-private scratch directory mounted as `/fixture`. Copy the
 exact OpenAI 7.21.0 dependency to `devkit/node_modules/openai`. Render the
 reviewed `Caddyfile.example` with both path placeholders replaced by
