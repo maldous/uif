@@ -3149,7 +3149,16 @@ def public_selector(item):
             return None
     return None
 
-def public_assignee_ok(selected,issue,viewer):
+def public_assignee_ok(selected,issue,viewer,*,binding=None):
+    # Only the verified native UIF stage supplies this binding. Recheck
+    # the live assignee against its original owner at every effect.
+    if binding and binding["route"]["key"]==UIF_EXACT_OWNER_ROUTE:
+        return (selected is None and issue.get("assignee") is not None
+                and issue["assignee"]["id"]==viewer==issue["creator"]["id"]==UIF_EXACT_OWNER
+                and issue["id"]==binding["issue_id"]
+                and reviewed_ordinary_handoff_launcher(ORDINARY_HANDOFF_LAUNCHER_SHA256,binding)
+                and hashlib.sha256(issue["description"].encode()).hexdigest()
+                    ==binding["source_authority"]["description_sha256"])
     return (not issue["assignee"] or ((selected in ("anqr-1586","anqr-1527") or selected in _GENERIC_ORIGINALS) and issue["assignee"]["id"]==viewer==issue["creator"]["id"]=="ba297b04-d7be-4b25-b9ae-27cecdf3d411"))
 
 def anqr_selected(item):
@@ -4275,7 +4284,7 @@ def publication_scope(original,run,branch,key,selected,*,event,route=None):
                  (issue["project"]["id"]==_SCOPED_PILOTS[selected][2] and issue["team"]["id"]==UIF_TEAM))
             and not issue["archivedAt"] and not issue["trashed"]
             and issue["title"]==run["Title"] and issue["description"]==original["Description"]
-            and issue["branchName"]==branch and public_assignee_ok(selected,issue,data["viewer"]["id"]) and not issue["delegate"]
+            and issue["branchName"]==branch and public_assignee_ok(selected,issue,data["viewer"]["id"],binding=route) and not issue["delegate"]
             and not issue["attachments"]["pageInfo"]["hasNextPage"]
             and not issue["children"]["pageInfo"]["hasNextPage"]
             and all(c["state"]["type"] in ("completed","canceled") for c in issue["children"]["nodes"])
