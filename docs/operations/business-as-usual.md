@@ -50,7 +50,21 @@ advance otherwise eligible work.
 
 ## Check automatic refill
 
-For a Foo cutover, apply the [nonprivileged cutover checks](native-provider-successor.md#qualifying-nonprivileged-foo-cutovers).
+For a Foo cutover, apply the [nonprivileged cutover checks](native-provider-successor.md#qualifying-nonprivileged-foo-cutovers)
+within the [UIF-1348 commissioning scope](https://linear.app/maldous/issue/UIF-1348/uif-commission-autonomous-delivery-on-foo-and-verify-unattended-refill).
+On 26 December 2026, the first post-start check looked for `HEARTBEAT.md`
+before regeneration. Allow a bounded observation window, based on the configured
+heartbeat and polling intervals, for a freshly regenerated heartbeat and a
+successful post-start Linear poll; record the deadline and observed results.
+Verify the expected executable and that a single PID owns both the scheduler
+and daemon locks. Check pending writes and confirm retained originals remain
+in their original custody with their receipts. A missing initial heartbeat
+alone does not justify another restart. If readiness remains uncertain at the
+deadline, reconcile active work and outstanding effects before rollback under
+the procedure above. Never restore old tracker or publisher data. Preserve
+existing holds and project authority. These readiness checks do not establish
+live delivery; keep live delivery evidence and automatic refill acceptance
+separate, using the checks below for the latter.
 
 1. Confirm the first issue reached its intended destination. Record the
    verified revision, settlement and release of the worker slot.
