@@ -347,6 +347,45 @@ class ReceiptIdentity(unittest.TestCase):
 
 
 class SandboxIdentity(unittest.TestCase):
+    def test_gateway_only_mounts_the_verified_dependency_subset(self):
+        module = runpy.run_path(str(ROOT / "verify-test"))
+        check = module["check"]
+        with patch.dict(check.__globals__, gateway_dependencies=Mock(return_value="/qualified")), \
+             patch.object(subprocess, "run", return_value=subprocess.CompletedProcess([], 0, b"", b"")) as run:
+            check(ROOT, *module["GATEWAY_SUITE"], tests=True)
+            args = run.call_args.args[0]
+            index = args.index("/qualified")
+            self.assertEqual(args[index-1:index+2], ["--ro-bind", "/qualified", "/gateway-deps"])
+            self.assertIn("--unshare-all", args)
+            self.assertEqual(run.call_args.kwargs["env"]["PYTHONPATH"], "/work/src:/gateway-deps")
+            for command, tests in [(module["GATEWAY_SUITE"], False),
+                                   (module["GATEWAY_SUITE"] + ("other",), True)]:
+                check(ROOT, *command, tests=tests)
+                self.assertNotIn("/qualified", run.call_args.args[0])
+                self.assertNotIn("/gateway-deps", str(run.call_args.kwargs["env"]))
+
+    def test_gateway_dependency_custody_and_content(self):
+        verify = runpy.run_path(str(ROOT / "verify-test"))["gateway_dependencies"]
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            lib = root / "lib.py"
+            digest = hashlib.sha256((hashlib.sha256(b"test").hexdigest()+"  lib.py\n").encode()).hexdigest()
+            with patch.dict(verify.__globals__, GATEWAY_LIB=root, GATEWAY_SHA256=digest):
+                lib.write_bytes(b"test")
+                lib.chmod(0o600)
+                self.assertEqual(verify(), str(root))
+                lib.chmod(0o644)
+                with self.assertRaises(SystemExit):
+                    verify()
+                lib.chmod(0o600)
+                lib.write_bytes(b"other")
+                with self.assertRaises(SystemExit):
+                    verify()
+                lib.unlink()
+                lib.symlink_to(root)
+                with self.assertRaises(SystemExit):
+                    verify()
+
     def test_account_is_synthetic_read_only_and_only_for_tests(self):
         check = runpy.run_path(str(ROOT / "verify-test"))["check"]
 
