@@ -2903,16 +2903,15 @@ def public_transport(selected, *, create_receipts=False):
                         and not (info.st_mode & 0o077),"public receipt namespace not private")
     def readback(phase,number,public,base,head,path,digest,**kw):
         require(re.fullmatch(r"feature/"+_REGISTERED_SOURCES[selected][0].lower()+r"-[a-f0-9]{12}",public),"public readback issue mismatch")
-        if owner_key=="cix-public" and (svc/"logs/history.json").is_file():
+        if profile.get("prepared_linear_history") is True and (svc/"logs/history.json").is_file():
             current=latest().get(_REGISTERED_SOURCES[selected][0],{})
             if current.get("nativePreparedRebase"):
                 append_parent=prepared_append_parent(current["repositoryRoute"],current)
                 if append_parent:kw["linear_heads"]=prepared_linear_chain(current["repositoryRoute"],current)
         return owner["destination_bound"](globals_["api"],phase,number,public,base,head,path or "-",digest,
               issue=_REGISTERED_SOURCES[selected][0],paths_scope=exact_original_scope(selected),allow_added=source_creation_scope(selected),**kw)
-    # ANQR has no configured GitHub status checks. Its project-pinned checks
-    # run on the original candidate and every validated rebase via verify_tree.
-    # The normal merge API still enforces GitHub's exact effective policy.
+    # Protected profile policy selects the validation path. All candidates
+    # still require the pinned adapter and exact destination checks.
     require(binding["identifier"] == _REGISTERED_SOURCES[selected][0]
             and binding["identifier"].split("-",1)[0] == spec["team_key"],
             "registered publication issue differs")
@@ -2923,15 +2922,13 @@ def public_transport(selected, *, create_receipts=False):
                     destination_readback=readback)
     def qualify(git,base,head):
         kwargs={"paths_scope":exact_original_scope(selected),"allow_added":source_creation_scope(selected)}
-        if owner_key=="anqr":kwargs["issue"]=_REGISTERED_SOURCES[selected][0]
         return owner["qualification"](git,base,head,**kwargs)
     globals_["verify_tree"]=qualify
     if "SourceCheckFailure" in owner:
         globals_["SOURCE_CHECK_FAILURE"]=owner["SourceCheckFailure"]
-    if owner_key in ("anqr","cloud"):
+    if profile.get("owner_managed_checks") is True:
         globals_["wait_checks"]=lambda number:owner["check_scope"](globals_["api"])
-    else:
-        globals_["ALLOW_REBASE"]=False
+    globals_["ALLOW_REBASE"]=profile.get("allow_rebase") is True
     return globals_
 
 
@@ -2986,7 +2983,10 @@ def owner_route_config():
     require(profiles and routes,"owner route enrollment is empty")
     for name,profile in profiles.items():
         require(type(name) is str and re.fullmatch(r"[a-z][a-z0-9-]*",name)
-                and type(profile) is dict and set(profile)==_OWNER_PROFILE_FIELDS
+                and type(profile) is dict and _OWNER_PROFILE_FIELDS<=set(profile)
+                and set(profile)-_OWNER_PROFILE_FIELDS <= {"allow_rebase","owner_managed_checks","prepared_linear_history"}
+                and all(type(profile[field]) is bool for field in set(profile)-_OWNER_PROFILE_FIELDS)
+                and not (profile.get("prepared_linear_history") and profile.get("allow_rebase"))
                 and type(profile["module"]) is str and re.fullmatch(r"[a-z][a-z0-9_]*_owner[.]py",profile["module"])
                 and type(profile["module_sha256"]) is str and re.fullmatch(r"[a-f0-9]{64}",profile["module_sha256"])
                 and type(profile["incumbent_owner"]) is str and profile["incumbent_owner"].strip(),
@@ -6354,13 +6354,16 @@ def recover_public_sidecars(selector,receiver, *, wake=wake_native_publisher):
     reentry=original_reentry_module()
     key,uid,project,_,_=_REGISTERED_SOURCES[selector]
     snapshot=scoped["pending_merge_snapshot"]()
-    if _PUBLIC_TRANSPORTS[selector] in ("anqr","cloud","cix-public"):
-        # All ANQR issues share one repo receipt namespace; consume only
-        # the immutable original exact issue. Malformed originals remain held.
-        def merge_issue(name):
-            try: return reentry["read_json"](receipts/name).get("issue")==key
-            except (OSError,ValueError,RuntimeError): return selector in ("anqr","cix-public","cloud-source")
-        snapshot=tuple(name for name in snapshot if merge_issue(name))
+    # A profile receipt namespace can contain several independently enrolled
+    # originals. Never let one selector read, reconcile, or wake a different
+    # original merely because its profile is shared. A malformed record has no
+    # demonstrated issue identity and therefore remains held for diagnosis.
+    def merge_issue(name):
+        try:
+            return reentry["read_json"](receipts/name).get("issue")==key
+        except (OSError,ValueError,RuntimeError):
+            return False
+    snapshot=tuple(name for name in snapshot if merge_issue(name))
     batch=receiver.next_recovery_batch(snapshot,lane=selector+"-merge-sidecars",size=1)
     result={"merge_sidecars":scoped["recover_original_merges"](snapshot=batch,limit=1,after=0,
                                       readback=receiver.readback,read_timeout=4),
