@@ -24,6 +24,38 @@ worktrees. Serialize conflicting effects and recheck the base after every
 merge. Never publish a stale candidate. Reassess new work from live Linear. Standing permission does not override publication or release
 controls or authorize work in other projects.
 
+### Author an ordinary source issue
+
+Before creating a record, check the project's existing issues and prior outcomes.
+If an issue already covers the outcome, correct its scope or missing fields there.
+Create a linked issue only for genuinely missing work. Link any prior operation
+on the issue, name its owner and state which evidence is still outstanding
+(for example, the merged revision at the destination). Never use a new record
+to repeat an unresolved effect; reconcile it with the original owner.
+
+Example for an issue in the UIF project. Assign the responsible owner in Linear
+and record any dependencies there.
+
+```text
+Repository: maldous/uif
+Delivery mode: implementation
+Requested tracked files: docs/operating-procedure.md
+
+On current develop, add one example under Client checks showing how to
+inspect a pull request's base branch. Verify the example against a known
+pull request, run the documentation checks and confirm the merged page
+on develop. No dependencies, holds or prior operations apply in this example.
+```
+
+After creation, copy the issue UUID from Linear and look it up by that UUID.
+Confirm the returned identifier, team, project and assignee match the intended
+record. The human-readable `UIF-…` identifier is not the UUID. List actual
+dependencies and holds rather than assuming there are none. Creating the issue
+grants neither dispatch nor publication authority: `Todo` does not dispatch,
+and `Ready` pickup still requires the live eligibility checks above. For
+coordination or report-only work, name the decision or report and its delivery
+destination instead of requesting tracked edits.
+
 ## Client checks
 
 Use `codex --version` and `codex login status` to check the local client.
