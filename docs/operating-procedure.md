@@ -54,6 +54,8 @@ Accountable owner: the issue creator, named here for follow-through; do not set
 an assignee or delegate for this fresh ordinary uif-included issue.
 ```
 
+For the separate uif-exact-owner route, the authorized owner must match the issue creator, assignee and publishing viewer, with no delegate. List exact paths in Requested tracked files under docs, src/uif or tests, and identify each intended new regular file explicitly.
+
 After creation, copy the issue UUID from Linear and look it up by that UUID.
 Confirm the returned identifier, team, project, creator, assignee and delegate
 match the intended record and route requirements. The human-readable `UIF-…`
