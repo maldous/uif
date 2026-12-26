@@ -56,6 +56,45 @@ class NativePoolFixture(unittest.TestCase):
         self.assertNotEqual(result.returncode,0)
         self.assertIn("UIF issue file scope exceeds existing edit roots",result.stderr)
 
+    def test_uif_included_independent_asset_and_workspace_roots(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory(prefix="uif-included-"))).resolve()
+        launcher = root / "opencode"
+        shutil.copy2(SOURCE / "opencode", launcher)
+        assets = root / "gateway-assets"
+        project = root / "project-routes/uif-included"
+        workspace = project / "workspaces"
+        stage = project / "outgoing.git"
+        assets.mkdir()
+        workspace.mkdir(parents=True)
+        route = dict(team=TEAM, project="ffb6c7d9-4eff-46eb-a805-99f0cc2edfa0",
+                     repository="https://github.com/maldous/uif.git", base="develop",
+                     root=str(workspace), staging=str(stage),
+                     editable_roots=["docs", "src/uif", "tests"], issue_scopes={})
+        policy = root / "native-launcher-routes.json"
+        policy.write_text(json.dumps(dict(asset_root=str(assets), routes={"uif-included": route})))
+        policy.chmod(0o600)
+        env = {"HOME": str(root), "PATH": "/usr/bin:/bin"}
+        env.update({"ITERVOX_ROUTE_" + k: v for k, v in dict(
+            KEY="uif-included", ISSUE_ID="11111111-1111-4111-8111-111111111111",
+            TEAM_ID=TEAM, PROJECT_ID=route["project"], REPOSITORY=route["repository"],
+            BASE="develop", ROOT=route["root"], STAGING=route["staging"]).items()})
+        code = ("import json,runpy,sys; m=runpy.run_path(sys.argv[1]); "
+                "print(json.dumps([str(m['runtime_root']()), str(m['workspace_root']())]))")
+
+        def run(context):
+            return subprocess.run(["/usr/bin/python3", "-I", "-c", code, str(launcher)],
+                                  env=context, text=True, capture_output=True, timeout=10)
+
+        result = run(env)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout), [str(assets), str(workspace)])
+        for field, value in (("STAGING", str(project / "other.git")),
+                             ("REPOSITORY", "https://github.com/maldous/other.git")):
+            with self.subTest(field=field):
+                result = run(dict(env, **{"ITERVOX_ROUTE_" + field: value}))
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("route context differs", result.stderr)
+
     def test_two_exact_routes_share_pool(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory(prefix="nr-", dir="/tmp")))
         if not shutil.which("bwrap") or not shutil.which("socat"):
