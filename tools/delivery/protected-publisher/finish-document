@@ -117,6 +117,20 @@ def require_source_delta(description, git):
     return True
 
 
+def uif_storage(key):
+    """Two fixed local generations share the same protected UIF destination."""
+    root = svc / "home/.local/share/uif/local-inference"
+    if key == "uif-included":
+        root = root / "project-routes/uif-included"
+        require(root.resolve() == root, "included UIF storage alias")
+    return root
+
+
+def uif_stage_path(staged):
+    # Only called after native_uif_stage has verified the private original.
+    return uif_storage(staged["route_key"] if staged else None) / "outgoing.git"
+
+
 def implementation_feedback():
     """Enforce only owner-defined source delta for the current native run.
 
@@ -133,7 +147,7 @@ def implementation_feedback():
         if (os.environ.get("ITERVOX_ROUTE_TEAM_ID")!=UIF_TEAM or
                 os.environ.get("ITERVOX_ROUTE_PROJECT_ID")!=UIF_PROJECT):
             return
-        root=svc/"home/.local/share/uif/local-inference/workspaces"
+        root=uif_storage(os.environ["ITERVOX_ROUTE_KEY"])/"workspaces"
         uid=os.environ.get("ITERVOX_ROUTE_ISSUE_ID","")
         require(re.fullmatch(r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}",uid),
                 "native implementation issue identity unavailable")
@@ -2560,6 +2574,7 @@ def native_uif_binding(item, run, *, active_feedback=False):
             and re.fullmatch(r"feature/"+pinned["identifier"].lower()+r"-[a-z0-9_-]+", pinned["branch_name"] or ""),
             "native completion differs from original route")
     route = pinned["route"]
+    storage = uif_storage(route.get("key") if type(route) is dict else None)
     fields = {"key", "team_id", "project_id", "clone_url", "base_branch", "root", "staging_url"}
     require(type(route) is dict
             and fields <= set(route) <= fields | {"existing_labels", "issue_ids", "trusted_launcher", "trusted_inputs"}
@@ -2570,8 +2585,9 @@ def native_uif_binding(item, run, *, active_feedback=False):
             and item.get("RouteIdentityKnown") is True
             and route["clone_url"] == "https://github.com/maldous/uif.git"
             and route["base_branch"] == "develop"
-            and route["root"] == str((svc / "home/.local/share/uif/local-inference/workspaces").resolve())
-            and route["staging_url"] == str(svc / "home/.local/share/uif/local-inference/outgoing.git")
+            and route["root"] == str(storage / "workspaces")
+            and (storage / "workspaces").resolve() == storage / "workspaces"
+            and route["staging_url"] == str(storage / "outgoing.git")
             and type(route.get("trusted_inputs", [])) is list
             and all(type(p) is str and Path(p).is_absolute() and str(Path(p))==p for p in route.get("trusted_inputs", []))
             and route.get("existing_labels", []) == []
@@ -3766,7 +3782,8 @@ def observe_original_report(op):
     return op if action=="comment" and status in ("In Review","Done") or action=="state" and status=="Done" else None
 
 
-def automatic(selected=None, *, effect_receiver=None, observe_linear_original=None):
+def automatic(selected=None, *, effect_receiver=None, observe_linear_original=None,
+              ordinary_source_only=False):
     runs = latest()
     for item in read(state/"tracker_store.json")["Issues"].values():
         key = item["Identifier"]
@@ -3775,6 +3792,21 @@ def automatic(selected=None, *, effect_receiver=None, observe_linear_original=No
         run = runs.get(key)
         if (not run or run["Status"]!="succeeded"
                 or not re.fullmatch(r"UIF-[1-9][0-9]*",key) or pending(item)):
+            continue
+        if ordinary_source_only:
+            if item.get("State") != "In Review" or not run.get("publicationPending"):
+                continue
+            try:
+                source_watch_admission(item, run)
+                # Keep the watcher outside the credentialed publisher path:
+                # admission is read-only, while the already enrolled per-issue
+                # unit alone owns receivers, reviewers and transports.
+                subprocess.run(["systemctl", "--user", "start", "--no-block",
+                                "uif-publish@"+key+".service"], check=True)
+            except (Exception, SystemExit) as error:
+                print(json.dumps({"issue": key, "run": run["runID"],
+                                  "held": str(error) if isinstance(error, SystemExit)
+                                          else type(error).__name__}), flush=True)
             continue
         if offmenu_ordinary_selected(item,run):
             if item["State"]=="Ready" and offmenu_terminal_candidate(item,run) is not None:
@@ -3861,6 +3893,68 @@ def automatic(selected=None, *, effect_receiver=None, observe_linear_original=No
                               else type(error).__name__}),flush=True)
             if selected:
                 raise SystemExit(1) from None
+
+
+def source_watch_admission(item, run):
+    """Admit one immutable ordinary-source original to the opt-in watcher.
+
+    This is deliberately narrower than ``automatic``.  The historical scan
+    retains its report, CIX and OffMenu recovery responsibilities; the source
+    watcher may only continue an already staged UIF, ANQR or Cloud ordinary
+    source publication.  All admission checks are local/read-only and run
+    before a publisher receiver (and therefore a transport or reviewer) is
+    constructed.
+    """
+    require(item.get("TeamKey") == "UIF" and item.get("TeamID") == UIF_TEAM,
+            "source watcher project identity unavailable")
+    require(run.get("Status") == "succeeded" and item.get("State") == "In Review"
+            and not pending(item), "source watcher candidate is not pending ordinary publication")
+    require(type(run.get("publicationPending")) is dict,
+            "source watcher original publication intent unavailable")
+    require(run.get("evidencePending") is None and not run.get("Kind")
+            and not run.get("nativeClaimStage"),
+            "source watcher excludes report, evidence and successor runs")
+
+    require(item.get("ProjectSlug") in (UIF_PROJECT_SLUG, "d89f5658aa84", "8f2fed722b90"),
+            "source watcher project not enrolled")
+    # Only generic ordinary source bindings can authorize sibling publication.  Their
+    # immutable route contracts distinguish ordinary ANQR/Cloud source from
+    # CIX and evidence-only/report routes; tracker prose is never authority.
+    selected = public_selector(item)
+    if selected:
+        owner = _PUBLIC_TRANSPORTS.get(selected)
+        binding = _GENERIC_ORIGINALS.get(selected)
+        require(binding is not None and owner in ("anqr", "cloud"),
+                "source watcher excludes non-ordinary public route")
+        route = binding["route"]
+        require(route.get("key") in ("anqr-general", "cloud-general")
+                and not route.get("source_evidence_only"),
+                "source watcher excludes report route")
+        verify_public_stage(selected, item, run)
+        return ("public", selected)
+
+    # UIF is bound by its native, private route record and its original exact
+    # publicationPending bytes.  A legacy/unrouted completion is held rather
+    # than being inferred from a branch or issue list.
+    require(item.get("ProjectID") in ("", UIF_PROJECT)
+            and item.get("ProjectSlug") == UIF_PROJECT_SLUG,
+            "source watcher excludes foreign project")
+    binding = native_uif_binding(item, run)
+    require(binding is not None, "source watcher requires immutable UIF route")
+    require(binding.get("route", {}).get("key") in ("uif", "uif-included"),
+            "source watcher UIF receipt route is not enrolled")
+    native_uif_stage(item, run, binding)
+    return ("uif", None)
+
+
+def source_watch():
+    """Run the opt-in ordinary-source watcher without widening --auto.
+
+    The shared scan retains its default historical behavior.  This opt-in
+    mode only changes its admission predicate and wakes the existing enrolled
+    per-issue publisher; it never loads credentials or a receiver itself.
+    """
+    automatic(ordinary_source_only=True)
 
 index_source = here.parent / "candidate/source-2bd9911d6f29b4071c23d401a766fc79b6c8858d/src/uif/evidence_index.py"
 
@@ -3986,7 +4080,7 @@ def recover_reserved_wakes(receiver, *, wake=wake_native_publisher):
         require(not pending(item),"native tracker effects pending")
         branch=run["branchName"]
         require(re.fullmatch("feature/"+key.lower()+r"-[a-z0-9_-]+",branch),"unknown stage branch")
-        stage=svc/"home/.local/share/uif/local-inference/outgoing.git"
+        stage=uif_stage_path(staged)
         head=pub["run"]("git","--no-replace-objects","--git-dir="+str(stage),"rev-parse","--verify",
                         "refs/heads/"+branch,timeout=4).decode().strip()
         pending_keys=receiver.pending_originals_snapshot()
@@ -4020,7 +4114,7 @@ def reconcile(item, run, *, effect_receiver=None, observe_linear_original=None):
     route = native_uif_binding(item,run)
     staged_original = native_uif_stage(item,run,route)
     description = item["Description"]
-    stage = svc/"home/.local/share/uif/local-inference/outgoing.git"
+    stage = uif_stage_path(staged_original)
     def git(*args):
         return pub["run"]("git","--no-replace-objects","--git-dir="+str(stage),*args)
     head = git("rev-parse","--verify","refs/heads/"+branch).decode().strip()
@@ -5504,6 +5598,8 @@ def finish(branch, base, head, path, digest, correction=None, *, event=None,
         if "repositoryRoute" in run or (state / "repository-routes").exists() or (state / "repository-routes").is_symlink():
             route = native_uif_binding(original,run)
         original_stage = native_uif_stage(original,run,route)
+        if original_stage is not None:
+            stage = uif_stage_path(original_stage)
     if original_stage is not None:
         require(not correction and (branch,base,head,digest)==tuple(original_stage[k] for k in ("branch","base","head","tree")), "native publication candidate changed")
     retained=None;original_publication_run=run["runID"]
@@ -6386,6 +6482,8 @@ def cli(argv, *, enroll_issue=None, enroll_recovery=None, observe_linear_origina
         feedback()
     elif argv==["--auto"]:
         automatic()
+    elif argv==["--source-watch"]:
+        source_watch()
     elif argv==["--recover-and-scan"]:
         # One existing bounded timer owns both scans. Enrol first so a call
         # from an unenrolled checkout never starts publication units.

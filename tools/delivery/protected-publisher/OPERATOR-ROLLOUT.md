@@ -5,6 +5,31 @@ scope. units/ contains the exact retained bulk, watcher and per-issue units
 plus optional recovery-only units. Verify everything from the reviewed
 protected source, with the original package and immutable provenance available.
 
+## Optional ordinary-source watcher
+`uif-source-watch.path` and `uif-source-watch.service` are an opt-in
+replacement pair for `uif-document.path`/`uif-document.service`; they are not
+an additional watcher. It invokes `finish-document
+--source-watch`, whose admission is intentionally narrower than `--auto`:
+only successful In Review UIF, ANQR or Cloud ordinary-source originals with a
+private immutable route record and their original `publicationPending` object
+can proceed. The watcher rejects report/evidence, CIX, OffMenu, successor and
+legacy/unrouted candidates before it wakes the existing credentialed
+per-issue publisher. Only the enrolled per-issue receiver can reconcile a previous effect.
+
+To opt in at an idle exclusive-custody boundary, first stop and disable only
+`uif-document.path`; verify it is inactive and that no publisher invocation is
+running. Then enable and start only `uif-source-watch.path`. Do not enable both
+path units, alter the scheduler or touch the recovery timer. Revert by reversing those two path-unit states while
+preserving all original route records, receipts and observed holds.
+
+The included user gateway uses a distinct immutable UIF route named
+`uif-included`. Only this key uses the fixed `project-routes/uif-included`
+workspace and staging pair under the existing private model directory.
+Retain earlier route records and their staging refs unchanged. Both
+generations use the same native registry, protected receiver, GitHub repository,
+publisher locks, receipts and journal. A staged operation must still match
+its own original route and handoff before the watcher can wake its unit.
+
 ## Stage, do not install
 1. Fetch current remote develop, confirm exact reviewed head and scope. Stage
    the reviewed package files, run ./source-manifest > SOURCE-SHA256SUMS and

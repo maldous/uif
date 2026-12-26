@@ -211,6 +211,62 @@ class PublicationStatus(unittest.TestCase):
                              {"issue": "UIF-9", "run": "original", "held": "TimeoutExpired"})
 
 
+class SourceWatchAdmission(unittest.TestCase):
+    def setUp(self):
+        self.watch = runpy.run_path(str(ROOT / "finish-document"))["source_watch"]
+        self.admit = self.watch.__globals__["source_watch_admission"]
+        self.item = {"Identifier": "UIF-9", "ID": "a" * 8 + "-aaaa-4aaa-8aaa-" + "a" * 12,
+                     "TeamKey": "UIF", "TeamID": self.watch.__globals__["UIF_TEAM"],
+                     "ProjectID": self.watch.__globals__["UIF_PROJECT"],
+                     "ProjectSlug": self.watch.__globals__["UIF_PROJECT_SLUG"], "State": "In Review"}
+        self.run = {"runID": "source", "Status": "succeeded", "publicationPending": {"original": True}}
+
+    def test_report_and_cix_are_held_before_any_route_or_receiver(self):
+        route = Mock(side_effect=AssertionError("route lookup must not run"))
+        with patch.dict(self.admit.__globals__, pending=lambda _: False, public_selector=route):
+            with self.assertRaisesRegex(SystemExit, "report, evidence"):
+                self.admit(self.item, dict(self.run, evidencePending={"report": True}))
+        route.assert_not_called()
+
+        cix_item = dict(self.item, ProjectID="9015ca89-b012-4b29-98f9-dbc17c9b8eb6",
+                        ProjectSlug="36ab0f59f007")
+        cix_run = dict(self.run)
+        with patch.dict(self.watch.__globals__, latest=lambda: {"UIF-9": cix_run},
+                        read=lambda _: {"Issues": {"cix": cix_item}}, pending=lambda _: False,
+                        public_selector=lambda _: "original-cix",
+                        _PUBLIC_TRANSPORTS={"original-cix": "cix-public"},
+                        _GENERIC_ORIGINALS={"original-cix": {"route": {}}}), \
+             patch.object(subprocess, "run") as wake:
+            self.watch()
+        wake.assert_not_called()
+
+    def test_qualified_public_source_is_validated_before_receiver_and_transport(self):
+        anqr = dict(self.item, ProjectID="e780fce4-7412-4060-90bc-68b1fc000502",
+                    ProjectSlug="d89f5658aa84")
+        validate = Mock()
+        with patch.dict(self.watch.__globals__, latest=lambda: {"UIF-9": self.run},
+                        read=lambda _: {"Issues": {"anqr": anqr}}, pending=lambda _: False,
+                        public_selector=lambda _: "original-anqr",
+                        _PUBLIC_TRANSPORTS={"original-anqr": "anqr"},
+                        _GENERIC_ORIGINALS={"original-anqr": {"route": {"key": "anqr-general"}}},
+                        verify_public_stage=validate), patch.object(subprocess, "run") as wake:
+            self.watch()
+        validate.assert_called_once_with("original-anqr", anqr, self.run)
+        wake.assert_called_once_with(["systemctl", "--user", "start", "--no-block",
+                                      "uif-publish@UIF-9.service"], check=True)
+
+    def test_empty_native_kind_and_claim_stage_are_not_report_markers(self):
+        stage = Mock()
+        with patch.dict(self.admit.__globals__, pending=lambda _: False, public_selector=lambda _: None,
+                        native_uif_stage=stage):
+            for route_key in ("uif", "uif-included"):
+                with self.subTest(route_key=route_key), patch.dict(
+                        self.admit.__globals__, native_uif_binding=lambda *_: {"route": {"key": route_key}}):
+                    self.assertEqual(self.admit(self.item, dict(self.run, Kind="", nativeClaimStage="")),
+                                     ("uif", None))
+        self.assertEqual(stage.call_count, 2)
+
+
 class ReceiptIdentity(unittest.TestCase):
     def test_changed_receipt_cannot_replace_an_existing_pr(self):
         observe = runpy.run_path(str(ROOT / "finish-document"))["observe_publication"]
@@ -416,6 +472,37 @@ class NativeProjectRoute(unittest.TestCase):
     def write_intent(self, value):
         self.intent_path.write_text(json.dumps(value))
         self.intent_path.chmod(0o600)
+
+    def test_included_source_uses_its_own_stage_and_original(self):
+        storage = self.stage.parent / "project-routes/uif-included"
+        storage.mkdir(mode=0o700, parents=True)
+        stage = storage / "outgoing.git"
+        self.stage.rename(stage)
+        binding = self.uif_run["repositoryRoute"]
+        route = binding["route"]
+        old = self.copy(route)
+        route.update(key="uif-included", root=str(storage/"workspaces"), staging_url=str(stage))
+        self.write_original(self.uif, binding)
+        intent = dict(self.intent, route_key=route["key"], stage=str(stage))
+        self.write_intent(intent)
+        self.uif_run["publicationPending"] = intent
+        verified = self.binding(self.uif, self.uif_run)
+        staged = self.stage_check(self.uif, self.uif_run, verified)
+        self.assertEqual(self.module["uif_stage_path"](staged), stage)
+        with patch.dict(self.binding.__globals__, pending=lambda _: False):
+            self.assertEqual(self.module["source_watch_admission"](self.uif, dict(self.uif_run, Kind="")), ("uif", None))
+        self.assertEqual(self.module["uif_stage_path"](None), self.stage)
+        for field in ("key", "root", "staging_url"):
+            with self.subTest(field=field), patch.dict(route, {field:old[field]}):
+                self.write_original(self.uif, binding)
+                with self.assertRaises(SystemExit):
+                    self.binding(self.uif, self.uif_run)
+        self.write_original(self.uif, binding)
+        moved = storage.with_name("alias")
+        storage.rename(moved)
+        storage.symlink_to(moved)
+        with self.assertRaisesRegex(SystemExit, "storage alias"):
+            self.binding(self.uif, self.uif_run)
 
     def test_native_stage_exact_original_or_no_effect(self):
         binding=self.binding(self.uif,self.uif_run)
