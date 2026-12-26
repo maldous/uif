@@ -119,7 +119,7 @@ def require_source_delta(description, git):
 
 def uif_storage(key):
     """Two fixed local generations share the same protected UIF destination."""
-    require(key in ("uif", "uif-included"), "unknown UIF storage route")
+    require(key in ("uif", "uif-included"), "native route is not the enrolled UIF destination")
     root = svc / "home/.local/share/uif/local-inference"
     if key == "uif-included":
         root = root / "project-routes/uif-included"
