@@ -856,6 +856,142 @@ class NativeProjectRoute(unittest.TestCase):
         with self.assertRaises(OSError):
             self.binding(self.uif,self.uif_run)
 
+    def exact_uif_generation_fixture(self):
+        """Create a disposable exact-owner, three-file source generation."""
+        storage=self.svc/"home/.local/share/uif/local-inference/project-routes/uif-exact-owner"
+        storage.mkdir(parents=True,mode=0o700);storage.chmod(0o700)
+        stage=storage/"outgoing.git";self.stage.rename(stage)
+        root=storage/"workspaces";root.mkdir(mode=0o700)
+        paths=["docs/exact.md","src/uif/exact.py","tests/test_exact.py"]
+        # The exact delta guard permits added files only below parents that
+        # already existed in the pinned base tree.
+        for parent in ("docs","src/uif","tests"):
+            marker=self.work/parent/".keep";marker.parent.mkdir(parents=True,exist_ok=True);marker.write_text("base\n")
+        self.git("-C",str(self.work),"add","docs/.keep","src/uif/.keep","tests/.keep")
+        self.git("-C",str(self.work),"commit","-m","exact owner tracked parents")
+        for relative,contents in zip(paths,("documentation\n","VALUE = 1\n","def test_exact(): pass\n")):
+            target=self.work/relative;target.parent.mkdir(parents=True,exist_ok=True);target.write_text(contents)
+        self.git("-C",str(self.work),"add",*paths)
+        self.git("-C",str(self.work),"commit","-m","exact owner multi-file candidate")
+        head=self.git("-C",str(self.work),"rev-parse","HEAD")
+        base=self.git("-C",str(self.work),"rev-parse","HEAD^")
+        tree=self.git("-C",str(self.work),"rev-parse","HEAD^{tree}")
+        self.git("-C",str(self.work),"push","--force",str(stage),self.uif_run["branchName"])
+
+        # Real reviewed launcher bytes; all companions are private fixture data.
+        transport=storage/"transport";(transport/"create-only").mkdir(parents=True)
+        source=ROOT.parent/"local"
+        for relative in ("opencode","local-provider.json","entry","create-only/server.js"):
+            target=transport/relative;target.write_bytes((source/relative).read_bytes())
+            target.chmod(0o700 if relative in ("opencode","entry") else 0o600)
+        policy_route=dict(team=self.module["UIF_TEAM"],project=self.module["UIF_PROJECT"],
+            repository="https://github.com/maldous/uif.git",base="develop",root=str(root),staging=str(stage),
+            source_owner_id=self.module["UIF_EXACT_OWNER"],source_registry_root=str(self.registry),
+            source_paths=[],source_roots=self.module["UIF_EXACT_ROOTS"],editable_roots=[],issue_scopes={})
+        policy=transport/"native-launcher-routes.json"
+        policy.write_text(json.dumps({"asset_root":str(storage),"routes":{"uif-exact-owner":policy_route}},sort_keys=True));policy.chmod(0o600)
+        config,_=self.module["evidence_transport_config"](transport/"opencode")
+        self.assertEqual(hashlib.sha256((transport/"opencode").read_bytes()).hexdigest(),self.module["ORDINARY_HANDOFF_LAUNCHER_SHA256"])
+
+        binding=self.uif_run["repositoryRoute"]
+        binding["route"].update(key="uif-exact-owner",root=str(root),staging_url=str(stage),
+            trusted_launcher=str((transport/"opencode").resolve()),source_owner_id=self.module["UIF_EXACT_OWNER"],
+            source_roots=self.module["UIF_EXACT_ROOTS"])
+        binding["route"].pop("source_paths",None)  # omitted is intentional; policy must pin [].
+        self.uif["Description"]=("Delivery mode: implementation\nRequested tracked files: "
+                                 "docs/exact.md, src/uif/exact.py, tests/test_exact.py")
+        binding["source_authority"]=dict(owner_id=self.module["UIF_EXACT_OWNER"],issue_id=self.uif["ID"],
+            team_id=self.uif["TeamID"],project_id=self.uif["ProjectID"],repository="https://github.com/maldous/uif.git",
+            public=True,ordinary_source=True,description_sha256=hashlib.sha256(self.uif["Description"].encode()).hexdigest(),paths=paths)
+        # Reuse the native completion fixture so the pinned launch and run
+        # identity have already passed the normal original-session checks.
+        # In particular this ordinary source completion has no claim stage.
+        launch=self.native_completed_launch()
+        self.assertNotIn("nativeClaimStage",self.uif_run)
+        self.intent.update(route_key="uif-exact-owner",stage=str(stage),head=head,base=base,tree=tree)
+        self.uif_run["publicationPending"]=self.copy(self.intent)
+        self.write_original(self.uif,binding);self.write_intent(self.intent)
+        receipt=dict(issue_id=self.uif["ID"],run_id=self.uif_run["runID"],role_original_run=self.uif_run["runID"],
+            role="edit",stage="",role_profile=launch["profile"],phase="finished",exit=0,turn=1,
+            stream_sha256="d"*64,launcher_sha256=self.module["ORDINARY_HANDOFF_LAUNCHER_SHA256"],config_sha256=config)
+        model=self.registry/("model-turn-"+hashlib.sha256(self.uif["ID"].encode()).hexdigest()+"-exact.json")
+        model.write_text(json.dumps(receipt,sort_keys=True));model.chmod(0o600)
+        return binding,model,receipt,policy
+
+    def test_exact_uif_generation_requires_matching_multifile_model_receipt(self):
+        binding,model,receipt,_=self.exact_uif_generation_fixture()
+        verified=self.binding(self.uif,self.uif_run)
+        self.assertEqual(verified,binding)
+        self.assertIsNone(self.module["exact_uif_generation"](verified,self.uif_run))
+        for field,value in (("run_id","run-other"),("role","review"),("launcher_sha256","e"*64),("config_sha256","f"*64)):
+            model.write_text(json.dumps(dict(receipt,**{field:value}),sort_keys=True));model.chmod(0o600)
+            with self.subTest(receipt_field=field),self.assertRaisesRegex(SystemExit,"model receipt"):
+                self.module["exact_uif_generation"](verified,self.uif_run)
+        model.write_text(json.dumps(receipt,sort_keys=True));model.chmod(0o600)
+        self.assertEqual(self.stage_check(self.uif,self.uif_run,verified),self.intent)
+        # An otherwise self-consistent later intent cannot add an unowned file.
+        (self.work/"README.md").write_text("outside exact authority\n")
+        self.git("-C",str(self.work),"add","README.md")
+        self.git("-C",str(self.work),"commit","-m","outside exact authority")
+        self.git("-C",str(self.work),"push","--force",self.intent["stage"],self.uif_run["branchName"])
+        rejected=dict(self.intent,base=self.git("-C",str(self.work),"rev-parse","HEAD^"),head=self.git("-C",str(self.work),"rev-parse","HEAD"),
+                      tree=self.git("-C",str(self.work),"rev-parse","HEAD^{tree}"))
+        self.uif_run["publicationPending"]=rejected;self.write_intent(rejected)
+        with self.assertRaisesRegex(SystemExit,"exact UIF staged path outside authority"):
+            self.stage_check(self.uif,self.uif_run,verified)
+
+    def test_exact_uif_forbids_directory_grants_and_nonregular_changes(self):
+        binding,model,receipt,_=self.exact_uif_generation_fixture()
+        generation=self.module["exact_uif_generation"]
+        delta=self.module["exact_uif_delta"]
+        auth=binding["source_authority"]
+        for invalid in ({"roots":[]},{"paths":[]},{"paths":["docs/.hidden"]},
+                        {"paths":["docs/credentials.json"]},{"paths":["tests/example.py"]*2}):
+            with self.subTest(invalid=invalid),self.assertRaises(SystemExit):
+                generation(dict(binding,source_authority=dict(auth,**invalid)),self.uif_run)
+        with self.assertRaisesRegex(SystemExit,"requested scope"):
+            delta(dict(self.uif,Description=self.uif["Description"]+" changed"),binding,None,"base","head")
+        for old,new,status,parent in (("100644","000000","D","tree"),("100644","100755","M","tree"),
+                                      ("000000","120000","A","tree"),("000000","100755","A","tree"),
+                                      ("000000","100644","A","blob")):
+            def git(*args):
+                if args[0]=="cat-file":
+                    return parent
+                self.assertIn("--no-renames",args)
+                return f":{old} {new} old new {status}\0docs/exact.md\0"
+            with self.subTest(old=old,new=new,parent=parent),self.assertRaisesRegex(SystemExit,"staged operation"):
+                delta(self.uif,binding,git,"base","head")
+        other=model.with_name(model.stem+"-second.json")
+        other.write_text(json.dumps(dict(receipt,turn=2,config_sha256="0"*64)))
+        other.chmod(0o600)
+        with self.assertRaisesRegex(SystemExit,"model receipt"):
+            generation(binding,self.uif_run)
+
+    def test_exact_uif_generation_refuses_unexpected_scope_roots_digest_and_policy(self):
+        binding,_,_,policy=self.exact_uif_generation_fixture()
+        for authority in (dict(binding["source_authority"],paths=["docs/exact.md","README.md"]),
+                          dict(binding["source_authority"],roots=["docs"]),
+                          dict(binding["source_authority"],owner_id="other")):
+            changed=self.copy(binding);changed["source_authority"]=authority
+            with self.subTest(authority=authority),self.assertRaisesRegex(SystemExit,"exact UIF source authority"):
+                self.module["exact_uif_generation"](changed,self.uif_run)
+        launcher=Path(binding["route"]["trusted_launcher"]);raw=launcher.read_bytes()
+        launcher.write_bytes(raw+b"# drift\n");launcher.chmod(0o700)
+        with self.assertRaisesRegex(SystemExit,"exact UIF launcher generation"):
+            self.module["exact_uif_generation"](binding,self.uif_run)
+        launcher.write_bytes(raw);launcher.chmod(0o700)
+        saved=policy.read_text();changed=json.loads(saved)
+        changed["routes"]["uif-exact-owner"]["source_paths"]=["docs/exact.md"]
+        policy.write_text(json.dumps(changed,sort_keys=True));policy.chmod(0o600)
+        with self.assertRaisesRegex(SystemExit,"exact UIF launcher policy"):
+            self.module["exact_uif_generation"](binding,self.uif_run)
+
+    def test_exact_uif_generation_leaves_legacy_497_route_unchanged(self):
+        binding=self.binding(self.uif,self.uif_run)
+        self.assertEqual(binding["route"]["key"],"uif")
+        self.assertIsNone(self.module["exact_uif_generation"](binding,self.uif_run))
+        self.assertEqual(self.stage_check(self.uif,self.uif_run,binding),self.intent)
+
     def test_blank_cache_uif_exact_slug_retains_existing_original(self):
         original=self.binding(self.uif,self.uif_run)
         self.assertEqual(self.binding(dict(self.uif,ProjectID=""),self.uif_run),original)
