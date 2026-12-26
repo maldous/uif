@@ -1,0 +1,11 @@
+[Unit]
+Description=Periodically rescan qualified UIF ordinary source publications
+
+[Timer]
+OnActiveSec=15s
+OnUnitInactiveSec=60s
+AccuracySec=5s
+Unit=uif-source-watch.service
+
+[Install]
+WantedBy=timers.target

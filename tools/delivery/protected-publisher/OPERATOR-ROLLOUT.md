@@ -18,9 +18,14 @@ per-issue publisher. Only the enrolled per-issue receiver can reconcile a previo
 
 To opt in at an idle exclusive-custody boundary, first stop and disable only
 `uif-document.path`; verify it is inactive and that no publisher invocation is
-running. Then enable and start only `uif-source-watch.path`. Do not enable both
-path units, alter the scheduler or touch the recovery timer. Revert by reversing those two path-unit states while
-preserving all original route records, receipts and observed holds.
+running. Then enable and start `uif-source-watch.path` and
+`uif-source-watch.timer`. The timer invokes the same bounded `--source-watch`
+oneshot after it is inactive, so a source completion that arrives during a
+path-triggered scan receives a later read-only admission pass. It does not
+invoke `--auto`, dispatch work, or widen eligible routes. Do not enable both
+path units, alter the scheduler or touch the recovery timer. Revert by
+reversing those path and timer unit states while preserving all original route
+records, receipts and observed holds.
 
 The included user gateway uses a distinct immutable UIF route named
 `uif-included`. Only this key uses the fixed `project-routes/uif-included`
@@ -47,8 +52,8 @@ its own original route and handoff before the watcher can wake its unit.
 ## Switch under existing ownership
 1. Confirm exclusive publisher custody. Direct manual starts are still
    possible; coordinate all operators, do not equate a stopped watcher
-   with exclusive ownership. Stop only the existing uif-document.path (and
-   a previously enabled recovery timer if applicable); verify their stop
+   with exclusive ownership. Stop the active publication watcher and its timer if enabled
+   (including any previously enabled recovery timer); verify their stop
    and let running bulk/per-issue units settle naturally. Read systemd jobs,
    process identities, original receipts and outbox/destination evidence.
    Do not terminate live publication, restart Itervox or replay effects.
