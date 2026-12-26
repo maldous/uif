@@ -241,19 +241,24 @@ class SourceWatchAdmission(unittest.TestCase):
         wake.assert_not_called()
 
     def test_qualified_public_source_is_validated_before_receiver_and_transport(self):
-        anqr = dict(self.item, ProjectID="e780fce4-7412-4060-90bc-68b1fc000502",
-                    ProjectSlug="d89f5658aa84")
-        validate = Mock()
-        with patch.dict(self.watch.__globals__, latest=lambda: {"UIF-9": self.run},
-                        read=lambda _: {"Issues": {"anqr": anqr}}, pending=lambda _: False,
-                        public_selector=lambda _: "original-anqr",
-                        _PUBLIC_TRANSPORTS={"original-anqr": "anqr"},
-                        _GENERIC_ORIGINALS={"original-anqr": {"route": {"key": "anqr-general"}}},
-                        verify_public_stage=validate), patch.object(subprocess, "run") as wake:
-            self.watch()
-        validate.assert_called_once_with("original-anqr", anqr, self.run)
-        wake.assert_called_once_with(["systemctl", "--user", "start", "--no-block",
-                                      "uif-publish@UIF-9.service"], check=True)
+        for route_key, owner, project, slug in (
+                ("anqr-general", "anqr", "e780fce4-7412-4060-90bc-68b1fc000502", "d89f5658aa84"),
+                ("anqr-included", "anqr", "e780fce4-7412-4060-90bc-68b1fc000502", "d89f5658aa84"),
+                ("cloud-general", "cloud", "b434235f-cc3f-4077-b031-1ff52d7b63cf", "8f2fed722b90"),
+                ("cloud-included", "cloud", "b434235f-cc3f-4077-b031-1ff52d7b63cf", "8f2fed722b90")):
+            ordinary = dict(self.item, ProjectID=project, ProjectSlug=slug)
+            validate = Mock()
+            with self.subTest(route_key=route_key), patch.dict(
+                    self.watch.__globals__, latest=lambda: {"UIF-9": self.run},
+                    read=lambda _: {"Issues": {"ordinary": ordinary}}, pending=lambda _: False,
+                    public_selector=lambda _: "original-anqr",
+                    _PUBLIC_TRANSPORTS={"original-anqr": owner},
+                    _GENERIC_ORIGINALS={"original-anqr": {"route": {"key": route_key}}},
+                    verify_public_stage=validate), patch.object(subprocess, "run") as wake:
+                self.watch()
+            validate.assert_called_once_with("original-anqr", ordinary, self.run)
+            wake.assert_called_once_with(["systemctl", "--user", "start", "--no-block",
+                                          "uif-publish@UIF-9.service"], check=True)
 
     def test_empty_native_kind_and_claim_stage_are_not_report_markers(self):
         stage = Mock()

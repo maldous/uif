@@ -62,6 +62,23 @@ class AuthorityRefill(unittest.TestCase):
             self.assertEqual(self.m["public_transport"](selected,create_receipts=True)["RECEIPTS"],self.root/"receipts/public/anqr")
             self.assertIsNone(self.m["public_selector"](dict(item,Description="changed")))
         self.assertEqual(len(self.m["_GENERIC_ORIGINALS"]),2)
+
+    def test_included_successors_keep_dedicated_immutable_roots(self):
+        cases=(("anqr-included", REPO, PROJECT, "src/included/fresh.ts", ("src",)),
+               ("cloud-included", "maldous/aldous-info-platform", "b434235f-cc3f-4077-b031-1ff52d7b63cf",
+                "dist/included.html", ("dist",)))
+        for number,(route,repo,project,source,roots) in enumerate(cases, start=1811):
+            uid="00000000-0000-4000-8000-"+str(number).zfill(12);key="UIF-"+str(number)
+            path,original=record(self.svc,self.state,uid,key,source,repo=repo,project=project,route_key=route,roots=roots)
+            selected=self.m["register_public_original"](path)
+            self.assertEqual(selected,"original-"+uid)
+            bound=self.m["_GENERIC_ORIGINALS"][selected]["route"]
+            self.assertEqual(bound["root"],str(self.svc/"home/.local/share/uif/local-inference/project-routes"/route/"workspaces"))
+            self.assertEqual(bound["staging_url"],str(self.svc/"home/.local/share/uif/local-inference/project-routes"/route/"outgoing.git"))
+            self.assertNotEqual(bound["root"],str(self.svc/"home/.local/share/uif/local-inference/project-routes"/("anqr-general" if route.startswith("anqr") else "cloud-general")/"workspaces"))
+            altered=deepcopy(original);altered["route"]["root"]=str(self.svc/"home/.local/share/uif/local-inference/project-routes"/("anqr-general" if route.startswith("anqr") else "cloud-general")/"workspaces")
+            path.write_text(json.dumps(altered))
+            with self.assertRaises(SystemExit):self.m["register_public_original"](path)
     def test_other_approved_public_owners_retain_incumbent_transport(self):
         for key,uid,source,repo,project,route,roots,namespace,allow in (
             ("UIF-1803","00000000-0000-4000-8000-000000001803","rust/cix-native/src/lib.rs","cix-project/cix",
