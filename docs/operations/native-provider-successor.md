@@ -21,6 +21,35 @@ idle restart with original receipts retained. The log reported no original
 repository route for a legacy terminal workspace, so removal was not forced.
 These observations describe the cutover, not ongoing health or configuration.
 
+## Qualifying nonprivileged Foo cutovers
+
+The release record above predates ordinary user systemd. In this arrangement,
+one Itervox user service runs the nonprivileged scheduler, relying on native
+process isolation; the trusted launcher creates the separate model sandbox.
+An outer Bubblewrap around the daemon prevented inner namespace creation on
+Foo. The historical fixture results below do not qualify this arrangement.
+
+Qualification requires separate evidence for isolation and delivery:
+
+- Verify the effective user service, runtime identity and exact candidate
+  revision, with one scheduler and no competing legacy services or sockets.
+  Verify that the selected gateway is private and included-only, with no paid
+  fallback; a configured endpoint alone does not establish this boundary.
+- In an isolated disposable fixture, exercise the actual native isolation and
+  trusted launcher/model sandbox with the candidate: require a real scoped
+  repository edit and a denied write outside the model's allowed scope to a
+  fixture-owned target. Verify that target remains unchanged. A stubbed boundary
+  or successful launch alone is insufficient; do not test writes against live
+  shared state.
+- Separately require real authorized delivery evidence bound to the original
+  route, run/session and source revision, including destination readback of the
+  approved protected publication and completion effects. Synthetic fixture
+  publication, a version probe or a health response cannot qualify delivery.
+
+This is a qualification checklist, not current acceptance or authorization for
+service operations, deployment or permission changes. Keep failed or unverified
+routes closed and preserve existing ownership, receipts and holds.
+
 ## One shared provider selection and immutable custody
 
 The single scheduler continues to own one fungible 64-issue ceiling.
