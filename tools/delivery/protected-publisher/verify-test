@@ -44,6 +44,35 @@ class TestFailure(SystemExit):
     """Return only test identity, validated locations and a fixed error category."""
 
 
+GATEWAY_SUITE = ("python3", "-B", "-m", "unittest", "discover", "-s", "tests/delivery/gateway", "-v")
+GATEWAY_LIB = Path(__file__).resolve().parent.parent / "project-checks/uif-gateway-1.114.2"
+GATEWAY_SHA256 = "8e2fba12652599f4f2bb6708882d3bb1c82fd9b52a7a2e70fca7523582cff096"
+
+
+def gateway_dependencies():
+    """Verify the enrolled offline package subset, never the live gateway or HOME."""
+    import hashlib
+    import stat
+    root = GATEWAY_LIB
+    if root.resolve() != root or not root.is_dir():
+        raise SystemExit("gateway test dependencies unavailable")
+    digest = hashlib.sha256()
+    for path in [root, *sorted(root.rglob("*"), key=str)]:
+        info = path.lstat()
+        if info.st_uid != os.geteuid() or info.st_mode & 0o077:
+            raise SystemExit("gateway test dependency ownership differs")
+        if stat.S_ISDIR(info.st_mode):
+            continue
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+            raise SystemExit("gateway test dependency type differs")
+        with path.open("rb") as source:
+            value = hashlib.file_digest(source, "sha256").hexdigest()
+        digest.update(f"{value}  {path.relative_to(root)}\n".encode())
+    if digest.hexdigest() != GATEWAY_SHA256:
+        raise SystemExit("gateway test dependency digest differs")
+    return str(root)
+
+
 def check(root, *command, baseline=None, tests=False, changed_python=(), statuses=(0,)):
     isolated = ["/usr/bin/bwrap", "--unshare-all", "--die-with-parent", "--new-session",
                 "--ro-bind", "/usr", "/usr", "--symlink", "usr/bin", "/bin",
@@ -60,6 +89,10 @@ def check(root, *command, baseline=None, tests=False, changed_python=(), statuse
 
     if tests:
         env["PYTHONPATH"] = "/work/src"
+        if command == GATEWAY_SUITE:
+            isolated.extend(["--ro-bind", gateway_dependencies(), "/gateway-deps"])
+            env.update(PYTHONPATH="/work/src:/gateway-deps", LITELLM_LOCAL_MODEL_COST_MAP="True",
+                       LITELLM_DISABLE_TELEMETRY="True")
         # Historical tests clear HOME. Give getpwuid the same disposable home
         # without mounting host account data or changing the candidate tree.
         with tempfile.TemporaryFile() as identity:

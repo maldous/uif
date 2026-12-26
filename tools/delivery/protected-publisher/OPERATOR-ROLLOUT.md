@@ -134,3 +134,20 @@ and verify reload, then restore the prior reviewed executable bytes if
 necessary. Leave retained receipt journals, original branches/worktrees
 and tracker history intact. A retry, new branch or Done result is never
 an automatic consequence of the rollback.
+
+## Offline gateway tests
+
+The gateway discovery suite imports the gateway's real Python packages.
+Before enrolling this verifier, stage the reviewed Python 3.12 package subset
+as a private sibling of the publisher under
+`project-checks/uif-gateway-1.114.2`. Preserve relative package paths.
+Use only regular, singly linked files verified against the installed wheel
+RECORD hashes. Keep directories at mode 0700 and files at 0600. Exclude
+local configuration, bytecode, credentials, sockets and the live environment.
+Retain the verified subset and its provisioning record with the release.
+
+The verifier checks the complete sorted relative file list and content
+against the pinned digest before mounting this subset read-only. It fails
+closed if the subset is unavailable or changed. For an upgrade, qualify
+the new digest against the real offline suite and publish it with the verifier.
+Keep the matching assets for any retained generation during rollback.
