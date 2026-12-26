@@ -68,6 +68,18 @@ is not verified publication: check the protected publisher's requirements and
 confirm the published destination separately. Keep coordination requests separate:
 name the decision and its destination instead of requesting tracked edits.
 
+When an issue is incomplete after strict intake, first check
+whether the work is still unstarted (`Todo`). If the issue remains
+unstarted, you may amend its scope or fields directly, provided no
+prior work has been merged. If a genuinely distinct successor issue
+exists that addresses the missing source, link it and close the
+original; otherwise, if uncertain prior effects require
+original-owner reconciliation, re-engage the accountable owner
+(Matthew Aldous) to review the incomplete evidence and decide
+whether to reopen, re-scope, or archive the issue. Keep the
+separate report contract and existing assignment, permission,
+publication and release requirements intact.
+
 ### Author a report-only issue
 
 A report has a separate intake contract. Verify the project's enrolled report
