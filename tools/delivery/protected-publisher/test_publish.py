@@ -271,6 +271,35 @@ class SourceWatchAdmission(unittest.TestCase):
                                      ("uif", None))
         self.assertEqual(stage.call_count, 2)
 
+    def test_periodic_wake_catches_late_second_original_without_replaying_first(self):
+        first = dict(self.item, Identifier="UIF-10", ID="b" * 8 + "-aaaa-4aaa-8aaa-" + "b" * 12)
+        second = dict(self.item, Identifier="UIF-11", ID="c" * 8 + "-aaaa-4aaa-8aaa-" + "c" * 12)
+        first_run = dict(self.run, runID="first")
+        second_run = dict(self.run, runID="second")
+        snapshots = [
+            ({"UIF-10": first_run}, {"first": first}),
+            ({"UIF-10": first_run, "UIF-11": second_run}, {"first": dict(first, State="Done"), "second": second}),
+        ]
+        def latest():
+            return snapshots[0][0]
+        def read(_):
+            rows = snapshots.pop(0)
+            return {"Issues": rows[1]}
+        with patch.dict(self.watch.__globals__, latest=latest, read=read, pending=lambda _: False,
+                        source_watch_admission=Mock(return_value=("uif", None))), \
+             patch.object(subprocess, "run") as started:
+            self.watch()
+            self.watch()
+        self.assertEqual([call.args[0][-1] for call in started.call_args_list],
+                         ["uif-publish@UIF-10.service", "uif-publish@UIF-11.service"])
+
+    def test_periodic_timer_reuses_only_the_existing_source_watch_service(self):
+        timer = (ROOT / "units/uif-source-watch.timer").read_text()
+        self.assertIn("Unit=uif-source-watch.service", timer)
+        self.assertIn("OnActiveSec=15s", timer)
+        self.assertIn("OnUnitInactiveSec=60s", timer)
+        self.assertNotIn("--auto", timer)
+
 
 class ReceiptIdentity(unittest.TestCase):
     def test_changed_receipt_cannot_replace_an_existing_pr(self):
