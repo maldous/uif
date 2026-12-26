@@ -33,8 +33,13 @@ on the issue, name its owner and state which evidence is still outstanding
 (for example, the merged revision at the destination). Never use a new record
 to repeat an unresolved effect; reconcile it with the original owner.
 
-Example for an issue in the UIF project. Assign the responsible owner in Linear
-and record any dependencies there.
+Example for a fresh issue on the installed ordinary uif-included route in the
+UIF project: keep the accountable owner named in the issue context below, but
+leave assignee and delegate empty for this route. Its protected publisher requires
+both fields to be empty. Other project routes may require an explicit authorized
+assignee; verify that route's requirements and never apply this unassigned rule
+across projects or remove an existing owner to force pickup. Record dependencies
+in Linear.
 
 ```text
 Repository: maldous/uif
@@ -45,14 +50,20 @@ On current develop, add one example under Client checks showing how to
 inspect a pull request's base branch. Verify the example against a known
 pull request, run the documentation checks and confirm the merged page
 on develop. No dependencies, holds or prior operations apply in this example.
+Accountable owner: the issue creator, named here for follow-through; do not set
+an assignee or delegate for this fresh ordinary uif-included issue.
 ```
 
 After creation, copy the issue UUID from Linear and look it up by that UUID.
-Confirm the returned identifier, team, project and assignee match the intended
-record. The human-readable `UIF-…` identifier is not the UUID. List actual
-dependencies and holds rather than assuming there are none. Creating the issue
-grants neither dispatch nor publication authority: `Todo` does not dispatch,
-and `Ready` pickup still requires the live eligibility checks above. For
+Confirm the returned identifier, team, project, creator, assignee and delegate
+match the intended record and route requirements. The human-readable `UIF-…`
+identifier is not the UUID. List actual dependencies and holds rather than
+assuming there are none. Before moving work to `Ready`, verify the project,
+creator, assignment requirements and dependencies. Creating the issue grants
+neither dispatch nor publication authority: `Todo` does not dispatch, and
+`Ready` pickup still requires the live eligibility checks above. Automatic pickup
+is not verified publication: check the protected publisher's requirements and
+confirm the published destination separately. For
 coordination or report-only work, name the decision or report and its delivery
 destination instead of requesting tracked edits.
 
