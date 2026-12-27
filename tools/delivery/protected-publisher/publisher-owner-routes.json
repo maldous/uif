@@ -99,6 +99,21 @@
       "source_explicit_repository": false,
       "ordinary_watch": true,
       "bind_launcher_config": true
+    },
+    "cix-public-docs": {
+      "profile": "cix-public",
+      "team_id": "53f584e7-70a1-4b1e-b982-b815210e47d4",
+      "team_key": "UIF",
+      "project_id": "9015ca89-b012-4b29-98f9-dbc17c9b8eb6",
+      "project_slug": "36ab0f59f007",
+      "repository": "cix-project/cix",
+      "repository_id": 1404986815,
+      "base_branch": "develop",
+      "source_owner_id": "ba297b04-d7be-4b25-b9ae-27cecdf3d411",
+      "reviewer_profile": "cix-reviewer",
+      "source_explicit_repository": true,
+      "reviewed_watch": "independent-source-v1",
+      "bind_launcher_config": true
     }
   }
 }
