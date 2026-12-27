@@ -13,7 +13,8 @@ from uif.linear_scope import native_scope_sha256
 class Planner(unittest.TestCase):
     def setUp(self):
         self.route = Enrollment("owner", "project", "maldous/anqr-v3",
-                                "ordinary", ("src",), True, True, ("src/main.js",), team="team")
+                                "ordinary", ("src",), True, True, ("src/main.js",), team="team",
+                                team_key="UIF", public_repository="maldous/anqr-v3", worker_roots=("src",))
         self.issue = dict(id="11111111-1111-4111-8111-111111111111", identifier="UIF-9",
                           title="Historical request", description="Acceptance: keep this.\n",
                           author="owner", team="team", assignee=None, dependencies=("UIF-2",), project="project")
@@ -123,7 +124,7 @@ class Planner(unittest.TestCase):
             self.refused(native=replace(record, **changes))
 
     def test_dual_repository_cannot_be_inferred(self):
-        route = replace(self.route, repository="cix-project/cix", single_repository=False,
+        route = replace(self.route, repository="cix-project/cix", public_repository="cix-project/cix", single_repository=False,
                         roots=("rust/cix-native",), files=())
         grant = replace(self.grant, enrollment=route, mode="native", paths=())
         record = replace(self.authority(route), paths=(), roots=route.roots)
@@ -136,7 +137,7 @@ class Planner(unittest.TestCase):
         self.refused(enrollment=private, grant=replace(granted, enrollment=private), native=record)
 
     def test_enrolled_existing_top_level_makefile(self):
-        route = replace(self.route, files=("Makefile",))
+        route = replace(self.route, worker_files=("Makefile",), files=("Makefile",))
         grant = replace(self.grant, enrollment=route, paths=route.files)
         source = replace(self.source, files=frozenset(route.files))
         self.assertEqual(self.plan(enrollment=route, grant=grant, source=source).paths, route.files)
@@ -162,7 +163,8 @@ class Planner(unittest.TestCase):
         from pathlib import Path
         publisher = Path(__file__).resolve().parents[2] / "tools/delivery/protected-publisher"
         parser = runpy.run_path(str(publisher / "finish-document"))["requested_source_paths"]
-        route = replace(self.route, repository="maldous/uif", roots=("src/uif", "tests"),
+        route = replace(self.route, repository="maldous/uif", public_repository="maldous/uif",
+                        worker_roots=("src/uif", "tests"), roots=("src/uif", "tests"),
                         files=("src/uif/example.py", "tests/test_example.py"))
         paths = ("src/uif/example.py", "tests/test_example.py")
         source = replace(self.source, repository=route.repository, files=frozenset(paths))
@@ -181,7 +183,7 @@ class Planner(unittest.TestCase):
 
     def test_existing_exact_route_file_and_new_path_roots(self):
         existing = "tools/publish.py"
-        route = replace(self.route, files=(existing,))
+        route = replace(self.route, worker_files=(existing,), files=(existing,))
         source = replace(self.source, files=frozenset({existing}))
         grant = replace(self.grant, enrollment=route, paths=(existing,))
         self.assertEqual(self.plan(enrollment=route, grant=grant, source=source).paths,
@@ -203,7 +205,7 @@ class Planner(unittest.TestCase):
         grant = replace(self.grant, enrollment=route)
         self.assertEqual(self.plan(enrollment=route, grant=grant).paths, grant.paths)
         path = "tools/delivery/gateway/quota.py"
-        route = replace(route, repository="maldous/uif", files=(path,))
+        route = replace(route, repository="maldous/uif", public_repository="maldous/uif", files=(path,))
         self.refused(enrollment=route, grant=replace(grant, enrollment=route, paths=(path,)),
                      source=replace(self.source, repository=route.repository, files=frozenset({path})))
         self.refused(grant=replace(grant, enrollment=self.route, paths=([],)))
@@ -226,3 +228,20 @@ class Planner(unittest.TestCase):
             route = replace(self.route, team="")
             self.refused(enrollment=route, grant=replace(grant, enrollment=route),
                          issue=dict(self.issue, team=""))
+
+    def test_unknown_team_and_bound_public_evidence(self):
+        issue = dict(self.issue, identifier="NEW7-12")
+        snap = replace(self.snap, scope_digest=native_scope_sha256(issue))
+        repo = "unfamiliar/example"
+        route = replace(self.route, team_key="NEW7", repository=repo, public_repository=repo)
+
+        def propose(current):
+            return self.plan(issue=issue, current=snap, custody=replace(self.custody, snapshot=snap),
+                             enrollment=current, source=replace(self.source, repository=current.repository),
+                             grant=replace(self.grant, enrollment=current, snapshot=snap))
+
+        self.assertEqual(propose(route).disposition, Disposition.AMEND)
+        for change in (dict(team_key=""), dict(team_key="NEW."), dict(team_key="OTHER"),
+                       dict(public=False), dict(public_repository=""), dict(repository="other/repo"),
+                       dict(worker_roots=()), dict(worker_roots=("other",))):
+            self.assertEqual(propose(replace(route, **change)).disposition, Disposition.UNRESOLVED)
