@@ -13,6 +13,7 @@ from unittest.mock import patch
 M = runpy.run_path(str(Path(__file__).with_name("opencode")))
 OWNER = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
 UID = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"
+OTHER_UID = "eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee"
 TEAM = "53f584e7-70a1-4b1e-b982-b815210e47d4"
 PROJECT = "cccccccc-cccc-cccc-cccc-cccccccccccc"
 REPO = "https://github.com/example/new-project.git"
@@ -151,6 +152,91 @@ class GenericOwnerRoute(unittest.TestCase):
                 policy.write_text(json.dumps(dict(asset_root=str(base / "assets"), routes={"new-project": route})))
                 with patch.dict(os.environ, env, clear=True), self.assertRaises(SystemExit):
                     M["enrolled_route"]()
+            finally:
+                M["enrolled_route"].__globals__["HERE"] = old_here
+
+    def test_dynamic_exact_issue_scope_binds_one_native_authority_without_widening(self):
+        """A generic unfamiliar project may opt into one paired issue scope."""
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            registry = base / "registry"
+            registry.mkdir(mode=0o700)
+            route = dict(team=TEAM, project=PROJECT, repository=REPO, base="develop",
+                         root=str(base / "workspaces"), staging=str(base / "outgoing.git"),
+                         source_owner_id=OWNER, source_paths=["docs/generic.md"], source_roots=[],
+                         source_registry_root=str(registry), editable_roots=[],
+                         issue_scopes={UID: ["docs/generic.md"]}, reviewer_profile="reviewer",
+                         source_explicit_repository=True, ordinary_public=True, route_key="new-project")
+            authority = dict(owner_id=OWNER, issue_id=UID, team_id=TEAM, project_id=PROJECT,
+                             repository=REPO, public=True, ordinary_source=True,
+                             description_sha256="a" * 64, paths=["docs/generic.md"])
+            native_route = dict(key="new-project", team_id=TEAM, project_id=PROJECT,
+                                clone_url=REPO, base_branch="develop", root=route["root"],
+                                staging_url=route["staging"], source_owner_id=OWNER,
+                                source_paths=["docs/generic.md"], source_roots=[],
+                                source_explicit_repository=True, reviewer_profile="reviewer",
+                                private_stage=True, public_source=True, issue_ids=[UID])
+            record = dict(issue_id=UID, identifier=IDENTIFIER,
+                          branch_name="feature/nova-47-delivery", route=native_route,
+                          source_authority=authority)
+            path = registry / ("route-" + hashlib.sha256(UID.encode()).hexdigest() + ".json")
+
+            def write(value):
+                path.write_text(json.dumps(value))
+                path.chmod(0o600)
+
+            write(record)
+            env = dict(ITERVOX_ROUTE_KEY="new-project", ITERVOX_ROUTE_BRANCH=record["branch_name"],
+                       ITERVOX_ROUTE_SOURCE_AUTHORITY=json.dumps(authority))
+            with patch.dict(os.environ, env, clear=True), patch.object(Path, "cwd", return_value=base / IDENTIFIER):
+                self.assertEqual(M["owner_bound_paths"](route, UID), authority)
+                self.assertEqual(M["verify_owner_original"](route, authority), record)
+
+                wrong_issue = dict(route, issue_scopes={OTHER_UID: ["docs/generic.md"]})
+                with self.assertRaises(SystemExit):
+                    M["owner_bound_paths"](wrong_issue, UID)
+                widened_authority = dict(authority, paths=["docs/generic.md", "docs/other.md"])
+                os.environ["ITERVOX_ROUTE_SOURCE_AUTHORITY"] = json.dumps(widened_authority)
+                with self.assertRaises(SystemExit):
+                    M["owner_bound_paths"](route, UID)
+                os.environ["ITERVOX_ROUTE_SOURCE_AUTHORITY"] = json.dumps(authority)
+                with self.assertRaises(SystemExit):
+                    M["owner_bound_paths"](dict(route, source_roots=["docs"]), UID)
+
+                # Legacy empty scope remains legacy-only; a selector cannot be
+                # injected into an old immutable binding.
+                old_route = dict(route, issue_scopes={})
+                with self.assertRaises(SystemExit):
+                    M["verify_owner_original"](old_route, authority)
+                write(dict(record, route=dict(native_route, issue_ids=[])))
+                with self.assertRaises(SystemExit):
+                    M["verify_owner_original"](route, authority)
+                write(dict(record, route=dict(native_route, issue_ids=[OTHER_UID])))
+                with self.assertRaises(SystemExit):
+                    M["verify_owner_original"](route, authority)
+
+            # Exercise the installed-manifest reader too: the paired scope is
+            # checked before any model or worktree action can be selected.
+            (base / "assets").mkdir()
+            (base / "workspaces").mkdir()
+            (base / "outgoing.git").mkdir()
+            manifest = base / "native-launcher-routes.json"
+            manifest.write_text(json.dumps(dict(asset_root=str(base / "assets"),
+                                                routes={"new-project": {k: v for k, v in route.items()
+                                                                        if k != "route_key"}})))
+            manifest.chmod(0o600)
+            launch_env = dict(ITERVOX_ROUTE_KEY="new-project", ITERVOX_ROUTE_ISSUE_ID=UID,
+                              ITERVOX_ROUTE_TEAM_ID=TEAM, ITERVOX_ROUTE_PROJECT_ID=PROJECT,
+                              ITERVOX_ROUTE_REPOSITORY=REPO, ITERVOX_ROUTE_BASE="develop",
+                              ITERVOX_ROUTE_ROOT=route["root"], ITERVOX_ROUTE_STAGING=route["staging"],
+                              ITERVOX_ROUTE_SOURCE_AUTHORITY=json.dumps(authority))
+            old_here = M["enrolled_route"].__globals__["HERE"]
+            try:
+                M["enrolled_route"].__globals__["HERE"] = base
+                write(record)
+                with patch.dict(os.environ, launch_env, clear=True), patch.object(Path, "cwd", return_value=base / IDENTIFIER):
+                    enrolled = M["enrolled_route"]()
+                self.assertEqual(enrolled["editable_files"], ("docs/generic.md",))
             finally:
                 M["enrolled_route"].__globals__["HERE"] = old_here
 
