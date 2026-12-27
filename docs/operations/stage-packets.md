@@ -34,3 +34,9 @@ Independent eligible work can continue.
 
 Keep timing information and live measurements separate from receipt references
 and static stage evidence; do not infer current live state from an old receipt.
+
+## Source correction before staging
+
+When a source check fails before staging, retain the failed run and its diagnostics. Confirm that no outgoing stage or public effect exists. Recheck the original issue, owner, repository binding and permitted files before admitting a fresh correction. Preserve any unresolved outcome for reconciliation.
+
+A fresh correction from Ready follows the normal tracker lifecycle and moves to In Review on successful completion. A correction for work already in review stays there. Preserve the tracker movement setting of an existing queued review continuation. A successful worker result still needs publisher evidence, destination readback and tracker settlement.
