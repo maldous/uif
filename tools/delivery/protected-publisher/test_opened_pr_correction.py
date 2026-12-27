@@ -94,7 +94,8 @@ class OpenedPRCorrectionTests(unittest.TestCase):
                              ("owner", "other"),
                              ("node", "other-node"), ("base", "f" * 40),
                              ("repository", "other/project"), ("base_branch", "release"),
-                             ("draft", True), ("merged", True), ("state", "closed")):
+                             ("draft", True), ("merged", True), ("state", "closed"),
+                             ("draft", 0), ("merged", 0)):
             with self.subTest(field=field):
                 forge = FakeForge(self.proof)
                 forge.pr[field] = value

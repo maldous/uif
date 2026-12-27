@@ -65,7 +65,7 @@ def _require_fields(value, expected, name):
     if not isinstance(value, dict) or not set(expected).issubset(value):
         raise CustodyError("invalid " + name + " readback")
     for key, wanted in expected.items():
-        if value[key] != wanted:
+        if type(value[key]) is not type(wanted) or value[key] != wanted:
             raise CustodyError("mismatched " + name + " " + key)
 
 
