@@ -1,0 +1,18 @@
+{
+  "native_build": {
+    "binary_sha256": "718917637d18f8f57f3a0c8dbef5c0cf7c6e6c48d8a25b8f09427d8e8e94788c",
+    "go": "1.26.11",
+    "repeated_build_identical": true
+  },
+  "native_commit": "aaa6e9e984c248fdd6ba1f67257ead7f19912d63",
+  "native_parent": "57d1cbcc253ccb82e5b0f9a4790bfd5912cdaf3a",
+  "native_tree": "34baf1b26bf5fc3f86e018301e52945abdea38c2",
+  "predecessor_contract": "native-itervox-deferred-source-recovery.json",
+  "publication_scope": "source only",
+  "schema": "native-threaded-tracker-replies-candidate/1",
+  "source_patch": "native-itervox-threaded-tracker-replies.patch",
+  "source_patch_apply_flags": [
+    "--unidiff-zero"
+  ],
+  "source_patch_sha256": "fa435e7d91bbc565da0f206b094c58b2fd1d41b6b6c45c495db47397b3d1379a"
+}
