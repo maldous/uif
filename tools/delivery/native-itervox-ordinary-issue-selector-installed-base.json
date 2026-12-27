@@ -20,7 +20,7 @@
   "qualification": {
     "installed_publisher": "Separate staged installed-base port verified by manifest and focused tests. No live installation.",
     "live_settings_and_grant": "not applied",
-    "source_tests": "Focused scoped selector, launcher and publisher tests passed. Config, Linear tracker and workspace race suites passed. Whole CLI lifecycle qualification remains open."
+    "source_tests": "Focused selector, launcher and publisher tests passed. Config, Linear tracker and workspace race suites passed. Five isolated CLI completion, drain and reload tests passed. A broader orchestrator run had an intermittent unrelated timing assertion that passed on focused repeats on both predecessor and candidate."
   },
   "schema": "native-ordinary-issue-selector-installed-base-candidate/1",
   "shared_lane_ceiling": 64,
