@@ -1,0 +1,24 @@
+{
+  "base_protected_merge": "f464488998de113addf017e0944fadb84d2a9d10",
+  "configuration_change": false,
+  "focused_probe_race_log_sha256": "349e6fa122ccfa75d42137e8231eb67329cbd35930c1966c0845367b5020f673",
+  "installed_predecessor": {
+    "binary_sha256": "54f3412f7aa56a132736a5788bbd9a1715070e5c65bfa3b2010884ca7e3b8dca",
+    "tree": "dd07664187f059d06ac3b51de6c68faadc52961f"
+  },
+  "live_rollout_verified": false,
+  "native_candidate": {
+    "binary_sha256": "cc5551a2f54d87a94adbd69692859f0da0934eea5348634521420ef9f65bd42a",
+    "commit": "f0dfe91d5139583ffb364aca6fce5858b5616d66",
+    "go": "1.26.11",
+    "repeated_build_identical": true,
+    "tree": "d78324736a6f48107939067fcc54af54436befd5"
+  },
+  "schema": "native-retained-comment-probes-installed-base-candidate/1",
+  "shared_lane_ceiling": 64,
+  "source_patch": "native-itervox-retained-comment-probes-installed-base.patch",
+  "source_patch_apply_flags": [
+    "--unidiff-zero"
+  ],
+  "source_patch_sha256": "d703744e8a37363ce512ed8632fdb402296bc8dd6b54f9ef7cdb47bfa3381b74"
+}
