@@ -21,6 +21,18 @@ idle restart with original receipts retained. The log reported no original
 repository route for a legacy terminal workspace, so removal was not forced.
 These observations describe the cutover, not ongoing health or configuration.
 
+## Foo scheduler cutover on 27 December 2026
+
+The installed scheduler revision was `fee0315977fcd9d9ffaf8f0d6d46e62ed6ec78d2`. Its binary SHA-256 was `ad410076f4e262fa79caae3bb46e7f7802f26c4b13bd4a4faaa1799cf2c1a222`. The offline race suite passed in 54 packages. One scheduler held both locks after restart. All 1,066 original registry records were unchanged at cutover.
+
+The configuration retained 42 profiles and added three fresh transports for two evidence-only report routes and one independently reviewed documentation route. Enrollment does not authorize historical replay. The first completed poll started no work. Verify pickup, publication, settlement and refill separately.
+
+For rollback, drain new work and confirm no pending effects. Restore the previous service unit, settings, grants and manifest together. Preserve any changed workspaces and receipts. Verify the original executable, both locks, package checks and a fresh tracker poll before resuming.
+
+Verify the diff is confined to this one section and compare every revision, digest and count with this record. Documentation only. No runtime changes.
+
+Describe the actual changes and decisions in one short paragraph. Distinguish edits made from checks left to the host. If blocked, state the unresolved question explicitly.
+
 ## Qualifying nonprivileged Foo cutovers
 
 The release record above predates ordinary user systemd. In this arrangement,
