@@ -883,10 +883,16 @@ class NativeProjectRoute(unittest.TestCase):
 
         # Real reviewed launcher bytes; all companions are private fixture data.
         transport=storage/"transport";(transport/"create-only").mkdir(parents=True)
-        source=ROOT.parent/"local"
-        for relative in ("opencode","local-provider.json","entry","create-only/server.js"):
-            target=transport/relative;target.write_bytes((source/relative).read_bytes())
-            target.chmod(0o700 if relative in ("opencode","entry") else 0o600)
+        source = ROOT.parent / "local"
+        original_launcher = subprocess.check_output([
+            "git", "--no-replace-objects", "-C", str(ROOT.parents[2]), "show",
+            "0e2f842a21e95774117c3f1cafeb2590d14b3af8:tools/delivery/local/opencode",
+        ], timeout=5)
+        for relative in ("opencode", "local-provider.json", "entry", "create-only/server.js"):
+            target = transport / relative
+            data = original_launcher if relative == "opencode" else (source / relative).read_bytes()
+            target.write_bytes(data)
+            target.chmod(0o700 if relative in ("opencode", "entry") else 0o600)
         policy_route=dict(ordinary_public=True,team=self.module["UIF_TEAM"],project=self.module["UIF_PROJECT"],
             repository="https://github.com/maldous/uif.git",base="develop",root=str(root),staging=str(stage),
             source_owner_id=self.module["exact_enrollment"]("uif-exact-owner")["source_owner_id"],source_registry_root=str(self.registry),

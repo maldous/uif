@@ -242,6 +242,15 @@ m=runpy.run_path(sys.argv[1]);original=m['verify_owner_original'](m['ROUTE'],m['
 
     def test_deferred_owner_scope_enrolls_only_the_explicit_issue(self):
         patch = SOURCE / "deferred-owner-launcher.patch"
+        # The retained patch qualifies one historical launcher generation.
+        original = subprocess.check_output(
+            ["/usr/bin/git", "--no-replace-objects", "show",
+             "0e2f842a21e95774117c3f1cafeb2590d14b3af8:tools/delivery/local/opencode"],
+            cwd=SOURCE,
+        )
+        self.assertEqual(hashlib.sha256(original).hexdigest(),
+                         "2db3db2282e8305b236be911f2e229dc511d69eec1bfda10e18d4273d7e22fc5")
+        self.script.write_bytes(original)
         subprocess.run(["/usr/bin/git", "apply", "--no-index", "--unidiff-zero", "-p4", str(patch)],
                        cwd=self.launcher, check=True)
         selected = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"

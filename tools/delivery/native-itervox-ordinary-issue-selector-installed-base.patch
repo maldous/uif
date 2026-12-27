@@ -1,0 +1,429 @@
+diff --git a/cmd/itervox/main.go b/cmd/itervox/main.go
+index cd4c817..0d273a1 100644
+--- a/cmd/itervox/main.go
++++ b/cmd/itervox/main.go
+@@ -1639,7 +1639,7 @@ func buildTracker(cfg *config.Config) (tracker.Tracker, error) {
+ 				continue
+ 			}
+ 			if r.SourceOwnerID != "" {
+-				policies = append(policies, domain.SourceScopePolicy{OwnerID: r.SourceOwnerID, TeamID: r.TeamID, ProjectID: r.ProjectID, Repository: r.CloneURL, ExplicitRepository: r.SourceExplicitRepository, EvidenceOnly: r.SourceEvidenceOnly, ReviewerProfile: r.ReviewerProfile, Paths: r.SourcePaths, Roots: r.SourceRoots, OffMenuProfiles: workspace.OffMenuProfileEligibility(r.OwnerValidationRoot, r.OwnerProfileConfigSHA256, r.SourceOwnerID, r.TeamID, r.ProjectID, r.CloneURL, r.ReviewerProfile)})
++				policies = append(policies, domain.SourceScopePolicy{OwnerID: r.SourceOwnerID, TeamID: r.TeamID, ProjectID: r.ProjectID, Repository: r.CloneURL, ExplicitRepository: r.SourceExplicitRepository, EvidenceOnly: r.SourceEvidenceOnly, ReviewerProfile: r.ReviewerProfile, Paths: r.SourcePaths, Roots: r.SourceRoots, IssueIDs: r.IssueIDs, OffMenuProfiles: workspace.OffMenuProfileEligibility(r.OwnerValidationRoot, r.OwnerProfileConfigSHA256, r.SourceOwnerID, r.TeamID, r.ProjectID, r.CloneURL, r.ReviewerProfile)})
+ 			}
+ 		}
+ 		return linear.NewClient(linear.ClientConfig{
+diff --git a/internal/domain/source_authority.go b/internal/domain/source_authority.go
+index e3365f9..106e0ee 100644
+--- a/internal/domain/source_authority.go
++++ b/internal/domain/source_authority.go
+@@ -28,5 +28,6 @@ type SourceScopePolicy struct {
+ 	ExplicitRepository, EvidenceOnly       bool
+ 	ReviewerProfile                        string
+ 	Paths, Roots                           []string
++	IssueIDs                               []string `json:"-"` // fresh intake selector; never part of retained authority wire
+ 	OffMenuProfiles                        []string `json:"-"` // qualified families from exact independently installed route pin; never a task selection
+ }
+diff --git a/internal/orchestrator/route_prompt_scope.go b/internal/orchestrator/route_prompt_scope.go
+index bdb79dd..89a75bd 100644
+--- a/internal/orchestrator/route_prompt_scope.go
++++ b/internal/orchestrator/route_prompt_scope.go
+@@ -99,25 +99,41 @@ func trustedPromptEditableFiles(b workspace.RouteBinding) []string {
+ 	files, ok := r.IssueScopes[b.IssueID]
+ 	if b.Route.SourceOwnerID != "" {
+ 		a := b.SourceAuthority
+-		if a == nil || len(r.IssueScopes) != 0 || r.SourceOwnerID != b.Route.SourceOwnerID ||
++		if a == nil || r.SourceOwnerID != b.Route.SourceOwnerID ||
+ 			!slices.Equal(r.SourcePaths, b.Route.SourcePaths) || !slices.Equal(r.SourceRoots, b.Route.SourceRoots) ||
+ 			a.OwnerID != r.SourceOwnerID || a.IssueID != b.IssueID || a.ProjectID != r.Project ||
+ 			a.TeamID != r.Team || a.Repository != r.Repository || !a.Public || !a.OrdinarySource {
+ 			return nil
+ 		}
+-		policy := domain.SourceScopePolicy{Paths: r.SourcePaths, Roots: r.SourceRoots}
+-		for _, path := range a.Paths {
+-			if !policy.Allows(path) {
++		if len(b.Route.IssueIDs) == 1 {
++			if b.Route.IssueIDs[0] != b.IssueID || b.Route.ReviewerProfile == "" || !b.Route.PublicSource || !b.Route.PrivateStage ||
++				b.Route.SourceEvidenceOnly || !b.Route.SourceExplicitRepository || len(b.Route.SourceRoots) != 0 ||
++				len(r.IssueScopes) != 1 || len(r.EditableRoots) != 0 || len(r.SourceRoots) != 0 ||
++				!slices.Equal(r.IssueScopes[b.IssueID], b.Route.SourcePaths) || len(a.Roots) != 0 {
+ 				return nil
+ 			}
+-		}
+-		for _, root := range a.Roots {
+-			if !slices.Contains(r.SourceRoots, root) {
++			scope, allowed := workspace.ExactOrdinaryIssueScope(b)
++			if !allowed {
+ 				return nil
+ 			}
++			files, ok = scope.Paths, true
++		} else if len(b.Route.IssueIDs) != 0 || len(r.IssueScopes) != 0 {
++			return nil
++		} else {
++			policy := domain.SourceScopePolicy{Paths: r.SourcePaths, Roots: r.SourceRoots}
++			for _, path := range a.Paths {
++				if !policy.Allows(path) {
++					return nil
++				}
++			}
++			for _, root := range a.Roots {
++				if !slices.Contains(r.SourceRoots, root) {
++					return nil
++				}
++			}
++			files, ok = slices.Clone(a.Paths), true
++			files = append(files, a.Roots...)
+ 		}
+-		files, ok = slices.Clone(a.Paths), true
+-		files = append(files, a.Roots...)
+ 	}
+ 	if !ok || len(files) == 0 {
+ 		return nil
+diff --git a/internal/orchestrator/route_prompt_scope_test.go b/internal/orchestrator/route_prompt_scope_test.go
+index a47317c..df321ee 100644
+--- a/internal/orchestrator/route_prompt_scope_test.go
++++ b/internal/orchestrator/route_prompt_scope_test.go
+@@ -83,3 +83,33 @@ func TestGeneralRoutePromptExactOwnerOriginalNotManifestWildcard(t *testing.T) {
+ 		t.Fatal(bad)
+ 	}
+ }
++
++func TestRoutePromptSelectedOwnerScopeRejectsManifestWidening(t *testing.T) {
++	dir := t.TempDir()
++	id := "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
++	manifest := filepath.Join(dir, "native-launcher-routes.json")
++	b := workspace.RouteBinding{IssueID: id, Route: workspace.ProjectRoute{
++		Key: "unfamiliar-selected", TeamID: "team", ProjectID: "project", CloneURL: "https://github.com/example/unfamiliar.git",
++		BaseBranch: "develop", Root: filepath.Join(dir, "work"), StagingURL: filepath.Join(dir, "stage"),
++		TrustedLauncher: filepath.Join(dir, "opencode"), TrustedInputs: []string{manifest}, SourceOwnerID: "owner",
++		SourcePaths: []string{"docs/ordinary.md", "tests/ordinary_test.go"}, IssueIDs: []string{id}, ReviewerProfile: "reviewer",
++		SourceExplicitRepository: true, PublicSource: true, PrivateStage: true,
++	}}
++	b.SourceAuthority = &domain.SourceAuthority{OwnerID: "owner", IssueID: id, TeamID: "team", ProjectID: "project", Repository: b.Route.CloneURL, Public: true, OrdinarySource: true, DescriptionSHA256: strings.Repeat("a", 64), Paths: []string{"docs/ordinary.md"}}
++	route := map[string]any{"team": "team", "project": "project", "repository": b.Route.CloneURL, "base": "develop", "root": b.Route.Root, "staging": b.Route.StagingURL, "source_owner_id": "owner", "source_paths": b.Route.SourcePaths, "source_roots": []string{}, "editable_roots": []string{}, "issue_scopes": map[string][]string{id: b.Route.SourcePaths}}
++	write := func() {
++		raw, _ := json.Marshal(map[string]any{"routes": map[string]any{b.Route.Key: route}})
++		if err := os.WriteFile(manifest, raw, 0600); err != nil {
++			t.Fatal(err)
++		}
++	}
++	write()
++	if got := routeWorkflowPrompt(legacyUIFWriteScope, &b, false); !strings.Contains(got, "docs/ordinary.md") || strings.Contains(got, legacyUIFWriteScope) {
++		t.Fatalf("exact selected prompt did not expose only its exact file: %s", got)
++	}
++	route["issue_scopes"] = map[string][]string{id: {"docs/ordinary.md"}, "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb": {"docs/ordinary.md"}}
++	write()
++	if got := routeWorkflowPrompt(legacyUIFWriteScope, &b, false); !strings.Contains(got, "No editable source path") || strings.Contains(got, "docs/ordinary.md") {
++		t.Fatalf("widened selector reached author prompt: %s", got)
++	}
++}
+diff --git a/internal/tracker/linear/source_authority.go b/internal/tracker/linear/source_authority.go
+index 73af09a..d7d4656 100644
+--- a/internal/tracker/linear/source_authority.go
++++ b/internal/tracker/linear/source_authority.go
+@@ -236,6 +236,9 @@ func (c *Client) sourcePoliciesForIssue(issue *domain.Issue) []domain.SourceScop
+ 		if p.TeamID != issue.TeamID || (p.ProjectID != issue.ProjectID && (issue.ProjectID != "" || issue.ProjectSlug == "")) {
+ 			continue
+ 		}
++		if len(p.IssueIDs) != 0 && !slices.Contains(p.IssueIDs, issue.ID) {
++			continue
++		}
+ 		// Fresh by-ID detail is already available. The later verified
+ 		// readback requires exact same description and existing scope.
+ 		// Save the second tracker query when it cannot grant that scope.
+diff --git a/internal/tracker/linear/source_authority_test.go b/internal/tracker/linear/source_authority_test.go
+index 6043ade..95ea1aa 100644
+--- a/internal/tracker/linear/source_authority_test.go
++++ b/internal/tracker/linear/source_authority_test.go
+@@ -24,6 +24,21 @@ func sourcePolicy() domain.SourceScopePolicy {
+ 	return domain.SourceScopePolicy{OwnerID: ownerID, TeamID: "team", ProjectID: "project", Repository: "https://github.com/cix-project/cix.git", ExplicitRepository: true, Roots: []string{"rust/cix-native", "tests"}, Paths: []string{"README.md"}}
+ }
+ 
++func TestSourcePoliciesForIssueHonorsExactIssueSelector(t *testing.T) {
++	p := sourcePolicy()
++	p.IssueIDs = []string{"bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"}
++	c := NewClient(ClientConfig{SourcePolicies: []domain.SourceScopePolicy{p}})
++	description := structuredSourceDescription("rust/cix-native/Makefile")
++	matched := domain.Issue{ID: p.IssueIDs[0], TeamID: p.TeamID, ProjectID: p.ProjectID, Description: &description}
++	if got := c.sourcePoliciesForIssue(&matched); len(got) != 1 || !slices.Equal(got[0].IssueIDs, p.IssueIDs) {
++		t.Fatalf("exact selected issue lost source policy: %#v", got)
++	}
++	matched.ID = "cccccccc-cccc-cccc-cccc-cccccccccccc"
++	if got := c.sourcePoliciesForIssue(&matched); len(got) != 0 {
++		t.Fatalf("same owner/path but unselected issue received authority: %#v", got)
++	}
++}
++
+ func structuredSourceDescription(paths string) string {
+ 	return "Repository: cix-project/cix\nDelivery mode: implementation\nRequested tracked files: " + paths
+ }
+diff --git a/internal/workspace/private_stage_authority.go b/internal/workspace/private_stage_authority.go
+index 5f35f79..a1f896c 100644
+--- a/internal/workspace/private_stage_authority.go
++++ b/internal/workspace/private_stage_authority.go
+@@ -187,7 +187,15 @@ func (m *RoutedManager) approvedPrivateStageSource(ctx context.Context, issue do
+ 		if !sourceAuthorityMatches(b.Route, issue) || !equalSourceAuthority(b.SourceAuthority, issue.SourceAuthority) {
+ 			return false
+ 		}
+-		scope = domain.SourceScopePolicy{Paths: b.SourceAuthority.Paths, Roots: b.SourceAuthority.Roots}
++		if exactOrdinaryIssueSelectorRoute(b.Route) {
++			var ok bool
++			scope, ok = ExactOrdinaryIssueScope(b)
++			if !ok {
++				return false
++			}
++		} else {
++			scope = domain.SourceScopePolicy{Paths: b.SourceAuthority.Paths, Roots: b.SourceAuthority.Roots}
++		}
+ 	} else {
+ 		if b.SourceAuthority != nil {
+ 			return false
+diff --git a/internal/workspace/project_route.go b/internal/workspace/project_route.go
+index 27880a2..445abad 100644
+--- a/internal/workspace/project_route.go
++++ b/internal/workspace/project_route.go
+@@ -129,7 +129,7 @@ func (r ProjectRoute) validateStored() error {
+ 	if r.OwnerProfileConfigSHA256 != "" && (r.OwnerValidationRoot == "" || !sourceDigest.MatchString(r.OwnerProfileConfigSHA256)) {
+ 		return errors.New("owner profile config pin requires enrolled owner validation route")
+ 	}
+-	if r.SourceOwnerID != "" && (!issueUUID.MatchString(r.SourceOwnerID) || len(r.IssueIDs) != 0 || r.BaseBranch != "develop" || !ordinaryPublicRepo.MatchString(r.CloneURL)) {
++	if r.SourceOwnerID != "" && (!issueUUID.MatchString(r.SourceOwnerID) || (len(r.IssueIDs) != 0 && !exactOrdinaryIssueSelectorRoute(r)) || r.BaseBranch != "develop" || !ordinaryPublicRepo.MatchString(r.CloneURL)) {
+ 		return errors.New("project-owned source route requires explicit public owner and ordinary develop repository")
+ 	}
+ 	if r.SourceEvidenceOnly {
+diff --git a/internal/workspace/source_authority.go b/internal/workspace/source_authority.go
+index b95c49a..e4fa694 100644
+--- a/internal/workspace/source_authority.go
++++ b/internal/workspace/source_authority.go
+@@ -56,6 +56,40 @@ func validAuthorityScope(a *domain.SourceAuthority) bool {
+ 	}
+ 	return true
+ }
++
++// exactOrdinaryIssueSelectorRoute is the deliberately narrow form of an
++// owner-enrolled public route that may select one fresh immutable issue. It
++// does not grant a correction capability: it merely constrains the ordinary
++// original to exact files which are independently repeated in the trusted
++// launcher manifest.
++func exactOrdinaryIssueSelectorRoute(r ProjectRoute) bool {
++	return r.SourceOwnerID != "" && len(r.IssueIDs) == 1 && issueUUID.MatchString(r.IssueIDs[0]) &&
++		r.ReviewerProfile != "" && r.PublicSource && r.PrivateStage && r.SourceExplicitRepository &&
++		!r.SourceEvidenceOnly && len(r.SourcePaths) != 0 && len(r.SourceRoots) == 0 &&
++		r.TrustedLauncher != "" && exactSourcePathList(r.SourcePaths)
++}
++
++func exactSourcePathList(paths []string) bool {
++	if len(paths) == 0 {
++		return false
++	}
++	seen := make(map[string]bool, len(paths))
++	for _, path := range paths {
++		if !domain.SafeSourcePath(path) || seen[path] {
++			return false
++		}
++		seen[path] = true
++	}
++	return true
++}
++
++func equalExactSourcePaths(left, right []string) bool {
++	left, right = slices.Clone(left), slices.Clone(right)
++	slices.Sort(left)
++	slices.Sort(right)
++	return exactSourcePathList(left) && exactSourcePathList(right) && slices.Equal(left, right)
++}
++
+ func authorityRouteMatches(r ProjectRoute, a *domain.SourceAuthority, id string) bool {
+ 	if a == nil || a.EvidenceOnly && r.ReviewerProfile == "" || r.SourceEvidenceOnly && !a.EvidenceOnly {
+ 		return false
+@@ -74,6 +108,9 @@ func authorityRouteMatches(r ProjectRoute, a *domain.SourceAuthority, id string)
+ 			return false
+ 		}
+ 	}
++	if exactOrdinaryIssueSelectorRoute(r) && len(a.Roots) != 0 {
++		return false
++	}
+ 	return issueUUID.MatchString(id) && validAuthorityScope(a) && a.IssueID == id && a.OwnerID == r.SourceOwnerID && a.TeamID == r.TeamID && a.ProjectID == r.ProjectID && a.Repository == r.CloneURL && a.Public && (a.OrdinarySource || a.EvidenceOnly)
+ }
+ func sourceAuthorityMatches(r ProjectRoute, issue domain.Issue) bool {
+@@ -113,7 +150,8 @@ func protectedPublicSourceAuthority(b RouteBinding) bool {
+ 	if !r.PublicSource || r.SourceEvidenceOnly || !r.SourceExplicitRepository || r.SourceOwnerID == "" {
+ 		return false
+ 	}
+-	return retainedSourceAuthorityValid(b) && b.SourceAuthority != nil && b.SourceAuthority.OrdinarySource && publicSourceManifestMatches(r)
++	return retainedSourceAuthorityValid(b) && b.SourceAuthority != nil && b.SourceAuthority.OrdinarySource && publicSourceManifestMatches(r) &&
++		(!exactOrdinaryIssueSelectorRoute(r) || exactOrdinaryIssueSelectorManifestMatches(b))
+ }
+ 
+ // ProtectedSourceCorrectionRoute admits author correction only through a route
+@@ -169,3 +207,58 @@ func publicSourceManifestMatches(r ProjectRoute) bool {
+ 	return ok && m.Team == r.TeamID && m.Project == r.ProjectID && m.Repository == r.CloneURL &&
+ 		m.Base == r.BaseBranch && m.Root == r.Root && m.Staging == r.StagingURL && m.SourceOwnerID == r.SourceOwnerID
+ }
++
++// exactOrdinaryIssueSelectorManifestMatches repeats the exact singleton
++// selection in the protected launcher input. A route setting by itself can
++// never make a general owner authority eligible for a selected issue.
++func exactOrdinaryIssueSelectorManifestMatches(b RouteBinding) bool {
++	r := b.Route
++	if !exactOrdinaryIssueSelectorRoute(r) || len(r.IssueIDs) != 1 || r.IssueIDs[0] != b.IssueID {
++		return false
++	}
++	path := filepath.Join(filepath.Dir(r.TrustedLauncher), "native-launcher-routes.json")
++	if !slices.Contains(r.TrustedInputs, path) {
++		return false
++	}
++	raw, err := ownerPrivateFile(path)
++	if err != nil {
++		return false
++	}
++	type manifestRoute struct {
++		Team          string              `json:"team"`
++		Project       string              `json:"project"`
++		Repository    string              `json:"repository"`
++		Base          string              `json:"base"`
++		Root          string              `json:"root"`
++		Staging       string              `json:"staging"`
++		EditableRoots []string            `json:"editable_roots"`
++		IssueScopes   map[string][]string `json:"issue_scopes"`
++		SourceOwnerID string              `json:"source_owner_id"`
++		SourcePaths   []string            `json:"source_paths"`
++		SourceRoots   []string            `json:"source_roots"`
++	}
++	var document struct {
++		Routes map[string]manifestRoute `json:"routes"`
++	}
++	if json.Unmarshal(raw, &document) != nil {
++		return false
++	}
++	scope, ok := document.Routes[r.Key]
++	if !ok || scope.Team != r.TeamID || scope.Project != r.ProjectID || scope.Repository != r.CloneURL ||
++		scope.Base != r.BaseBranch || scope.Root != r.Root || scope.Staging != r.StagingURL ||
++		scope.SourceOwnerID != r.SourceOwnerID || len(scope.EditableRoots) != 0 || len(scope.SourceRoots) != 0 ||
++		!equalExactSourcePaths(scope.SourcePaths, r.SourcePaths) || len(scope.IssueScopes) != 1 {
++		return false
++	}
++	return equalExactSourcePaths(scope.IssueScopes[b.IssueID], r.SourcePaths)
++}
++
++// ExactOrdinaryIssueScope returns the trusted path-only scope for a retained
++// singleton owner selector. It is used at both prompt construction and stage
++// verification so one cannot have broader review than it may stage.
++func ExactOrdinaryIssueScope(b RouteBinding) (domain.SourceScopePolicy, bool) {
++	if !retainedSourceAuthorityValid(b) || b.SourceAuthority == nil || !exactOrdinaryIssueSelectorManifestMatches(b) || len(b.SourceAuthority.Roots) != 0 {
++		return domain.SourceScopePolicy{}, false
++	}
++	return domain.SourceScopePolicy{Paths: slices.Clone(b.SourceAuthority.Paths)}, true
++}
+diff --git a/internal/workspace/source_authority_test.go b/internal/workspace/source_authority_test.go
+index 21d3e89..090693f 100644
+--- a/internal/workspace/source_authority_test.go
++++ b/internal/workspace/source_authority_test.go
+@@ -55,6 +55,109 @@ func configureTrustedPublicSource(t *testing.T, route *ProjectRoute) {
+ 	route.TrustedInputs = []string{manifest}
+ }
+ 
++func TestExactOrdinaryIssueSelectorRequiresExactManifestAndAuthority(t *testing.T) {
++	dir := t.TempDir()
++	id := "cccccccc-cccc-cccc-cccc-cccccccccccc"
++	route := ProjectRoute{
++		Key: "unfamiliar-selected", TeamID: "team", ProjectID: "project",
++		CloneURL: "https://github.com/example/unfamiliar.git", BaseBranch: "develop",
++		Root: filepath.Join(dir, "work"), StagingURL: filepath.Join(dir, "stage"),
++		SourceOwnerID: scopeOwner, SourcePaths: []string{"docs/ordinary.md", "tests/ordinary_test.go"},
++		IssueIDs: []string{id}, ReviewerProfile: "reviewer", SourceExplicitRepository: true,
++		PublicSource: true, PrivateStage: true,
++	}
++	manifest := filepath.Join(dir, "native-launcher-routes.json")
++	route.TrustedLauncher, route.TrustedInputs = filepath.Join(dir, "opencode"), []string{manifest}
++	if err := route.validateStored(); err != nil {
++		t.Fatalf("valid singleton owner selector rejected: %v", err)
++	}
++	for _, tc := range []struct {
++		name   string
++		mutate func(*ProjectRoute)
++	}{
++		{"multiple issue ids", func(r *ProjectRoute) { r.IssueIDs = append(r.IssueIDs, "dddddddd-dddd-dddd-dddd-dddddddddddd") }},
++		{"root scope", func(r *ProjectRoute) { r.SourceRoots = []string{"docs"} }},
++		{"no reviewer", func(r *ProjectRoute) { r.ReviewerProfile = "" }},
++		{"no private stage", func(r *ProjectRoute) { r.PrivateStage = false }},
++	} {
++		t.Run(tc.name, func(t *testing.T) {
++			bad := route
++			tc.mutate(&bad)
++			if err := bad.validateStored(); err == nil {
++				t.Fatal("invalid selected owner route accepted")
++			}
++		})
++	}
++	description := "Repository: example/unfamiliar\nDelivery mode: implementation\nRequested tracked files: docs/ordinary.md, tests/ordinary_test.go"
++	digest := sha256.Sum256([]byte(description))
++	authority := &domain.SourceAuthority{OwnerID: scopeOwner, IssueID: id, TeamID: route.TeamID, ProjectID: route.ProjectID, Repository: route.CloneURL, Public: true, OrdinarySource: true, DescriptionSHA256: hex.EncodeToString(digest[:]), Paths: []string{"docs/ordinary.md"}}
++	b := RouteBinding{IssueID: id, Route: route, SourceAuthority: authority}
++	write := func(issueScopes map[string][]string, editableRoots, sourceRoots []string) {
++		t.Helper()
++		raw, err := json.Marshal(map[string]any{"routes": map[string]any{route.Key: map[string]any{
++			"team": route.TeamID, "project": route.ProjectID, "repository": route.CloneURL, "base": route.BaseBranch,
++			"root": route.Root, "staging": route.StagingURL, "source_owner_id": route.SourceOwnerID,
++			"source_paths": route.SourcePaths, "source_roots": sourceRoots, "editable_roots": editableRoots, "issue_scopes": issueScopes,
++		}}})
++		if err != nil || os.WriteFile(manifest, raw, 0600) != nil {
++			t.Fatal("could not write protected selector manifest")
++		}
++	}
++	write(map[string][]string{id: route.SourcePaths}, nil, nil)
++	if !route.matches(domain.Issue{ID: id, TeamID: route.TeamID, ProjectID: route.ProjectID, Description: &description, SourceAuthority: authority}) {
++		t.Fatal("exact owner selector did not match its authenticated issue")
++	}
++	issue := domain.Issue{ID: id, Identifier: "NOVA-1", TeamID: route.TeamID, ProjectID: route.ProjectID, BranchName: ptr("feature/nova-1-delivery"), RouteIdentityKnown: true, Description: &description, SourceAuthority: authority}
++	registry, err := OpenRouteRegistry(filepath.Join(dir, "routes"))
++	if err != nil {
++		t.Fatal(err)
++	}
++	if _, err := registry.PreviewFreshOrdinaryIssue([]ProjectRoute{route}, issue); err != nil {
++		t.Fatalf("fresh selected owner route was not previewable: %v", err)
++	}
++	if scope, ok := ExactOrdinaryIssueScope(b); !ok || !slices.Equal(scope.Paths, authority.Paths) || len(scope.Roots) != 0 {
++		t.Fatalf("exact selected scope unavailable: %#v %v", scope, ok)
++	}
++	write(map[string][]string{id: route.SourcePaths}, []string{}, []string{})
++	if _, ok := ExactOrdinaryIssueScope(b); !ok {
++		t.Fatal("explicit empty roots should preserve exact selected scope")
++	}
++	if !ProtectedSourceReviewRetryRoute(b) {
++		t.Fatal("review gate refused exact selected ordinary route")
++	}
++	for _, tc := range []struct {
++		name   string
++		mutate func()
++	}{
++		{"additional manifest selector", func() {
++			write(map[string][]string{id: route.SourcePaths, "dddddddd-dddd-dddd-dddd-dddddddddddd": route.SourcePaths}, nil, nil)
++		}},
++		{"manifest editable root", func() { write(map[string][]string{id: route.SourcePaths}, []string{"docs"}, nil) }},
++		{"manifest source root", func() { write(map[string][]string{id: route.SourcePaths}, nil, []string{"docs"}) }},
++		{"authority path outside allocation", func() {
++			b.SourceAuthority = copySourceAuthority(authority)
++			b.SourceAuthority.Paths = []string{"docs/other.md"}
++		}},
++	} {
++		t.Run(tc.name, func(t *testing.T) {
++			b.SourceAuthority = copySourceAuthority(authority)
++			write(map[string][]string{id: route.SourcePaths}, nil, nil)
++			tc.mutate()
++			if _, ok := ExactOrdinaryIssueScope(b); ok || ProtectedSourceReviewRetryRoute(b) {
++				t.Fatal("non-exact selector reached protected review")
++			}
++		})
++	}
++	other := issue
++	other.ID, other.Identifier = "dddddddd-dddd-dddd-dddd-dddddddddddd", "NOVA-2"
++	if route.matches(other) {
++		t.Fatal("same owner and paths matched a different immutable issue")
++	}
++	if _, err := registry.PreviewFreshOrdinaryIssue([]ProjectRoute{route}, other); err == nil {
++		t.Fatal("fresh preview accepted a same-owner unselected UUID")
++	}
++}
++
+ func TestUIFExactOwnerRouteMatchesPublisherPathContract(t *testing.T) {
+ 	root := t.TempDir()
+ 	route := ProjectRoute{

@@ -295,6 +295,38 @@ def deferred_issue_ids(spec, route, issue_id):
     return (deferred_receipt_descriptor(route.get("deferred_receipt_adapter"))
             and enrolled == [issue_id] and actual == enrolled)
 
+def scoped_ordinary_issue_ids(spec, route, issue_id):
+    """Recognise the one-issue ordinary route only at its exact native binding.
+
+    This is deliberately separate from the deferred receipt namespace.  An
+    owner config cannot turn an old empty-scope route into a scoped route, and
+    a deferred adapter can never be reinterpreted as ordinary source work.
+    """
+    enrolled = spec.get("issue_ids") if type(spec) is dict else None
+    return (type(enrolled) is list and enrolled == [issue_id]
+            and route.get("issue_ids") == enrolled
+            and "deferred_receipt_adapter" not in route
+            and route.get("private_stage") is True and route.get("public_source") is True
+            and route.get("source_roots", []) == [] and route.get("editable_roots", []) == []
+            and authority_paths(route.get("source_paths"))
+            and route.get("source_paths") == sorted(route["source_paths"]))
+
+def reviewed_scoped_ordinary_launcher(digest, route, spec, issue_id):
+    """Bind an ordinary one-issue route to its own reviewed launcher pin."""
+    return bool(scoped_ordinary_issue_ids(spec, route, issue_id)
+                and spec.get("reviewed_watch") == "independent-source-v1"
+                and spec.get("bind_launcher_config") is True
+                and spec.get("scoped_launcher_sha256") == digest
+                and route.get("reviewer_profile") == spec.get("reviewer_profile")
+                and route.get("source_explicit_repository") is True)
+
+def enrolled_issue_ids(spec, route, issue_id):
+    """Keep legacy empty bindings, deferred records, and scoped ordinary records disjoint."""
+    if type(spec) is not dict or "issue_ids" not in spec:
+        return route.get("issue_ids", []) == []
+    return (deferred_issue_ids(spec, route, issue_id)
+            or scoped_ordinary_issue_ids(spec, route, issue_id))
+
 def reviewed_deferred_launcher(digest, route, spec):
     return bool(spec and spec.get("reviewed_watch") == "independent-source-v1"
                 and spec.get("bind_launcher_config") is True
@@ -320,11 +352,16 @@ def reviewed_ordinary_handoff_launcher(digest, original):
         if spec:return False
         if public.get("ordinary_watch") is not True:
             if (public.get("reviewed_watch")!="independent-source-v1"
-                    or not (uses_public_policy(digest) or reviewed_deferred_launcher(digest, route, public))):return False
+                    or not (uses_public_policy(digest)
+                            or reviewed_deferred_launcher(digest, route, public)
+                            or reviewed_scoped_ordinary_launcher(digest, route, public,
+                                                                 original.get("issue_id")))):return False
         spec=public
     if not spec:return False
     if deferred_receipt_descriptor(route.get("deferred_receipt_adapter")):
         if not reviewed_deferred_launcher(digest, route, spec): return False
+    elif scoped_ordinary_issue_ids(spec, route, original.get("issue_id")):
+        if not reviewed_scoped_ordinary_launcher(digest, route, spec, original.get("issue_id")): return False
     elif digest not in ORDINARY_GENERATIONS:
         return False
     repo="https://github.com/"+spec["repository"]+".git"
@@ -2660,7 +2697,7 @@ def native_uif_binding(item, run, *, active_feedback=False):
     storage = native_storage(native_route(route.get("key") if type(route) is dict else None))
     fields = {"key", "team_id", "project_id", "clone_url", "base_branch", "root", "staging_url"}
     extras={"existing_labels", "issue_ids", "trusted_launcher", "trusted_inputs"}
-    for flag in ("private_stage","post_model_recovery","exact_source_paths"):
+    for flag in ("private_stage","post_model_recovery","exact_source_paths","public_source"):
         if flag in route:
             require(type(route[flag]) is bool,"invalid native capability")
             extras.add(flag)
@@ -3210,7 +3247,7 @@ def owner_route_config():
                 and type(profile["incumbent_owner"]) is str and profile["incumbent_owner"].strip(),
                 "owner profile enrollment differs")
     for route,spec in routes.items():
-        optional={"ordinary_watch","bind_launcher_config","reviewed_watch","deferred_launcher_sha256","issue_ids"}
+        optional={"ordinary_watch","bind_launcher_config","reviewed_watch","deferred_launcher_sha256","scoped_launcher_sha256","issue_ids"}
         fields=_OWNER_ROUTE_FIELDS|(optional & set(spec) if type(spec) is dict else set())
         require(type(route) is str and re.fullmatch(r"[a-z][a-z0-9-]*",route)
                 and type(spec) is dict and set(spec)==fields and spec.get("profile") in profiles
@@ -3225,10 +3262,16 @@ def owner_route_config():
                 and ("deferred_launcher_sha256" not in spec or
                      (spec.get("reviewed_watch")=="independent-source-v1" and type(spec["deferred_launcher_sha256"]) is str
                       and re.fullmatch(r"[a-f0-9]{64}",spec["deferred_launcher_sha256"])))
+                and ("scoped_launcher_sha256" not in spec or
+                     (spec.get("reviewed_watch")=="independent-source-v1" and type(spec["scoped_launcher_sha256"]) is str
+                      and re.fullmatch(r"[a-f0-9]{64}",spec["scoped_launcher_sha256"])))
+                and not ({"deferred_launcher_sha256","scoped_launcher_sha256"} <= set(spec))
+                and (("scoped_launcher_sha256" in spec) == ("issue_ids" in spec and "deferred_launcher_sha256" not in spec))
                 and ("issue_ids" not in spec or
                      (spec.get("reviewed_watch")=="independent-source-v1" and type(spec["issue_ids"]) is list
                       and len(spec["issue_ids"]) == 1 and type(spec["issue_ids"][0]) is str
-                      and re.fullmatch(r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}",spec["issue_ids"][0])))
+                      and re.fullmatch(r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}",spec["issue_ids"][0])
+                      and ("deferred_launcher_sha256" in spec or "scoped_launcher_sha256" in spec)))
                 and type(spec["source_explicit_repository"]) is bool and type(spec["reviewer_profile"]) is str
                 and re.fullmatch(r"[A-Za-z][A-Za-z0-9]*",spec["team_key"])
                 and re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+",spec["repository"]),
@@ -3346,8 +3389,15 @@ def verify_watch_binding(binding, item, run, *, admit_owner=False):
     launcher = route.get("trusted_launcher")
     generation = hashlib.sha256(evidence_transport_file(launcher)).hexdigest() if launcher else None
     deferred = deferred_receipt_descriptor(route.get("deferred_receipt_adapter"))
+    scoped_policy = (isinstance(spec, dict) and not deferred
+                     and ("issue_ids" in spec or "scoped_launcher_sha256" in spec))
+    require(not scoped_policy or scoped_ordinary_issue_ids(spec, route, binding.get("issue_id")),
+            "scoped ordinary binding differs")
     require(generation and (reviewed_deferred_launcher(generation, route, spec)
-                            if deferred else uses_public_policy(generation)), "reviewed source generation differs")
+                            if deferred else
+                            (reviewed_scoped_ordinary_launcher(generation, route, spec, binding.get("issue_id"))
+                             if scoped_ordinary_issue_ids(spec, route, binding.get("issue_id"))
+                             else uses_public_policy(generation))), "reviewed source generation differs")
     require(spec.get("reviewed_watch") == "independent-source-v1"
             and spec.get("reviewer_profile") == route.get("reviewer_profile")
             and route.get("reviewer_profile") and not route.get("source_evidence_only")
@@ -3527,7 +3577,7 @@ def register_public_original(path):
             and route.get("reviewer_profile","")==spec["reviewer_profile"]
             and route.get("source_explicit_repository",False) is spec["source_explicit_repository"]
             and route.get("root")==str(root/"workspaces") and route.get("staging_url")==str(root/"outgoing.git")
-            and deferred_issue_ids(spec,route,uid) and route.get("existing_labels",[])==[]
+            and enrolled_issue_ids(spec,route,uid) and route.get("existing_labels",[])==[]
             and (_AUTHORITY_FIELDS-{"paths"})<=fields<=_AUTHORITY_FIELDS|_OPTIONAL_AUTHORITY_FIELDS
             and auth.get("owner_id")==spec["source_owner_id"]
             and auth.get("issue_id")==uid and auth.get("team_id")==spec["team_id"] and auth.get("project_id")==project
@@ -3540,6 +3590,9 @@ def register_public_original(path):
             and set(authority_roots)<=set(roots) and all(ordinary_authority_path(r) for r in authority_roots)
             and all(ordinary_authority_path(p) and (p in bounds or any(p.startswith(r+"/") for r in roots)) for p in paths),
             "generic public original source authority differs")
+    if scoped_ordinary_issue_ids(spec,route,uid):
+        require(not authority_roots and set(paths) <= set(bounds),
+                "scoped ordinary native authority differs")
     # This is deliberately opt-in: all existing ordinary source authorities
     # retain their previous semantics, while an exact document may never use
     # a root, evidence mode, or an implicit second file.
@@ -3609,7 +3662,10 @@ def included_source_generation(pinned, generation, model_configs):
     launcher = pinned["route"].get("trusted_launcher", "")
     deferred = deferred_receipt_descriptor(pinned["route"].get("deferred_receipt_adapter"))
     spec = owner_route_config()["routes"].get(pinned["route"]["key"])
-    if not (((generation in ORDINARY_GENERATIONS) or reviewed_deferred_launcher(generation, pinned["route"], spec)) and model_configs
+    scoped = scoped_ordinary_issue_ids(spec, pinned["route"], pinned["issue_id"])
+    if not (((generation in ORDINARY_GENERATIONS)
+            or reviewed_deferred_launcher(generation, pinned["route"], spec)
+            or reviewed_scoped_ordinary_launcher(generation, pinned["route"], spec, pinned["issue_id"])) and model_configs
             and reviewed_ordinary_handoff_launcher(generation, pinned)
             and hashlib.sha256(evidence_transport_file(launcher)).hexdigest() == generation):
         return False
@@ -3621,8 +3677,17 @@ def included_source_generation(pinned, generation, model_configs):
             return False
         if manifest.get("issue_ids", []) != spec.get("issue_ids", []):
             return False
+    elif isinstance(spec, dict) and "scoped_launcher_sha256" in spec:
+        if not scoped or not isinstance(manifest, dict):
+            return False
+        paths = pinned["route"].get("source_paths")
+        if (manifest.get("issue_scopes") != {pinned["issue_id"]: paths}
+                or manifest.get("source_roots", []) != []
+                or manifest.get("editable_roots", []) != []):
+            return False
     return (pinned["route"]["key"] in policy["routes"]
-            and (not uses_public_policy(generation) or policy["routes"][pinned["route"]["key"]].get("ordinary_public") is True)
+            and (not (uses_public_policy(generation) or scoped)
+                 or policy["routes"][pinned["route"]["key"]].get("ordinary_public") is True)
             and all(recorded == config for recorded in model_configs))
 
 
@@ -6986,10 +7051,10 @@ def verify_public_stage(selected, item, run, *, prepare_deferred=False, admit_ow
         require(register_public_original(path)==selected and public_selected(selected,item),"generic public stage authority changed")
     native_route_history(original, run.get("repositoryRoute"), run)
     route = original["route"]
-    if deferred_receipt_descriptor(route.get("deferred_receipt_adapter")):
+    if selected in _GENERIC_ORIGINALS:
         spec = owner_route_config()["routes"].get(route.get("key"))
-        require(isinstance(spec, dict) and deferred_issue_ids(spec, route, uid),
-                "deferred issue enrollment differs")
+        require(isinstance(spec, dict) and enrolled_issue_ids(spec, route, uid),
+                "ordinary issue enrollment differs")
     route_key=_BOUND_ROUTE_KEYS[selected]
     root = svc / "home/.local/share/uif/local-inference/project-routes" / route_key
     require(original["issue_id"] == uid and original["identifier"] == key
@@ -7000,7 +7065,7 @@ def verify_public_stage(selected, item, run, *, prepare_deferred=False, admit_ow
             and route["base_branch"] == "develop"
             and route["root"] == str(root / "workspaces")
             and route["staging_url"] == str(root / "outgoing.git")
-            and (deferred_issue_ids(owner_route_config()["routes"].get(route_key, {}),route,uid)
+            and (enrolled_issue_ids(owner_route_config()["routes"].get(route_key, {}),route,uid)
                  if selected in _GENERIC_ORIGINALS else uid in route.get("issue_ids", []))
             and route.get("existing_labels", []) == []
             and (_PUBLIC_TRANSPORTS.get(selected)!="cix-public" or route.get("reviewer_profile")=="cix-reviewer"),

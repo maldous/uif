@@ -1,11 +1,23 @@
 """Exact fresh reviewed ordinary launcher routes, never report or mixed CIX."""
-import copy,runpy,unittest
+import copy
+import runpy
+import subprocess
+import tempfile
+import unittest
 from unittest.mock import patch
 from pathlib import Path
 class FreshOrdinaryLauncher(unittest.TestCase):
     def test_exact_ordinary_routes_and_no_evidence_widening(self):
         m=runpy.run_path(str(Path(__file__).parent/"finish-document"))
         verify=m["reviewed_ordinary_handoff_launcher"];digest=m["ORDINARY_HANDOFF_LAUNCHER_SHA256"]
+        # The current launcher may advance independently of this retained generation.
+        launcher_bytes = subprocess.check_output([
+            "git", "--no-replace-objects", "-C", str(Path(__file__).resolve().parents[3]), "show",
+            "0e2f842a21e95774117c3f1cafeb2590d14b3af8:tools/delivery/local/opencode",
+        ], timeout=5)
+        launcher = Path(self.enterContext(tempfile.TemporaryDirectory())) / "opencode"
+        launcher.write_bytes(launcher_bytes)
+        launcher.chmod(0o700)
         team="53f584e7-70a1-4b1e-b982-b815210e47d4";owner="ba297b04-d7be-4b25-b9ae-27cecdf3d411";uid="00000000-0000-4000-8000-000000999999"
         choices=(("anqr-general","e780fce4-7412-4060-90bc-68b1fc000502","https://github.com/maldous/anqr-v3.git"),
                  ("anqr-included","e780fce4-7412-4060-90bc-68b1fc000502","https://github.com/maldous/anqr-v3.git"),
@@ -22,7 +34,7 @@ class FreshOrdinaryLauncher(unittest.TestCase):
                 if key.endswith("-included"):
                     self.assertFalse(verify(next(iter(m["TRUSTED_LAUNCHER_SHA256"])), original))
                     check=m["included_source_generation"]
-                    route["trusted_launcher"]=str(Path(__file__).resolve().parents[1]/"local/opencode")
+                    route["trusted_launcher"]=str(launcher.resolve())
                     with patch.dict(check.__globals__, evidence_transport_config=lambda _:("bound", {"routes":{key:{"ordinary_public":True}}})):
                         self.assertTrue(check(original,digest,["bound"]))
                         self.assertFalse(check(original,digest,["stale"]))

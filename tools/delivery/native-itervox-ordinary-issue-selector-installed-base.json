@@ -1,0 +1,29 @@
+{
+  "base_protected_merge": "849747f863f4f434491972c6382962745aa79f69",
+  "configuration_change": false,
+  "installed_predecessor": {
+    "binary_sha256": "cc5551a2f54d87a94adbd69692859f0da0934eea5348634521420ef9f65bd42a",
+    "tree": "d78324736a6f48107939067fcc54af54436befd5"
+  },
+  "launcher_sha256": "57fb55a3fc06c650f98788add951902b712b8e43fdfc86db1cf2e760e0031808",
+  "live_rollout_verified": false,
+  "native_candidate": {
+    "binary_sha256": "62e241f9797560057f3430448391977706f3d81443aa9b534db7e426308370ee",
+    "commit": "50382ab0bc56841ac5dc6f7ae257ea7341c2d5c9",
+    "go": "1.26.11",
+    "repeated_build_identical": true,
+    "tree": "79b86f9c138cd7cdc1794908b69d5b45ca36e431"
+  },
+  "prospective_launcher_assets_manifest_sha256": "7081ec6f450b474512412051a573975201cfad90ac7de5c26b5251b791ce4719",
+  "prospective_launcher_manifest_sha256": "64518170b14cbcc2e45d93d3fb8df96ffc9d1adbcacbbc32a00c4c5a19672f6f",
+  "publisher_owner_routes_sha256": "6961f6e0fd6b024631820c940ab42008c7514ec54f70fa5498564f3edfe7be45",
+  "qualification": {
+    "installed_publisher": "Separate staged installed-base port verified by manifest and focused tests. No live installation.",
+    "live_settings_and_grant": "not applied",
+    "source_tests": "Focused selector, launcher and publisher tests passed. Config, Linear tracker and workspace race suites passed. Five isolated CLI completion, drain and reload tests passed. A broader orchestrator run had an intermittent unrelated timing assertion that passed on focused repeats on both predecessor and candidate."
+  },
+  "schema": "native-ordinary-issue-selector-installed-base-candidate/1",
+  "shared_lane_ceiling": 64,
+  "source_patch": "native-itervox-ordinary-issue-selector-installed-base.patch",
+  "source_patch_sha256": "9cf2612bef315dd34c2b84e36e01f6d064d2f0fab467486424eb2923e4b56ad6"
+}
