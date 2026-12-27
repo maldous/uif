@@ -41,7 +41,7 @@ EVIDENCE_ROUTE_FIELDS = {"source_evidence_only"}
 ORDINARY_PUBLIC_ROUTE_FIELDS = {"ordinary_public"}
 
 AUTHORITY_FIELDS = {"owner_id", "issue_id", "team_id", "project_id", "repository", "public",
-                    "ordinary_source", "description_sha256", "paths"}
+                    "ordinary_source", "description_sha256", "paths", "exact_document"}
 NATIVE_ROUTE_FIELDS = {"owner_validation_root", "owner_profile_config_sha256", "reviewer_profile",
                        "source_owner_id", "source_paths", "source_roots", "source_evidence_only",
                        "source_explicit_repository", "private_stage", "public_source", "source_correction",
@@ -115,6 +115,23 @@ def ordinary_source_path(name):
             and path.suffix.lower() not in {".pem", ".key", ".p12", ".pfx", ".env"})
 
 
+def exact_document_hashes(authority):
+    if "exact_document" not in authority:
+        return None
+    value = authority["exact_document"]
+    match = (re.fullmatch(r"v1:([a-f0-9]{64}):([a-f0-9]{64})", value)
+             if isinstance(value, str) else None)
+    if not match or match.group(1) == match.group(2):
+        raise SystemExit("original exact document authority differs")
+    paths = authority.get("paths")
+    if (authority.get("ordinary_source") is not True
+            or authority.get("evidence_only", False) is not False
+            or not isinstance(paths, list) or len(paths) != 1
+            or authority.get("roots", []) != [] or not ordinary_source_path(paths[0])):
+        raise SystemExit("exact document scope differs")
+    return match.groups()
+
+
 def owner_bound_paths(route, uid):
     # Generic enrollment is a project-owned ordinary source bound, not a
     # wildcard writable workspace. The native owner reader supplies exact
@@ -137,7 +154,7 @@ def owner_bound_paths(route, uid):
     authority = unique_json(raw)
     if (not isinstance(authority, dict)
             or set(authority) - AUTHORITY_FIELDS - {"roots", "evidence_only"}
-            or not (AUTHORITY_FIELDS - {"paths"}) <= set(authority)
+            or not (AUTHORITY_FIELDS - {"paths", "exact_document"}) <= set(authority)
             or authority["owner_id"] != route["source_owner_id"]
             or authority["issue_id"] != uid
             or not isinstance(uid, str) or not re.fullmatch(UUID, uid)
@@ -158,6 +175,7 @@ def owner_bound_paths(route, uid):
             or sorted(authority.get("roots", [])) != authority.get("roots", [])
             or not set(authority.get("roots", [])) <= set(route["source_roots"])):
         raise SystemExit("original owner source authority differs")
+    exact_document_hashes(authority)
     for name in authority.get("paths", []):
         if (not ordinary_source_path(name)
                 or not (name in route["source_paths"] or any(
@@ -557,6 +575,81 @@ def check_candidate(base, revision):
     git("diff", "--check", base, revision)
 
 
+def exact_document_guard(work, base, revision=None):
+    """Fail closed for a native exact document replacement authority.
+
+    Unlike ordinary owner authority this capability binds the complete before
+    and after UTF-8 file bytes.  It is intentionally optional and applies to
+    no project or route by name.
+    """
+    authority = ROUTE.get("source_authority", {}) if ROUTE else {}
+    hashes = exact_document_hashes(authority)
+    if hashes is None:
+        return
+    before, after = hashes
+    name, = authority["paths"]
+    if tuple(editable_files()) != (name,):
+        raise SystemExit("exact document scope differs")
+
+    def tree_entry(ref):
+        raw = git_bytes("ls-tree", "-z", ref, "--", name)
+        parts = raw.split(b"\0")
+        if len(parts) != 2 or not parts[0] or parts[1]:
+            raise SystemExit("exact document tree differs")
+        meta, found = parts[0].split(b"\t", 1)
+        fields = meta.split()
+        if found != os.fsencode(name) or len(fields) != 3 or fields[1] != b"blob":
+            raise SystemExit("exact document tree differs")
+        mode, oid = fields[0].decode(), fields[2].decode()
+        if mode not in {"100644", "100755"} or not re.fullmatch(r"[a-f0-9]{40}", oid):
+            raise SystemExit("exact document mode differs")
+        return mode, git_bytes("cat-file", "blob", f"{ref}:{name}")
+
+    base_mode, base_data = tree_entry(base)
+    if b"\0" in base_data:
+        raise SystemExit("exact document before differs")
+    try:
+        base_data.decode("utf-8")
+    except UnicodeDecodeError:
+        raise SystemExit("exact document before differs") from None
+    if hashlib.sha256(base_data).hexdigest() != before:
+        raise SystemExit("exact document before differs")
+    if revision is None:
+        records = source_status(work)
+        if records != [" M " + name]:
+            raise SystemExit("exact document changes differ")
+        path = work / name
+        info = path.lstat()
+        if path.resolve() != path or not stat.S_ISREG(info.st_mode):
+            raise SystemExit("exact document worktree differs")
+        data = path.read_bytes()
+        if b"\0" in data:
+            raise SystemExit("exact document worktree differs")
+        try:
+            data.decode("utf-8")
+        except UnicodeDecodeError:
+            raise SystemExit("exact document worktree differs") from None
+        if (bool(info.st_mode & 0o111) != (base_mode == "100755")
+                or hashlib.sha256(data).hexdigest() != after):
+            raise SystemExit("exact document worktree differs")
+        return
+    revision_mode, revision_data = tree_entry(revision)
+    raw = git_bytes("diff", "--no-renames", "--raw", "-z", base, revision).split(b"\0")
+    if len(raw) != 3 or raw[-1] or raw[1] != os.fsencode(name):
+        raise SystemExit("exact document changes differ")
+    fields = raw[0][1:].split()
+    if b"\0" in revision_data:
+        raise SystemExit("exact document staged content differs")
+    try:
+        revision_data.decode("utf-8")
+    except UnicodeDecodeError:
+        raise SystemExit("exact document staged content differs") from None
+    if (len(fields) != 5 or fields[0].decode() != base_mode or fields[1].decode() != revision_mode
+            or fields[0].decode() != fields[1].decode() or fields[4] != b"M"
+            or hashlib.sha256(revision_data).hexdigest() != after):
+        raise SystemExit("exact document staged content differs")
+
+
 def native_workspace_parent():
     if not os.environ.get("ITERVOX_ROUTE_KEY"):
         return ROOT/"workspaces/worktrees"
@@ -670,6 +763,7 @@ def patch_scope(work, resume=False, *, pickup_base=None):
                 != f"{base}\n{identity}\n{identity}\n{issue} Update related files"):
             raise SystemExit("reconcile the existing candidate")
         check_candidate(base, head)
+        exact_document_guard(work, base, head)
     return base, branch, origin, head
 
 
@@ -808,6 +902,7 @@ def disjoint_advance_before_commit(work, scope, tree):
            for record in source_status(work)):
         raise SystemExit("original disjoint advance has dirty native metadata")
     check_candidate(base, tree)
+    exact_document_guard(work, base, tree)
     patch = staged_patch(base)
     names = git_bytes("diff", "--cached", "--name-only", "-z", base).split(b"\0")[:-1]
     if not names:
@@ -848,6 +943,7 @@ def verify_disjoint_advance_after_commit(scope, tree, advance):
             or source_status(Path.cwd())):
         raise SystemExit("original disjoint advance tip differs")
     check_candidate(current, head)
+    exact_document_guard(Path.cwd(), current, head)
     if (not ROUTE or not ROUTE.get("source_authority")
             or advance["authority"].get("roots")
             or ROUTE.get("source_authority") != advance["authority"]
@@ -863,9 +959,11 @@ def commit_patch(work, scope):
     files = patch_files(work)
     if not files:
         return  # A report or unchanged continuation needs no new commit.
+    exact_document_guard(work, base)
     git("add", "--all", "--", *files)
     tree = git("write-tree")
     check_candidate(base, tree)
+    exact_document_guard(work, base, tree)
     for name, data in files.items():
         if data is not None and git_bytes("cat-file", "blob", f"{tree}:{name}") != data:
             raise SystemExit("staged content differs from the worktree")
@@ -882,6 +980,8 @@ def commit_patch(work, scope):
         raise SystemExit("candidate requires reconciliation")
     if advance:
         verify_disjoint_advance_after_commit(scope, tree, advance)
+    else:
+        exact_document_guard(work, base, git("rev-parse", "HEAD"))
 
 
 def managed_prompt(prompt):
