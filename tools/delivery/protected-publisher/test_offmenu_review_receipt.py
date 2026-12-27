@@ -2,6 +2,7 @@
 import copy
 import json
 import unittest
+from unittest.mock import patch
 from test_offmenu_fixture_scope import SCOPE, projected
 from offmenu_validation import request_for, COMMANDS, fingerprint, sha, VALIDATOR
 from offmenu_review_receipt import review_input, review_receipt, PROJECT, TEAM, REPO
@@ -123,6 +124,33 @@ class ReviewTest(unittest.TestCase):
             hh=copy.deepcopy(h);hh[1][k]=val
             with self.assertRaises(ValueError):review_receipt(stage,v,hh,p,raw,implementation_actors=actors,host_source=old)
         with self.assertRaises(ValueError):review_receipt(stage,v,h,p,raw,implementation_actors=["native:"+host_id+":author-session"],host_source=old)
+
+    def test_terminal_review_requires_and_forwards_original_evidence(self):
+        stage,v,h,p,verdict=self.setup_original(next(iter(SCOPE)))
+        original=stage["run_id"];host_id="run-"+"3"*16;digest="9"*64
+        retained=copy.deepcopy(h[0]);retained.update(Status="input_required",nativeOriginalRunID=original)
+        retained.pop("publicationPending");retained["repositoryRoute"].pop("native_stages")
+        host=copy.deepcopy(h[0]);host.update(runID=host_id,nativeOriginalRunID=original,
+            nativeCommittedStageRecovery=True,nativeCommittedStageSourceRunID=original,
+            nativeCommittedStageEvidenceSHA256=digest,TurnCount=0,TotalTokens=0)
+        host.pop("agentSessionID")
+        stage_key="review:offmenu-reviewer";claim=p["native_stages"][stage_key]
+        claim.update(reviewed_validation_host_run_id=host_id,reviewed_validation_host_evidence_sha256=digest)
+        terminal_key=stage_key+":terminal:"+claim["run_id"]
+        terminal=dict(claim,stage=terminal_key,run_id="run-"+"4"*16,session="terminal-reviewer-session")
+        p["native_stages"][terminal_key]=terminal
+        review=h[1];review.update(runID=terminal["run_id"],nativeOriginalRunID=terminal["run_id"],
+            nativeProviderProfile=terminal["profile"],profileName=terminal["role_profile"],
+            nativeClaimStage=terminal_key,agentSessionID=terminal["session"],repositoryRoute=copy.deepcopy(p))
+        h=[retained,host,review];actors=["native:"+original+":author-session"];raw=json.dumps(verdict).encode()
+        with self.assertRaisesRegex(ValueError,"terminal reviewer owner archive unavailable"):
+            review_receipt(stage,v,h,p,raw,implementation_actors=actors,host_source=retained)
+        registry=object()
+        with patch("offmenu_review_terminal_archive.verify_terminal_review_archive",return_value=terminal_key) as verify:
+            receipt=review_receipt(stage,v,h,p,raw,implementation_actors=actors,host_source=retained,
+                                   terminal_registry=registry)
+        self.assertEqual(receipt["verdict"],"accept")
+        verify.assert_called_once_with(registry,p,stage,v,h)
     def test_reject_prevalidation_wrong_hash_actor_or_verdict(self):
         field_values=[("reviewedValidationSHA","0"*64),("reviewedValidationInputSHA","0"*64),
                       ("reviewedVerdictSHA","0"*64),("agentSessionID","author-session"),

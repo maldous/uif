@@ -69,10 +69,16 @@ def review_receipt(stage, validation, history, pinned, verdict_raw, *, implement
     reviews; it does not manufacture a reviewer identity or infer model use.
     """
     visible=review_input(stage,validation)
-    return _review_receipt_with_input(stage,visible,history,pinned,verdict_raw,implementation_actors=implementation_actors,continuation_run_id=continuation_run_id,host_source=host_source)
+    return _review_receipt_with_input(stage,visible,history,pinned,verdict_raw,
+                                      implementation_actors=implementation_actors,
+                                      validation=validation,
+                                      continuation_run_id=continuation_run_id,
+                                      host_source=host_source,
+                                      terminal_registry=terminal_registry)
 
 
-def _review_receipt_with_input(stage,visible,history,pinned,verdict_raw,*,implementation_actors,continuation_run_id=None,host_source=None):
+def _review_receipt_with_input(stage,visible,history,pinned,verdict_raw,*,implementation_actors,
+                               validation=None,continuation_run_id=None,host_source=None,terminal_registry=None):
     """Shared native review lineage; callers must independently validate the
     exact v1/v2 input first, never accept arbitrary caller/model projection."""
     receipt_sha=visible["validation_receipt_sha256"]
@@ -122,7 +128,7 @@ def _review_receipt_with_input(stage,visible,history,pinned,verdict_raw,*,implem
     stage_key="review:"+route["reviewer_profile"]
     if any(k.startswith(stage_key+":terminal:") for k in pinned["native_stages"]):
         from offmenu_review_terminal_archive import verify_terminal_review_archive
-        require(terminal_registry is not None and host_source is not None and continuation_run_id is None,
+        require(validation is not None and terminal_registry is not None and host_source is not None and continuation_run_id is None,
                 "terminal reviewer owner archive unavailable")
         stage_key=verify_terminal_review_archive(terminal_registry,pinned,stage,validation,history)
     claim=pinned["native_stages"][stage_key]
