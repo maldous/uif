@@ -58,3 +58,9 @@ cache fraction and total elapsed time across originals remain unknown.
 When no job settles, report the totals and leave per-acceptance ratios
 undefined. Provider cache hits cannot establish whether an agent reused
 an earlier decision or result. That requires a separate evidence link.
+
+## When reported token counts differ
+
+Suppose one accepted operation reports 13,967 input tokens, 3,521 output tokens and 21,712 total tokens. Input and output sum to 17,488. Preserve all three reported values and record the difference of 4,224 as unattributed unless the applicable accounting schema explains it. Do not infer cache usage, reasoning tokens or price from the difference.
+
+Count the accepted operation once using its verified destination and settlement evidence. If the claim timestamp is unavailable, report creation to start separately and leave claim-to-start queue time unknown.

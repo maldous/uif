@@ -75,3 +75,12 @@ these cases in `test_resume_keeps_parent_across_disjoint_merge`,
 A [quota retry](../../local-inference.md) starts a fresh invocation.
 A matching single-use receipt can identify unfinished edits in the original
 worktree. It does not resume the failed model session or prove publication.
+
+## Claim results and recovery
+
+This separate source observation covers Itervox revision `3d5ae8232b0719e7be48ed7b1fb93411900dcfa5`, function `applyClaimBatch` in `internal/orchestrator/claim_async.go`. Verify the installed revision separately.
+
+1. Ignore a result if the reservation is gone or its generation differs. Remove a matching reservation before considering the result for dispatch.
+2. Check available slots and eligibility again. A completed read can lose its slot or become ineligible.
+3. Compare a recovery probe with the current retained token. An unchanged token counts toward `recovery_only` and does not launch a worker. Changed custody requires a fresh claim check before dispatch.
+4. Read `picked` as the number of matching claim results in this batch. Use `dispatched` for launches and `running` for the active count. None of these counters establishes publication or settlement.

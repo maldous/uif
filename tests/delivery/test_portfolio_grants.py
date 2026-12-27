@@ -94,3 +94,30 @@ class PortfolioGrants(unittest.TestCase):
     def test_refuse_duplicate_policy_fields(self):
         with self.assertRaises(SystemExit):
             json.loads('{"routes":[],"routes":[]}', object_pairs_hook=module["unique"])
+
+    def test_fresh_admission_profile_removed_from_profiles(self):
+        self.enroll()
+        self.cfg["agent"]["profiles"].pop(self.profile)
+        with self.assertRaises(SystemExit):
+            authorized(self.cfg, self.policy)
+
+    def test_fresh_admission_profile_removed_from_fresh_launch_profiles(self):
+        self.enroll()
+        self.cfg["agent"]["fresh_launch_profiles"].remove(self.profile)
+        with self.assertRaises(SystemExit):
+            authorized(self.cfg, self.policy)
+
+    def test_second_project_coexists_and_cannot_claim_first_route_key(self):
+        self.enroll()
+        second_project = str(uuid4())
+        self.policy["projects"][second_project] = {
+            "authorization": "Documentation",
+            "protect_retained": False,
+            "qualified_routes": {},
+        }
+        self.assertEqual(authorized(self.cfg, self.policy), {self.project})
+        self.policy["projects"][second_project]["qualified_routes"] = dict(
+            self.grant["qualified_routes"]
+        )
+        with self.assertRaises(SystemExit):
+            authorized(self.cfg, self.policy)
