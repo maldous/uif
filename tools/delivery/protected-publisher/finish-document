@@ -3035,6 +3035,7 @@ _CACHED_PUBLIC_PROJECT_SLUGS = {}
 _OWNER_ROUTE_CONFIG=here/"publisher-owner-routes.json"
 _OWNER_ROUTE_FIELDS={"profile","team_id","team_key","project_id","project_slug","repository","repository_id","base_branch","source_owner_id","reviewer_profile","source_explicit_repository"}
 _OWNER_PROFILE_FIELDS={"module","module_sha256","incumbent_owner","prepare_only_on_makefile","prepare_only_publication"}
+_OPTIONAL_OWNER_PROFILE_FIELDS={"allow_rebase","owner_managed_checks","prepared_linear_history","source_commit_identity_sha256"}
 _GENERIC_ORIGINALS={}
 _AUTHORITY_FIELDS={"owner_id","issue_id","team_id","project_id","repository","public","ordinary_source","description_sha256","paths"}
 _OPTIONAL_AUTHORITY_FIELDS={"roots","exact_document"}
@@ -3198,11 +3199,14 @@ def owner_route_config():
     for name,profile in profiles.items():
         require(type(name) is str and re.fullmatch(r"[a-z][a-z0-9-]*",name)
                 and type(profile) is dict and _OWNER_PROFILE_FIELDS<=set(profile)
-                and set(profile)-_OWNER_PROFILE_FIELDS <= {"allow_rebase","owner_managed_checks","prepared_linear_history"}
-                and all(type(profile[field]) is bool for field in set(profile)-{"module","module_sha256","incumbent_owner"})
+                and set(profile)-_OWNER_PROFILE_FIELDS <= _OPTIONAL_OWNER_PROFILE_FIELDS
+                and all(type(profile[field]) is bool for field in set(profile)-{"module","module_sha256","incumbent_owner","source_commit_identity_sha256"})
                 and not (profile.get("prepared_linear_history") and profile.get("allow_rebase"))
                 and type(profile["module"]) is str and re.fullmatch(r"[a-z][a-z0-9_]*_owner[.]py",profile["module"])
                 and type(profile["module_sha256"]) is str and re.fullmatch(r"[a-f0-9]{64}",profile["module_sha256"])
+                and ("source_commit_identity_sha256" not in profile or
+                     (type(profile["source_commit_identity_sha256"]) is str and
+                      re.fullmatch(r"[a-f0-9]{64}",profile["source_commit_identity_sha256"])))
                 and type(profile["incumbent_owner"]) is str and profile["incumbent_owner"].strip(),
                 "owner profile enrollment differs")
     for route,spec in routes.items():
@@ -3230,6 +3234,25 @@ def owner_route_config():
                 and re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+",spec["repository"]),
                 "owner route enrollment differs")
     return data
+
+
+def public_source_identity(selected):
+    """Resolve a profile signer only for a current generic registered source."""
+    if selected not in _GENERIC_ORIGINALS:
+        return "f39dd8b3caa9c2f42b717d046c323e37ca928a78c1cd1ec5282272fb030924a9"
+    binding = _GENERIC_ORIGINALS[selected]
+    key = _BOUND_ROUTE_KEYS.get(selected)
+    config = owner_route_config()
+    spec = config["routes"].get(key)
+    profile = _PUBLIC_TRANSPORTS.get(selected)
+    require(type(binding) is dict and binding.get("route", {}).get("key") == key
+            and isinstance(spec, dict) and spec.get("profile") == profile
+            and type(profile) is str and profile in config["profiles"],
+            "generic public source profile unavailable")
+    identity = config["profiles"][profile].get("source_commit_identity_sha256")
+    require(type(identity) is str and re.fullmatch(r"[a-f0-9]{64}", identity),
+            "generic public source identity unavailable")
+    return identity
 
 
 def ordinary_watch_allowed(route):
@@ -7001,7 +7024,8 @@ def verify_public_stage(selected, item, run, *, prepare_deferred=False, admit_ow
                                "GIT_CONFIG_GLOBAL":"/dev/null", "GIT_ALLOW_PROTOCOL":"file"}, timeout=4)
     signer_head=prepared["binding"][1] if prepared else staged["head"]
     identity = git("show", "-s", "--format=%an <%ae>%n%cn <%ce>", signer_head)
-    require(hashlib.sha256(identity).hexdigest() == "f39dd8b3caa9c2f42b717d046c323e37ca928a78c1cd1ec5282272fb030924a9",
+    identity_sha256 = public_source_identity(selected)
+    require(hashlib.sha256(identity).hexdigest() == identity_sha256,
             "unknown public identity")
     appended_parent=prepared_append_parent(original,run) if prepared else None
     if prepared and not appended_parent:
@@ -7009,7 +7033,7 @@ def verify_public_stage(selected, item, run, *, prepare_deferred=False, admit_ow
                 "prepared reviewed source author or message differs")
     if appended_parent:
         prior_source=verify_native_reviewed_rebase(original,run["repositoryRoute"],run)
-        require(hashlib.sha256(git("show","-s","--format=%an <%ae>%n%cn <%ce>",prior_source["publicationPending"]["head"])).hexdigest()=="f39dd8b3caa9c2f42b717d046c323e37ca928a78c1cd1ec5282272fb030924a9", "prepared corrected private signer changed")
+        require(hashlib.sha256(git("show","-s","--format=%an <%ae>%n%cn <%ce>",prior_source["publicationPending"]["head"])).hexdigest()==identity_sha256, "prepared corrected private signer changed")
         verify_review_failure_archive(selected,item,prior_source,original,git)
     if str(run.get("nativeClaimStage","")).startswith("pre-stage-correction:"):
         verify_prestage_failure_archive(selected,item,run,original,git)

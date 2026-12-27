@@ -70,6 +70,23 @@ class OwnerRouteEnrollment(unittest.TestCase):
         self.config.write_text(json.dumps(config)); self.config.chmod(0o600)
         with self.assertRaises(SystemExit):
             self.module["owner_route_config"]()
+
+    def test_source_commit_identity_pin_is_required_and_typed(self):
+        path, original = self.record()
+        selected = self.module["register_public_original"](path)
+        config = json.loads(self.config.read_text())
+        del config["profiles"]["anqr"]["source_commit_identity_sha256"]
+        self.config.write_text(json.dumps(config)); self.config.chmod(0o600)
+        self.module["owner_route_config"]()
+        with self.assertRaises(SystemExit):
+            self.module["public_source_identity"](selected)
+        self.assertEqual(self.module["public_source_identity"]("anqr"),
+                         "f39dd8b3caa9c2f42b717d046c323e37ca928a78c1cd1ec5282272fb030924a9")
+        config = json.loads((HERE / "publisher-owner-routes.json").read_text())
+        config["profiles"]["anqr"]["source_commit_identity_sha256"] = "not-a-hash"
+        self.config.write_text(json.dumps(config)); self.config.chmod(0o600)
+        with self.assertRaises(SystemExit):
+            self.module["owner_route_config"]()
         config = json.loads((HERE / "publisher-owner-routes.json").read_text())
         config["profiles"]["anqr"]["prepare_only_on_makefile"] = "true"
         self.config.write_text(json.dumps(config)); self.config.chmod(0o600)
