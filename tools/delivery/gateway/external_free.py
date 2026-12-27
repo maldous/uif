@@ -70,6 +70,7 @@ def adapters(root=ROOT):
             if (not isinstance(row, dict) or not required <= set(row) <= required | optional or row['schema'] != 'uif-provider-adapter/1'
                     or not isinstance(row['id'], str) or path.stem != row['id'] or not IDENTIFIER.fullmatch(row['id'])
                     or not isinstance(row['base_url'], str) or not re.fullmatch(r'https://[A-Za-z0-9.-]+(?::[0-9]{1,5})?/(?:[A-Za-z0-9._~-]+/)*', row['base_url'])
+                    or (':' in row['base_url'].split('/')[2] and not 1 <= int(row['base_url'].split('/')[2].rsplit(':',1)[1]) <= 65535)
                     or not isinstance(row['catalog_path'], str) or not re.fullmatch(r'[A-Za-z0-9_./-]{1,128}', row['catalog_path'])
                     or any(part in ('', '.', '..') for part in row['catalog_path'].split('/'))
                     or any(part in ('.', '..') for part in row['base_url'].split('/'))
@@ -106,13 +107,15 @@ def load_key(provider, root=ROOT):
     except (OSError, UnicodeError): return ''
 
 def known_model(provider, name):
-    adapter = adapters().get(provider)
+    return _allowed(adapters().get(provider), name)
+
+def _allowed(adapter, name):
     return (adapter is not None and isinstance(name, str) and bool(MODEL.fullmatch(name))
             and (adapter.allowed_models is None or name in adapter.allowed_models))
 
 def native_model(provider, name):
     adapter = adapters().get(provider)
-    return adapter.model_prefix + name if adapter and known_model(provider, name) else ''
+    return adapter.model_prefix + name if _allowed(adapter, name) else ''
 
 def split(route):
     if isinstance(route, str) and route.startswith(PREFIX):
@@ -127,23 +130,39 @@ def retain_qualified(qualified, current=None):
             if isinstance(route, str) and route.startswith(PREFIX)
             and route[len(PREFIX):].partition('/')[0] in current}
 
-def identity(params):
+def identity(params, registry=None):
+    if registry is None: registry = adapters()
     model = params.get('model', ''); base = (params.get('api_base') or '').rstrip('/') + '/'
-    for provider, adapter in adapters().items():
+    # Ambiguous descriptors fail closed; never use directory iteration order.
+    matches = []
+    for provider, adapter in registry.items():
         if base == adapter.base_url and isinstance(model, str) and model.startswith(adapter.model_prefix):
             name = model[len(adapter.model_prefix):]
-            if known_model(provider, name): return f'{PREFIX}{provider}/{name}'
-    return None
+            if _allowed(adapter, name): matches.append(f'{PREFIX}{provider}/{name}')
+    return matches[0] if len(matches) == 1 else None
+
+def managed_endpoint(params, registry):
+    base = (params.get('api_base') or '').rstrip('/') + '/'
+    return any(base == adapter.base_url for adapter in registry.values())
 
 def catalog_routes(provider, catalog):
-    if provider not in adapters() or not isinstance(catalog, dict) or not isinstance(catalog.get('data'), list): return {}
-    routes = {}
+    registry = adapters()
+    adapter = registry.get(provider)
+    if adapter is None or not isinstance(catalog, dict) or not isinstance(catalog.get('data'), list): return {}
+    routes, seen = {}, set()
     for row in catalog['data']:
         if not isinstance(row, dict): continue
         name = row.get('id'); capabilities = row.get('capabilities', {}); pricing = row.get('pricing', {}); window = row.get('context_length')
-        if (known_model(provider, name) and row.get('active', True) is True and isinstance(capabilities, dict) and capabilities.get('tools') is True
+        route = f'{PREFIX}{provider}/{name}' if isinstance(name, str) else None
+        if route in seen:
+            routes.pop(route, None)
+            continue
+        seen.add(route)
+        if (_allowed(adapter, name) and row.get('active', True) is True and isinstance(capabilities, dict) and capabilities.get('tools') is True
                 and row.get('data_used_for_training') is False and isinstance(pricing, dict) and zero(pricing.get('input')) and zero(pricing.get('output'))
-                and type(window) is int and window > 0): routes[f'{PREFIX}{provider}/{name}'] = window
+                and type(window) is int and window > 0):
+            params = dict(model=adapter.model_prefix + name, api_base=adapter.base_url)
+            if identity(params, registry) == route: routes[route] = window
     return routes
 
 def cooldown_seconds(provider, error):

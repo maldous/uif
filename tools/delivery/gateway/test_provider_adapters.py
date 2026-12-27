@@ -34,7 +34,9 @@ class TrustedAdapterDiscovery(unittest.TestCase):
             self.assertEqual(load(json.dumps(valid))["unfamiliar"].input_token_limit, 8192)
             self.assertEqual(load(json.dumps(valid))["unfamiliar"].allowed_models, ('vendor/model',))
             self.assertFalse(load('{"id":"unfamiliar",' + json.dumps(valid)[1:]))
-            for change in (dict(base_url="https://user@example.invalid/v1/"),
+            for change in (dict(base_url="https://example.invalid:65536/v1/"),
+                           dict(base_url="https://example.invalid:0/v1/"),
+                           dict(base_url="https://user@example.invalid/v1/"),
                            dict(catalog_path="../models"), dict(catalog_path="//other.invalid"),
                            dict(input_token_limit=0), dict(qualification_parallelism=129),
                            dict(allowed_models=[]), dict(allowed_models=['vendor/model', 'vendor/model']),
