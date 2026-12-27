@@ -53,12 +53,49 @@ except ModuleNotFoundError as error:
 
 DAILY = "Rate limit exceeded: free-models-per-day-high-balance."
 PROBE_TIMEOUT_SECONDS = 10
+QUALIFICATION_CONTRACT_FIELD = 'uif_qualification_contract_sha256'
+QUALIFICATION_TOOL_PATH = Path(__file__).with_name('tool.json')
 
 
 async def read(client, path):
     response = await client.get(path)
     response.raise_for_status()
     return response.json()
+
+
+def qualification_contract(path=QUALIFICATION_TOOL_PATH):
+    """Load the reviewed generic tool exercise used to admit a deployment."""
+    raw = path.read_bytes()
+    payload = json.loads(raw)
+    tools = payload.get('tools') if isinstance(payload, dict) else None
+    messages = payload.get('messages') if isinstance(payload, dict) else None
+    if (not isinstance(payload, dict) or payload.get('model') != 'uif-tools'
+            or type(payload.get('max_tokens')) is not int
+            or payload['max_tokens'] <= 0 or not isinstance(messages, list) or not messages
+            or not all(isinstance(message, dict) and isinstance(message.get('role'), str)
+                       and isinstance(message.get('content'), str) for message in messages)
+            or not isinstance(tools, list) or not tools
+            or not all(isinstance(tool, dict) and tool.get('type') == 'function'
+                       and isinstance(tool.get('function'), dict)
+                       and isinstance(tool['function'].get('name'), str)
+                       and tool['function']['name']
+                       and isinstance(tool['function'].get('parameters'), dict)
+                       for tool in tools)):
+        raise ValueError('invalid trusted tool qualification contract')
+    return payload, hashlib.sha256(raw).hexdigest()
+
+
+def local_function_request(kwargs):
+    """Use the reviewed generic adapter request predicate when it is installed."""
+    checker = getattr(external, 'local_function_request', None)
+    return True if checker is None else bool(checker(kwargs))
+
+
+def contract_current(deployment, digest):
+    """A deployment is usable only with current trusted qualification proof."""
+    info = deployment.get('model_info') if isinstance(deployment, dict) else None
+    recorded = info.get(QUALIFICATION_CONTRACT_FIELD) if isinstance(info, dict) else None
+    return isinstance(recorded, str) and recorded == digest
 
 
 async def endpoints(client, model):
@@ -450,7 +487,7 @@ class SharedAllowance(CustomLogger):
             if workers or plan or api or ext:
                 # Use the same stock client and actual streamed tool continuation as the worker.
                 from litellm import acompletion, stream_chunk_builder
-                test = json.loads(Path(__file__).with_name('tool.json').read_text())
+                test, contract_digest = qualification_contract()
                 if ext:
                     if not self.external_keys.get(tag) or self.external_held(route):
                         return
@@ -503,7 +540,8 @@ class SharedAllowance(CustomLogger):
                     return
                 params = LiteLLM_Params(model=model, **binding)
                 info = {'id': route, 'supports_function_calling': True,
-                        'max_input_tokens': self.windows[route]}
+                        'max_input_tokens': self.windows[route],
+                        QUALIFICATION_CONTRACT_FIELD: contract_digest}
                 if ext and adapter.input_token_limit is not None:
                     # An owner-proven input-only bound permits stock input-fit
                     # checks without inventing a combined token reservation.
@@ -514,7 +552,7 @@ class SharedAllowance(CustomLogger):
                 result = {}
             else:
                 key = os.environ['OPENROUTER_API_KEY']
-                test = json.loads(Path(__file__).with_name('tool.json').read_text())
+                test, contract_digest = qualification_contract()
                 async with httpx.AsyncClient(trust_env=False) as client:
                     response = await client.post('https://openrouter.ai/api/v1/chat/completions',
                         headers={'Authorization': 'Bearer ' + key},
@@ -533,7 +571,8 @@ class SharedAllowance(CustomLogger):
                     return
                 params = LiteLLM_Params(model=model, api_key=key, extra_body={'provider': provider})
                 deployment = Deployment(model_name='uif-tools', litellm_params=params,
-                    model_info={'id': f'{name}@{tag}', 'supports_function_calling': True})
+                    model_info={'id': f'{name}@{tag}', 'supports_function_calling': True,
+                                QUALIFICATION_CONTRACT_FIELD: contract_digest})
             await router.aapply(ChangeSet(upsert=[deployment], refresh_model_info=not (workers or plan or api or ext)))
             if ext and not self.external_binding_current(tag, key, binding_epoch):
                 return
@@ -573,8 +612,14 @@ class SharedAllowance(CustomLogger):
         from litellm.proxy.proxy_server import llm_router
         if llm_router is None:
             return
-        registered = {route for route in self.ready_routes(require_window=False)
-                      if self.external_binding_ready(route)}
+        try:
+            _, contract_digest = qualification_contract()
+        except (OSError, UnicodeError, ValueError, TypeError, json.JSONDecodeError):
+            return
+        ready_routes = self.ready_routes(require_window=False)
+        registered = {route for row in llm_router.registry().deployments('uif-tools', source='named') or ()
+                      if (route := identity(row['litellm_params'])) in ready_routes
+                      and self.external_binding_ready(route) and contract_current(row, contract_digest)}
         tasks = []
         for route in available - registered:
             if self.retry.get(route, 0) > time.monotonic():
@@ -593,7 +638,8 @@ class SharedAllowance(CustomLogger):
             ready = {route for route in available & self.ready_routes()
                      if self.external_binding_ready(route)}
             ids = [row['model_info']['id'] for row in rows
-                   if identity(row['litellm_params']) in ready and not row['model_info'].get('blocked')]
+                   if identity(row['litellm_params']) in ready and not row['model_info'].get('blocked')
+                   and contract_current(row, contract_digest)]
             cooling = await llm_router.health().cooldowns.async_get_active_cooldowns(ids, None)
             if set(ids).difference(key for key, _ in cooling):
                 return
@@ -895,6 +941,12 @@ class SharedAllowance(CustomLogger):
 
     async def async_pre_call_hook(self, user_api_key_dict, cache, data, call_type):
         if data.get('model') == 'uif-tools':
+            if not local_function_request(data):
+                raise HTTPException(400, 'UIF tools supports local function tools only.')
+            try:
+                qualification_contract()
+            except (OSError, UnicodeError, ValueError, TypeError, json.JSONDecodeError):
+                raise HTTPException(503, 'Trusted UIF tool qualification contract unavailable.')
             self.owner_quota_receipt.pre(data)
             self.retry_diversity.pre()
             state = self.owner_quota_receipt.state.get()
@@ -916,9 +968,14 @@ class SharedAllowance(CustomLogger):
         # Metadata and dispatch are separated by awaits in the stock router.
         # Re-read only explicitly bound accounts before returning candidates.
         self.refresh_external_keys()
+        try:
+            _, contract_digest = qualification_contract()
+        except (OSError, UnicodeError, ValueError, TypeError, json.JSONDecodeError):
+            return []
         rows = [d for d in healthy_deployments
                 if (route := identity(d['litellm_params'])) in eligible
-                and self.external_binding_ready(route) and not self.external_held(route)]
+                and self.external_binding_ready(route) and not self.external_held(route)
+                and contract_current(d, contract_digest)]
         retry = overflow.CURRENT.get()
         if retry is not None and retry.second:
             current_ready = self.ready_routes()
