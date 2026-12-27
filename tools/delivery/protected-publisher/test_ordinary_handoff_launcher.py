@@ -23,7 +23,7 @@ class FreshOrdinaryLauncher(unittest.TestCase):
                     self.assertFalse(verify(next(iter(m["TRUSTED_LAUNCHER_SHA256"])), original))
                     check=m["included_source_generation"]
                     route["trusted_launcher"]=str(Path(__file__).resolve().parents[1]/"local/opencode")
-                    with patch.dict(check.__globals__, evidence_transport_config=lambda _:("bound", {"routes":{key:{}}})):
+                    with patch.dict(check.__globals__, evidence_transport_config=lambda _:("bound", {"routes":{key:{"ordinary_public":True}}})):
                         self.assertTrue(check(original,digest,["bound"]))
                         self.assertFalse(check(original,digest,["stale"]))
                         self.assertFalse(check(original,digest,[]))

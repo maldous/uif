@@ -58,7 +58,8 @@ class GenericPortfolioAcceptance(unittest.TestCase):
             "base": "develop", "root": str(self.workroot), "staging": str(self.stage),
             "source_owner_id": OWNER, "source_paths": [], "source_roots": ["src"],
             "source_registry_root": str(self.registry), "editable_roots": [], "issue_scopes": {},
-            "reviewer_profile": "", "source_explicit_repository": False}}}
+            "reviewer_profile": "", "source_explicit_repository": False,
+            "ordinary_public": True}}}
         (self.root / "assets").mkdir()
         path = self.local / "native-launcher-routes.json"
         path.write_text(json.dumps(policy)); path.chmod(0o600)
@@ -69,6 +70,7 @@ class GenericPortfolioAcceptance(unittest.TestCase):
         digest = hashlib.sha256(module.read_bytes()).hexdigest()
         config = {"schema": "uif-protected-publisher-owner-routes-v1",
                   "profiles": {"synthetic": {"module": "synthetic_owner.py", "module_sha256": digest,
+                                                "prepare_only_on_makefile": False, "prepare_only_publication": False,
                                                 "incumbent_owner": "synthetic acceptance owner"}},
                   "routes": ({"nova-owner": {"profile": "synthetic", "team_id": TEAM, "team_key": "NOVA",
                       "project_id": self.route["project_id"], "project_slug": "nova", "repository": REPOSITORY,

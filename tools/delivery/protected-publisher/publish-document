@@ -14,9 +14,22 @@ import time
 
 HERE = Path(__file__).resolve().parent
 READER = HERE.parent / "destination/read-document"
-REPO = "maldous/uif"
+def enrolled_destination():
+    """Use exactly one reviewed default route; unknown routes never publish."""
+    data=json.loads((HERE/"native-routes.json").read_text())
+    if not (type(data) is dict and data.get("schema")=="protected-publisher-native-routes-v1"
+            and type(data.get("routes")) is dict):
+        raise SystemExit("native publisher enrollment differs")
+    routes=[route for route in data["routes"].values()
+            if type(route) is dict and route.get("publisher_default") is True]
+    if not (len(routes)==1 and type(routes[0].get("repository")) is str
+            and re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+",routes[0]["repository"])):
+        raise SystemExit("native publisher default enrollment differs")
+    return routes[0]
+
+REPO = enrolled_destination()["repository"]
 ALLOW_REBASE = True
-URL = "https://github.com/maldous/uif.git"
+URL = "https://github.com/"+REPO+".git"
 ENV = {k: os.environ[k] for k in ("HOME", "GH_CONFIG_DIR", "GH_TOKEN", "GITHUB_TOKEN") if k in os.environ}
 ENV.update(PATH="/usr/bin:/bin", GH_HOST="github.com", GH_PROMPT_DISABLED="1",
            GIT_CONFIG_GLOBAL="/dev/null", GIT_CONFIG_NOSYSTEM="1", GIT_TERMINAL_PROMPT="0")
@@ -216,6 +229,8 @@ def publish(stage, branch, base, head, path, digest, *, check_scope, run_identit
     stage_base, stage_head = base, head
     whole = path is None
     owner = globals().get("PUBLIC_OWNER",globals().get("PUBLIC_SELECTOR"))
+    profile = globals().get("OWNER_PROFILE", {})
+    require(isinstance(profile, dict), "publication owner profile missing")
     offmenu_preparation = owner=="offmenu" or REPO=="maldous/offmenu"
     if offmenu_preparation:
         # OffMenu's incumbent Controller owns merge, not this transport.
@@ -231,7 +246,7 @@ def publish(stage, branch, base, head, path, digest, *, check_scope, run_identit
     issue = key[1].upper()
     public = f"feature/{issue.lower()}-{head[:12]}"
     if review_rebase is not None or retained_pr is not None:
-        require(globals().get("PUBLIC_OWNER")=="cix-public" and effect_receiver is not None and whole and run_identity,
+        require(profile.get("prepared_linear_history") is True and effect_receiver is not None and whole and run_identity,
                 "reviewed prepared rebase outside incumbent CIX source")
     if append_parent is not None:
         require(retained_pr is not None and review_rebase is not None and re.fullmatch(r"[a-f0-9]{40}",append_parent)
@@ -275,7 +290,7 @@ def publish(stage, branch, base, head, path, digest, *, check_scope, run_identit
                 touched.update(changed);parent=oid
             advance_paths=sorted(touched)
 
-        if globals().get("PUBLIC_OWNER",globals().get("PUBLIC_SELECTOR")) in ("cix-public","anqr","cloud") and any(Path(name).name=="Makefile" for name in paths):
+        if profile.get("prepare_only_on_makefile") is True and any(Path(name).name=="Makefile" for name in paths):
             prepare_only=True
         titles = {title}
         if whole and len(paths) == 1:
@@ -468,7 +483,7 @@ def publish(stage, branch, base, head, path, digest, *, check_scope, run_identit
                         "OffMenu original preparation readback changed")
             return dict(confirm,branch=public,issue=issue,awaiting_offmenu_validation=True)
         if prepare_only:
-            require(globals().get("PUBLIC_OWNER",globals().get("PUBLIC_SELECTOR")) in ("cix-public","anqr","cloud") and can_refresh and saved is not None
+            require(profile.get("prepare_only_publication") is True and can_refresh and saved is not None
                     and base == stage_base and head == stage_head and not saved.get("pending"),
                     "human lane must retain exact original")
             sidecar=RECEIPTS / ("merge-"+number+".json")

@@ -17,12 +17,9 @@ import sys
 import tempfile
 
 HERE = Path(__file__).resolve().parent
-TEAM_ID = "53f584e7-70a1-4b1e-b982-b815210e47d4"
-UIF_PROJECT = "ffb6c7d9-4eff-46eb-a805-99f0cc2edfa0"
-UIF_REPO = "https://github.com/maldous/uif.git"
 UUID = r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}"
 IDENTIFIER = r"[A-Za-z][A-Za-z0-9]*-[1-9][0-9]*"
-EDIT_ROOTS = ("docs", "src/uif", "tests")
+BASE_BRANCH = r"[A-Za-z0-9][A-Za-z0-9._/-]*"
 # Host-only reserved content for an explicitly enrolled absent path. The inner
 # sandbox binds the file, never grants its parent writable access.
 EXACT_NEW_PLACEHOLDER = b"UIF exact new source placeholder (replace with requested content)\n"
@@ -41,6 +38,7 @@ ROUTE_FIELDS = {"team", "project", "repository", "base", "root", "staging",
 OWNER_FIELDS = {"source_owner_id", "source_paths", "source_roots", "source_registry_root",
                 "reviewer_profile", "source_explicit_repository"}
 EVIDENCE_ROUTE_FIELDS = {"source_evidence_only"}
+ORDINARY_PUBLIC_ROUTE_FIELDS = {"ordinary_public"}
 
 AUTHORITY_FIELDS = {"owner_id", "issue_id", "team_id", "project_id", "repository", "public",
                     "ordinary_source", "description_sha256", "paths"}
@@ -130,10 +128,8 @@ def owner_bound_paths(route, uid):
             or type(route.get("source_evidence_only", False)) is not bool
             or not isinstance(route["reviewer_profile"], str)
             or type(route["source_explicit_repository"]) is not bool
-            # Native ProjectRoute rejects this mixed public/private CIX source
-            # before it can become a RouteBinding. The outer launcher has no
-            # registry access yet, so retain that pre-model refusal here.
-            or route["repository"] == "https://github.com/cix-project/cix-operations.git"):
+            or (not route.get("source_evidence_only", False)
+                and route.get("ordinary_public") is not True)):
         raise SystemExit("invalid ordinary public source owner enrollment")
     raw = os.environ.get("ITERVOX_ROUTE_SOURCE_AUTHORITY", "")
     if not raw or len(raw) > 65536:
@@ -240,7 +236,10 @@ def enrolled_route():
         return None
     file = HERE / "native-launcher-routes.json"
     if not file.exists() and not file.is_symlink():
-        return None  # Preserve the existing exact legacy UIF route.
+        # This fresh launcher never reconstructs a route from historical UIF
+        # constants.  Existing launches retain their own reviewed copied
+        # launcher; a new routed invocation needs an installed enrollment.
+        raise SystemExit("trusted route enrollment file is required")
     info = file.lstat()
     if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid()
             or stat.S_IMODE(info.st_mode) & 0o077 or info.st_nlink != 1
@@ -251,11 +250,19 @@ def enrolled_route():
     if set(data) != {"asset_root", "routes"} or not isinstance(data["routes"], dict):
         raise SystemExit("invalid route enrollment")
     route = data["routes"].get(key)
-    if not isinstance(route, dict) or set(route) not in (ROUTE_FIELDS, ROUTE_FIELDS | OWNER_FIELDS, ROUTE_FIELDS | OWNER_FIELDS | EVIDENCE_ROUTE_FIELDS):
+    route_shapes = (
+        ROUTE_FIELDS,
+        ROUTE_FIELDS | OWNER_FIELDS | ORDINARY_PUBLIC_ROUTE_FIELDS,
+        ROUTE_FIELDS | OWNER_FIELDS | EVIDENCE_ROUTE_FIELDS,
+    )
+    if not isinstance(route, dict) or set(route) not in route_shapes:
         raise SystemExit("route not enrolled")
     route = {**route, "route_key": key}
     dynamic = OWNER_FIELDS <= route.keys()
-    if route["base"] != "develop" or (not dynamic and route["team"] != TEAM_ID):
+    if (not isinstance(route["base"], str)
+            or not re.fullmatch(BASE_BRANCH, route["base"])
+            or ".." in route["base"] or "//" in route["base"]
+            or route["base"].endswith(".lock")):
         raise SystemExit("route authority differs")
     expected = {"TEAM_ID": route["team"], "PROJECT_ID": route["project"],
                 "REPOSITORY": route["repository"], "BASE": route["base"],
@@ -269,16 +276,14 @@ def enrolled_route():
         raise SystemExit("route paths overlap")
     if dynamic:
         unique_json(raw_manifest)  # malformed/duplicate generic authority remains ambiguous
-    if route["project"] == UIF_PROJECT and not dynamic and tuple(route["editable_roots"]) != EDIT_ROOTS:
-        raise SystemExit("UIF scope differs")
     scopes = route["issue_scopes"]
     if (not isinstance(scopes, dict) or any(not re.fullmatch(UUID, i) for i in scopes)):
         raise SystemExit("invalid route issue binding")
     uid = os.environ.get("ITERVOX_ROUTE_ISSUE_ID")
-    # Preserve UIF's existing ordinary edit scope, but never infer a sibling
-    # project's scope from its repository layout or its AGENTS.md.
-    if not dynamic and route["project"] != UIF_PROJECT and (route["editable_roots"] or uid not in scopes):
-        raise SystemExit("sibling requires exact issue UUID and file scope")
+    # Every installed static route needs an exact issue/file grant. The absent
+    # manifest path below remains the historical UIF launcher unchanged.
+    if not dynamic and (route["editable_roots"] or uid not in scopes):
+        raise SystemExit("static route requires exact issue UUID and file scope")
     if dynamic:
         authority = owner_bound_paths(route, uid)
         registry = exact_path(route["source_registry_root"])
@@ -305,13 +310,10 @@ def enrolled_route():
         raise SystemExit("invalid enrolled source roots")
     files = authority.get("paths", []) if dynamic else scopes.get(uid, [])
     if (not isinstance(files, list) or len(files) != len(set(files))
-            or (route["project"] != UIF_PROJECT and not files and not (dynamic and (authority.get("roots") or authority.get("evidence_only"))))
+            or (not files and not (dynamic and (authority.get("roots") or authority.get("evidence_only"))))
             or any(not isinstance(v,str) or not re.fullmatch(r"[A-Za-z0-9_-]+(?:[.][A-Za-z0-9_-]+)*(?:/[A-Za-z0-9_-]+(?:[.][A-Za-z0-9_-]+)*)*",v)
                    for v in files)):
         raise SystemExit("invalid enrolled source files")
-    if route["project"] == UIF_PROJECT and not dynamic and any(
-            not any(name.startswith(root+"/") for root in EDIT_ROOTS) for name in files):
-        raise SystemExit("UIF issue file scope exceeds existing edit roots")
     return {**route, "asset_root": asset, "editable_files": tuple(files),
             **({"source_authority":authority} if dynamic else {})}
 
@@ -322,16 +324,9 @@ ROUTE = enrolled_route()
 def runtime_root():
     if ROUTE:
         return ROUTE["asset_root"]
-    if not os.environ.get("ITERVOX_ROUTE_KEY"):
-        return Path.home()/".local/share/uif/local-inference"
-    root=Path(os.environ.get("ITERVOX_ROUTE_ROOT",""))
-    if (not root.is_absolute() or root.resolve()!=root
-            or root.parts[-5:]!=(".local","share","uif","local-inference","workspaces")
-            or os.environ.get("ITERVOX_ROUTE_TEAM_ID")!=TEAM_ID
-            or os.environ.get("ITERVOX_ROUTE_PROJECT_ID")!=UIF_PROJECT
-            or os.environ.get("ITERVOX_ROUTE_REPOSITORY")!=UIF_REPO):
-        raise SystemExit("native operator source root differs")
-    return root.parent
+    # Helpers are importable for offline validation without granting an
+    # executable fallback workspace.  main() rejects this sentinel.
+    return HERE / ".route-enrollment-required"
 
 
 ROOT = runtime_root()
@@ -342,7 +337,10 @@ def workspace_root():
 
 
 def editable_roots():
-    return tuple(ROUTE["editable_roots"]) if ROUTE else EDIT_ROOTS
+    # Compatibility helpers are exercised offline below main's strict route
+    # gate.  They preserve the old narrow text roots without creating a new
+    # executable route.
+    return tuple(ROUTE["editable_roots"]) if ROUTE else ("docs", "src/uif", "tests")
 
 
 def editable_files():
@@ -504,10 +502,10 @@ def git(*args):
 
 
 def push_destination(origin):
-    """Keep daemon pushes local while checking develop against the source."""
-    if origin != "https://github.com/maldous/uif.git":
+    """Keep daemon pushes local while checking the enrolled base/source."""
+    if ROUTE and origin != ROUTE["repository"]:
         raise SystemExit("unexpected document source")
-    stage = ROOT / "outgoing.git"
+    stage = Path(ROUTE["staging"]) if ROUTE else ROOT / "outgoing.git"
     info = stage.lstat()
     if (stage.resolve() != stage or not stat.S_ISDIR(info.st_mode)
             or info.st_uid != os.getuid() or stat.S_IMODE(info.st_mode) != 0o700
@@ -589,15 +587,21 @@ def native_scope(work, origin, branch):
         raise SystemExit("incomplete native route context")
     root = workspace_root()
     parent = native_workspace_parent()
-    expected_team = ROUTE["team"] if ROUTE else TEAM_ID
-    expected_project = ROUTE["project"] if ROUTE else UIF_PROJECT
-    expected_repo = ROUTE["repository"] if ROUTE else UIF_REPO
-    expected_stage = ROUTE["staging"] if ROUTE else str(ROOT/"outgoing.git")
+    # main() never permits this compatibility branch to launch.  Retain the
+    # pure helper's structural checks for isolated legacy patch tests only;
+    # it infers neither an identity nor a writable route.
+    expected_team = ROUTE["team"] if ROUTE else values["TEAM_ID"]
+    expected_project = ROUTE["project"] if ROUTE else values["PROJECT_ID"]
+    expected_repo = ROUTE["repository"] if ROUTE else values["REPOSITORY"]
+    expected_stage = ROUTE["staging"] if ROUTE else values["STAGING"]
+    expected_base = ROUTE["base"] if ROUTE else values["BASE"]
     if (values["TEAM_ID"] != expected_team
             or values["PROJECT_ID"] != expected_project
             or values["REPOSITORY"] != origin
             or origin != expected_repo
-            or values["BASE"] != "develop" or values["BRANCH"] != branch
+            or values["BASE"] != expected_base
+            or not re.fullmatch(BASE_BRANCH, expected_base) or ".." in expected_base or "//" in expected_base
+            or values["BRANCH"] != branch
             or values["ROOT"] != str(root) or values["STAGING"] != expected_stage
             or not re.fullmatch(r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}", values["ISSUE_ID"])
             or not re.fullmatch(r"run-[a-f0-9]+",values["RUN_ID"])
@@ -608,7 +612,7 @@ def native_scope(work, origin, branch):
 
 
 def patch_scope(work, resume=False, *, pickup_base=None):
-    """Resume only an unpublished, single-parent candidate from develop."""
+    """Resume only an unpublished candidate from its enrolled base."""
     issue = work.name
     if not re.fullmatch(IDENTIFIER, issue):
         raise SystemExit("invalid native worktree identity")
@@ -623,14 +627,16 @@ def patch_scope(work, resume=False, *, pickup_base=None):
     ref = "refs/heads/" + branch
     if not routed and git("ls-remote", "--heads", push_destination(origin), ref):
         raise SystemExit("reconcile the existing staged branch")
+    base_name = ROUTE["base"] if ROUTE else "develop"
     if routed:
         # Native host owns the fresh fetch and actual publication, not this wrapper.
-        tip=git("rev-parse","--verify","refs/remotes/origin/develop")
+        tip=git("rev-parse","--verify","refs/remotes/origin/"+base_name)
         if not re.fullmatch(r"[a-f0-9]{40}",tip):
-            raise SystemExit("native original develop unavailable")
+            raise SystemExit("native original enrolled base unavailable")
     else:
-        remote = git("ls-remote", "--exit-code", "origin", "refs/heads/develop", ref)
-        if not re.fullmatch(r"[0-9a-f]{40}\trefs/heads/develop", remote):
+        base_ref = "refs/heads/" + base_name
+        remote = git("ls-remote", "--exit-code", "origin", base_ref, ref)
+        if not re.fullmatch(r"[0-9a-f]{40}\t" + re.escape(base_ref), remote):
             raise SystemExit("unexpected upstream or published branch")
         tip = remote.split("\t")[0]
     base = pickup_base or tip
@@ -1110,12 +1116,18 @@ def evidence_terminal_author(route,original,stage,selected):
     history=unique_json(history_raw);journal=unique_json(journal_raw);packet=unique_json(packet_raw);receipt=archive["receipt"]
     fields=("version","phase","issue_id","identifier","original_run_id","base","tree","history_sha256","journal_sha256","packet_sha256")
     phase="report-author-provider-terminal-no-delivery"
+    binding=original.get("route",{});authority=original.get("source_authority",{})
     expected=dict(version=1,phase=phase,issue_id=uid,identifier=original["identifier"],original_run_id=old,
                   base=selected.get("correction_base"),tree=selected.get("correction_tree"),history_sha256=sha(history_raw),journal_sha256=sha(journal_raw),packet_sha256=sha(packet_raw))
     wire=json.dumps({k:expected[k] for k in fields},ensure_ascii=True,separators=(",",":")).encode()
     if (receipt!=expected or sha(raw)!=selected.get("correction_archive_ref") or sha(wire)!=selected.get("correction_failure_sha256")
             or any(not re.fullmatch(r"[a-f0-9]{40}",expected[k] or "") for k in ("base","tree"))
-            or original.get("route",{}).get("key") not in ("cix-public-general","anqr-report","cloud-report")
+            # A retained historical report binding may predate the route flag,
+            # but it must carry exact evidence-only owner authority.  Never
+            # infer this from a project/issue identity or admit source writes.
+            or authority.get("evidence_only") is not True or authority.get("ordinary_source") is not False
+            or not authority.get("owner_id") or binding.get("source_owner_id") != authority.get("owner_id")
+            or not binding.get("reviewer_profile") or binding.get("source_explicit_repository") is not True
             or history.get("Identifier")!=original["identifier"] or history.get("runID")!=old or history.get("nativeOriginalRunID")!=old
             or history.get("Kind") or history.get("Status")!="failed" or history.get("nativeClaimStage")
             or history.get("agentSessionID")!=launch.get("session") or history.get("nativeExitSessionID")!=launch.get("session") or not launch.get("session")
@@ -1225,6 +1237,10 @@ def verify_model_role(route, role, stage, original_role_run, owner_original=None
 
 
 def main():
+    # A fresh launcher has no no-policy mode.  Historical jobs remain bound to
+    # their immutable copied launcher, rather than inheriting this source.
+    if ROUTE is None:
+        raise SystemExit("fresh launcher requires an installed route enrollment")
     owner_original = None
     host_model = sys.argv[1:2] == ["--daemon-model-turn"]
     if host_model and (os.environ.get("ITERVOX_NATIVE_MODEL_HOST") != "1"

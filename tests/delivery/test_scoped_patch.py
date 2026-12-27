@@ -67,7 +67,11 @@ class ScopedPatchTest(unittest.TestCase):
                     REPOSITORY=origin,STAGING=str(root/"outgoing.git"),BASE="develop",
                     RUN_ID="run-abcd",BRANCH=branch,ROOT=str(root/"workspaces"),ISSUE_ROOT=str(issue_root))
         env={"ITERVOX_ROUTE_"+k:v for k,v in native.items()}
-        with patch.dict(helper.__globals__, ROOT=root,git=lambda *args:str(issue_root/".bare")):
+        route={"team":native["TEAM_ID"],"project":native["PROJECT_ID"],
+               "repository":origin,"base":native["BASE"],"root":native["ROOT"],
+               "staging":native["STAGING"]}
+        with patch.dict(helper.__globals__, ROOT=root,ROUTE=route,
+                        git=lambda *args:str(issue_root/".bare")):
             with patch.dict(os.environ,{},clear=True):
                 self.assertFalse(helper(work,origin,branch))
             with patch.dict(os.environ,env,clear=True):
@@ -379,7 +383,8 @@ class ScopedPatchTest(unittest.TestCase):
         origin = "https://github.com/maldous/uif.git"
         root = self.work.parent
         stage = root / "outgoing.git"
-        with patch.dict(destination.__globals__, ROOT=root):
+        route={"repository":origin,"staging":str(stage)}
+        with patch.dict(destination.__globals__, ROOT=root,ROUTE=route):
             with self.assertRaises(SystemExit):
                 destination(str(self.source))
             git("init", "-q", "--bare", str(stage))

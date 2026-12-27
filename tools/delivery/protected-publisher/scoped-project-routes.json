@@ -1,0 +1,23 @@
+{
+  "schema": "protected-publisher-scoped-project-routes-v1",
+  "routes": {
+    "uif": {
+      "team_id": "53f584e7-70a1-4b1e-b982-b815210e47d4",
+      "team_key": "UIF",
+      "project_id": "ffb6c7d9-4eff-46eb-a805-99f0cc2edfa0",
+      "repository": "maldous/uif"
+    },
+    "offmenu": {
+      "team_id": "53f584e7-70a1-4b1e-b982-b815210e47d4",
+      "team_key": "UIF",
+      "project_id": "ce60c1ab-a732-4a71-8471-14c9dc393886",
+      "repository": "maldous/offmenu"
+    },
+    "cq": {
+      "team_id": "53f584e7-70a1-4b1e-b982-b815210e47d4",
+      "team_key": "UIF",
+      "project_id": "98c8070a-2fb0-438c-9358-634064bf3cca",
+      "repository": "maldous/CircularQuay"
+    }
+  }
+}

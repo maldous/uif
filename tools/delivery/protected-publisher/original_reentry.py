@@ -10,8 +10,25 @@ import stat
 from pathlib import Path
 import re
 
-REPO = "maldous/uif"
-PROJECT = "21558318e036"
+def enrolled_destination():
+    """Read the single reviewed native publisher route, never infer one."""
+    source=Path(__file__).with_name("native-routes.json")
+    data=json.loads(source.read_text())
+    if not (type(data) is dict and data.get("schema")=="protected-publisher-native-routes-v1"
+            and type(data.get("routes")) is dict):
+        raise SystemExit("native reentry enrollment differs")
+    routes=[route for route in data["routes"].values()
+            if type(route) is dict and route.get("publisher_default") is True]
+    if not (len(routes)==1 and all(type(routes[0].get(field)) is str and routes[0][field]
+            for field in ("repository","project_slug","team_key"))):
+        raise SystemExit("native reentry default enrollment differs")
+    return routes[0]
+
+
+_NATIVE_DESTINATION=enrolled_destination()
+REPO = _NATIVE_DESTINATION["repository"]
+PROJECT = _NATIVE_DESTINATION["project_slug"]
+TEAM_KEY = _NATIVE_DESTINATION["team_key"]
 KEY = re.compile(r"[A-Z][A-Z0-9]*-[1-9][0-9]*")
 PR = re.compile(r"[1-9][0-9]*")
 SHA = re.compile(r"[0-9a-f]{40}")
@@ -64,17 +81,23 @@ def reserved_snapshot(receipt_dir):
 
 
 def resolve_reserved(receipt_dir, item, run, stage_head, pending_keys, *, original_name,
-                     repository=REPO, project_id=None, project_slug=None, phase="reserved", retained=None):
+                     repository=None, project_id=None, project_slug=None, team_key=None,
+                     phase="reserved", retained=None):
     """Derive wake binding from exact staged bytes and the passing native run."""
     root = Path(receipt_dir)
     require(phase in ("reserved","verified"),"invalid original recovery phase")
+    native=(repository is None and project_id is None and project_slug is None and team_key is None)
+    if native:
+        repository,project_slug,team_key=REPO,PROJECT,TEAM_KEY
+    else:
+        require(all(type(value) is str and value for value in (repository,project_id,project_slug,team_key)),
+                "public recovery route identity unavailable")
     try:
         key = item["Identifier"]
         require(KEY.fullmatch(key) and item["State"] == "In Review"
-                and (item["ProjectSlug"] == PROJECT if project_id is None else
-                     (item["ProjectID"]==project_id or
-                      (item["ProjectID"]=="" and project_slug is not None and item.get("ProjectSlug")==project_slug)))
-                and item["TeamKey"] == "UIF"
+                and ((item["ProjectSlug"] == project_slug and item.get("ProjectID") in ("",project_id))
+                     if not native else item["ProjectSlug"] == project_slug)
+                and item["TeamKey"] == team_key
                 and item["Title"] == run["Title"] and run["Identifier"] == key
                 and run["Status"] == "succeeded" and not run["Kind"] and SHA.fullmatch(stage_head),
                 "native issue is not the same verified staged candidate")
@@ -147,7 +170,7 @@ def private_receipt(path):
     return data
 
 
-def resolve_prepared(receipt_dir,item,run,stage,pending_keys,*,original_name,repository,project_id,project_slug,retained=None):
+def resolve_prepared(receipt_dir,item,run,stage,pending_keys,*,original_name,repository,project_id,project_slug,team_key,retained=None):
     """Prove the exact existing PR receipt predates any merge reservation.
 
     This consumes an original create receipt and numbered receipt, not an
@@ -156,7 +179,7 @@ def resolve_prepared(receipt_dir,item,run,stage,pending_keys,*,original_name,rep
     root=Path(receipt_dir)
     try:
         key=item["Identifier"]
-        require(KEY.fullmatch(key) and item["State"]=="In Review" and item["TeamKey"]=="UIF"
+        require(KEY.fullmatch(key) and item["State"]=="In Review" and item["TeamKey"]==team_key
                 and (item["ProjectID"]==project_id or
                      item["ProjectID"]=="" and item.get("ProjectSlug")==project_slug)
                 and item["Title"]==run["Title"] and run["Identifier"]==key

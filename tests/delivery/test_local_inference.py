@@ -123,7 +123,7 @@ class LocalInferenceTest(unittest.TestCase):
                 with self.assertRaises(SystemExit):
                     reserve(locks, root)
 
-    def test_missing_socket_stops_before_any_session(self):
+    def test_unenrolled_launch_stops_before_any_session(self):
         import subprocess
         import tempfile
         with tempfile.TemporaryDirectory() as tmp:
@@ -137,6 +137,6 @@ class LocalInferenceTest(unittest.TestCase):
                                     capture_output=True, timeout=5)
             self.assertNotEqual(result.returncode, 0)
             self.assertEqual(result.stdout, b"")
-            self.assertIn(b"Local turn refused", result.stderr)
+            self.assertIn(b"fresh launcher requires an installed route enrollment", result.stderr)
             self.assertEqual(list((root / "sessions").iterdir()), [])
             self.assertEqual(list(workspace.iterdir()), [])

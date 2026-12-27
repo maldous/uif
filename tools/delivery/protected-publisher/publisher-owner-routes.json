@@ -5,6 +5,8 @@
       "module": "anqr_owner.py",
       "module_sha256": "92da3059e5a72676a01f045eb8a333ac9e31edfca50655ca625539854af3b581",
       "incumbent_owner": "ANQR pinned source qualification and existing source owner",
+      "prepare_only_on_makefile": true,
+      "prepare_only_publication": true,
       "allow_rebase": true,
       "owner_managed_checks": true
     },
@@ -12,12 +14,16 @@
       "module": "cix_owner.py",
       "module_sha256": "8adc7dbdbb81878301967caaf61e540ed2b03b1a2170fc461263a36fdbbc2d74",
       "incumbent_owner": "CIX independent source review and protected checks",
+      "prepare_only_on_makefile": true,
+      "prepare_only_publication": true,
       "prepared_linear_history": true
     },
     "cloud": {
       "module": "cloud_owner.py",
       "module_sha256": "75189fa7595401a44f751681ed6cc76d36ef93d6fb69c683ddf575ec7b16500d",
       "incumbent_owner": "Cloud existing source owner and pinned source checks",
+      "prepare_only_on_makefile": true,
+      "prepare_only_publication": true,
       "allow_rebase": true,
       "owner_managed_checks": true
     }
@@ -49,7 +55,8 @@
       "source_owner_id": "ba297b04-d7be-4b25-b9ae-27cecdf3d411",
       "reviewer_profile": "",
       "source_explicit_repository": false,
-      "ordinary_watch": true
+      "ordinary_watch": true,
+      "bind_launcher_config": true
     },
     "cix-public-general": {
       "profile": "cix-public",
@@ -90,7 +97,8 @@
       "source_owner_id": "ba297b04-d7be-4b25-b9ae-27cecdf3d411",
       "reviewer_profile": "",
       "source_explicit_repository": false,
-      "ordinary_watch": true
+      "ordinary_watch": true,
+      "bind_launcher_config": true
     }
   }
 }
