@@ -8,7 +8,24 @@
     "evidence_only": false,
     "team_id": "53f584e7-70a1-4b1e-b982-b815210e47d4",
     "team_key": "UIF",
-    "base": "develop"
+    "base": "develop",
+    "launcher_sha256s": [
+      "f27034af87e332834b4fbd24c1031c2642cec10b894180f3b114d375cd4e02b8",
+      "6d801d1d23d7b92f77f3050379114ed7a13e573c4d7ed92d15153bece4692fb7",
+      "fab60a7b149076447b316890ba39ee133a2e48ba46f5d0f85b0f4a051288e225",
+      "fbc38366b87dc86f42ae111b586c9748c1d04dc51afe4371f6b3ee354892ea87",
+      "68906d34474432bdb30e7cacfe04b69d46792a1035499088c0b9b1b5373ed479",
+      "e46d2a485c20e851825810cd62ce833d5d6dbbe73835f2d482c20db5bdcb48f5",
+      "a56dee811e373fecf833968a026ae6b8b0a37354f283a2462003dea100351366",
+      "eb11c35581330106d055e47f642f19bc4907c7ec93e9add35bf432bffdb2b93f",
+      "d0b02bf941184066d5fb16982ced4e1e7beee99a1888810e51df2a0b1c8fcd35",
+      "59c7e0e8fe551827ec9cb626cc3976eb1bcf8232b4514bff6daa842bf25b5bf5",
+      "f6ab68079869fbc748ae3d0cf0a3b7ca2518620828c893107a656796e0b8c79d",
+      "f09fa8db9f35255b6be315311eb2245ba1122aebd66dee83bc313a096d67a6a8",
+      "fb0a4fe815aa1b57ab9991a6e87184bd411c906eeb29c3abfd834ed4f6aa9d53",
+      "364978f9c8247e6851abfc42d636080b0031e1fa953f7b78cff0eb03e607d803",
+      "6e4caace4b04da2c0ecaa4583d769ce33bcb0b3c620ffdfb636430fdfdf7189e"
+    ]
   },
   "anqr-report": {
     "project_id": "e780fce4-7412-4060-90bc-68b1fc000502",
@@ -19,7 +36,24 @@
     "evidence_only": true,
     "team_id": "53f584e7-70a1-4b1e-b982-b815210e47d4",
     "team_key": "UIF",
-    "base": "develop"
+    "base": "develop",
+    "launcher_sha256s": [
+      "f27034af87e332834b4fbd24c1031c2642cec10b894180f3b114d375cd4e02b8",
+      "6d801d1d23d7b92f77f3050379114ed7a13e573c4d7ed92d15153bece4692fb7",
+      "fab60a7b149076447b316890ba39ee133a2e48ba46f5d0f85b0f4a051288e225",
+      "fbc38366b87dc86f42ae111b586c9748c1d04dc51afe4371f6b3ee354892ea87",
+      "68906d34474432bdb30e7cacfe04b69d46792a1035499088c0b9b1b5373ed479",
+      "e46d2a485c20e851825810cd62ce833d5d6dbbe73835f2d482c20db5bdcb48f5",
+      "a56dee811e373fecf833968a026ae6b8b0a37354f283a2462003dea100351366",
+      "eb11c35581330106d055e47f642f19bc4907c7ec93e9add35bf432bffdb2b93f",
+      "d0b02bf941184066d5fb16982ced4e1e7beee99a1888810e51df2a0b1c8fcd35",
+      "59c7e0e8fe551827ec9cb626cc3976eb1bcf8232b4514bff6daa842bf25b5bf5",
+      "f6ab68079869fbc748ae3d0cf0a3b7ca2518620828c893107a656796e0b8c79d",
+      "f09fa8db9f35255b6be315311eb2245ba1122aebd66dee83bc313a096d67a6a8",
+      "fb0a4fe815aa1b57ab9991a6e87184bd411c906eeb29c3abfd834ed4f6aa9d53",
+      "364978f9c8247e6851abfc42d636080b0031e1fa953f7b78cff0eb03e607d803",
+      "6e4caace4b04da2c0ecaa4583d769ce33bcb0b3c620ffdfb636430fdfdf7189e"
+    ]
   },
   "cloud-report": {
     "project_id": "b434235f-cc3f-4077-b031-1ff52d7b63cf",
@@ -30,6 +64,10 @@
     "evidence_only": true,
     "team_id": "53f584e7-70a1-4b1e-b982-b815210e47d4",
     "team_key": "UIF",
-    "base": "develop"
+    "base": "develop",
+    "launcher_sha256s": [
+      "1c47dadefb035835a4bde81cd07ac8f4c1cbcf7cae47e65e0cdf57a1e9a45bd3",
+      "6e4caace4b04da2c0ecaa4583d769ce33bcb0b3c620ffdfb636430fdfdf7189e"
+    ]
   }
 }

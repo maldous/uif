@@ -251,14 +251,23 @@ class ReportOwner(unittest.TestCase):
         pinned["source_authority"].update(evidence_only=False,ordinary_source=True)
         with self.assertRaises(SystemExit):verify(pinned,new_model)
 
-    def test_new_cloud_v2_launcher_is_report_only(self):
+    def test_enrolled_report_launcher_is_report_only(self):
         digest="1c47dadefb035835a4bde81cd07ac8f4c1cbcf7cae47e65e0cdf57a1e9a45bd3"
         self.assertEqual(sha((H.parent/"local/cloud-report-author-terminal-opencode").read_bytes()),digest)
-        verify=self.m["cloud_v2_report_launcher"]
-        pinned={"route":{"key":"cloud-report","source_evidence_only":True},
-                "source_authority":{"evidence_only":True,"ordinary_source":False}}
+        verify=self.m["report_transport_launcher"]
+        profile=dict(project_id="project",repository="https://example.invalid/cloud.git",reviewer="cloud-reviewer",
+                     project_slug="slug",owner=OWNER,evidence_only=True,team_id=TEAM,team_key="UIF",base="develop",
+                     launcher_sha256s=[digest])
+        pinned={"route":{"key":"cloud-report","team_id":TEAM,"project_id":"project","clone_url":"https://example.invalid/cloud.git",
+                          "base_branch":"develop","reviewer_profile":"cloud-reviewer","source_evidence_only":True,
+                          "source_paths":[],"source_roots":[],"source_owner_id":OWNER,"source_explicit_repository":True,
+                          "root":str(self.svc/"home/.local/share/uif/local-inference/project-routes/cloud-report/workspaces"),
+                          "staging_url":str(self.svc/"home/.local/share/uif/local-inference/project-routes/cloud-report/outgoing.git"),
+                          "issue_ids":[],"existing_labels":[]},
+                "source_authority":{"owner_id":OWNER,"team_id":TEAM,"project_id":"project","repository":"https://example.invalid/cloud.git",
+                                    "evidence_only":True,"ordinary_source":False}}
+        self.enterContext(patch.dict(self.g,{"read_enrollment":lambda _: {"cloud-report":profile}}))
         self.assertTrue(verify(pinned,digest))
-        self.assertNotIn(digest,self.m["TRUSTED_LAUNCHER_SHA256"])
         for route in ("cix-public-general","anqr-report","cloud-general","uif"):
             bad=json.loads(json.dumps(pinned));bad["route"]["key"]=route
             self.assertFalse(verify(bad,digest))
@@ -273,6 +282,48 @@ class ReportOwner(unittest.TestCase):
                 transport(bad,dict(launcher_sha256=digest,role="read",stage="evidence"))
         with self.assertRaises(SystemExit):
             transport(pinned,dict(launcher_sha256=digest,role="edit",stage="evidence"))
+
+    def test_unfamiliar_report_profile_requires_exact_enrolled_identity(self):
+        route_key="orion-report";project="d1d1d1d1-d1d1-4d1d-8d1d-d1d1d1d1d1d1";team="e2e2e2e2-e2e2-4e2e-8e2e-e2e2e2e2e2e2"
+        repo="https://github.com/example/orion.git";reviewer="orion-independent";digest="a"*64
+        profile=dict(project_id=project,repository=repo,reviewer=reviewer,project_slug="orion",owner=OWNER,evidence_only=True,
+                     team_id=team,team_key="ORION",base="main",launcher_sha256s=[digest])
+        root=self.svc/"home/.local/share/uif/local-inference/project-routes"/route_key
+        pinned={"route":dict(key=route_key,team_id=team,project_id=project,clone_url=repo,base_branch="main",reviewer_profile=reviewer,
+                              source_evidence_only=True,source_paths=[],source_roots=[],source_owner_id=OWNER,source_explicit_repository=True,
+                              root=str(root/"workspaces"),staging_url=str(root/"outgoing.git"),issue_ids=[],existing_labels=[]),
+                "source_authority":dict(owner_id=OWNER,team_id=team,project_id=project,repository=repo,evidence_only=True,ordinary_source=False)}
+        item=dict(ID=UID,Identifier="ORION-42",TeamID=team,TeamKey="ORION",ProjectID=project,RouteIdentityKnown=True)
+        self.enterContext(patch.dict(self.g,{"read_enrollment":lambda _: {route_key:profile}}))
+        self.assertEqual(self.m["report_route_binding"](pinned,item)[0]["reviewer_profile"],reviewer)
+        self.assertTrue(self.m["report_transport_launcher"](pinned,digest))
+        generation=self.m["ORDINARY_HANDOFF_LAUNCHER_SHA256"]
+        expected=self.m["expected_report_policy"](pinned["route"],generation)
+        self.assertEqual(expected["reviewer_profile"],reviewer)
+        self.assertTrue(expected["source_explicit_repository"])
+        self.assertTrue(expected["source_evidence_only"])
+        for delta in ({"source_paths":["README.md"]},{"source_roots":["src"]},
+                      {"reviewer_profile":""},{"source_explicit_repository":False}):
+            with self.subTest(delta=delta),self.assertRaises(SystemExit):
+                self.m["expected_report_policy"](pinned["route"]|delta,generation)
+        for section,field,value in (("route","clone_url","https://github.com/example/other.git"),
+                                    ("source_authority","owner_id","00000000-0000-4000-8000-000000000042"),
+                                    ("route","reviewer_profile","other-reviewer"),
+                                    ("item","TeamKey","UIF"),
+                                    ("item","Identifier","UIF-42")):
+            bad=json.loads(json.dumps(pinned));bad_item=dict(item)
+            (bad_item if section=="item" else bad[section])[field]=value
+            with self.subTest(section=section,field=field),self.assertRaises(SystemExit):
+                self.m["report_route_binding"](bad,bad_item)
+
+    def test_report_original_rejects_nonfeature_or_other_issue_branch(self):
+        for branch in ("main", "feature/uif-1-fixture", "feature/uif-987654-../escape"):
+            pinned=json.loads(self.routepath.read_text());pinned["branch_name"]=branch
+            self.write(self.routepath,pinned)
+            with self.subTest(branch=branch),self.assertRaises(SystemExit):
+                self.m["verify_report_original"](self.item,self.run)
+        # Restore the fixture record for cleanup and for any later subtest.
+        pinned=json.loads(self.routepath.read_text());pinned["branch_name"]=BRANCH;self.write(self.routepath,pinned)
 
     def test_anqr_report_route_is_distinct_and_not_ordinary_source(self):
         route,authority=self.m["report_route_binding"](json.loads(self.routepath.read_text()),self.item)
