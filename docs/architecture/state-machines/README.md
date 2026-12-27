@@ -76,6 +76,15 @@ A [quota retry](../../local-inference.md) starts a fresh invocation.
 A matching single-use receipt can identify unfinished edits in the original
 worktree. It does not resume the failed model session or prove publication.
 
+## Before a claim reservation
+
+At Itervox revision `3d5ae8232b0719e7be48ed7b1fb93411900dcfa5`, a Ready row can pass eligibility and still have no claim result. Trace one poll and its matching claim batch by issue UUID.
+
+1. In `internal/orchestrator/event_loop.go`, check remaining slots, eligibility, a run ending during the poll and pending task creation. Then inspect `mayHaveOriginalRoute` before counting reservations.
+2. In `internal/workspace/routed_manager.go`, a retained original or unknown route identity passes this preliminary check. A known fresh identity needs a matching route available for fresh work. Passing this check grants no authority.
+3. In `internal/tracker/store/store.go` and `internal/tracker/linear/source_authority.go`, follow `SourceCandidateImpossible`. A current matching observation can rule out a source candidate. A stale or incomplete observation alone cannot do so. Check the current issue description against the enrolled source policy.
+4. A row excluded here consumes no claim reservation. Check the next poll after correcting the issue or qualifying its route. A difference between fetched and picked counts alone cannot identify which check excluded a row.
+
 ## Claim results and recovery
 
 This separate source observation covers Itervox revision `3d5ae8232b0719e7be48ed7b1fb93411900dcfa5`, function `applyClaimBatch` in `internal/orchestrator/claim_async.go`. Verify the installed revision separately.
