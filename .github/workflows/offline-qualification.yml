@@ -85,6 +85,21 @@ jobs:
           python --version
           git rev-parse HEAD
           git rev-parse HEAD^{tree}
+      - name: Verify protected publisher source manifest
+        run: |
+          generated="$RUNNER_TEMP/protected-publisher-source-manifest"
+          (
+            cd tools/delivery/protected-publisher
+            ./source-manifest
+          ) > "$generated"
+          (
+            cd tools/delivery/protected-publisher
+            cmp -s "$generated" SOURCE-SHA256SUMS || {
+              diff -u SOURCE-SHA256SUMS "$generated"
+              exit 1
+            }
+            sha256sum --check SOURCE-SHA256SUMS
+          )
       - name: Run Windmill unit tests
         run: python -m unittest discover -s tests/windmill -v
       - name: Run white-room unit tests
