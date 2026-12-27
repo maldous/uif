@@ -68,17 +68,17 @@ is not verified publication: check the protected publisher's requirements and
 confirm the published destination separately. Keep coordination requests separate:
 name the decision and its destination instead of requesting tracked edits.
 
-When an issue is incomplete after strict intake, first check
-whether the work is still unstarted (`Todo`). If the issue remains
-unstarted, you may amend its scope or fields directly, provided no
-prior work has been merged. If a genuinely distinct successor issue
-exists that addresses the missing source, link it and close the
-original; otherwise, if uncertain prior effects require
-original-owner reconciliation, re-engage the accountable owner
-(Matthew Aldous) to review the incomplete evidence and decide
-whether to reopen, re-scope, or archive the issue. Keep the
-separate report contract and existing assignment, permission,
-publication and release requirements intact.
+For fresh ordinary owner-scoped implementation work, use exactly one of each
+of the three declarations in the example above. The repository must match
+the enrolled destination. List only authorized tracked paths. A mention in
+prose, a repository root or an inferred companion test cannot supply scope.
+
+If a declaration is missing, check the original operation, issue history and
+current owner before editing. When no work has started and the outcome is
+unchanged, correct the issue in place using verified facts. Link a successor
+only for a distinct outcome. A link alone does not justify closing the
+original. If an earlier effect is uncertain, preserve its owner and receipts
+and reconcile it at the destination before any retry or replacement.
 
 ### Author a report-only issue
 
