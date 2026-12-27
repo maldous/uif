@@ -1,0 +1,23 @@
+{
+  "deferred_launcher_patch_sha256": "85f130c92acce0cd27aa3e695c5ddf3d667491d2a150214d8250c2f3a1ceacd0",
+  "embedded_assets_sha256": "4c6858df94b4b6fe70980274c8c3b9aee79b7ccf0f15541fccde4714ebd50f3d",
+  "native_build": {
+    "binary_sha256": "742eab324eb5173cbc0dd0551bb9e83f014440751730a53ad4d5d9b9259baeb9",
+    "go": "1.26.11",
+    "linux_amd64": true,
+    "repeated_build_identical": true
+  },
+  "native_commit": "57d1cbcc253ccb82e5b0f9a4790bfd5912cdaf3a",
+  "native_predecessor_tree": "e0f0698301e20af6c66057f9f8ebf8ebff177747",
+  "native_tree": "e3d96e6003c8c02a2d2c564cc203aa13c1f338f2",
+  "protected_develop_predecessor": "0117d99561945b95267be25d911f67814b27b11d",
+  "publisher_source_manifest_sha256": "a9c70b9d96892497ab7345cb53be43dcafc8a8582adf110662f59a9b2de7cca6",
+  "qualification": {
+    "isolated_unfamiliar_source_proof_sha256": "3a5c29fbe4de1b5bc9764ae6527580d8099483e717ec6f2ed8ff9b71cedb552c",
+    "native_race_tests_sha256": "68c54d19aaf0ce461a1495b8206c15284c7f611e93e616ff2f6f4fa370ec1a21",
+    "verified_as": "source candidate; active route enrollment and live delivery not verified"
+  },
+  "schema": "native-deferred-source-recovery-candidate/1",
+  "source_patch_sha256": "e2a4dbf39d103d3a6fba2e0b0379a5a7e0b1235a9157d19ab431eed0b2660f15",
+  "source_roster_sha256": "29a6f2a3e111b48df2d3d87844f40d0269e100d2fe0457268e455e24df7df886"
+}
