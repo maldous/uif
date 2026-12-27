@@ -1,0 +1,274 @@
+#!/usr/bin/python3 -I
+import hashlib
+import json
+import os
+import pathlib
+import subprocess
+
+P = pathlib.Path
+root = P(__file__).resolve().parent
+
+
+def check(ok):
+    if not ok:
+        raise SystemExit("Delivery isolation or custody preflight failed")
+
+
+def private(p):
+    st = p.lstat()
+    check(p.resolve() == p and st.st_uid == os.getuid() and st.st_mode & 0o077 == 0)
+
+
+def unique(pairs):
+    d = {}
+    for k, v in pairs:
+        check(k not in d)
+        d[k] = v
+    return d
+
+
+def authorized(cfg, policy):
+    check(
+        set(policy)
+        == {
+            "schema",
+            "projects",
+            "private_packages",
+            "tracker_filter",
+            "asset_directory",
+            "runtime_directory",
+            "runtime_uid",
+        }
+        and policy["schema"] == "delivery-grants-v1"
+    )
+    check(
+        policy["tracker_filter"]
+        and cfg["tracker"]["filter"] == policy["tracker_filter"]
+    )
+    projects = policy["projects"]
+    check(type(projects) == dict and projects)
+    routes = cfg["workspace"]["repository_routes"]
+    allowed = {}
+    retained = set()
+    for project, grant in projects.items():
+        check(type(project) == str and project and type(grant) == dict)
+        check(set(grant) == {"authorization", "protect_retained", "qualified_routes"})
+        check(type(grant["authorization"]) == str and grant["authorization"].strip())
+        check(type(grant["protect_retained"]) == bool)
+        if grant["protect_retained"]:
+            retained.add(project)
+        check(type(grant["qualified_routes"]) == dict)
+        for key, entry in grant["qualified_routes"].items():
+            check(
+                key
+                and key not in allowed
+                and set(entry) == {"digest", "fresh_profiles"}
+            )
+            allowed[key] = (project, entry)
+    scope = cfg["agent"]["fresh_launch_scope"]
+    check(
+        type(routes) == list
+        and type(scope) == dict
+        and len(routes) == len(allowed)
+        and set(scope) == set(allowed)
+    )
+    seen = set()
+    for route in routes:
+        key = route["key"]
+        check(key in allowed and key not in seen)
+        seen.add(key)
+        project, entry = allowed[key]
+        check(route["project_id"] == project)
+        check(
+            hashlib.sha256(
+                json.dumps(route, sort_keys=True, separators=(",", ":")).encode()
+            ).hexdigest()
+            == entry["digest"]
+        )
+        names = scope[key]
+        check(
+            type(names) == list
+            and names == entry["fresh_profiles"]
+            and len(set(names)) == len(names)
+        )
+        check(
+            all(
+                n in cfg["agent"]["profiles"]
+                and n in cfg["agent"]["fresh_launch_profiles"]
+                for n in names
+            )
+        )
+    return retained
+
+
+def main():
+    grant_file = root / "portfolio-grants.json"
+    manifest = root / "delivery.sha256"
+    for path in (root, grant_file, manifest):
+        private(path)
+    check(grant_file.is_file() and grant_file.stat().st_nlink == 1)
+    check(
+        [
+            line
+            for line in manifest.read_text().splitlines()
+            if line.endswith("  " + str(grant_file))
+        ]
+        == [
+            hashlib.sha256(grant_file.read_bytes()).hexdigest() + "  " + str(grant_file)
+        ]
+    )
+    subprocess.run(
+        ["/usr/bin/sha256sum", "-c", "--quiet", manifest.name], cwd=root, check=True
+    )
+    policy = json.loads(grant_file.read_bytes(), object_pairs_hook=unique)
+    check(
+        type(policy["runtime_uid"]) is int
+        and os.geteuid() == os.getuid() == policy["runtime_uid"]
+        and os.geteuid() != 0
+    )
+    dirname = policy["runtime_directory"]
+    check(
+        type(dirname) == str
+        and P(dirname).name == dirname
+        and dirname not in ("", ".", "..")
+    )
+    s = root.parent / dirname
+    a = s / "service"
+    reg = a / "state/.itervox/repository-routes"
+    home = a / "home"
+    check(
+        not any((a / path).exists() for path in ("state/.env", "state/.itervox/.env"))
+    )
+    for path in (
+        home,
+        reg,
+        s / "publish-next",
+        s / "publish-next/pr-receipts",
+        root / "gateway",
+        a / "state/.itervox/settings.jsonc",
+    ):
+        private(path)
+    asset_name = policy["asset_directory"]
+    check(
+        type(asset_name) == str
+        and P(asset_name).name == asset_name
+        and asset_name not in ("", ".", "..")
+    )
+    assets = root / asset_name
+    private(assets)
+    private(assets / "shared")
+    packages = policy["private_packages"]
+    check(type(packages) == list and packages and len(set(packages)) == len(packages))
+    for name in packages:
+        check(
+            type(name) == str and P(name).name == name and name not in ("", ".", "..")
+        )
+        private(root / name)
+    for folder, name in (
+        (s / "publish-next", "SHA256SUMS"),
+        (root / "gateway", "SHA256SUMS"),
+        (assets, "SHA256SUMS.opencode"),
+        *((root / n, "SHA256SUMS") for n in packages),
+    ):
+        subprocess.run(
+            ["/usr/bin/sha256sum", "-c", "--quiet", name], cwd=folder, check=True
+        )
+    cfg = json.loads(
+        (a / "state/.itervox/settings.jsonc").read_bytes(), object_pairs_hook=unique
+    )
+    retained = authorized(cfg, policy)
+    x = cfg["agent"]
+    check(
+        cfg["tracker"]["kind"] == "linear"
+        and x["push"] == "daemon"
+        and x["isolation"] == "process"
+        and not x["backend_fallback"]["enabled"]
+        and x["max_concurrent_agents"] == 64
+        and cfg["hooks"]["after_run_required"]
+        and not cfg["server"]["allow_unauthenticated"]
+    )
+    # Itervox will not clean a terminal workspace with staged custody or a dirty checkout.
+    states = {
+        v["ID"]: v["State"]
+        for v in json.loads((reg.parent / "tracker_store.json").read_bytes())[
+            "Issues"
+        ].values()
+    }
+    for f in reg.glob("route-*.json"):
+        b = json.loads(f.read_bytes())
+        if b["route"]["project_id"] not in retained:
+            continue
+        h = hashlib.sha256(b["issue_id"].encode()).hexdigest()
+        path = P(b["route"]["root"]) / "issues" / h / "worktrees" / b["identifier"]
+        if not path.exists() or (reg / ("stage-" + h + ".json")).is_file():
+            continue
+        check(path.resolve() == path and path.is_dir())
+        # An evicted tracker entry receives the same conservative treatment as
+        # a terminal issue. A clean checkout needs a separate verified archive.
+        if (
+            b["issue_id"] in states
+            and states[b["issue_id"]] not in cfg["tracker"]["terminal_states"]
+        ):
+            continue
+
+        def git(*args, path=path):
+            return subprocess.check_output(
+                [
+                    "/usr/bin/git",
+                    "--no-optional-locks",
+                    "-c",
+                    "core.fsmonitor=false",
+                    "-C",
+                    str(path),
+                    *args,
+                ],
+                env={
+                    "HOME": str(home),
+                    "PATH": "/usr/bin:/bin",
+                    "GIT_CONFIG_NOSYSTEM": "1",
+                    "GIT_ALLOW_PROTOCOL": "file",
+                },
+                timeout=10,
+            )
+
+        if git("status", "--porcelain").strip():
+            continue
+        archive = root / "retained-sources" / h
+        private(archive)
+        check((archive / "route.json").read_bytes() == f.read_bytes())
+        check((archive / "head").read_bytes() == git("rev-parse", "HEAD"))
+        check((archive / "branch").read_bytes() == git("symbolic-ref", "HEAD"))
+        check(not git("status", "--porcelain", "--ignored").strip())
+        tree = git("ls-tree", "-rz", "HEAD")
+        check(tree and (archive / "tree").read_bytes() == tree)
+        for entry in tree.split(b"\0")[:-1]:
+            meta, name = entry.split(b"\t", 1)
+            mode, kind, oid = meta.split()
+            check(kind == b"blob" and mode in (b"100644", b"100755"))
+            saved = archive / "source" / os.fsdecode(name)
+            live = path / os.fsdecode(name)
+            check(
+                saved.resolve() == saved
+                and saved.is_file()
+                and saved.stat().st_nlink == 1
+                and saved.stat().st_uid == os.getuid()
+            )
+            check(
+                live.resolve() == live
+                and live.is_file()
+                and not os.path.samefile(saved, live)
+            )
+            check(bool(saved.stat().st_mode & 0o111) == (mode == b"100755"))
+            raw = saved.read_bytes()
+            check(
+                raw == live.read_bytes()
+                and hashlib.sha1(b"blob " + str(len(raw)).encode() + b"\0" + raw)
+                .hexdigest()
+                .encode()
+                == oid
+            )
+    print("Verified delivery package, holds and route constraints")
+
+
+if __name__ == "__main__":
+    main()
