@@ -189,7 +189,7 @@ class TestNativeRebase(unittest.TestCase):
               perform=lambda key,send,**_: (send(),key)[1],inspect=lambda _:None)
         def call(name,*args):
             callbacks.append((name,args))
-        with patch.dict(fixture.scope,ALLOW_REBASE=False,PUBLIC_OWNER="cix-public"):
+        with patch.dict(fixture.scope,ALLOW_REBASE=False,OWNER_PROFILE={"prepared_linear_history":True,"prepare_only_publication":True}):
             with self.assertRaisesRegex(SystemExit,"awaits independent review"):
                 fixture.publish(*self.args,run_identity="run-test",effect_receiver=receiver,
                                 check_scope=lambda:None,review_rebase=dict(snapshot=lambda:None,**{n:lambda *a,n=n:call(n,*a) for n in ("before","pending","ack","observed")}))
@@ -208,7 +208,7 @@ class TestNativeRebase(unittest.TestCase):
         retained=dict(pr="17",public_branch=self.public,**saved)
         receiver=SimpleNamespace(egress=lambda **_:__import__("contextlib").nullcontext(),
                                perform=lambda *_a,**_kw: (_ for _ in ()).throw(AssertionError("duplicate create")))
-        with patch.dict(fixture.scope,ALLOW_REBASE=False,PUBLIC_OWNER="cix-public"):
+        with patch.dict(fixture.scope,ALLOW_REBASE=False,OWNER_PROFILE={"prepared_linear_history":True,"prepare_only_publication":True}):
             result=fixture.publish(*self.args,run_identity="run-test",effect_receiver=receiver,
                                    check_scope=lambda:None,retained_pr=retained)
         self.assertEqual(result["pr"],17)
@@ -222,7 +222,7 @@ class TestNativeRebase(unittest.TestCase):
         self.args=[self.stage,fixture.BRANCH,self.tip,self.updated,None,saved["tree"]]
         retained=dict(pr="17",public_branch=self.public,**saved)
         receiver=SimpleNamespace(egress=lambda **_:__import__("contextlib").nullcontext())
-        with patch.dict(fixture.scope,ALLOW_REBASE=False,PUBLIC_OWNER="cix-public"):
+        with patch.dict(fixture.scope,ALLOW_REBASE=False,OWNER_PROFILE={"prepared_linear_history":True,"prepare_only_publication":True}):
             result=fixture.publish(*self.args,run_identity="run-test",effect_receiver=receiver,
                                    check_scope=lambda:None,retained_pr=retained,prepare_only=True)
         self.assertTrue(result["awaiting_human_merge"])
@@ -236,7 +236,7 @@ class TestNativeRebase(unittest.TestCase):
               perform=lambda key,send,**_: (send(),key)[1],inspect=lambda _:None)
         opts=dict(run_identity="run-test",effect_receiver=receiver,check_scope=lambda:None,
                   review_rebase=dict(snapshot=lambda:None,**{n:lambda *a,n=n:callbacks.append(n) for n in ("before","pending","ack","observed")}))
-        with patch.dict(fixture.scope,ALLOW_REBASE=False,PUBLIC_OWNER="cix-public"):
+        with patch.dict(fixture.scope,ALLOW_REBASE=False,OWNER_PROFILE={"prepared_linear_history":True,"prepare_only_publication":True}):
             with self.assertRaises(subprocess.TimeoutExpired):fixture.publish(*self.args,**opts)
             with self.assertRaises(SystemExit):fixture.publish(*self.args,**opts)
         self.assertEqual(self.effects,["push","create","rebase"])
@@ -252,7 +252,7 @@ class TestNativeRebase(unittest.TestCase):
             if len(calls)==1:raise InterruptedError("owner receipt before completion")
         opts=dict(run_identity="run-test",effect_receiver=receiver,check_scope=lambda:None,
                   review_rebase=dict(snapshot=lambda:None,before=lambda *_:None,pending=lambda *_:None,ack=lambda *_:None,observed=observed))
-        with patch.dict(fixture.scope,ALLOW_REBASE=False,PUBLIC_OWNER="cix-public"):
+        with patch.dict(fixture.scope,ALLOW_REBASE=False,OWNER_PROFILE={"prepared_linear_history":True,"prepare_only_publication":True}):
             with self.assertRaises(InterruptedError):fixture.publish(*self.args,**opts)
             with self.assertRaisesRegex(SystemExit,"awaits independent review"):fixture.publish(*self.args,**opts)
         self.assertEqual(self.effects,["push","create","rebase"]);self.assertEqual(calls,["observed","observed"])
@@ -266,7 +266,7 @@ class TestNativeRebase(unittest.TestCase):
         opts=dict(run_identity="run-test",effect_receiver=receiver,check_scope=lambda:None,
                   review_rebase=dict(snapshot=lambda:None,before=lambda *_:None,pending=lambda *_:None,
                      ack=lambda *_:None,observed=lambda *a:calls.append(a)))
-        with patch.dict(fixture.scope,ALLOW_REBASE=False,PUBLIC_OWNER="cix-public"):
+        with patch.dict(fixture.scope,ALLOW_REBASE=False,OWNER_PROFILE={"prepared_linear_history":True,"prepare_only_publication":True}):
             with self.assertRaisesRegex(SystemExit,"awaits independent review"):fixture.publish(*self.args,**opts)
         self.assertEqual(calls[0][2]["base"],self.requested_tip)
         self.assertNotEqual(self.tip,self.requested_tip)
@@ -280,7 +280,7 @@ class TestNativeRebase(unittest.TestCase):
         opts=dict(run_identity="run-test",effect_receiver=receiver,check_scope=lambda:None,
                   review_rebase=dict(snapshot=lambda:None,before=lambda *_:None,pending=lambda *_:None,
                      ack=lambda *_:None,observed=lambda *a:calls.append(a)))
-        with patch.dict(fixture.scope,ALLOW_REBASE=False,PUBLIC_OWNER="cix-public"):
+        with patch.dict(fixture.scope,ALLOW_REBASE=False,OWNER_PROFILE={"prepared_linear_history":True,"prepare_only_publication":True}):
             with self.assertRaises(InterruptedError):fixture.publish(*self.args,**opts)
             with self.assertRaisesRegex(SystemExit,"awaits independent review"):fixture.publish(*self.args,**opts)
         self.assertEqual(calls[0][2]["base"],self.requested_tip)
@@ -294,7 +294,7 @@ class TestNativeRebase(unittest.TestCase):
         opts=dict(run_identity="run-test",effect_receiver=receiver,check_scope=lambda:None,
                   review_rebase=dict(snapshot=lambda:None,before=lambda *_:None,pending=lambda *_:None,
                        ack=lambda *_:None,observed=lambda *a:calls.append(a)))
-        with patch.dict(fixture.scope,ALLOW_REBASE=False,PUBLIC_OWNER="cix-public"):
+        with patch.dict(fixture.scope,ALLOW_REBASE=False,OWNER_PROFILE={"prepared_linear_history":True,"prepare_only_publication":True}):
             with self.assertRaisesRegex(SystemExit,"later develop touched candidate path"):fixture.publish(*self.args,**opts)
         self.assertEqual(calls,[])
         self.assertEqual(self.effects,["push","create","rebase"])

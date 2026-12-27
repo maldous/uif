@@ -38,7 +38,7 @@ class DynamicNativeOwnerLauncher(unittest.TestCase):
                           editable_roots=[],issue_scopes={},source_owner_id=OWNER,
                           source_paths=["README.md"],source_roots=["src", "tests"],
                           source_registry_root=str(self.registry), reviewer_profile="",
-                          source_explicit_repository=False)
+                          source_explicit_repository=False, ordinary_public=True)
         self.routes = {"ordinary":self.route}
         self.policy = self.launcher / "native-launcher-routes.json"
         self.write_policy()
@@ -90,7 +90,7 @@ print(json.dumps({"files":m["editable_files"](),"roots":m["editable_roots"]()}))
             self.assertEqual(result.returncode,0,result.stderr)
             self.assertEqual(json.loads(result.stdout),{"files":files,"roots":[]})
         static=dict(self.route)
-        for key in ("source_owner_id","source_paths","source_roots","source_registry_root","reviewer_profile","source_explicit_repository"): static.pop(key)
+        for key in ("source_owner_id","source_paths","source_roots","source_registry_root","reviewer_profile","source_explicit_repository","ordinary_public"): static.pop(key)
         static["issue_scopes"]={a[3]["issue_id"]:["src/a.ts"]}
         self.routes={"ordinary":static};self.write_policy()
         legacy=dict(a[0]);legacy.pop("ITERVOX_ROUTE_SOURCE_AUTHORITY")
@@ -221,6 +221,7 @@ m=runpy.run_path(sys.argv[1]);original=m['verify_owner_original'](m['ROUTE'],m['
     def test_anqr_report_route_zero_scope_and_distinct_review_role(self):
         env,work,_,record,filename=self.fixture("bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb","UIF-2001",[])
         self.route.update(source_paths=[],source_roots=[],source_evidence_only=True)
+        self.route.pop("ordinary_public")
         self.route.update(reviewer_profile="anqr-reviewer",source_explicit_repository=True)
         self.routes={"anqr-report":self.route};self.write_policy()
         auth=record["source_authority"];auth.pop("paths");auth.update(ordinary_source=False,evidence_only=True)
@@ -286,7 +287,7 @@ print(json.dumps(m["expanded_owner_files"](Path.cwd())))"""
         # A matching private CIX tuple is still not a generic public grant.
         self.route.update(project="9015ca89-b012-4b29-98f9-dbc17c9b8eb6",
                           repository="https://github.com/cix-project/cix-operations.git",
-                          source_explicit_repository=True)
+                          source_explicit_repository=True, ordinary_public=False)
         self.write_policy()
         env.update(ITERVOX_ROUTE_PROJECT_ID=self.route["project"],ITERVOX_ROUTE_REPOSITORY=self.route["repository"],
                    ITERVOX_ROUTE_SOURCE_AUTHORITY=json.dumps(original|{"project_id":self.route["project"],"repository":self.route["repository"]}))
@@ -296,13 +297,14 @@ print(json.dumps(m["expanded_owner_files"](Path.cwd())))"""
         # matching public repository string in a caller envelope.
         self.route["repository"]="https://github.com/cix-project/cix.git"
         self.route["source_explicit_repository"]=True
+        self.route["ordinary_public"]=True
         self.write_policy()
         public=original|{"project_id":self.route["project"],"repository":self.route["repository"]}
         env.update(ITERVOX_ROUTE_REPOSITORY=self.route["repository"],
                    ITERVOX_ROUTE_SOURCE_AUTHORITY=json.dumps(public))
         record["source_authority"]=public
         record["branch_name"]=env["ITERVOX_ROUTE_BRANCH"]
-        record["route"].update(project_id=self.route["project"],clone_url=self.route["repository"])
+        record["route"].update(project_id=self.route["project"],clone_url=self.route["repository"],public_source=True)
         filename.write_text(json.dumps(record))
         self.assertNotEqual(self.read_scope(env,work,verify=True).returncode,0)
         record["route"]["source_explicit_repository"]=True

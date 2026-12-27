@@ -13,7 +13,8 @@ class TestOriginalReentry(unittest.TestCase):
         self.head,self.base,self.tree="a"*40,"b"*40,"c"*40
         self.key,self.branch="UIF-9","feature/uif-9-native-original"
         self.item=dict(Identifier=self.key,ID="original-issue-uuid",State="In Review",
-                       ProjectSlug=custody.PROJECT,TeamKey="UIF",Title="Original",
+                       ProjectSlug=custody.PROJECT,ProjectID=custody._NATIVE_DESTINATION["project_id"],
+                       TeamKey=custody.TEAM_KEY,TeamID=custody._NATIVE_DESTINATION["team_id"],Title="Original",
                        Description="exact original description")
         self.run=dict(Identifier=self.key,runID="original-run",Status="succeeded",
                       Kind=None,Title="Original",branchName=self.branch)
@@ -56,18 +57,18 @@ class TestOriginalReentry(unittest.TestCase):
         retained=dict(next_numbered,pr="17",public_branch=self.original["branch"],original_run_id=original_run,
                       creation_receipt_sha256=hashlib.sha256(create.read_bytes()).hexdigest())
         marker=custody.resolve_prepared(self.root,item,run,stage,(),original_name="merge-17.json",
-                  repository=repo,project_id="cix-project",project_slug="cix",retained=retained)
+                  repository=repo,project_id="cix-project",project_slug="cix",team_key="UIF",retained=retained)
         self.assertEqual(marker["run_id"],original_run)
         self.assertEqual(marker["staged_head"],self.head)
         self.assertEqual(marker["remote_head"],next_numbered["head"])
         self.assertEqual(marker["public_branch"],self.original["branch"])
         self.record(self.root/"merge-17.json",dict(next_numbered,phase="verified",repo=repo,pr="17",issue=self.key,branch=self.original["branch"]))
         observed=custody.resolve_reserved(self.root,item,run,next_numbered["head"],(),original_name="merge-17.json",
-                 repository=repo,project_id="cix-project",project_slug="cix",phase="verified",retained=retained)
+                 repository=repo,project_id="cix-project",project_slug="cix",team_key="UIF",phase="verified",retained=retained)
         self.assertEqual(marker,observed)
         with self.assertRaises(custody.ReentryError):
             custody.resolve_reserved(self.root,item,run,next_numbered["head"],(),original_name="merge-17.json",
-                 repository=repo,project_id="cix-project",project_slug="cix",phase="verified",retained=dict(retained,pr="18"))
+                 repository=repo,project_id="cix-project",project_slug="cix",team_key="UIF",phase="verified",retained=dict(retained,pr="18"))
 
     def test_wake_crash_before_and_after_native_invocation_retains_same_original(self):
         marker=custody.verify_original_pr(self.resolve(),self.pr,42)
@@ -141,7 +142,12 @@ class TestOriginalReentry(unittest.TestCase):
         publisher=dict(RECEIPTS=self.root,record=self.record,
             run=lambda *a,**k: self.head.encode(),
             api=lambda endpoint,**kw: {"id":42} if endpoint=="user" else self.pr)
+        stage=dict(route_key="uif",issue_id=self.item["ID"],identifier=self.key,run_id=self.run["runID"],
+                   branch=self.branch,repository="https://github.com/"+custody.REPO+".git",
+                   head=self.head,base=self.base,tree=self.tree)
         with patch.dict(finish.__globals__,pub=publisher,
+                        native_uif_binding=lambda *_:{"route":{"key":stage["route_key"]}},
+                        native_uif_stage=lambda *_:stage,
                         latest=lambda:{self.key:self.run},pending=lambda _:False,
                         read=lambda _:{"Issues":{self.item["ID"]:self.item}}):
             self.assertEqual(finish(Receiver(),wake=wake)["held"],1)
@@ -210,8 +216,13 @@ class TestOriginalReentry(unittest.TestCase):
                 return ()
             egress=staticmethod(nullcontext)
         publisher=dict(RECEIPTS=self.root,record=self.record,
-                       run=lambda *a,**k: self.head.encode())
-        with patch.dict(finish.__globals__,pub=publisher,finish=write):
+                       run=lambda *a,**k: (self.base if a[-1]==self.head+"^" else self.head).encode())
+        stage=dict(route_key="uif",issue_id=self.item["ID"],identifier=self.key,run_id=self.run["runID"],
+                   branch=self.branch,repository="https://github.com/"+custody.REPO+".git",
+                   head=self.head,base=self.base,tree=self.tree)
+        with patch.dict(finish.__globals__,pub=publisher,
+                        native_uif_binding=lambda *_:{"route":{"key":stage["route_key"]}},
+                        native_uif_stage=lambda *_:stage,finish=write):
             with self.assertRaisesRegex(SystemExit,"queued original no longer matches native stage"):
                 finish(self.item,dict(self.run,runID="new-run"),effect_receiver=Receiver())
         write.assert_not_called()

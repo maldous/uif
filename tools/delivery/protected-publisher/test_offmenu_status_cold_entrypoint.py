@@ -69,7 +69,7 @@ else:
 def copy_runtime(source,dest):
     dest.mkdir(mode=0o700)
     for p in source.iterdir():
-        if p.is_file() and (p.name in ("finish-document","publish-document","verify-test")
+        if p.is_file() and (p.name in ("finish-document","publish-document","verify-test","native-routes.json","scoped-project-routes.json")
                 or p.suffix==".mjs" or (p.suffix==".py" and not p.name.startswith("test_"))):
             shutil.copy2(p,dest/p.name)
 

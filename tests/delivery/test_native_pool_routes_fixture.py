@@ -34,7 +34,7 @@ PROJECTS = (
 
 
 class NativePoolFixture(unittest.TestCase):
-    def test_common_enrollment_cannot_widen_existing_uif_scope(self):
+    def test_static_enrollment_cannot_widen_an_exact_issue_scope(self):
         root=Path(self.enterContext(tempfile.TemporaryDirectory(prefix="uif-scope-")))
         launcher=root/"opencode"
         shutil.copy2(SOURCE/"opencode",launcher)
@@ -42,7 +42,7 @@ class NativePoolFixture(unittest.TestCase):
         route=dict(team=TEAM,project="ffb6c7d9-4eff-46eb-a805-99f0cc2edfa0",
             repository="https://github.com/maldous/uif.git",base="develop",
             root=str(root/"workspaces"),staging=str(root/"outgoing.git"),
-            editable_roots=["docs","src/uif","tests"],
+            editable_roots=["docs"],
             issue_scopes={uid:["tools/delivery/protected-publisher/finish-document"]})
         policy=root/"native-launcher-routes.json"
         policy.write_text(json.dumps(dict(asset_root=str(root/"assets"),routes={"uif":route})))
@@ -54,7 +54,7 @@ class NativePoolFixture(unittest.TestCase):
         result=subprocess.run(["/usr/bin/python3","-c","import runpy,sys;runpy.run_path(sys.argv[1])",
                                str(launcher)],env=env,text=True,capture_output=True,timeout=10)
         self.assertNotEqual(result.returncode,0)
-        self.assertIn("UIF issue file scope exceeds existing edit roots",result.stderr)
+        self.assertIn("static route requires exact issue UUID and file scope",result.stderr)
 
     def test_uif_included_independent_asset_and_workspace_roots(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory(prefix="uif-included-"))).resolve()
@@ -66,16 +66,17 @@ class NativePoolFixture(unittest.TestCase):
         stage = project / "outgoing.git"
         assets.mkdir()
         workspace.mkdir(parents=True)
+        uid = "11111111-1111-4111-8111-111111111111"
         route = dict(team=TEAM, project="ffb6c7d9-4eff-46eb-a805-99f0cc2edfa0",
                      repository="https://github.com/maldous/uif.git", base="develop",
                      root=str(workspace), staging=str(stage),
-                     editable_roots=["docs", "src/uif", "tests"], issue_scopes={})
+                     editable_roots=[], issue_scopes={uid:["docs/readme.md"]})
         policy = root / "native-launcher-routes.json"
         policy.write_text(json.dumps(dict(asset_root=str(assets), routes={"uif-included": route})))
         policy.chmod(0o600)
         env = {"HOME": str(root), "PATH": "/usr/bin:/bin"}
         env.update({"ITERVOX_ROUTE_" + k: v for k, v in dict(
-            KEY="uif-included", ISSUE_ID="11111111-1111-4111-8111-111111111111",
+            KEY="uif-included", ISSUE_ID=uid,
             TEAM_ID=TEAM, PROJECT_ID=route["project"], REPOSITORY=route["repository"],
             BASE="develop", ROOT=route["root"], STAGING=route["staging"]).items()})
         code = ("import json,runpy,sys; m=runpy.run_path(sys.argv[1]); "
@@ -95,10 +96,10 @@ class NativePoolFixture(unittest.TestCase):
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn("route context differs", result.stderr)
 
-    def test_uif_owner_grant_accepts_one_immutable_named_path_under_static_roots(self):
-        """A broad static root list never turns an ordinary owner grant broad.
+    def test_owner_grant_accepts_one_immutable_named_path_under_explicit_roots(self):
+        """A protected root list never turns an ordinary owner grant broad.
 
-        The installed route has the conventional UIF roots, but the original
+        The installed route has explicit roots, but the original
         owner record supplies exactly one immutable path.  This is deliberately
         different from the older route fixture, where the route itself carried
         the single source path.
@@ -123,7 +124,7 @@ class NativePoolFixture(unittest.TestCase):
                      editable_roots=[], issue_scopes={}, source_owner_id=owner,
                      source_paths=[], source_roots=["docs", "src/uif", "tests"],
                      source_registry_root=str(registry), reviewer_profile="",
-                     source_explicit_repository=False)
+                     source_explicit_repository=False, ordinary_public=True)
         policy = root / "native-launcher-routes.json"
         policy.write_text(json.dumps(dict(asset_root=str(assets), routes={"uif-owner-grant": route})))
         policy.chmod(0o600)

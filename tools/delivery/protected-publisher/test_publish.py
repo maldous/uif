@@ -197,7 +197,9 @@ class TestPublication(unittest.TestCase):
 class PublicationStatus(unittest.TestCase):
     def test_held_issue_fails_its_unit_without_replaying_the_effect(self):
         automatic = runpy.run_path(str(ROOT / "finish-document"))["automatic"]
-        item = {"Identifier": "UIF-9", "State": "In Review", "ProjectSlug": "21558318e036", "TeamKey": "UIF"}
+        route=automatic.__globals__["native_default_route"]()
+        item = {"Identifier": "UIF-9", "State": "In Review", "ProjectSlug": route["project_slug"],
+                "ProjectID": route["project_id"], "TeamKey": route["team_key"], "TeamID": route["team_id"]}
         run = {"runID": "original", "Status": "succeeded"}
         reconcile = Mock(side_effect=subprocess.TimeoutExpired("gh", 60))
         with patch.dict(automatic.__globals__, latest=lambda: {"UIF-9": run},
@@ -268,7 +270,7 @@ class SourceWatchAdmission(unittest.TestCase):
                 with self.subTest(route_key=route_key), patch.dict(
                         self.admit.__globals__, native_uif_binding=lambda *_: {"route": {"key": route_key}}):
                     self.assertEqual(self.admit(self.item, dict(self.run, Kind="", nativeClaimStage="")),
-                                     ("uif", None))
+                                     (route_key, None))
         self.assertEqual(stage.call_count, 2)
 
     def test_periodic_wake_catches_late_second_original_without_replaying_first(self):
@@ -306,7 +308,7 @@ class ReceiptIdentity(unittest.TestCase):
         observe = runpy.run_path(str(ROOT / "finish-document"))["observe_publication"]
         source = observe.__globals__["index_source"]
         if not source.is_file():
-            source = ROOT.parents[2] / "candidate" / source.parents[2].name / "src/uif/evidence_index.py"
+            source = ROOT.parents[2] / "src/uif/evidence_index.py"
         library = runpy.run_path(str(source))
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -561,10 +563,11 @@ class NativeProjectRoute(unittest.TestCase):
         self.uif_run["publicationPending"] = intent
         verified = self.binding(self.uif, self.uif_run)
         staged = self.stage_check(self.uif, self.uif_run, verified)
-        self.assertEqual(self.module["uif_stage_path"](staged), stage)
+        self.assertEqual(self.module["native_stage_path"](staged), stage)
         with patch.dict(self.binding.__globals__, pending=lambda _: False):
-            self.assertEqual(self.module["source_watch_admission"](self.uif, dict(self.uif_run, Kind="")), ("uif", None))
-        self.assertEqual(self.module["uif_stage_path"](None), self.stage)
+            self.assertEqual(self.module["source_watch_admission"](self.uif, dict(self.uif_run, Kind="")), ("uif-included", None))
+        with self.assertRaises(SystemExit):
+            self.module["native_stage_path"](None)
         for field in ("key", "root", "staging_url"):
             with self.subTest(field=field), patch.dict(route, {field:old[field]}):
                 self.write_original(self.uif, binding)
@@ -574,7 +577,7 @@ class NativeProjectRoute(unittest.TestCase):
         moved = storage.with_name("alias")
         storage.rename(moved)
         storage.symlink_to(moved)
-        with self.assertRaisesRegex(SystemExit, "storage alias"):
+        with self.assertRaisesRegex(SystemExit, "native route storage differs"):
             self.binding(self.uif, self.uif_run)
 
     def test_unrecognized_route_cannot_inherit_legacy_storage(self):
@@ -586,7 +589,7 @@ class NativeProjectRoute(unittest.TestCase):
                 with self.assertRaises(SystemExit):
                     self.binding(self.uif, self.uif_run)
                 with self.assertRaises(SystemExit):
-                    self.module["uif_stage_path"]({"route_key":key})
+                    self.module["native_stage_path"]({"route_key":key})
 
     def test_native_stage_exact_original_or_no_effect(self):
         binding=self.binding(self.uif,self.uif_run)
@@ -804,7 +807,7 @@ class NativeProjectRoute(unittest.TestCase):
                                        "uif-publish@UIF-9.service"],check=True)
 
     def test_sibling_cannot_be_substituted_even_if_persisted_and_native(self):
-        with self.assertRaisesRegex(SystemExit,"wrong project"):
+        with self.assertRaisesRegex(SystemExit,"native item route is not enrolled"):
             self.binding(self.sibling,self.sibling_run)
         impostor=self.copy(self.sibling_run)
         impostor["Identifier"]=self.uif["Identifier"]
@@ -813,7 +816,7 @@ class NativeProjectRoute(unittest.TestCase):
         impostor["branchName"]=self.uif_run["branchName"]
         impostor["repositoryRoute"]["branch_name"]=self.uif_run["branchName"]
         self.write_original(self.uif,impostor["repositoryRoute"])
-        with self.assertRaisesRegex(SystemExit,"not the enrolled UIF destination"):
+        with self.assertRaisesRegex(SystemExit,"native route is not enrolled"):
             self.binding(self.uif,impostor)
 
     def test_original_route_drift_is_not_a_new_publication(self):
@@ -884,7 +887,7 @@ class NativeProjectRoute(unittest.TestCase):
         for relative in ("opencode","local-provider.json","entry","create-only/server.js"):
             target=transport/relative;target.write_bytes((source/relative).read_bytes())
             target.chmod(0o700 if relative in ("opencode","entry") else 0o600)
-        policy_route=dict(team=self.module["UIF_TEAM"],project=self.module["UIF_PROJECT"],
+        policy_route=dict(ordinary_public=True,team=self.module["UIF_TEAM"],project=self.module["UIF_PROJECT"],
             repository="https://github.com/maldous/uif.git",base="develop",root=str(root),staging=str(stage),
             source_owner_id=self.module["exact_enrollment"]("uif-exact-owner")["source_owner_id"],source_registry_root=str(self.registry),
             source_explicit_repository=False,reviewer_profile="",source_paths=[],source_roots=self.module["exact_enrollment"]("uif-exact-owner")["exact_roots"],editable_roots=[],issue_scopes={})
@@ -1001,7 +1004,7 @@ class NativeProjectRoute(unittest.TestCase):
     def test_tracker_scope_change_prevents_actuation(self):
         for change in (dict(ProjectID=self.sibling["ProjectID"]),dict(RouteIdentityKnown=False),
                        dict(TeamID="other")):
-            with self.subTest(change=change), self.assertRaisesRegex(SystemExit,"not the enrolled UIF destination"):
+            with self.subTest(change=change), self.assertRaisesRegex(SystemExit,"native item route is not enrolled|native route is not the enrolled UIF destination"):
                 self.binding(dict(self.uif,**change),self.uif_run)
 
 

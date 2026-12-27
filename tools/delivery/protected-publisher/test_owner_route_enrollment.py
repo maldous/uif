@@ -64,4 +64,16 @@ class OwnerRouteEnrollment(unittest.TestCase):
             self.module["public_transport"](selected,create_receipts=True)
         self.assertFalse((self.root / "receipts").exists())
 
+    def test_prepare_only_flags_are_required_and_typed(self):
+        config = json.loads(self.config.read_text())
+        del config["profiles"]["anqr"]["prepare_only_on_makefile"]
+        self.config.write_text(json.dumps(config)); self.config.chmod(0o600)
+        with self.assertRaises(SystemExit):
+            self.module["owner_route_config"]()
+        config = json.loads((HERE / "publisher-owner-routes.json").read_text())
+        config["profiles"]["anqr"]["prepare_only_on_makefile"] = "true"
+        self.config.write_text(json.dumps(config)); self.config.chmod(0o600)
+        with self.assertRaises(SystemExit):
+            self.module["owner_route_config"]()
+
 if __name__ == "__main__": unittest.main()

@@ -10,7 +10,7 @@ import test_rebase as whole
 class HumanLane(unittest.TestCase):
     def setUp(self):
         whole.TestNativeRebase.setUp(self)
-        self.enterContext(patch.dict(fixture.scope, PUBLIC_SELECTOR="cix-public",
+        self.enterContext(patch.dict(fixture.scope, PUBLIC_SELECTOR="cix-public", OWNER_PROFILE={"prepare_only_publication":True},
             destination_readback=self.readback, wait_checks=lambda n:self.checked.append(n),
             check_publisher=lambda:None, ALLOW_REBASE=False))
         self.receiver=None

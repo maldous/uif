@@ -127,19 +127,15 @@ def exact_enrollment(key):
     return spec
 
 
-def uif_storage(key):
-    """Enrolled local generations share the same protected UIF destination."""
-    require(key in ("uif", "uif-included") or exact_enrollment(key), "native route is not the enrolled UIF destination")
-    root = svc / "home/.local/share/uif/local-inference"
-    if key=="uif-included" or exact_enrollment(key):
-        root = root / "project-routes" / key
-        require(root.resolve() == root, "included UIF storage alias")
-    return root
+def native_stage_path(staged):
+    """Return the stage only from the immutable enrolled route key.
 
-
-def uif_stage_path(staged):
-    # Only called after native_uif_stage has verified the private original.
-    return uif_storage(staged["route_key"] if staged is not None else "uif") / "outgoing.git"
+    There is deliberately no default route: a missing native stage may not
+    fall through to the historical UIF store.
+    """
+    require(type(staged) is dict and type(staged.get("route_key")) is str,
+            "native stage route key unavailable")
+    return native_storage(native_route(staged["route_key"])) / "outgoing.git"
 
 
 def implementation_feedback():
@@ -150,15 +146,13 @@ def implementation_feedback():
     Existing report work is intentionally not required to contain a patch.
     """
     work = Path.cwd()
-    root=Path.home()/".local/share/uif/local-inference/workspaces"
-    expected=root/"worktrees"
+    route = None
     if os.environ.get("ITERVOX_ROUTE_KEY"):
-        # Preserve the existing UIF-only implementation check for a native
-        # isolated issue workspace. Other enrolled projects own their checks.
-        if (os.environ.get("ITERVOX_ROUTE_TEAM_ID")!=UIF_TEAM or
-                os.environ.get("ITERVOX_ROUTE_PROJECT_ID")!=UIF_PROJECT):
+        route=native_route(os.environ["ITERVOX_ROUTE_KEY"])
+        if (os.environ.get("ITERVOX_ROUTE_TEAM_ID")!=route["team_id"] or
+                os.environ.get("ITERVOX_ROUTE_PROJECT_ID")!=route["project_id"]):
             return
-        root=uif_storage(os.environ["ITERVOX_ROUTE_KEY"])/"workspaces"
+        root=native_feedback_storage(route)/"workspaces"
         uid=os.environ.get("ITERVOX_ROUTE_ISSUE_ID","")
         require(re.fullmatch(r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}",uid),
                 "native implementation issue identity unavailable")
@@ -168,9 +162,19 @@ def implementation_feedback():
                 issue_root.resolve()==issue_root,
                 "native implementation workspace differs")
         expected=issue_root/"worktrees"
-        require(work.parent==expected and re.fullmatch(r"UIF-[1-9][0-9]*",work.name),
+        require(work.parent==expected and native_identifier(route, work.name),
                 "native implementation worktree differs")
-    if work.parent != expected or not re.fullmatch(r"UIF-[1-9][0-9]*", work.name):
+    else:
+        matches=[]
+        for candidate in native_routes().values():
+            expected=native_feedback_storage(candidate)/"workspaces/worktrees"
+            if work.parent==expected and native_identifier(candidate,work.name):
+                matches.append(candidate)
+        if len(matches)!=1:
+            return
+        route=matches[0]
+        expected=work.parent
+    if work.parent != expected or not native_identifier(route, work.name):
         return
     try:
         items = [i for i in read(state / "tracker_store.json")["Issues"].values()
@@ -183,7 +187,8 @@ def implementation_feedback():
     if os.environ.get("ITERVOX_ROUTE_KEY"):
         require(item["ID"]==uid and item["BranchName"]==os.environ.get("ITERVOX_ROUTE_BRANCH"),
                 "native implementation original scope differs")
-    if item["ProjectSlug"] != "21558318e036" or item["TeamKey"] != "UIF":
+    if not (item.get("TeamKey")==route["team_key"] and item.get("ProjectSlug")==route["project_slug"]
+            and native_identifier(route,item.get("Identifier"))):
         return
     if requested_source_paths(item["Description"]) is None:
         if re.search(r"(?im)^Delivery mode: implementation\s*$", item["Description"]):
@@ -263,7 +268,10 @@ TRUSTED_LAUNCHER_SHA256 = frozenset((
 # Fresh ordinary handoff correction is reviewed only for the
 # currently enrolled source owner routes. Historical evidence transports and
 # the mixed CIX-general route deliberately retain their earlier generations.
-ORDINARY_HANDOFF_LAUNCHER_SHA256="a03f5cb4a0a1f481cbddfb575a9d87ab9c03a850b6cd3dd85737847e26734e27"
+ORDINARY_HANDOFF_LAUNCHER_SHA256="6e4caace4b04da2c0ecaa4583d769ce33bcb0b3c620ffdfb636430fdfdf7189e"
+# Immutable preceding launches must still match their own binary and config.
+PREVIOUS_ORDINARY_LAUNCHER_SHA256="a03f5cb4a0a1f481cbddfb575a9d87ab9c03a850b6cd3dd85737847e26734e27"
+ORDINARY_GENERATIONS=frozenset((ORDINARY_HANDOFF_LAUNCHER_SHA256, PREVIOUS_ORDINARY_LAUNCHER_SHA256))
 def reviewed_ordinary_handoff_launcher(digest, original):
     """Use the enrolled owner and exact route, never a project inferred from prose."""
     if type(original) is not dict:return False
@@ -273,11 +281,14 @@ def reviewed_ordinary_handoff_launcher(digest, original):
     if digest in TRUSTED_LAUNCHER_SHA256:
         return not key or (key not in read_enrollment(here/"handoff-routes.json")
                            and key not in owner_route_config()["routes"])
-    if digest!=ORDINARY_HANDOFF_LAUNCHER_SHA256 or type(key) is not str:return False
+    if digest not in ORDINARY_GENERATIONS or type(key) is not str:return False
     spec=read_enrollment(here/"handoff-routes.json").get(key)
     public=owner_route_config()["routes"].get(key)
     if public is not None:
-        if spec or public.get("ordinary_watch") is not True:return False
+        if spec:return False
+        if public.get("ordinary_watch") is not True:
+            if (public.get("reviewed_watch")!="independent-source-v1"
+                    or digest!=ORDINARY_HANDOFF_LAUNCHER_SHA256):return False
         spec=public
     if not spec:return False
     repo="https://github.com/"+spec["repository"]+".git"
@@ -369,12 +380,6 @@ def latest():
 def pending(item):
     return any(entry["issue_id"] == item["ID"] or entry.get("identifier")==item["Identifier"]
                for entry in read(state/"outbox.json") or ())
-
-# The existing enrolled UIF destination has fixed, not agent-selected, scope.
-UIF_TEAM = "53f584e7-70a1-4b1e-b982-b815210e47d4"
-UIF_PROJECT = "ffb6c7d9-4eff-46eb-a805-99f0cc2edfa0"
-UIF_PROJECT_SLUG = "21558318e036"
-
 
 def private_original(path, *, missing=False, limit=16384):
     try:
@@ -2568,8 +2573,7 @@ def native_uif_binding(item, run, *, active_feedback=False):
     route record exists for that issue. A routed run must match its immutable
     record and the already-enrolled, fixed UIF repository/workspace.
     """
-    require(item.get("ProjectSlug") == UIF_PROJECT_SLUG and item.get("TeamKey") == "UIF",
-            "wrong project")
+    require(native_routes_for_item(item),"native item route is not enrolled")
     uid = item.get("ID")
     registry = state / "repository-routes"
     candidate = run.get("repositoryRoute")
@@ -2599,7 +2603,7 @@ def native_uif_binding(item, run, *, active_feedback=False):
             and re.fullmatch(r"feature/"+pinned["identifier"].lower()+r"-[a-z0-9_-]+", pinned["branch_name"] or ""),
             "native completion differs from original route")
     route = pinned["route"]
-    storage = uif_storage(route.get("key") if type(route) is dict else None)
+    storage = native_storage(native_route(route.get("key") if type(route) is dict else None))
     fields = {"key", "team_id", "project_id", "clone_url", "base_branch", "root", "staging_url"}
     extras={"existing_labels", "issue_ids", "trusted_launcher", "trusted_inputs"}
     for flag in ("private_stage","post_model_recovery","exact_source_paths"):
@@ -2616,12 +2620,12 @@ def native_uif_binding(item, run, *, active_feedback=False):
     require(type(route) is dict
             and fields <= set(route) <= fields | extras
             and type(route["key"]) is str and bool(route["key"])
-            and route["team_id"] == item.get("TeamID") == UIF_TEAM
-            and route["project_id"] == UIF_PROJECT
-            and (item.get("ProjectID")==UIF_PROJECT or (item.get("ProjectID")=="" and item.get("ProjectSlug")==UIF_PROJECT_SLUG))
+            and route["team_id"] == item.get("TeamID") == native_route(route["key"])["team_id"]
+            and route["project_id"] == native_route(route["key"])["project_id"]
+            and native_item_matches(native_route(route["key"]),item)
             and item.get("RouteIdentityKnown") is True
-            and route["clone_url"] == "https://github.com/maldous/uif.git"
-            and route["base_branch"] == "develop"
+            and route["clone_url"] == "https://github.com/"+native_route(route["key"])["repository"]+".git"
+            and route["base_branch"] == native_route(route["key"])["base_branch"]
             and route["root"] == str(storage / "workspaces")
             and (storage / "workspaces").resolve() == storage / "workspaces"
             and route["staging_url"] == str(storage / "outgoing.git")
@@ -2749,7 +2753,8 @@ def exact_uif_generation(binding, run):
             and all(ordinary_authority_path(p) and any(p.startswith(root+"/") for root in spec["exact_roots"]) for p in paths),
             "exact UIF source authority differs")
     launcher=Path(route.get("trusted_launcher",""))
-    require(launcher.is_file() and hashlib.sha256(evidence_transport_file(launcher)).hexdigest()==ORDINARY_HANDOFF_LAUNCHER_SHA256,
+    generation=hashlib.sha256(evidence_transport_file(launcher)).hexdigest() if launcher.is_file() else None
+    require(generation in ORDINARY_GENERATIONS,
             "exact UIF launcher generation differs")
     config,policy=evidence_transport_config(launcher)
     expected=dict(team=spec["team_id"],project=spec["project_id"],repository="https://github.com/"+spec["repository"]+".git",base=spec["base_branch"],
@@ -2757,11 +2762,13 @@ def exact_uif_generation(binding, run):
                   source_registry_root=str(state/"repository-routes"),source_paths=[],source_roots=spec["exact_roots"],
                   source_explicit_repository=route.get("source_explicit_repository",False),reviewer_profile=spec["reviewer_profile"],
                   editable_roots=[],issue_scopes={})
+    if generation==ORDINARY_HANDOFF_LAUNCHER_SHA256:
+        expected["ordinary_public"]=True
     require(policy.get("routes",{}).get(route["key"])==expected and config,
             "exact UIF launcher policy differs")
 
     source,launchers,configs=source_model_receipts(binding,run)
-    require(binding.get("native_launch") and source.get("profileName") and launchers and all(v==ORDINARY_HANDOFF_LAUNCHER_SHA256 for v in launchers)
+    require(binding.get("native_launch") and source.get("profileName") and launchers and all(v==generation for v in launchers)
             and all(v==config for v in configs),"exact UIF model receipt generation differs")
 
 
@@ -2915,7 +2922,7 @@ def public_transport(selected, *, create_receipts=False):
     require(binding["identifier"] == _REGISTERED_SOURCES[selected][0]
             and binding["identifier"].split("-",1)[0] == spec["team_key"],
             "registered publication issue differs")
-    globals_.update(BOUND_SOURCE=(binding["identifier"],binding["branch_name"]),
+    globals_.update(BOUND_SOURCE=(binding["identifier"],binding["branch_name"]),OWNER_PROFILE=profile,
                     REPO=owner["REPO"],PUBLIC_SELECTOR=selected,PUBLIC_OWNER=owner_key,URL="https://github.com/"+owner["REPO"]+".git",
                     RECEIPTS=receipts,verify_tree=owner["qualification"],
                     check_publisher=lambda:owner["check_scope"](globals_["api"]),
@@ -2949,7 +2956,7 @@ _CACHED_PUBLIC_PROJECT_SLUGS = {}
 # bootstrap-only until its own ordinary source owner route is qualified.
 _OWNER_ROUTE_CONFIG=here/"publisher-owner-routes.json"
 _OWNER_ROUTE_FIELDS={"profile","team_id","team_key","project_id","project_slug","repository","repository_id","base_branch","source_owner_id","reviewer_profile","source_explicit_repository"}
-_OWNER_PROFILE_FIELDS={"module","module_sha256","incumbent_owner"}
+_OWNER_PROFILE_FIELDS={"module","module_sha256","incumbent_owner","prepare_only_on_makefile","prepare_only_publication"}
 _GENERIC_ORIGINALS={}
 _AUTHORITY_FIELDS={"owner_id","issue_id","team_id","project_id","repository","public","ordinary_source","description_sha256","paths"}
 _SCOPE_PATH=r"[A-Za-z0-9_-]+(?:[.][A-Za-z0-9_-]+)*(?:/[A-Za-z0-9_-]+(?:[.][A-Za-z0-9_-]+)*)*"
@@ -2972,6 +2979,131 @@ def read_enrollment(path):
     return json.loads(raw,object_pairs_hook=unique)
 
 
+_NATIVE_ROUTE_CONFIG=here/"native-routes.json"
+_NATIVE_ROUTE_FIELDS={"team_id","team_key","project_id","project_slug","repository","base_branch","storage_subpath","identifier_prefix","legacy_unbound","publisher_default"}
+_SCOPED_PROJECT_ROUTE_CONFIG=here/"scoped-project-routes.json"
+
+
+def native_routes():
+    """Load closed native-route enrollment; route records never create grants."""
+    data=read_enrollment(_NATIVE_ROUTE_CONFIG)
+    require(set(data)=={"schema","routes"} and data["schema"]=="protected-publisher-native-routes-v1"
+            and type(data["routes"]) is dict and data["routes"], "native route enrollment differs")
+    routes={}
+    identities=set()
+    for key,spec in data["routes"].items():
+        string_fields=_NATIVE_ROUTE_FIELDS-{"legacy_unbound","publisher_default","storage_subpath"}
+        require(type(key) is str and re.fullmatch(r"[a-z][a-z0-9-]*",key)
+                and type(spec) is dict and set(spec)==_NATIVE_ROUTE_FIELDS
+                and all(type(spec[field]) is str and spec[field] for field in string_fields)
+                and type(spec["storage_subpath"]) is str
+                and type(spec["legacy_unbound"]) is bool and type(spec["publisher_default"]) is bool,
+                "invalid native route enrollment")
+        require(all(re.fullmatch(r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}",spec[field])
+                    for field in ("team_id","project_id"))
+                and re.fullmatch(r"[A-Z][A-Z0-9]{0,31}",spec["team_key"])
+                and re.fullmatch(r"[a-z0-9][a-z0-9-]{0,63}",spec["project_slug"])
+                and re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+",spec["repository"])
+                and re.fullmatch(r"[A-Za-z0-9._/-]+",spec["base_branch"])
+                and re.fullmatch(r"[A-Z][A-Z0-9]{0,31}",spec["identifier_prefix"]),
+                "invalid native route identity")
+        parts=spec["storage_subpath"].split("/") if spec["storage_subpath"] else []
+        require(all(re.fullmatch(r"[a-z][a-z0-9-]*",part) for part in parts),
+                "invalid native route storage")
+        identity=(spec["team_id"],spec["project_id"],spec["identifier_prefix"])
+        if spec["legacy_unbound"]:
+            require(identity not in identities,"ambiguous native legacy route enrollment")
+            identities.add(identity)
+        routes[key]=dict(spec,key=key)
+    require(sum(route["publisher_default"] for route in routes.values())==1,
+            "native publisher default enrollment differs")
+    return routes
+
+
+def native_route(key):
+    require(type(key) is str and key in native_routes(),"native route is not enrolled")
+    return native_routes()[key]
+
+
+def native_default_route():
+    defaults=[route for route in native_routes().values() if route["publisher_default"]]
+    require(len(defaults)==1,"native publisher default route unavailable")
+    return defaults[0]
+
+
+def native_storage(route):
+    require(type(route) is dict and route.get("key") in native_routes()
+            and native_routes()[route["key"]]==route,"native route storage unavailable")
+    root=svc/"home/.local/share/uif/local-inference"
+    if route["storage_subpath"]:
+        root=root/route["storage_subpath"]
+    require(root.resolve()==root,"native route storage differs")
+    return root
+
+
+def native_feedback_storage(route):
+    """Match the scheduler user's native workspace without selecting a route."""
+    root=Path.home()/".local/share/uif/local-inference"
+    if route["storage_subpath"]:
+        root=root/route["storage_subpath"]
+    require(root.resolve()==root,"native feedback storage differs")
+    return root
+
+
+def native_identifier(route,identifier):
+    return (type(identifier) is str and
+            re.fullmatch(re.escape(route["identifier_prefix"])+r"-[1-9][0-9]*",identifier) is not None)
+
+
+def native_item_matches(route,item):
+    return (type(item) is dict and item.get("TeamID")==route["team_id"]
+            and item.get("TeamKey")==route["team_key"]
+            and item.get("ProjectSlug")==route["project_slug"]
+            and item.get("ProjectID") in ("",route["project_id"])
+            and native_identifier(route,item.get("Identifier")))
+
+
+def native_route_for_item(item):
+    matches=[route for route in native_routes().values() if native_item_matches(route,item)]
+    legacy=[route for route in matches if route["legacy_unbound"]]
+    require(len(legacy)<=1,"ambiguous native item route")
+    return legacy[0] if legacy else None
+
+
+def native_routes_for_item(item):
+    return [route for route in native_routes().values() if native_item_matches(route,item)]
+
+
+def scoped_project_team(selected):
+    """Read-only diagnostic enrollment; never a source or publication grant."""
+    data=read_enrollment(_SCOPED_PROJECT_ROUTE_CONFIG)
+    require(set(data)=={"schema","routes"} and data["schema"]=="protected-publisher-scoped-project-routes-v1"
+            and type(data["routes"]) is dict and selected in data["routes"],
+            "scoped project route is not enrolled")
+    spec=data["routes"][selected]
+    fields={"team_id","team_key","project_id","repository"}
+    require(type(spec) is dict and set(spec)==fields and all(type(spec[key]) is str and spec[key] for key in fields)
+            and re.fullmatch(r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}",spec["team_id"])
+            and re.fullmatch(r"[A-Z][A-Z0-9]{0,31}",spec["team_key"])
+            and re.fullmatch(r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}",spec["project_id"])
+            and re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+",spec["repository"]),
+            "invalid scoped project route enrollment")
+    require(selected in _REGISTERED_SOURCES,
+            "scoped project route unavailable")
+    _,_,project,repository,_=_REGISTERED_SOURCES[selected]
+    require((spec["project_id"],spec["repository"])==(project,repository),
+            "scoped project route differs")
+    return {"id":spec["team_id"],"key":spec["team_key"]}
+
+
+# Compatibility names retain existing call sites, but their identities are
+# configuration-derived from the one explicitly enrolled native route.
+_NATIVE_DEFAULT=native_default_route()
+UIF_TEAM=_NATIVE_DEFAULT["team_id"]
+UIF_PROJECT=_NATIVE_DEFAULT["project_id"]
+UIF_PROJECT_SLUG=_NATIVE_DEFAULT["project_slug"]
+
+
 def owner_route_config():
     """Load the reviewed publisher enrollment; the native registry is not policy."""
     data=read_enrollment(_OWNER_ROUTE_CONFIG)
@@ -2985,18 +3117,24 @@ def owner_route_config():
         require(type(name) is str and re.fullmatch(r"[a-z][a-z0-9-]*",name)
                 and type(profile) is dict and _OWNER_PROFILE_FIELDS<=set(profile)
                 and set(profile)-_OWNER_PROFILE_FIELDS <= {"allow_rebase","owner_managed_checks","prepared_linear_history"}
-                and all(type(profile[field]) is bool for field in set(profile)-_OWNER_PROFILE_FIELDS)
+                and all(type(profile[field]) is bool for field in set(profile)-{"module","module_sha256","incumbent_owner"})
                 and not (profile.get("prepared_linear_history") and profile.get("allow_rebase"))
                 and type(profile["module"]) is str and re.fullmatch(r"[a-z][a-z0-9_]*_owner[.]py",profile["module"])
                 and type(profile["module_sha256"]) is str and re.fullmatch(r"[a-f0-9]{64}",profile["module_sha256"])
                 and type(profile["incumbent_owner"]) is str and profile["incumbent_owner"].strip(),
                 "owner profile enrollment differs")
     for route,spec in routes.items():
-        fields=_OWNER_ROUTE_FIELDS|({"ordinary_watch"} if type(spec) is dict and "ordinary_watch" in spec else set())
+        fields=_OWNER_ROUTE_FIELDS|({"ordinary_watch","bind_launcher_config","reviewed_watch"} & set(spec) if type(spec) is dict else set())
         require(type(route) is str and re.fullmatch(r"[a-z][a-z0-9-]*",route)
                 and type(spec) is dict and set(spec)==fields and spec.get("profile") in profiles
                 and all(type(spec[name]) is str and spec[name] for name in _OWNER_ROUTE_FIELDS-{"repository_id","reviewer_profile","source_explicit_repository"})
                 and type(spec["repository_id"]) is int and type(spec.get("ordinary_watch",False)) is bool
+                and type(spec.get("bind_launcher_config",False)) is bool
+                and ("reviewed_watch" not in spec or
+                     (spec.get("ordinary_watch",False) is False and spec.get("reviewer_profile")
+                      and spec.get("bind_launcher_config") is True
+                      and spec.get("source_explicit_repository") is True
+                      and spec["reviewed_watch"]=="independent-source-v1"))
                 and type(spec["source_explicit_repository"]) is bool and type(spec["reviewer_profile"]) is str
                 and re.fullmatch(r"[A-Za-z][A-Za-z0-9]*",spec["team_key"])
                 and re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+",spec["repository"]),
@@ -3010,6 +3148,58 @@ def ordinary_watch_allowed(route):
     spec=config["routes"].get(route.get("key")) if type(route) is dict else None
     return bool(spec and spec.get("ordinary_watch") is True and not route.get("source_evidence_only")
                 and spec["profile"] in config["profiles"] and not route.get("reviewer_profile"))
+
+
+def verify_watch_binding(binding, item, run):
+    """A reviewed route needs a fresh generation and its independent verdict."""
+    require(type(binding) is dict, "source watcher excludes non-ordinary public route")
+    route = binding["route"]
+    if ordinary_watch_allowed(route):
+        return
+    spec = owner_route_config()["routes"].get(route.get("key"), {})
+    auth = binding.get("source_authority", {})
+    require(spec.get("reviewed_watch") == "independent-source-v1"
+            and spec.get("reviewer_profile") == route.get("reviewer_profile")
+            and route.get("reviewer_profile") and not route.get("source_evidence_only")
+            and not route.get("retained_only") and not route.get("source_roots")
+            and auth.get("paths") and not auth.get("roots")
+            and set(auth["paths"]) <= set(route.get("source_paths", []))
+            and reviewed_ordinary_handoff_launcher(ORDINARY_HANDOFF_LAUNCHER_SHA256, binding),
+            "source watcher excludes non-ordinary public route")
+    launcher = route.get("trusted_launcher")
+    require(launcher and hashlib.sha256(evidence_transport_file(launcher)).hexdigest()
+            == ORDINARY_HANDOFF_LAUNCHER_SHA256, "reviewed source generation differs")
+    staged = verify_public_stage(public_selector(item),item,run)
+    history = read(svc/"logs/history.json")
+    verify_watch_review(binding, run, staged, history)
+
+
+def verify_watch_review(binding, run, staged, history):
+    """Require a distinct exact-source review before waking the existing owner."""
+    role = binding["route"]["reviewer_profile"]
+    stage = "review:" + role
+    claim = binding.get("native_stages",{}).get(stage,{})
+    key = binding["identifier"]
+    indices = [i for i,r in enumerate(history)
+               if r.get("Identifier")==key and r.get("runID")==run.get("runID")
+               and not r.get("Kind") and r.get("Status")=="succeeded"]
+    require(len(indices)==1, "reviewed source history is ambiguous")
+    later=[r for r in history[indices[0]+1:] if r.get("Identifier")==key]
+    require(later and all(r.get("Kind")=="reviewer" for r in later),
+            "independent review is absent or superseded")
+    review=later[-1]
+    require(review.get("nativeClaimStage")==stage and claim.get("role_profile")==role
+            and review.get("profileName")==role and review.get("Status")=="succeeded"
+            and review.get("reviewVerdict")=="approve" and not review.get("reviewArtifactMissing")
+            and not review.get("nativeSessionMismatch") and review.get("runID")
+            and review["runID"]!=run.get("runID") and run.get("agentSessionID")
+            and review.get("agentSessionID")==claim.get("session") and claim.get("session")
+            and claim["session"]!=run["agentSessionID"] and claim.get("run_id")
+            and review.get("nativeOriginalRunID")==claim["run_id"]
+            and review.get("nativeProviderProfile")==claim.get("profile") and claim.get("profile")
+            and review.get("reviewedHead")==staged["head"] and review.get("reviewedTree")==staged["tree"]
+            and review.get("branchName")==staged["branch"], "independent review binding differs")
+    native_route_history(binding,review.get("repositoryRoute"),review,active_feedback=True)
 
 
 def authority_paths(value):
@@ -3131,15 +3321,20 @@ def cix_current_exact_source_creation(pinned,source,generation,model_configs):
     return True
 
 
+def requires_launcher_config(key):
+    return owner_route_config()["routes"].get(key,{}).get("bind_launcher_config") is True
+
+
 def included_source_generation(pinned, generation, model_configs):
     """Require the reviewed launcher and the original native configuration."""
     launcher = pinned["route"].get("trusted_launcher", "")
-    if not (generation == ORDINARY_HANDOFF_LAUNCHER_SHA256 and model_configs
+    if not (generation in ORDINARY_GENERATIONS and model_configs
             and reviewed_ordinary_handoff_launcher(generation, pinned)
             and hashlib.sha256(evidence_transport_file(launcher)).hexdigest() == generation):
         return False
     config, policy = evidence_transport_config(launcher)
     return (pinned["route"]["key"] in policy["routes"]
+            and (generation != ORDINARY_HANDOFF_LAUNCHER_SHA256 or policy["routes"][pinned["route"]["key"]].get("ordinary_public") is True)
             and all(recorded == config for recorded in model_configs))
 
 
@@ -3159,7 +3354,7 @@ def source_creation_scope(selected, run=None):
     # accept a mixed older/newer generation.
     if len(set(matches))!=1:return False
     generation=matches[0];auth=pinned["source_authority"]
-    if pinned["route"]["key"] in ("anqr-included", "cloud-included"):
+    if requires_launcher_config(pinned["route"]["key"]):
         return included_source_generation(pinned, generation, model_configs)
     # This reviewed generation is only accepted for explicit current public CIX
     # ordinary owner paths; earlier creation policies and report transports are unchanged.
@@ -3168,7 +3363,7 @@ def source_creation_scope(selected, run=None):
     # The evidence-capable successor retains the previously reviewed ordinary
     # source editor/creation policy. A read/review journal never passes above;
     # this capability also remains confined to ordinary owner authority.
-    if generation==ORDINARY_HANDOFF_LAUNCHER_SHA256:return reviewed_ordinary_handoff_launcher(generation,pinned)
+    if generation in ORDINARY_GENERATIONS:return reviewed_ordinary_handoff_launcher(generation,pinned)
     if generation=="c865cba1b93b1f6a901c0cccfeeb50bc711b955d3e5e34c7dd6396942bf45e75":
         bridge=pinned.get("ordinary_resume_transports",{}).get(source["runID"])
         if not bridge:return False
@@ -4064,7 +4259,8 @@ def automatic(selected=None, *, effect_receiver=None, observe_linear_original=No
                 if selected:raise SystemExit(1) from None
             continue
         sibling=public_selector(item)
-        if not sibling and (item.get("ProjectSlug") != UIF_PROJECT_SLUG or item.get("TeamKey") != "UIF"):
+        native=None if sibling else native_route_for_item(item)
+        if not sibling and native is None:
             require(not selected, "wrong project")
             continue
         try:
@@ -4100,12 +4296,26 @@ def source_watch_admission(item, run):
     return ordinary_source_admission(item, run, "In Review")
 
 
-def enrolled_team(selected):
+def enrolled_team(selected, native=None):
     """Use only an admitted private binding. Never infer authority from issue prose."""
     if selected in _GENERIC_ORIGINALS:
         binding = _GENERIC_ORIGINALS[selected]
-        return {"id": binding["route"]["team_id"], "key": binding["identifier"].split("-", 1)[0]}
-    return {"id": UIF_TEAM, "key": "UIF"}
+        spec=owner_route_config()["routes"].get(binding["route"].get("key"))
+        require(spec is not None and spec["team_id"]==binding["route"]["team_id"],
+                "public route team enrollment differs")
+        return {"id": spec["team_id"], "key": spec["team_key"]}
+    if selected is not None:
+        require(selected in _REGISTERED_SOURCES,"public route team unavailable")
+        _,_,project,repository,_=_REGISTERED_SOURCES[selected]
+        matches=[spec for spec in owner_route_config()["routes"].values()
+                 if spec["project_id"]==project and spec["repository"]==repository]
+        teams={(spec["team_id"],spec["team_key"]) for spec in matches}
+        if len(teams)==1:
+            team,key=teams.pop()
+            return {"id":team,"key":key}
+        return scoped_project_team(selected)
+    native=native or native_default_route()
+    return {"id": native["team_id"], "key": native["team_key"]}
 
 
 def ordinary_source_admission(item, run, expected_state):
@@ -4127,28 +4337,29 @@ def ordinary_source_admission(item, run, expected_state):
             "source watcher excludes report, evidence and successor runs")
 
     selected = public_selector(item)
-    require({"key": item.get("TeamKey"), "id": item.get("TeamID")} == enrolled_team(selected),
+    native = None if selected else native_route_for_item(item)
+    candidates=() if selected else native_routes_for_item(item)
+    require(selected is not None or candidates,"source watcher native route unavailable")
+    team_route=native if native is not None else (candidates[0] if candidates else None)
+    require({"key": item.get("TeamKey"), "id": item.get("TeamID")} == enrolled_team(selected,team_route),
             "source watcher project identity unavailable")
     if selected:
         binding = _GENERIC_ORIGINALS.get(selected)
-        require(binding is not None and ordinary_watch_allowed(binding["route"])
-                and not binding["route"].get("source_evidence_only"),
-                "source watcher excludes non-ordinary public route")
+        verify_watch_binding(binding, item, run)
         verify_public_stage(selected, item, run)
         return ("public", selected)
 
-    # UIF is bound by its native, private route record and its original exact
-    # publicationPending bytes.  A legacy/unrouted completion is held rather
-    # than being inferred from a branch or issue list.
-    require(item.get("ProjectID") in ("", UIF_PROJECT)
-            and item.get("ProjectSlug") == UIF_PROJECT_SLUG,
-            "source watcher excludes foreign project")
+    # The configured native route is bound by its private original and exact
+    # publicationPending bytes.  A legacy/unrouted completion remains held.
+    require(native_item_matches(native,item),"source watcher excludes foreign project")
     binding = native_uif_binding(item, run)
     require(binding is not None, "source watcher requires immutable UIF route")
-    require(binding.get("route", {}).get("key") in ("uif", "uif-included") or exact_enrollment(binding["route"]["key"]),
-            "source watcher UIF receipt route is not enrolled")
+    native=native_route(binding.get("route",{}).get("key"))
+    require(native_item_matches(native,item),"source watcher native item route changed")
+    require(binding.get("route", {}).get("key")==native["key"],
+            "source watcher native receipt route is not enrolled")
     native_uif_stage(item, run, binding)
-    return ("uif", None)
+    return (native["key"], None)
 
 
 def source_watch():
@@ -4246,8 +4457,9 @@ def recover_reserved_wakes(receiver, *, wake=wake_native_publisher):
     """
     reentry = original_reentry_module()
     receipts = pub["RECEIPTS"]
+    default=native_default_route()
     items={i["Identifier"]:i for i in read(state/"tracker_store.json")["Issues"].values()
-           if i.get("State")=="In Review" and i.get("ProjectSlug")==UIF_PROJECT_SLUG}
+           if i.get("State")=="In Review" and native_item_matches(default,i)}
     snapshot=list(reentry["reserved_snapshot"](receipts))
     for name in reentry["prepared_snapshot"](receipts):
         try:
@@ -4284,17 +4496,20 @@ def recover_reserved_wakes(receiver, *, wake=wake_native_publisher):
         require(not pending(item),"native tracker effects pending")
         branch=run["branchName"]
         require(re.fullmatch("feature/"+key.lower()+r"-[a-z0-9_-]+",branch),"unknown stage branch")
-        stage=uif_stage_path(staged)
+        stage=native_stage_path(staged)
         head=pub["run"]("git","--no-replace-objects","--git-dir="+str(stage),"rev-parse","--verify",
                         "refs/heads/"+branch,timeout=4).decode().strip()
         pending_keys=receiver.pending_originals_snapshot()
         def resolve_prepared():
             require(staged is not None,"prepared original requires exact native stage")
             return reentry["resolve_prepared"](receipts,item,run,staged,pending_keys,original_name=slot,
-                          repository="maldous/uif",project_id=UIF_PROJECT,project_slug=UIF_PROJECT_SLUG)
+                          repository=native_route(staged["route_key"])["repository"],
+                          project_id=native_route(staged["route_key"])["project_id"],
+                          project_slug=native_route(staged["route_key"])["project_slug"],
+                          team_key=native_route(staged["route_key"])["team_key"])
         marker=(resolve_prepared() if prepared else reentry["resolve_reserved"](receipts,item,run,head,pending_keys,
                                             original_name=slot,phase=original["phase"]))
-        pr=pub["api"]("repos/maldous/uif/pulls/"+marker["pr"],timeout=4)
+        pr=pub["api"]("repos/"+default["repository"]+"/pulls/"+marker["pr"],timeout=4)
         viewer=pub["api"]("user",timeout=4)["id"]
         merged=not prepared and original["phase"]=="verified"
         reentry["verify_original_pr"](marker,pr,viewer,merged=merged)
@@ -4318,7 +4533,7 @@ def reconcile(item, run, *, effect_receiver=None, observe_linear_original=None):
     route = native_uif_binding(item,run)
     staged_original = native_uif_stage(item,run,route)
     description = item["Description"]
-    stage = uif_stage_path(staged_original)
+    stage = native_stage_path(staged_original)
     def git(*args):
         return pub["run"]("git","--no-replace-objects","--git-dir="+str(stage),*args)
     head = git("rev-parse","--verify","refs/heads/"+branch).decode().strip()
@@ -5731,14 +5946,16 @@ def reconcile_public(selected,item, run, *, effect_receiver=None, observe_linear
                 current=reentry["resolve_prepared"](scoped["RECEIPTS"],item,run,staged,
                             effect_receiver.pending_originals_snapshot(),original_name=sidecar.name,
                             repository=repository,project_id=_REGISTERED_SOURCES[selected][2],
-                            project_slug=_CACHED_PUBLIC_PROJECT_SLUGS.get(selected),retained=retained)
+                            project_slug=_CACHED_PUBLIC_PROJECT_SLUGS.get(selected),
+                            team_key=enrolled_team(selected)["key"],retained=retained)
             else:
                 original=reentry["read_json"](sidecar)
                 merged=original.get("phase")=="verified"
                 current=reentry["resolve_reserved"](scoped["RECEIPTS"],item,run,staged["head"],
                             effect_receiver.pending_originals_snapshot(),original_name=sidecar.name,
                             repository=repository,project_id=_REGISTERED_SOURCES[selected][2],
-                            project_slug=_CACHED_PUBLIC_PROJECT_SLUGS.get(selected),phase="verified" if merged else "reserved",retained=retained)
+                            project_slug=_CACHED_PUBLIC_PROJECT_SLUGS.get(selected),
+                            team_key=enrolled_team(selected)["key"],phase="verified" if merged else "reserved",retained=retained)
             require(current==marker,"public queued original wake changed")
             if prepared:
                 pr=scoped["api"]("repos/"+repository+"/pulls/"+marker["pr"],timeout=4)
@@ -5803,7 +6020,7 @@ def finish(branch, base, head, path, digest, correction=None, *, event=None,
             route = native_uif_binding(original,run)
         original_stage = native_uif_stage(original,run,route)
         if original_stage is not None:
-            stage = uif_stage_path(original_stage)
+            stage = native_stage_path(original_stage)
     if original_stage is not None:
         require(not correction and (branch,base,head,digest)==tuple(original_stage[k] for k in ("branch","base","head","tree")), "native publication candidate changed")
     retained=None;original_publication_run=run["runID"]
@@ -6283,7 +6500,7 @@ def verify_public_stage(selected, item, run):
             and route.get("existing_labels", []) == []
             and (_PUBLIC_TRANSPORTS.get(selected)!="cix-public" or route.get("reviewer_profile")=="cix-reviewer"),
             "public source route mismatch")
-    if route_key in ("anqr-included", "cloud-included"):
+    if requires_launcher_config(route_key):
         require(source_creation_scope(selected, run), "included source generation differs")
     staged = native_uif_stage(item, run, original)
     prepared=None
@@ -6411,11 +6628,13 @@ def recover_public_sidecars(selector,receiver, *, wake=wake_native_publisher):
             def resolve_prepared():
                 return reentry["resolve_prepared"](receipts,item,run,staged,pending_keys,
                                     original_name=selected[0],repository=repository,project_id=project,
-                                    project_slug=_CACHED_PUBLIC_PROJECT_SLUGS.get(selector),retained=retained)
+                                    project_slug=_CACHED_PUBLIC_PROJECT_SLUGS.get(selector),
+                                    team_key=enrolled_team(selector)["key"],retained=retained)
             marker=(resolve_prepared() if prepared else
                     reentry["resolve_reserved"](receipts,item,run,staged["head"],pending_keys,
                                      original_name=selected[0],repository=repository,project_id=project,
-                                     project_slug=_CACHED_PUBLIC_PROJECT_SLUGS.get(selector),phase=original["phase"],retained=retained))
+                                     project_slug=_CACHED_PUBLIC_PROJECT_SLUGS.get(selector),
+                                     team_key=enrolled_team(selector)["key"],phase=original["phase"],retained=retained))
             pr=scoped["api"]("repos/"+repository+"/pulls/"+marker["pr"],timeout=4)
             viewer=scoped["api"]("user",timeout=4)["id"]
             human=prepared and cix_human_merge(item,run,staged)

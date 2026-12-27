@@ -23,7 +23,9 @@ for role,resume,expected in [('edit',False,1),('edit',True,0),('review',False,0)
   stack.enter_context(patch.dict(os.environ,current,clear=True));stack.enter_context(patch.object(sys,'argv',argv))
   stack.enter_context(patch.object(sys,'stdin',Mock(buffer=io.BytesIO(b'fixture prompt'))))
   stack.enter_context(patch.object(Path,'cwd',return_value=work));stack.enter_context(patch.object(Path,'home',return_value=home))
-  stack.enter_context(patch.dict(g,native_workspace_parent=lambda:work.parent,shared_socket=lambda *a,**kw:'/tmp/fixture/socket',NativeModelTurn=factory))
+  # The preflight branch is exercised after a trusted enrolled route has
+  # already been selected; no no-policy launch is admitted by the launcher.
+  stack.enter_context(patch.dict(g,ROUTE={},native_workspace_parent=lambda:work.parent,shared_socket=lambda *a,**kw:'/tmp/fixture/socket',NativeModelTurn=factory))
   stack.enter_context(patch.object(subprocess,'run',side_effect=subprocess.CalledProcessError(1,'sha256sum')))
   try:g['main']()
   except subprocess.CalledProcessError:pass

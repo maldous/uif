@@ -3,6 +3,7 @@ import hashlib
 import json
 import os
 import runpy
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -19,6 +20,23 @@ IDENTIFIER = "NOVA-47"
 
 
 class GenericOwnerRoute(unittest.TestCase):
+    def test_fresh_launcher_never_uses_a_no_policy_workspace(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            launcher = base / "opencode"
+            launcher.write_bytes(Path(__file__).with_name("opencode").read_bytes())
+            launcher.chmod(0o700)
+            common = {"HOME": str(base / "home"), "PATH": "/usr/bin:/bin"}
+            for env, message in (
+                    (common, "fresh launcher requires an installed route enrollment"),
+                    ({**common, "ITERVOX_ROUTE_KEY": "unlisted"},
+                     "trusted route enrollment file is required")):
+                result = subprocess.run(
+                    ["/usr/bin/python3", str(launcher), "--version"], env=env,
+                    text=True, capture_output=True, timeout=10)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(message, result.stderr)
+
     def test_direct_native_route_binding_allows_new_project_and_rejects_non_native_shape(self):
         with tempfile.TemporaryDirectory() as tmp:
             base = Path(tmp)
@@ -28,7 +46,8 @@ class GenericOwnerRoute(unittest.TestCase):
                          root=str(base / "workspaces"), staging=str(base / "outgoing.git"),
                          source_owner_id=OWNER, source_paths=["docs/generic.md"], source_roots=[],
                          source_registry_root=str(registry), editable_roots=[], issue_scopes={},
-                         reviewer_profile="", source_explicit_repository=True, route_key="new-project")
+                         reviewer_profile="", source_explicit_repository=True, ordinary_public=True,
+                         route_key="new-project")
             authority = dict(owner_id=OWNER, issue_id=UID, team_id=TEAM, project_id=PROJECT,
                              repository=REPO, public=True, ordinary_source=True,
                              description_sha256="a" * 64, paths=["docs/generic.md"])
@@ -53,6 +72,16 @@ class GenericOwnerRoute(unittest.TestCase):
                        ITERVOX_ROUTE_SOURCE_AUTHORITY=json.dumps(authority))
             with patch.dict(os.environ, env, clear=True), patch.object(Path, "cwd", return_value=base / IDENTIFIER):
                 self.assertEqual(M["owner_bound_paths"](route, UID), authority)
+                # An ordinary dynamic source is never inferred from project or
+                # repository identity: the installed route has to grant it.
+                for grant in (None, False):
+                    denied = dict(route)
+                    if grant is None:
+                        denied.pop("ordinary_public")
+                    else:
+                        denied["ordinary_public"] = grant
+                    with self.subTest(ordinary_public=grant), self.assertRaises(SystemExit):
+                        M["owner_bound_paths"](denied, UID)
                 self.assertEqual(M["verify_owner_original"](route, authority), record)
                 write(dict(record, route=dict(native_route, clone_url="https://github.com/example/other.git")))
                 with self.assertRaises(SystemExit):
@@ -93,7 +122,7 @@ class GenericOwnerRoute(unittest.TestCase):
                          editable_roots=[], issue_scopes={}, source_owner_id=OWNER,
                          source_paths=["docs/generic.md"], source_roots=[],
                          source_registry_root=str(base / "registry"), reviewer_profile="",
-                         source_explicit_repository=False)
+                         source_explicit_repository=False, ordinary_public=True)
             authority = dict(owner_id=OWNER, issue_id=UID, team_id=team, project_id=PROJECT,
                              repository=REPO, public=True, ordinary_source=True,
                              description_sha256="a" * 64, paths=["docs/generic.md"])
@@ -110,6 +139,18 @@ class GenericOwnerRoute(unittest.TestCase):
                 M["enrolled_route"].__globals__["HERE"] = base
                 with patch.dict(os.environ, env, clear=True):
                     self.assertEqual(M["enrolled_route"]()["team"], team)
+                # The enrolled base is an exact protected route value, not a
+                # UIF/develop default. Unsafe ref syntax remains closed.
+                route["base"] = "release/v1"
+                env["ITERVOX_ROUTE_BASE"] = route["base"]
+                policy.write_text(json.dumps(dict(asset_root=str(base / "assets"), routes={"new-project": route})))
+                with patch.dict(os.environ, env, clear=True):
+                    self.assertEqual(M["enrolled_route"]()["base"], "release/v1")
+                route["base"] = "release//v1"
+                env["ITERVOX_ROUTE_BASE"] = route["base"]
+                policy.write_text(json.dumps(dict(asset_root=str(base / "assets"), routes={"new-project": route})))
+                with patch.dict(os.environ, env, clear=True), self.assertRaises(SystemExit):
+                    M["enrolled_route"]()
             finally:
                 M["enrolled_route"].__globals__["HERE"] = old_here
 
