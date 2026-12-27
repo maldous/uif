@@ -55,3 +55,21 @@ class DynamicAvailability(unittest.IsolatedAsyncioTestCase):
 
     async def test_unknown_external_identifier_is_closed(self):
         self.assertFalse(self.pool.external_binding_ready('external:unknown/model'))
+
+class UniqueSelection(unittest.TestCase):
+    def test_overlap_denies_catalog_and_stock_fallback(self):
+        base = 'https://example.invalid/v1/'
+        registry = {k: ext.Adapter(k, base, 'models', 'openai/') for k in ('first', 'next')}
+        row = dict(id='new', capabilities=dict(tools=True), data_used_for_training=False,
+                   pricing=dict(input=0, output=0), context_length=100)
+        params = dict(model='openai/new', api_base=base)
+        with patch.object(ext, 'adapters', return_value=registry) as snapshot:
+            self.assertIsNone(quota.identity(params))
+            snapshot.assert_called_once()
+            self.assertEqual(ext.catalog_routes('first', dict(data=[row])), {})
+            del registry['next']
+            self.assertEqual(quota.identity(params), 'external:first/new')
+            for conflict in [row, dict(row, active=False), dict(row, pricing=dict(input=1, output=0))]:
+                for pair in [[row, conflict], [conflict, row]]:
+                    self.assertEqual(ext.catalog_routes('first', dict(data=pair + [dict(row, id='ok')])),
+                                     {'external:first/ok': 100})

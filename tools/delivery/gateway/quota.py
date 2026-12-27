@@ -33,8 +33,12 @@ except ModuleNotFoundError as error:
             return None
 
         @staticmethod
-        def identity(params):
+        def identity(params, registry):
             return None
+
+        @staticmethod
+        def managed_endpoint(params, registry):
+            return False
 
         @staticmethod
         def adapters():
@@ -85,9 +89,12 @@ DIRECT = 'direct:openai/responses/'
 
 def identity(params):
     model = params['model']
-    external_route = external.identity(params)
+    registry = external.adapters()
+    external_route = external.identity(params, registry)
     if external_route is not None:
         return external_route
+    if external.managed_endpoint(params, registry):
+        return None
     if model.startswith('openrouter/'):
         tag, = params['extra_body']['provider']['only']
         return model, tag
