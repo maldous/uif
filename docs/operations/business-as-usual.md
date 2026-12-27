@@ -7,6 +7,10 @@ authorized work, not per project. Count active claims, model requests and
 verified completions separately. Automatic pickup and refill can succeed even
 when publication needs operator assistance. Record assistance.
 
+On 27 December 2026 the verified Foo settings contained eleven repository routes. Seven had a nonempty fresh launch scope. UIF retained `uif-included` and `uif-exact-owner`. ANQR and Cloud retained `anqr-included` and `cloud-included` for qualified source work and gained `anqr-report` and `cloud-report` for evidence-only work. The separate `cix-public-docs` route permits only `docs/documentation-map.md` with independent review. It grants no CIX product execution.
+
+The older `anqr`, `cloud`, `anqr-next` and `offmenu` entries had empty fresh scopes. CircularQuay still required its bootstrap baseline. Verify current settings before relying on this snapshot. A configured route does not establish that an issue was picked up, published or settled.
+
 As of 26 December 2026, installed fresh ordinary source profiles cover UIF
 and qualified ANQR and Cloud source work only. The rollout owner's updated
 scope supersedes the sibling commissioning restriction for qualified source
