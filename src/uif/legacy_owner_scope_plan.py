@@ -33,6 +33,10 @@ class Enrollment:
     single_repository: bool
     files: tuple[str, ...] = ()
     team: str = ""
+    team_key: str = ""
+    public_repository: str = ""
+    worker_roots: tuple[str, ...] = ()
+    worker_files: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -178,7 +182,9 @@ def plan_legacy_owner_authority(*, enrollment: Enrollment, issue: dict,
             or issue["assignee"] != current.assignee
             or issue.get("dependencies") != current.dependencies
             or not isinstance(issue.get("identifier"), str)
-            or not re.fullmatch(r"UIF-[1-9][0-9]*", issue.get("identifier") or "")):
+            or not isinstance(enrollment.team_key, str)
+            or not re.fullmatch(r"[A-Z][A-Z0-9]*", enrollment.team_key)
+            or not re.fullmatch(rf"{enrollment.team_key}-[1-9][0-9]*", issue["identifier"])):
         return missing("current issue ownership or dependencies differ")
     try:
         if native_scope_sha256(issue) != current.scope_digest:
@@ -190,9 +196,9 @@ def plan_legacy_owner_authority(*, enrollment: Enrollment, issue: dict,
             or not isinstance(repo, str) or not re.fullmatch(rf"{_PART}/{_PART}", repo)
             or not _roots(enrollment.roots) or not _exact_paths(enrollment.files)
             or not _exact_paths(grant.paths) or not _exact_paths(grant.new_files)
-            or repo.lower() == "cix-project/cix-operations"
-            or ((enrollment.single_repository is not True or repo.lower() == "cix-project/cix")
-                and grant.explicit_repository is not True)):
+            or enrollment.public_repository != repo
+            or not _roots(enrollment.worker_roots) or not _exact_paths(enrollment.worker_files)
+            or (enrollment.single_repository is not True and grant.explicit_repository is not True)):
         return missing("unambiguous public repository and objective required")
     if native is not None or grant.mode == "native":
         # Historical regression ancestry, uniqueness and unchanged preimages
@@ -246,10 +252,10 @@ def plan_legacy_owner_authority(*, enrollment: Enrollment, issue: dict,
     if not set(grant.new_files).issubset(grant.paths):
         return missing("exact unique file grants required")
     for path in grant.paths:
-        # Existing exact files are independently route-authorized. New files
-        # need both explicit grant and a public source-root boundary.
-        if repo.lower() == "maldous/uif" and not path.startswith(("docs/", "src/uif/", "tests/")):
-            return missing("outside ordinary UIF worker scope")
+        # Both worker and route must allow the path. New files require both roots.
+        if not any(path.startswith(root + "/") for root in enrollment.worker_roots) and (
+                path not in enrollment.worker_files or path in grant.new_files):
+            return missing("outside enrolled worker scope")
         rooted = any(path.startswith(root + "/") for root in enrollment.roots)
         if not rooted and (path in grant.new_files or path not in enrollment.files):
             return missing("path outside enrolled scope")
