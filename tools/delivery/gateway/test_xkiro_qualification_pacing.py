@@ -74,6 +74,7 @@ class PacingFixture(unittest.IsolatedAsyncioTestCase):
         blocked = asyncio.Event()
         slow_started = asyncio.Event()
         adapter = external.Adapter('fixture-provider', 'https://fixture.invalid/v1/', 'models', 'openai/')
+        contract = 'c' * 64
         other = 'external:fixture-provider/ready'
         slow = 'external:fixture-provider/slow'
         def mock_ready(*,require_window=True): return set(ready)
@@ -87,13 +88,15 @@ class PacingFixture(unittest.IsolatedAsyncioTestCase):
         def rows(*args,**kwargs):
             vals = []
             if other in ready:
-                vals.append({'model_info':{'id':other},'litellm_params':{
+                vals.append({'model_info':{'id':other,quota.QUALIFICATION_CONTRACT_FIELD:contract},'litellm_params':{
                     'model':'openai/ready','api_base':adapter.base_url}})
             return vals
         router=SimpleNamespace(registry=lambda:SimpleNamespace(deployments=rows),
                  health=lambda:SimpleNamespace(cooldowns=SimpleNamespace(async_get_active_cooldowns=AsyncMock(return_value=[]))))
         with patch.object(external, 'adapters', return_value={adapter.identifier: adapter}), \
-             patch.object(proxy_server,'llm_router',router),patch.object(allowance,'ready_routes',side_effect=mock_ready),patch.object(allowance,'qualify',side_effect=qualify):
+             patch.object(proxy_server,'llm_router',router),patch.object(allowance,'ready_routes',side_effect=mock_ready), \
+             patch.object(allowance,'qualify',side_effect=qualify), \
+             patch.object(quota,'qualification_contract',return_value=({},contract)):
             await asyncio.wait_for(allowance.discover({other,slow}),timeout=.25)
             self.assertTrue(slow_started.is_set())
             self.assertFalse(allowance.checking[slow].done())

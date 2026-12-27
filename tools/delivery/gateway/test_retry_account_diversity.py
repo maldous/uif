@@ -12,6 +12,7 @@ from litellm import RateLimitError, Router
 from litellm.router_rust.steps.callbacks import _PICK_SCOPE, _PickScope
 import external_free as external
 from owner_quota_receipt import Original, RetryAccountDiversity
+import quota
 from quota import SharedAllowance, DIRECT, DIRECT_URL
 
 RUN = 'run-0123456789abcdef'
@@ -22,6 +23,7 @@ CALL2 = '33333333-3333-4333-8333-333333333333'
 ROUTE = DIRECT + 'gpt-4.1'
 ADAPTER = external.Adapter('fixture-provider', 'https://fixture.invalid/v1/', 'models', 'openai/')
 EXTERNAL_ROUTE = 'external:fixture-provider/free-tool-model'
+CONTRACT = 'c' * 64
 
 def original(call=CALL1, digest='a'*64, run=RUN, session=SESSION):
     return Original(call, run, session, ISSUE, digest)
@@ -73,14 +75,15 @@ class DiversityTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(self.div.rejected_account(original(CALL2)))
     async def test_stock_fit_and_only_current_eligible_alternatives(self):
         from copy import deepcopy
-        rows=[{'model_name':'uif-tools','litellm_params':{'model':'openai/responses/gpt-4.1','api_base':DIRECT_URL,'api_key':'fixture'},'model_info':{'id':ROUTE,'max_input_tokens':131072}},
-              {'model_name':'uif-tools','litellm_params':{'model':'openai/free-tool-model','api_base':ADAPTER.base_url,'api_key':'fixture'},'model_info':{'id':EXTERNAL_ROUTE,'max_input_tokens':8000}}]
+        rows=[{'model_name':'uif-tools','litellm_params':{'model':'openai/responses/gpt-4.1','api_base':DIRECT_URL,'api_key':'fixture'},'model_info':{'id':ROUTE,'max_input_tokens':131072,quota.QUALIFICATION_CONTRACT_FIELD:CONTRACT}},
+              {'model_name':'uif-tools','litellm_params':{'model':'openai/free-tool-model','api_base':ADAPTER.base_url,'api_key':'fixture'},'model_info':{'id':EXTERNAL_ROUTE,'max_input_tokens':8000,quota.QUALIFICATION_CONTRACT_FIELD:CONTRACT}}]
         router=Router(model_list=rows,enable_pre_call_checks=True,num_retries=0,set_verbose=False)
         allowance=SharedAllowance();allowance.retry_diversity=self.div
         from quota import identity
         with patch.object(external, 'adapters', return_value={ADAPTER.identifier: ADAPTER}), \
              patch('quota.external.load_key', side_effect=lambda p: 'fixture' if p == ADAPTER.identifier else ''), \
-             patch('litellm.proxy.proxy_server.llm_router',router), patch('quota.workers_held',return_value=False):
+             patch('litellm.proxy.proxy_server.llm_router',router), patch('quota.workers_held',return_value=False), \
+             patch.object(quota, 'qualification_contract', return_value=({}, CONTRACT)):
             eligible={identity(r['litellm_params']) for r in rows}
             self.assertIn(ROUTE,eligible)
             allowance.external_qualified[EXTERNAL_ROUTE] = allowance.external_key_id('fixture')
@@ -94,8 +97,8 @@ class DiversityTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_unproven_combined_estimate_leaves_chat_and_responses_routing_to_stock(self):
         from copy import deepcopy
-        rows=[{'model_name':'uif-tools','litellm_params':{'model':'openai/responses/gpt-4.1','api_base':DIRECT_URL,'api_key':'fixture'},'model_info':{'id':ROUTE,'max_input_tokens':131072}},
-              {'model_name':'uif-tools','litellm_params':{'model':'openai/free-tool-model','api_base':ADAPTER.base_url,'api_key':'fixture'},'model_info':{'id':EXTERNAL_ROUTE,'max_input_tokens':8000}}]
+        rows=[{'model_name':'uif-tools','litellm_params':{'model':'openai/responses/gpt-4.1','api_base':DIRECT_URL,'api_key':'fixture'},'model_info':{'id':ROUTE,'max_input_tokens':131072,quota.QUALIFICATION_CONTRACT_FIELD:CONTRACT}},
+              {'model_name':'uif-tools','litellm_params':{'model':'openai/free-tool-model','api_base':ADAPTER.base_url,'api_key':'fixture'},'model_info':{'id':EXTERNAL_ROUTE,'max_input_tokens':8000,quota.QUALIFICATION_CONTRACT_FIELD:CONTRACT}}]
         router=Router(model_list=rows,enable_pre_call_checks=True,num_retries=0,set_verbose=False)
         allowance=SharedAllowance();allowance.retry_diversity=self.div
         from quota import identity
@@ -105,7 +108,8 @@ class DiversityTests(unittest.IsolatedAsyncioTestCase):
         )
         with patch.object(external, 'adapters', return_value={ADAPTER.identifier: ADAPTER}), \
              patch('quota.external.load_key', side_effect=lambda p: 'fixture' if p == ADAPTER.identifier else ''), \
-             patch('litellm.proxy.proxy_server.llm_router',router), patch('quota.workers_held',return_value=False):
+             patch('litellm.proxy.proxy_server.llm_router',router), patch('quota.workers_held',return_value=False), \
+             patch.object(quota, 'qualification_contract', return_value=({}, CONTRACT)):
             eligible={identity(row['litellm_params']) for row in rows}
             allowance.external_qualified[EXTERNAL_ROUTE] = allowance.external_key_id('fixture')
             for request,messages,input_value in cases:
