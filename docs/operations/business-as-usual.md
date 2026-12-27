@@ -27,6 +27,12 @@ combination. Itervox 0.3.3 supplied sandbox flags that Codex 0.177.4
 rejected. Keep that pairing out of production until compatibility is
 demonstrated with sandbox restrictions intact.
 
+## Standing grants and fresh admission
+
+A standing project authorization survives changes in runtime availability. It does not start work. The delivery verifier reads `portfolio-grants.json` and checks each configured repository route against its project, route digest and ordered list of fresh profiles. Each profile must be enrolled and enabled for fresh launch. A project can retain its authorization with no qualified routes.
+
+When a project has no eligible work, compare its qualified routes with the workspace routes and fresh launch scope. Check current issue ownership, requested files, dependencies and provider availability separately. Preserve original operations and uncertain effects. Verify publication at the destination and read back Linear settlement before reporting delivery.
+
 ## What can proceed
 
 Use Linear as the sole source of live work. Read the issue, current owner,
