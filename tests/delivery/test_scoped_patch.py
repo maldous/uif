@@ -326,6 +326,85 @@ class ScopedPatchTest(unittest.TestCase):
         with self.assertRaises(SystemExit):
             scope(self.work, resume=True)
 
+    def test_commit_patch_handles_advance_first_observed_by_shim(self):
+        commit = commands["commit_patch"]
+        local_git = commit.__globals__["git"]
+        route = {"base": "develop", "source_roots": ["docs"],
+                 "source_authority": {"issue_id": "fixture", "paths": ["docs/example.md"]},
+                 "editable_files": ("docs/example.md",), "editable_roots": []}
+        Path("docs/example.md").write_text("candidate\n")
+        with chdir(self.source):
+            Path("tests/test_example.py").write_text("assert value > 0\n")
+            git("commit", "-qam", "independent change")
+            upstream = git("rev-parse", "HEAD")
+
+        def guarded_git(*args):
+            if args[0] == "commit":
+                self.assertEqual(git("rev-parse", "origin/develop"), self.base)
+                git("fetch", "-q", "origin", "develop")
+                git("merge", "--ff-only", upstream)
+            return local_git(*args)
+
+        with patch.dict(commit.__globals__, ROUTE=route, git=guarded_git,
+                        patch_scope=lambda *a, **kw: self.scope,
+                        owner_bound_paths=lambda route, uid: route["source_authority"]):
+            commit(self.work, self.scope)
+        self.assertEqual(git("rev-parse", "HEAD^"), upstream)
+        self.assertEqual(git("diff", "--name-only", upstream, "HEAD"), "docs/example.md")
+
+    def test_disjoint_guarded_fast_forward_preserves_patch_and_refuses_touch_revert(self):
+        """The incumbent guarded fast-forward produces one current-parent tip."""
+        before = commands["disjoint_advance_before_commit"]
+        after = commands["verify_disjoint_advance_after_commit"]
+        authority = {"owner_id": "owner", "issue_id": "fixture", "paths": ["docs/example.md"]}
+        Path("docs/example.md").write_text("candidate\n")
+        git("add", "docs/example.md")
+        tree = git("write-tree")
+        with chdir(self.source):
+            Path("tests/test_example.py").write_text("assert value > 0\n")
+            git("add", "tests/test_example.py")
+            git("commit", "-qm", "disjoint advance")
+        git("fetch", "-q", "origin", "develop")
+        current = git("rev-parse", "refs/remotes/origin/develop")
+        route = {"base": "develop", "source_authority": authority, "editable_files": (), "editable_roots": ["docs"]}
+        with patch.dict(before.__globals__, ROUTE=route,
+                        owner_bound_paths=lambda route, uid: route["source_authority"]):
+            result = before(self.work, self.scope, tree)
+        self.assertEqual(result["current"], current)
+        self.assertEqual(result["patch"], commands["staged_patch"](self.base))
+        # This is the exact incumbent RefreshBase shape: fast-forward only,
+        # retaining the already staged disjoint candidate without a rebase.
+        git("merge", "--ff-only", "refs/remotes/origin/develop")
+        git("commit", "-qm", "UIF-1 Update related files")
+        with patch.dict(after.__globals__, ROUTE=route,
+                        owner_bound_paths=lambda route, uid: route["source_authority"]):
+            after(self.scope, tree, result)
+
+        # A later touch followed by a revert is still history overlap, even
+        # though the net tree no longer changes the candidate path.
+        git("reset", "--hard", self.base)
+        Path("docs/example.md").write_text("candidate\n")
+        git("add", "docs/example.md")
+        tree = git("write-tree")
+        Path(".itervox").mkdir()
+        (Path(".itervox") / "handoff").write_text("unrelated native state\n")
+        with patch.dict(before.__globals__, ROUTE=route,
+                        owner_bound_paths=lambda route, uid: route["source_authority"]):
+            with self.assertRaisesRegex(SystemExit, "dirty native metadata"):
+                before(self.work, self.scope, tree)
+        (Path(".itervox") / "handoff").unlink()
+        Path(".itervox").rmdir()
+        with chdir(self.source):
+            Path("docs/example.md").write_text("temporary upstream touch\n")
+            git("commit", "-am", "touch candidate path")
+            Path("docs/example.md").write_text("before\n")
+            git("commit", "-am", "revert candidate path")
+        git("fetch", "-q", "origin", "develop")
+        with patch.dict(before.__globals__, ROUTE=route,
+                        owner_bound_paths=lambda route, uid: route["source_authority"]):
+            with self.assertRaisesRegex(SystemExit, "source path was touched"):
+                before(self.work, self.scope, tree)
+
     def test_resume_refuses_published_tip_even_without_private_stage(self):
         Path("docs/example.md").write_text("one\n")
         commit(self.work, self.scope)

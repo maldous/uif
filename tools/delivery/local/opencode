@@ -572,6 +572,13 @@ def native_workspace_parent():
     return issue_root/"worktrees"
 
 
+def native_tracking_base_ref():
+    base = ROUTE["base"] if ROUTE else "develop"
+    if not isinstance(base, str) or not re.fullmatch(BASE_BRANCH, base) or ".." in base or "//" in base:
+        raise SystemExit("native route base differs")
+    return "refs/remotes/origin/" + base
+
+
 def native_scope(work, origin, branch):
     """The trusted native launcher passes only original route context here.
     The inner model receives a fresh environment and no Git metadata.
@@ -774,6 +781,80 @@ def retry_input(work, scope, marker, prompt, resume):
     return body, interrupted
 
 
+def staged_patch(base):
+    return git_bytes("diff", "--cached", "--binary", "--full-index", "--no-ext-diff", base)
+
+
+def disjoint_advance_before_commit(work, scope, tree):
+    """Capture a fresh native candidate only when the guarded commit may refresh it.
+
+    The incumbent guarded Git shim owns the fast-forward and one-use proof.
+    This wrapper accepts no caller-supplied recovery metadata: it captures the
+    exact staged candidate and independently checks immutable authority both
+    before and after that guarded commit.
+    """
+    base, branch, origin, head = scope
+    tracking = native_tracking_base_ref()
+    current = git("rev-parse", tracking)
+    if (work != Path.cwd() or head != base
+            or current != git("rev-parse", tracking)
+            or git("branch", "--show-current") != branch
+            or git("remote", "get-url", "--all", "origin") != origin):
+        raise SystemExit("original disjoint advance source differs")
+    git("merge-base", "--is-ancestor", base, current)
+    if git("diff", "--name-only"):
+        raise SystemExit("original disjoint advance has unstaged source")
+    if any(record[3:] == ".itervox" or record[3:].startswith(".itervox/")
+           for record in source_status(work)):
+        raise SystemExit("original disjoint advance has dirty native metadata")
+    check_candidate(base, tree)
+    patch = staged_patch(base)
+    names = git_bytes("diff", "--cached", "--name-only", "-z", base).split(b"\0")[:-1]
+    if not names:
+        raise SystemExit("original disjoint advance has no patch")
+    paths = [os.fsdecode(name) for name in names]
+    if git_bytes("log", "--format=%H", "-z", base + ".." + current, "--", *paths):
+        # git log catches a touch-and-revert that a net diff would miss.
+        raise SystemExit("original disjoint advance source path was touched")
+    if not ROUTE or not ROUTE.get("source_authority"):
+        raise SystemExit("original disjoint advance authority unavailable")
+    authority = ROUTE["source_authority"]
+    if authority.get("roots") or not authority.get("paths"):
+        raise SystemExit("original disjoint advance requires exact paths")
+    # The daemon owns registry access. The outer worker can independently
+    # compare its enrolled owner projection before and after the guarded call.
+    if (not set(paths) <= set(authority["paths"])
+            or owner_bound_paths(ROUTE, authority["issue_id"]) != authority):
+        raise SystemExit("original disjoint advance authority differs")
+    return dict(base=base, current=current, patch=patch, authority=authority, paths=paths)
+
+
+def verify_disjoint_advance_after_commit(scope, tree, advance):
+    _, branch, _, _ = scope
+    head = git("rev-parse", "HEAD")
+    current = git("rev-parse", native_tracking_base_ref())
+    if current != advance["current"]:
+        if advance["current"] != advance["base"]:
+            raise SystemExit("original base advanced twice")
+        git("merge-base", "--is-ancestor", advance["base"], current)
+        if git_bytes("log", "--full-history", "--format=%H", "-z",
+                     advance["base"] + ".." + current, "--", *advance["paths"]):
+            raise SystemExit("original disjoint advance touched source")
+    if current == advance["base"] and git("rev-parse", "HEAD^{tree}") != tree:
+        raise SystemExit("same-base tree changed")
+    if (git("branch", "--show-current") != branch
+            or git("rev-list", "--parents", "-n", "1", head).split() != [head, current]
+            or git_bytes("diff", "--binary", "--full-index", "--no-ext-diff", current, head) != advance["patch"]
+            or source_status(Path.cwd())):
+        raise SystemExit("original disjoint advance tip differs")
+    check_candidate(current, head)
+    if (not ROUTE or not ROUTE.get("source_authority")
+            or advance["authority"].get("roots")
+            or ROUTE.get("source_authority") != advance["authority"]
+            or owner_bound_paths(ROUTE, advance["authority"]["issue_id"]) != advance["authority"]):
+        raise SystemExit("original disjoint advance authority changed")
+
+
 def commit_patch(work, scope):
     """Keep the worker's successive turns in a single private commit."""
     base, branch, _, head = scope
@@ -788,14 +869,19 @@ def commit_patch(work, scope):
     for name, data in files.items():
         if data is not None and git_bytes("cat-file", "blob", f"{tree}:{name}") != data:
             raise SystemExit("staged content differs from the worktree")
+    advance = (disjoint_advance_before_commit(work, scope, tree)
+               if head == base and ROUTE and (ROUTE.get("source_authority") or {}).get("paths")
+               and not ROUTE["source_authority"].get("roots") else None)
     amend = ["--amend"] if head != base else []
     if git("rev-parse", "HEAD") != head or git("branch", "--show-current") != branch:
         raise SystemExit("candidate changed during validation")
     git("commit", *amend, "-m", f"{work.name} Update related files")
-    if (git("rev-parse", "HEAD^") != base or git("branch", "--show-current") != branch
-            or git("rev-parse", "HEAD^{tree}") != tree
+    if ((not advance and git("rev-parse", "HEAD^") != base) or git("branch", "--show-current") != branch
+            or (not advance and git("rev-parse", "HEAD^{tree}") != tree)
             or source_status(work)):
         raise SystemExit("candidate requires reconciliation")
+    if advance:
+        verify_disjoint_advance_after_commit(scope, tree, advance)
 
 
 def managed_prompt(prompt):
