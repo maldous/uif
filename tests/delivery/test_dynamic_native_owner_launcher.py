@@ -557,3 +557,38 @@ m=runpy.run_path(sys.argv[1]); m["check_candidate"](sys.argv[2],sys.argv[3])"""
                 self.assertEqual(len(seen),before,"stale original reached model socket")
             finally: server.shutdown()
         self.assertGreaterEqual(len(seen),3)
+
+    def test_unfamiliar_report_project(self):
+        global PROJECT, REPO, OWNER, TEAM
+        defaults=(PROJECT,REPO,OWNER,TEAM)
+        try:
+            PROJECT="22222222-2222-4222-8222-222222222222"
+            REPO="https://github.com/example/observatory.git"
+            OWNER="33333333-3333-4333-8333-333333333333"
+            TEAM="11111111-1111-4111-8111-111111111111"
+            NOVA_UID="44444444-4444-4444-8444-444444444444"
+            self.route.update(project=PROJECT,repository=REPO,source_owner_id=OWNER,team=TEAM,
+                              source_paths=[],source_roots=[],source_evidence_only=True)
+            self.route.pop("ordinary_public")
+            self.route.update(reviewer_profile="nova-reviewer",source_explicit_repository=True)
+            self.routes={"nova-report":self.route};self.write_policy()
+            env,work,home,record,filename=self.fixture(NOVA_UID,"NOVA-42",[])
+            auth=record["source_authority"];auth.pop("paths");auth.update(ordinary_source=False,evidence_only=True)
+            record["route"].update(key="nova-report",team_id=TEAM,project_id=PROJECT,clone_url=REPO,
+                                   source_owner_id=OWNER,source_paths=[],source_roots=[],source_evidence_only=True,
+                                   source_explicit_repository=True,reviewer_profile="nova-reviewer")
+            record["native_launch"]={"run_id":"run-abcd","session":"ses_author"}
+            filename.write_text(json.dumps(record));filename.chmod(0o600)
+            env.update(ITERVOX_ROUTE_KEY="nova-report",ITERVOX_ROUTE_SOURCE_AUTHORITY=json.dumps(auth),
+                       ITERVOX_ROUTE_REPOSITORY=REPO,ITERVOX_ROUTE_PROJECT_ID=PROJECT,
+                       ITERVOX_ROUTE_TEAM_ID=TEAM,ITERVOX_ROUTE_OWNER_ID=OWNER)
+            out=self.read_scope(env,work,verify=True)
+            self.assertEqual(out.returncode,0,out.stderr)
+            self.assertEqual(json.loads(out.stdout),{"files":[],"roots":[]})
+            for changed in ({"reviewer_profile":"other-reviewer"},{"source_paths":["src/a.ts"]}):
+                old=record["route"];record["route"]=old|changed;filename.write_text(json.dumps(record))
+                self.assertNotEqual(self.read_scope(env,work,verify=True).returncode,0,changed)
+                record["route"]=old
+            filename.write_text(json.dumps(record))
+        finally:
+            PROJECT,REPO,OWNER,TEAM=defaults
