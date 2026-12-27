@@ -268,20 +268,22 @@ TRUSTED_LAUNCHER_SHA256 = frozenset((
 # Fresh ordinary handoff correction is reviewed only for the
 # currently enrolled source owner routes. Historical evidence transports and
 # the mixed CIX-general route deliberately retain their earlier generations.
-ORDINARY_HANDOFF_LAUNCHER_SHA256="992e69bcf6cb8ece9dfb66baedfaf27874d09cbeaf0fa9614a546834a2d6097f"
+ORDINARY_HANDOFF_LAUNCHER_SHA256="2db3db2282e8305b236be911f2e229dc511d69eec1bfda10e18d4273d7e22fc5"
+DISJOINT_HANDOFF_LAUNCHER_SHA256="992e69bcf6cb8ece9dfb66baedfaf27874d09cbeaf0fa9614a546834a2d6097f"
 RETAINED_HANDOFF_LAUNCHER_SHA256="6e4caace4b04da2c0ecaa4583d769ce33bcb0b3c620ffdfb636430fdfdf7189e"
 # Immutable preceding launches must still match their own binary and config.
 PREVIOUS_ORDINARY_LAUNCHER_SHA256="a03f5cb4a0a1f481cbddfb575a9d87ab9c03a850b6cd3dd85737847e26734e27"
-ORDINARY_GENERATIONS=frozenset((ORDINARY_HANDOFF_LAUNCHER_SHA256, RETAINED_HANDOFF_LAUNCHER_SHA256, PREVIOUS_ORDINARY_LAUNCHER_SHA256))
+ORDINARY_GENERATIONS=frozenset((ORDINARY_HANDOFF_LAUNCHER_SHA256, DISJOINT_HANDOFF_LAUNCHER_SHA256, RETAINED_HANDOFF_LAUNCHER_SHA256, PREVIOUS_ORDINARY_LAUNCHER_SHA256))
 
 def uses_public_policy(digest):
-    return digest in (ORDINARY_HANDOFF_LAUNCHER_SHA256, RETAINED_HANDOFF_LAUNCHER_SHA256)
+    return digest in (ORDINARY_HANDOFF_LAUNCHER_SHA256, DISJOINT_HANDOFF_LAUNCHER_SHA256, RETAINED_HANDOFF_LAUNCHER_SHA256)
 
 def reviewed_ordinary_handoff_launcher(digest, original):
     """Use the enrolled owner and exact route, never a project inferred from prose."""
     if type(original) is not dict:return False
     route=original.get("route",{});auth=original.get("source_authority",{})
     if type(route) is not dict or type(auth) is not dict:return False
+    if "exact_document" in auth and digest != ORDINARY_HANDOFF_LAUNCHER_SHA256:return False
     key=route.get("key")
     if digest in TRUSTED_LAUNCHER_SHA256:
         return not key or (key not in read_enrollment(here/"handoff-routes.json")
@@ -2638,6 +2640,19 @@ def native_uif_binding(item, run, *, active_feedback=False):
             and route.get("existing_labels", []) == []
             and route.get("issue_ids", []) in ([], [uid]),
             "native route is not the enrolled UIF destination")
+    auth=pinned.get("source_authority")
+    if type(auth) is dict:
+        # A native record cannot hide a reserved owner declaration until the
+        # later publication phase.  Exact-document authority is still opt-in
+        # and never broadens an ordinary authority's field set.
+        description=item.get("Description")
+        if "exact_document" in auth:
+            exact_document_declaration(auth,description)
+            require(_AUTHORITY_FIELDS <= set(auth) <= _AUTHORITY_FIELDS|{"exact_document"},
+                    "native exact document authority fields differ")
+            exact_document_scope(auth)
+        elif type(description) is str:
+            exact_document_declaration(auth,description)
     return pinned
 
 
@@ -2747,7 +2762,7 @@ def exact_uif_generation(binding, run):
     spec=exact_enrollment(route["key"])
     if not spec:return
     auth=binding.get("source_authority",{})
-    require(type(auth) is dict and _AUTHORITY_FIELDS <= set(auth) <= _AUTHORITY_FIELDS|{"evidence_only"}
+    require(type(auth) is dict and _AUTHORITY_FIELDS <= set(auth) <= _AUTHORITY_FIELDS|{"evidence_only","exact_document"}
             and reviewed_ordinary_handoff_launcher(ORDINARY_HANDOFF_LAUNCHER_SHA256,binding)
             and re.fullmatch(r"[a-f0-9]{64}",auth["description_sha256"]),
             "exact UIF source authority differs")
@@ -2758,7 +2773,8 @@ def exact_uif_generation(binding, run):
             "exact UIF source authority differs")
     launcher=Path(route.get("trusted_launcher",""))
     generation=hashlib.sha256(evidence_transport_file(launcher)).hexdigest() if launcher.is_file() else None
-    require(generation in ORDINARY_GENERATIONS,
+    require(generation in ORDINARY_GENERATIONS
+            and ("exact_document" not in auth or generation == ORDINARY_HANDOFF_LAUNCHER_SHA256),
             "exact UIF launcher generation differs")
     config,policy=evidence_transport_config(launcher)
     expected=dict(team=spec["team_id"],project=spec["project_id"],repository="https://github.com/"+spec["repository"]+".git",base=spec["base_branch"],
@@ -2779,9 +2795,11 @@ def exact_uif_generation(binding, run):
 def exact_uif_delta(item, binding, git, base, head):
     auth=binding["source_authority"]
     description=item["Description"]
+    exact_document_declaration(auth,description)
     paths=set(auth["paths"])
     require(hashlib.sha256(description.encode()).hexdigest()==auth["description_sha256"]
-            and requested_source_paths(description)==paths,"exact UIF requested scope differs")
+            and requested_source_paths(description)==paths,
+            "exact UIF requested scope differs")
     # Disable rename detection so a move always exposes the forbidden deletion.
     rows=git("diff","--raw","--no-renames","--no-abbrev","-z",base,head,"--").split("\0")
     require(len(rows)>=3 and len(rows)%2==1 and rows[-1]=="","exact UIF delta missing")
@@ -2792,6 +2810,7 @@ def exact_uif_delta(item, binding, git, base, head):
                 or (op=="A" and old==":000000" and new=="100644"
                     and git("cat-file","-t",base+":"+str(Path(path).parent))=="tree"),
                 "exact UIF staged operation differs")
+    return frozenset(rows[1::2])
 
 
 def native_uif_stage(item, run, binding):
@@ -2807,10 +2826,11 @@ def native_uif_stage(item, run, binding):
     original = private_original(state / "repository-routes" /
                     ("stage-" + hashlib.sha256(item["ID"].encode()).hexdigest() + ".json"))
     def git(*args):
+        return raw_git(*args).decode().strip()
+    def raw_git(*args):
         return pub["run"]("git", "--no-replace-objects", "--git-dir="+str(stage), *args,
                           env={"PATH":"/usr/bin:/bin","GIT_CONFIG_NOSYSTEM":"1",
-                               "GIT_CONFIG_GLOBAL":"/dev/null","GIT_ALLOW_PROTOCOL":"file"},
-                          timeout=4).decode().strip()
+                               "GIT_CONFIG_GLOBAL":"/dev/null","GIT_ALLOW_PROTOCOL":"file"}, timeout=4)
     require(git("rev-parse", "--is-bare-repository") == "true", "native stage is not bare")
     branch = binding["branch_name"]
     head = git("rev-parse", "--verify", "refs/heads/"+branch)
@@ -2843,7 +2863,10 @@ def native_uif_stage(item, run, binding):
                     head=head, base=effective_base, tree=tree, handoff_sha256=handoff_digest)
     require(original == expected, "native stage differs from original intent")
     if exact_enrollment(binding["route"]["key"]):
-        exact_uif_delta(item,binding,git,effective_base,head)
+        paths=exact_uif_delta(item,binding,git,effective_base,head)
+        if "exact_document" in binding["source_authority"]:
+            verify_exact_document(binding["source_authority"],item["Description"],raw_git,
+                                  effective_base,head,paths)
     if run.get("nativeCommittedStageRecovery") is True:
         _,proof=verify_native_committed_stage(binding,run.get("repositoryRoute"),run)
         raw=pub["run"]("git","--no-replace-objects","--git-dir="+str(stage),"diff","--binary","--no-ext-diff",parents[1],head,
@@ -2963,7 +2986,11 @@ _OWNER_ROUTE_FIELDS={"profile","team_id","team_key","project_id","project_slug",
 _OWNER_PROFILE_FIELDS={"module","module_sha256","incumbent_owner","prepare_only_on_makefile","prepare_only_publication"}
 _GENERIC_ORIGINALS={}
 _AUTHORITY_FIELDS={"owner_id","issue_id","team_id","project_id","repository","public","ordinary_source","description_sha256","paths"}
+_OPTIONAL_AUTHORITY_FIELDS={"roots","exact_document"}
 _SCOPE_PATH=r"[A-Za-z0-9_-]+(?:[.][A-Za-z0-9_-]+)*(?:/[A-Za-z0-9_-]+(?:[.][A-Za-z0-9_-]+)*)*"
+_EXACT_DOCUMENT_VALUE=re.compile(r"v1:([a-f0-9]{64}):([a-f0-9]{64})")
+_EXACT_DOCUMENT_LINE=re.compile(r"Exact document v1: ([a-f0-9]{64}) ([a-f0-9]{64})")
+_EXACT_DOCUMENT_PREFIX=re.compile(r"exact document\b", re.I)
 
 
 def read_enrollment(path):
@@ -3218,6 +3245,71 @@ def ordinary_authority_path(name):
             and p.suffix.lower() not in {".pem",".key",".p12",".pfx",".env"})
 
 
+def exact_document_declaration(authority, description):
+    """Bind an opt-in exact-document authority to one owner declaration.
+
+    The authority is native state and the declaration is independently fetched
+    owner text.  Keeping both representations prevents either one from being
+    silently treated as a document-edit grant on its own.
+    """
+    require(type(description) is str, "exact document description is unavailable")
+    declared=[]
+    for raw in description.split("\n"):
+        line=raw.strip()
+        if _EXACT_DOCUMENT_PREFIX.match(line):
+            match=_EXACT_DOCUMENT_LINE.fullmatch(line)
+            require(match is not None, "malformed exact document declaration")
+            declared.append(match.groups())
+    if "exact_document" not in authority:
+        require(not declared, "exact document declaration has no native authority")
+        return None
+    value=authority["exact_document"]
+    match=_EXACT_DOCUMENT_VALUE.fullmatch(value) if type(value) is str else None
+    require(match is not None and match.group(1)!=match.group(2), "invalid exact document authority")
+    require(len(declared)==1, "exact document declaration missing or duplicate")
+    require(declared[0]==match.groups(), "exact document declaration differs from native authority")
+    return match.groups()
+
+
+def exact_document_scope(authority):
+    """Return the sole exact-document path, or None for ordinary work."""
+    if "exact_document" not in authority:
+        return None
+    paths=authority.get("paths")
+    require(authority.get("ordinary_source") is True and authority.get("public") is True
+            and not authority.get("roots") and authority.get("evidence_only") in (None, False)
+            and authority_paths(paths) and len(paths)==1 and ordinary_authority_path(paths[0]),
+            "exact document authority must name one ordinary path without roots or evidence")
+    return paths[0]
+
+
+def exact_document_blob(git, revision, path):
+    tree=git("ls-tree", revision, "--", path)
+    parts=tree.rstrip(b"\n").split(b"\t",1)
+    meta=parts[0].split() if len(parts)==2 else []
+    require(len(meta)==3 and meta[0] in (b"100644", b"100755") and meta[1]==b"blob" and parts[1]==path.encode(),
+            "exact document file mode or tree entry differs")
+    content=git("cat-file", "blob", revision+":"+path)
+    require(b"\0" not in content, "exact document is not UTF-8 text")
+    content.decode("utf-8")
+    return meta[0],content
+
+
+def verify_exact_document(authority, description, git, base, head, paths):
+    """Verify the declared whole-file hashes at the current publication base."""
+    declared=exact_document_declaration(authority,description)
+    path=exact_document_scope(authority)
+    if path is None:
+        return
+    require(declared is not None and paths==frozenset({path}),
+            "exact document candidate changed an unauthorized path")
+    before_mode,before=exact_document_blob(git,base,path)
+    after_mode,after=exact_document_blob(git,head,path)
+    require(before_mode==after_mode and hashlib.sha256(before).hexdigest()==declared[0]
+            and hashlib.sha256(after).hexdigest()==declared[1],
+            "exact document content differs from declared hashes")
+
+
 def register_public_original(path):
     """Load exact native owner binding into this invocation's finite catalog.
 
@@ -3256,7 +3348,7 @@ def register_public_original(path):
             and route.get("source_explicit_repository",False) is spec["source_explicit_repository"]
             and route.get("root")==str(root/"workspaces") and route.get("staging_url")==str(root/"outgoing.git")
             and route.get("issue_ids",[])==[] and route.get("existing_labels",[])==[]
-            and (_AUTHORITY_FIELDS-{"paths"})<=fields<=_AUTHORITY_FIELDS|{"roots"}
+            and (_AUTHORITY_FIELDS-{"paths"})<=fields<=_AUTHORITY_FIELDS|_OPTIONAL_AUTHORITY_FIELDS
             and auth.get("owner_id")==spec["source_owner_id"]
             and auth.get("issue_id")==uid and auth.get("team_id")==spec["team_id"] and auth.get("project_id")==project
             and auth.get("repository")==route["clone_url"] and auth.get("public") is True and auth.get("ordinary_source") is True
@@ -3268,6 +3360,10 @@ def register_public_original(path):
             and set(authority_roots)<=set(roots) and all(ordinary_authority_path(r) for r in authority_roots)
             and all(ordinary_authority_path(p) and (p in bounds or any(p.startswith(r+"/") for r in roots)) for p in paths),
             "generic public original source authority differs")
+    # This is deliberately opt-in: all existing ordinary source authorities
+    # retain their previous semantics, while an exact document may never use
+    # a root, evidence mode, or an implicit second file.
+    exact_document_scope(auth)
     selector="original-"+uid
     require(not any(k!=selector and (v[0]==key or v[1]==uid) for k,v in _REGISTERED_SOURCES.items()),
             "generic public source conflicts with retained original")
@@ -6588,6 +6684,9 @@ def verify_public_stage(selected, item, run):
             require(candidate!=b"UIF exact new source placeholder (replace with requested content)\n",
                     "unreplaced exact source placeholder")
         candidate.decode("utf-8")
+    if selected in _GENERIC_ORIGINALS:
+        verify_exact_document(original["source_authority"], item.get("Description", ""), git,
+                              staged["base"], staged["head"], paths)
     git("diff", "--check", staged["base"], staged["head"])
     result=dict(staged, paths=sorted(paths), incumbent_owner=_PUBLIC_OWNER_ROUTES[selected])
     if selected in _GENERIC_ORIGINALS:result["source_authority"]=original["source_authority"]

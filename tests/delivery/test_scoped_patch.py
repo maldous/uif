@@ -259,6 +259,106 @@ class ScopedPatchTest(unittest.TestCase):
         self.assertEqual(git("ls-tree", "HEAD", "--", "docs/example.md"), "")
         self.assertEqual(git("status", "--porcelain"), "")
 
+    def test_exact_document_authority_binds_one_regular_file_before_and_after_stage(self):
+        import hashlib
+        guard = commands["exact_document_guard"]
+        before = Path("docs/example.md").read_bytes()
+        after = b"precise replacement\n"
+        route = {
+            "source_authority": {
+                "ordinary_source": True,
+                "evidence_only": False,
+                "paths": ["docs/example.md"],
+                "exact_document": "v1:" + hashlib.sha256(before).hexdigest()
+                + ":" + hashlib.sha256(after).hexdigest(),
+            },
+            # A real route may authorize a directory; exact_document must not
+            # turn that into an authority root for this selected original.
+            "source_paths": [], "source_roots": ["docs"],
+            "editable_files": ("docs/example.md",), "editable_roots": [],
+        }
+        Path("docs/example.md").write_bytes(after)
+        with patch.dict(guard.__globals__, ROUTE=route):
+            guard(self.work, self.base)
+            git("add", "docs/example.md")
+            tree = git("write-tree")
+            guard(self.work, self.base, tree)
+            git("commit", "-qm", "Replace the approved passage")
+            guard(self.work, self.base, git("rev-parse", "HEAD"))
+
+    def test_exact_document_authority_refuses_malformed_scope_drift_and_mode_change(self):
+        import hashlib
+        guard = commands["exact_document_guard"]
+        before = Path("docs/example.md").read_bytes()
+        after = b"precise replacement\n"
+
+        def route(**authority_changes):
+            authority = {
+                "ordinary_source": True,
+                "evidence_only": False,
+                "paths": ["docs/example.md"],
+                "exact_document": "v1:" + hashlib.sha256(before).hexdigest()
+                + ":" + hashlib.sha256(after).hexdigest(),
+            }
+            authority.update(authority_changes)
+            return {"source_authority": authority, "source_paths": [],
+                    "source_roots": ["docs"], "editable_files": ("docs/example.md",),
+                    "editable_roots": []}
+
+        Path("docs/example.md").write_bytes(after)
+        with patch.dict(guard.__globals__, ROUTE=route(exact_document="v1:" + "A" * 64 + ":" + "b" * 64)):
+            with self.assertRaises(SystemExit):
+                guard(self.work, self.base)
+        with patch.dict(guard.__globals__, ROUTE=route(roots=["docs"])):
+            with self.assertRaises(SystemExit):
+                guard(self.work, self.base)
+        Path("docs/extra.md").write_text("unrelated\n")
+        with patch.dict(guard.__globals__, ROUTE=route()):
+            with self.assertRaises(SystemExit):
+                guard(self.work, self.base)
+        Path("docs/extra.md").unlink()
+        Path("docs/example.md").chmod(0o755)
+        with patch.dict(guard.__globals__, ROUTE=route()):
+            with self.assertRaises(SystemExit):
+                guard(self.work, self.base)
+
+    def test_exact_document_metadata_is_optional_but_explicit_null_is_rejected(self):
+        import hashlib
+        import json
+        import os
+        owner = commands["owner_bound_paths"]
+        uid = "11111111-1111-4111-8111-111111111111"
+        route = {"issue_scopes": {}, "editable_roots": [], "route_key": "fixture",
+                 "source_owner_id": "22222222-2222-4222-8222-222222222222",
+                 "source_paths": ["docs/example.md"], "source_roots": ["docs"],
+                 "source_evidence_only": False, "reviewer_profile": "",
+                 "source_explicit_repository": False, "ordinary_public": True,
+                 "team": "33333333-3333-4333-8333-333333333333",
+                 "project": "44444444-4444-4444-8444-444444444444",
+                 "repository": "https://github.com/maldous/uif.git"}
+        authority = {"owner_id": route["source_owner_id"], "issue_id": uid,
+                     "team_id": route["team"], "project_id": route["project"],
+                     "repository": route["repository"], "public": True,
+                     "ordinary_source": True, "description_sha256": "0" * 64,
+                     "paths": ["docs/example.md"],
+                     "exact_document": "v1:" + "1" * 64 + ":" + "2" * 64}
+        env = {"ITERVOX_ROUTE_KEY": "fixture", "ITERVOX_ROUTE_SOURCE_AUTHORITY": json.dumps(authority)}
+        with patch.dict(os.environ, env, clear=True):
+            self.assertEqual(owner(route, uid), authority)
+        authority["exact_document"] = None
+        with patch.dict(os.environ, {**env, "ITERVOX_ROUTE_SOURCE_AUTHORITY": json.dumps(authority)}, clear=True):
+            with self.assertRaises(SystemExit):
+                owner(route, uid)
+
+    def test_ordinary_authority_without_exact_document_keeps_existing_behavior(self):
+        guard = commands["exact_document_guard"]
+        Path("docs/example.md").write_text("ordinary continuation\n")
+        route = {"source_authority": {"ordinary_source": True, "paths": ["docs/example.md"]},
+                 "source_paths": [], "source_roots": ["docs"],
+                 "editable_files": ("docs/example.md",), "editable_roots": []}
+        with patch.dict(guard.__globals__, ROUTE=route):
+            self.assertIsNone(guard(self.work, self.base))
+
     def test_resume_amends_only_private_tip(self):
         Path("docs/example.md").write_text("one\n")
         commit(self.work, self.scope)

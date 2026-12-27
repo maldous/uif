@@ -106,6 +106,32 @@ inputs stay unresolved; identify the gap rather than infer a comparison result.
 This report example requests no tracked edits. Do not substitute a coordination
 request for the report contract or infer report eligibility from repository access.
 
+## Exact document replacements
+
+Use this only after the tracker adapter, launcher and publisher all support
+exact document v1. Keep the issue in Todo while any reader is unqualified.
+The format applies to a single existing tracked UTF-8 file on a qualified
+ordinary source route. Ownership, repository and path checks still apply.
+
+From the reviewed base, save the exact range being replaced and the desired
+replacement in separate local files outside the checkout. Include line endings.
+For insertion, use a unique neighbouring passage as the old range and include
+that passage in the replacement. For deletion, use an empty replacement.
+Keep review instructions and worker reporting guidance out of both files.
+
+```sh
+python3 tools/delivery/document_edit.py "$base_file" "$old_range" "$replacement"
+```
+
+The command reads three files without editing them. It refuses an absent,
+empty or repeated range. Review the intended edit, then put the single output
+line below the requested tracked file in the owner-authored description.
+Provide the intended edit separately from the checks. The two hashes bind
+the complete original and resulting files, including otherwise invisible
+whitespace. Verify the saved description before admission. If the file
+changes, review the new base and edit together. Never derive the expected
+hash from a worker result to make a failed check pass.
+
 ## Client checks
 
 Use `codex --version` and `codex login status` to check the local client.
