@@ -54,6 +54,18 @@ Accountable owner: the issue creator, named here for follow-through; do not set
 an assignee or delegate for this fresh ordinary uif-included issue.
 ```
 
+## Replacing a Legacy Issue (UIF-1759)
+
+A legacy record created under the previous intake format may fail the current intake contract (missing the three-field declaration, wrong route, or stale evidence). Create a **current-format** issue that covers the same outcome and link the prior operation on the new issue, naming its owner and stating which evidence is still outstanding. Leave the legacy issue in `Todo` (or mark it `Blocked`) until the successor is verified ready. This avoids duplicating the effect and keeps a single writer.
+
+When an original operation or an open pull request remains, use a related successor issue for the same outcome. Retain the predecessor in **Blocked** custody and keep its PR on the *original* issue. The native `Duplicate` transition can close the associated GitHub PR and transfer relations; a PR URL on the successor can also create a second PR association. Before moving work to `Ready`, read back both tracker states and links, and the original PR's `headRefOid`, `baseRefName`, status and branch (if applicable). Do not claim restart safety or resume until a real interruption was reconciled without a duplicate effect. Verify source authority, publication history and residual scope before the successor becomes Ready.
+
+- **Avoid duplicates**: never use a new record to repeat an unresolved effect; reconcile with the original owner first.
+- **One writer**: keep a single writer; check issue UUID, team, project, creator, assignee/delegate against the intended record; list actual dependencies and holds.
+- **Custody**: retain the predecessor in `Blocked` custody, keep its PR on the original issue; require readback of both tracker states and links, plus the original PR head/branch.
+
+This replaces the legacy intake paragraph in the ordinary source issue procedure and documents the safe tracker transition when an original operation or open pull request remains.
+
 For the separate uif-exact-owner route, the authorized owner must match the issue creator, assignee and publishing viewer, with no delegate. List exact paths in Requested tracked files under docs, src/uif or tests, and identify each intended new regular file explicitly.
 
 After creation, copy the issue UUID from Linear and look it up by that UUID.
