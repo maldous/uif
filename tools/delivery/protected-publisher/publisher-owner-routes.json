@@ -8,7 +8,8 @@
       "prepare_only_on_makefile": true,
       "prepare_only_publication": true,
       "allow_rebase": true,
-      "owner_managed_checks": true
+      "owner_managed_checks": true,
+      "source_commit_identity_sha256": "f39dd8b3caa9c2f42b717d046c323e37ca928a78c1cd1ec5282272fb030924a9"
     },
     "cix-public": {
       "module": "cix_owner.py",
@@ -16,7 +17,8 @@
       "incumbent_owner": "CIX independent source review and protected checks",
       "prepare_only_on_makefile": true,
       "prepare_only_publication": true,
-      "prepared_linear_history": true
+      "prepared_linear_history": true,
+      "source_commit_identity_sha256": "f39dd8b3caa9c2f42b717d046c323e37ca928a78c1cd1ec5282272fb030924a9"
     },
     "cloud": {
       "module": "cloud_owner.py",
@@ -25,7 +27,8 @@
       "prepare_only_on_makefile": true,
       "prepare_only_publication": true,
       "allow_rebase": true,
-      "owner_managed_checks": true
+      "owner_managed_checks": true,
+      "source_commit_identity_sha256": "f39dd8b3caa9c2f42b717d046c323e37ca928a78c1cd1ec5282272fb030924a9"
     }
   },
   "routes": {

@@ -187,14 +187,17 @@ class GenericForge(fixture.ScopedForge):
         if self.creation_generation:
             run.update(nativeOriginalRunID="run-abc",nativeProviderProfile="fixture",profileName="fixture",Backend="opencode",pool="fixture",WorkerHost="",agentSessionID="ses-abc")
         sha=hashlib.sha256
+        configured_identity = "2f20479aa6d20b65ed469227272ec520580a7f7e637f664fe48b369b67a4496c"
+        config = self.module["owner_route_config"]()
+        config["profiles"]["anqr"]["source_commit_identity_sha256"] = configured_identity
         def signer(data=b""):
             if data==b"Test <test@example.invalid>\nTest <test@example.invalid>\n":
-                return Mock(hexdigest=lambda:"f39dd8b3caa9c2f42b717d046c323e37ca928a78c1cd1ec5282272fb030924a9")
+                return Mock(hexdigest=lambda: configured_identity)
             return sha(data)
         # Only the installed signer fingerprint and local forge/Linear APIs
         # are fixtures. Actual immutable route, Git stage and handoff checked.
         verify=self.module["verify_public_stage"]
-        with patch.object(hashlib,"sha256",signer):
+        with patch.dict(verify.__globals__, read_enrollment=lambda _: config), patch.object(hashlib,"sha256",signer):
             stage=verify(self.selected,item,run)
             self.assertEqual(stage["paths"],sorted([self.source]+([self.extra_file] if self.extra_file else [])))
             self.assertEqual(stage["source_authority"],self.original["source_authority"])
