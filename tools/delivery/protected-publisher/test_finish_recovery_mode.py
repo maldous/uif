@@ -1,6 +1,7 @@
 import contextlib
 import io
 import hashlib
+import os
 import tempfile
 import json
 import runpy
@@ -125,6 +126,62 @@ class RecoveryMode(unittest.TestCase):
         self.assertEqual(admission.call_args_list,[call(DONE),call(DONE)])
         observer.assert_called_once_with(DONE)
         self.assertEqual(receiver.read,[DONE])
+
+    def test_owner_held_timer_observes_only_its_exact_pending_destination(self):
+        from custody_receiver import Authority, EnrolledInvocationReceiver
+
+        uid = '4ba16e14-6c37-49ec-8d4e-bc3e0907cce1'
+        branch = 'feature/nova-7-source'
+        selected = 'original-'+uid
+        wanted = ('linear-publication', uid, 'run-abc', branch, 'a'*40, 'b'*40, 'state', 'Done')
+        other = (*wanted[:5], 'c'*40, *wanted[6:])
+        item = {'ID': uid, 'Identifier': 'NOVA-7'}
+        run = {'runID': 'run-abc'}
+        binding = {'route': {'key': 'fixture-owner-route'}}
+        destination = set()
+        with tempfile.TemporaryDirectory() as tmp:
+            authority = Authority(Path(tmp), boot_id='fixture-boot')
+            sender = EnrolledInvocationReceiver(authority, 'fixture-original', ttl_seconds=20)
+            recovery = EnrolledInvocationReceiver(authority, 'fixture-readback', ttl_seconds=20)
+
+            def lose_ack(key):
+                if key == wanted:
+                    destination.add(key)
+                raise TimeoutError('synthetic lost acknowledgement')
+
+            for operation in (wanted, other):
+                with self.assertRaises(TimeoutError):
+                    sender.perform(operation, lambda op=operation: lose_ack(op))
+
+            def observe(selector, observed_item, observed_run, *, receiver, expected_operation):
+                self.assertEqual((selector, observed_item, observed_run), (selected, item, run))
+                self.assertIs(receiver, recovery)
+                if expected_operation == other:
+                    return {'status': 'settled', 'action': 'no replay'}
+                self.assertIn(expected_operation, destination)
+                self.assertEqual(receiver.reconcile(expected_operation,
+                    lambda key: (key, 'observed') if key in destination else None), expected_operation)
+                return {'status': 'settled', 'action': 'no replay'}
+
+            observer = Mock(side_effect=observe)
+            ordinary = Mock(side_effect=AssertionError('owner route must not use the ordinary observer'))
+            with patch.dict(self.m['recover_originals'].__globals__,
+                            source_done_admission=lambda _: True,
+                            source_done_context=lambda _: (item, run),
+                            _PUBLIC_TRANSPORTS={selected: 'fixture'},
+                            _REGISTERED_SOURCES={selected: ('NOVA-7', uid, 'project', 'fixture/repository', None)},
+                            _GENERIC_ORIGINALS={selected: binding},
+                            deferred_owner_descriptor=lambda _:{'schema': 'fixture'},
+                            continue_deferred_owner_done=observer), \
+                    patch.dict(os.environ, {}, clear=True):
+                result = self.m['recover_originals'](recovery, observe_linear_original=ordinary,
+                                                    source_done_only=True)
+            self.assertEqual(result, {'reconciled': 1, 'held': 1, 'deferred': 0})
+            self.assertEqual(recovery.inspect(wanted), 'settled')
+            self.assertEqual(recovery.inspect(other), 'sending')
+            self.assertEqual(observer.call_args_list, [
+                call(selected, item, run, receiver=recovery, expected_operation=op) for op in (wanted, other)])
+            ordinary.assert_not_called()
     def test_combined_timer_scans_once_after_original_recovery(self):
         r=Pending();enroll=Mock(return_value=r);auto=Mock()
         recovery=Mock(return_value={"reconciled":0,"held":0,"deferred":0})
