@@ -410,7 +410,7 @@ def evidence_semantic_stage(stage):
     if not stage:return stage,None
     parts=stage.split(":nonstart:")
     if len(parts)==1:return stage,None
-    if (not re.fullmatch(r"(?:evidence-correction:run-[a-f0-9]+|review:(?:cix|anqr|cloud)-reviewer(?::(?:evidence|evidence-requal|evidence-malformed):run-[a-f0-9]+)?)",parts[0])
+    if (not re.fullmatch(r"(?:evidence-correction:run-[a-f0-9]+|review:[A-Za-z][A-Za-z0-9._-]*(?::(?:evidence|evidence-requal|evidence-malformed):run-[a-f0-9]+)?)",parts[0])
             or any(not re.fullmatch(r"run-[a-f0-9]+",r) for r in parts[1:]) or len(set(parts[1:]))!=len(parts)-1):
         return stage,None
     return parts[0],parts[-1]
@@ -428,26 +428,26 @@ def native_launch_shape(value, stage=None):
         required|={"evidence_nonstart_run_id","evidence_nonstart_history_sha256"}
         require(value.get("evidence_nonstart_run_id")==failed and re.fullmatch(r"[a-f0-9]{64}",value.get("evidence_nonstart_history_sha256","")),
                 "invalid original evidence nonstart marker")
-    if semantic and re.fullmatch(r"review:(?:cix|anqr|cloud)-reviewer:evidence-malformed:run-[a-f0-9]+",semantic):
+    if semantic and re.fullmatch(r"review:[A-Za-z][A-Za-z0-9._-]*:evidence-malformed:run-[a-f0-9]+",semantic):
         required|={"evidence_malformed_run_id","evidence_malformed_archive_sha256"}
         require(value.get("evidence_malformed_run_id")==semantic.split(":")[-1]
                 and re.fullmatch(r"[a-f0-9]{64}",value.get("evidence_malformed_archive_sha256","")),
                 "invalid malformed report review marker")
-    if semantic and re.fullmatch(r"review:(?:cix|anqr|cloud)-reviewer:evidence-false-input:run-[a-f0-9]+",semantic):
+    if semantic and re.fullmatch(r"review:[A-Za-z][A-Za-z0-9._-]*:evidence-false-input:run-[a-f0-9]+",semantic):
         required|={"evidence_false_input_run_id","evidence_false_input_archive_sha256"}|evidence
         require(not failed and value.get("evidence_false_input_run_id")==semantic.split(":")[-1]
                 and re.fullmatch(r"[a-f0-9]{64}",value.get("evidence_false_input_archive_sha256",""))
                 and all(re.fullmatch(r"[a-f0-9]{64}",value.get(k,"")) for k in evidence),
                 "invalid exact false-input report reviewer marker")
     if type(value) is dict and transport & set(value):
-        require(semantic and re.fullmatch(r"(?:evidence-(?:correction|author-terminal):run-[a-f0-9]+|review:(?:cix|anqr|cloud)-reviewer(?::(?:evidence|evidence-requal|evidence-malformed|evidence-false-input):run-[a-f0-9]+)?)",semantic)
+        require(semantic and re.fullmatch(r"(?:evidence-(?:correction|author-terminal):run-[a-f0-9]+|review:[A-Za-z][A-Za-z0-9._-]*(?::(?:evidence|evidence-requal|evidence-malformed|evidence-false-input):run-[a-f0-9]+)?)",semantic)
                 and transport<=set(value) and type(value["transport_launcher"]) is str and Path(value["transport_launcher"]).is_absolute()
                 and str(Path(value["transport_launcher"]))==value["transport_launcher"]
                 and all(re.fullmatch(r"[a-f0-9]{64}",value.get(k,"")) for k in transport-{"transport_launcher"}),
                 "invalid evidence stage transport marker")
         required |= transport
 
-    if semantic and re.fullmatch(r"review:(?:cix|anqr|cloud)-reviewer(?::(?:evidence|evidence-requal|evidence-malformed|evidence-false-input):run-[a-f0-9]+)?",semantic) and evidence & set(value):
+    if semantic and re.fullmatch(r"review:[A-Za-z][A-Za-z0-9._-]*(?::(?:evidence|evidence-requal|evidence-malformed|evidence-false-input):run-[a-f0-9]+)?",semantic) and evidence & set(value):
         required |= evidence
         require(all(re.fullmatch(r"[a-f0-9]{64}",value.get(k,"")) for k in evidence),
                 "invalid native independent evidence binding")
@@ -2481,7 +2481,7 @@ def native_route_history(pinned, candidate, run, *, active_feedback=False):
                         "structured review host custody outside enrolled report")
             if key.startswith("evidence-author-terminal:"):
                 require(pinned.get("source_authority",{}).get("evidence_only") is True and pinned.get("source_authority",{}).get("ordinary_source") is False
-                        and pinned["route"].get("key") in ("cix-public-general","anqr-report","cloud-report")
+                        and report_route_profile(pinned)["reviewer"]==pinned["route"].get("reviewer_profile")
                         and value.get("correction_author_run_id")==pinned.get("native_launch",{}).get("run_id"),
                         "report terminal author outside original source-free route")
             if value.get("transport_launcher") or value.get("evidence_nonstart_run_id") or value.get("evidence_malformed_run_id") or value.get("evidence_false_input_run_id"):
@@ -2490,8 +2490,7 @@ def native_route_history(pinned, candidate, run, *, active_feedback=False):
                 prefix="review:"+role
                 require(pinned.get("source_authority",{}).get("evidence_only") is True
                         and pinned.get("source_authority",{}).get("ordinary_source") is False
-                        and role in ("cix-reviewer","anqr-reviewer","cloud-reviewer")
-                        and (role!="cloud-reviewer" or pinned["route"].get("key")=="cloud-report")
+                        and role==report_route_profile(pinned)["reviewer"]
                         and (semantic==prefix or re.fullmatch(re.escape(prefix)+r":(?:evidence|evidence-requal|evidence-malformed|evidence-false-input):run-[a-f0-9]+",semantic)
                              or re.fullmatch(r"evidence-(?:correction|author-terminal):run-[a-f0-9]+",semantic)),
                         "stage-only evidence transport outside enrolled report")
@@ -3468,14 +3467,19 @@ def anqr_selected(item):
 def cix_selected(item):
     return public_selected("cix-public",item)
 
-def report_route_binding(pinned,item):
-    """Exact enrolled public report scope, never a source/PR permission."""
-    uid=item["ID"];key=item["Identifier"];route=pinned["route"];authority=pinned["source_authority"]
+def report_route_profile(pinned):
+    """Read the reviewed per-route report profile, never infer one from an issue."""
+    route=pinned["route"];authority=pinned["source_authority"]
     allowed=read_enrollment(here/"report-routes.json")
     require(route.get("key") in allowed,"original report route is not enrolled")
     spec=allowed[route["key"]]
-    require(re.fullmatch(r"[a-z][a-z0-9-]*",route["key"]) and type(spec["evidence_only"]) is bool
-            and all(type(x) is str and x for k,x in spec.items() if k!="evidence_only"),
+    required={"project_id","repository","reviewer","project_slug","owner","evidence_only","team_id","team_key","base","launcher_sha256s"}
+    require(re.fullmatch(r"[a-z][a-z0-9-]*",route["key"]) and set(spec)==required
+            and type(spec["evidence_only"]) is bool
+            and all(type(spec[k]) is str and spec[k] for k in required-{"evidence_only","launcher_sha256s"})
+            and type(spec["launcher_sha256s"]) is list and bool(spec["launcher_sha256s"])
+            and len(set(spec["launcher_sha256s"]))==len(spec["launcher_sha256s"])
+            and all(type(digest) is str and re.fullmatch(r"[a-f0-9]{64}",digest) for digest in spec["launcher_sha256s"]),
             "invalid report enrollment")
     project,repo,reviewer,slug=(spec[k] for k in ("project_id","repository","reviewer","project_slug"))
     root=svc/"home/.local/share/uif/local-inference/project-routes"/route["key"]
@@ -3486,8 +3490,19 @@ def report_route_binding(pinned,item):
             and route.get("root")==str(root/"workspaces") and route.get("staging_url")==str(root/"outgoing.git")
             and not route.get("issue_ids") and not route.get("existing_labels")
             and authority.get("owner_id")==spec["owner"]
-            and item.get("TeamKey")==spec["team_key"] and item.get("TeamID")==spec["team_id"]
-            and (item.get("ProjectID")==route["project_id"] or item.get("ProjectID")=="" and item.get("ProjectSlug")==slug)
+            and authority.get("team_id")==spec["team_id"] and authority.get("project_id")==project
+            and authority.get("repository")==repo and authority.get("evidence_only") is True
+            and authority.get("ordinary_source") is False,"original report route is not enrolled")
+    return spec
+
+
+def report_route_binding(pinned,item):
+    """Exact enrolled public report scope, never a source/PR permission."""
+    route=pinned["route"];authority=pinned["source_authority"]
+    spec=report_route_profile(pinned)
+    require(item.get("TeamKey")==spec["team_key"] and item.get("TeamID")==spec["team_id"]
+            and re.fullmatch(re.escape(spec["team_key"])+r"-[1-9][0-9]*",item.get("Identifier","") or "")
+            and (item.get("ProjectID")==route["project_id"] or item.get("ProjectID")=="" and item.get("ProjectSlug")==spec["project_slug"])
             and item.get("RouteIdentityKnown") is True,"original report route is not enrolled")
     return route,authority
 
@@ -3548,15 +3563,27 @@ def evidence_transport_config(launcher):
     return digest.hexdigest(),policy
 
 
-CLOUD_V2_REPORT_LAUNCHER_SHA256="1c47dadefb035835a4bde81cd07ac8f4c1cbcf7cae47e65e0cdf57a1e9a45bd3"
-
-
-def cloud_v2_report_launcher(pinned,digest):
-    return (digest==CLOUD_V2_REPORT_LAUNCHER_SHA256
-            and pinned["route"].get("key")=="cloud-report"
-            and pinned["route"].get("source_evidence_only") is True
+def report_transport_launcher(pinned,digest):
+    """A report launcher is accepted only through the exact enrolled profile."""
+    try:spec=report_route_profile(pinned)
+    except (KeyError,TypeError,SystemExit):return False
+    return (digest in spec["launcher_sha256s"]
             and pinned["source_authority"].get("evidence_only") is True
             and pinned["source_authority"].get("ordinary_source") is False)
+
+
+def expected_report_policy(route,digest):
+    """Keep the immutable policy shape for each launcher generation."""
+    expected=dict(team=route["team_id"],project=route["project_id"],repository=route["clone_url"],base=route["base_branch"],
+                  root=route["root"],staging=route["staging_url"],source_owner_id=route["source_owner_id"],source_registry_root=str(state/"repository-routes"),
+                  source_paths=route.get("source_paths",[]),source_roots=route.get("source_roots",[]),editable_roots=[],issue_scopes={})
+    if route.get("source_evidence_only") is True:expected["source_evidence_only"]=True
+    if digest==ORDINARY_HANDOFF_LAUNCHER_SHA256:
+        require(route.get("source_evidence_only") is True and not route.get("source_paths")
+                and not route.get("source_roots") and route.get("source_explicit_repository") is True
+                and route.get("reviewer_profile"),"fresh report requires a read-only route with reviewer")
+        expected.update(source_explicit_repository=True,reviewer_profile=route["reviewer_profile"])
+    return expected
 
 
 def verify_report_transport(pinned,model):
@@ -3565,30 +3592,30 @@ def verify_report_transport(pinned,model):
     # Ordinary/current-generation report receipts retain their previous
     # verification; only a typed transport bridge binds both old and new
     # operator artifacts and exact journal generation.
-    false_input=bool(re.fullmatch(r"review:(?:cix|anqr|cloud)-reviewer:evidence-false-input:run-[a-f0-9]+",model.get("stage") or ""))
+    false_input=bool(re.fullmatch(r"review:[A-Za-z][A-Za-z0-9._-]*:evidence-false-input:run-[a-f0-9]+",model.get("stage") or ""))
     if false_input:
         c=stages.get(model["stage"],{})
-        require(c.get("transport_launcher") and (c.get("transport_launcher_sha256")=="364978f9c8247e6851abfc42d636080b0031e1fa953f7b78cff0eb03e607d803" or cloud_v2_report_launcher(pinned,c.get("transport_launcher_sha256"))),
+        require(c.get("transport_launcher") and report_transport_launcher(pinned,c.get("transport_launcher_sha256")),
                 "exact reviewed false-input reviewer transport missing")
-    if model.get("launcher_sha256")==CLOUD_V2_REPORT_LAUNCHER_SHA256:
-        require(cloud_v2_report_launcher(pinned,model["launcher_sha256"]) and model.get("role") in ("read","review"),
-                "Cloud v2 launcher cannot authorize unrelated route or role")
+    if model.get("launcher_sha256") is not None:
+        require(report_transport_launcher(pinned,model.get("launcher_sha256")),"report launcher is not enrolled")
+        require(model.get("role") in ("read","review"),"report launcher cannot authorize unrelated role")
         if not any(c.get("transport_launcher") for c in stages.values()):
-            launcher=Path(route["trusted_launcher"]);config,_=evidence_transport_config(launcher)
+            launcher=Path(route["trusted_launcher"]);config,policy=evidence_transport_config(launcher)
+            if model["launcher_sha256"]==ORDINARY_HANDOFF_LAUNCHER_SHA256:
+                require(policy["routes"].get(route["key"])==expected_report_policy(route,model["launcher_sha256"]),
+                        "fresh report launcher policy differs")
             require(hashlib.sha256(evidence_transport_file(launcher)).hexdigest()==model["launcher_sha256"]
-                    and config==model.get("config_sha256"),"Cloud v2 original report launcher differs")
+                    and config==model.get("config_sha256"),"original report launcher differs")
     if not any(c.get("transport_launcher") for c in stages.values()):return
     require(pinned["source_authority"].get("evidence_only") is True and pinned["source_authority"].get("ordinary_source") is False,
             "report transport cannot authorize ordinary source")
     old=Path(route.get("trusted_launcher",""));sha=lambda b:hashlib.sha256(b).hexdigest()
     old_digest=sha(evidence_transport_file(old));old_config,old_policy=evidence_transport_config(old)
-    require(cloud_v2_report_launcher(pinned,old_digest) or old_digest in TRUSTED_LAUNCHER_SHA256 or old_digest in ("fb0a4fe815aa1b57ab9991a6e87184bd411c906eeb29c3abfd834ed4f6aa9d53","364978f9c8247e6851abfc42d636080b0031e1fa953f7b78cff0eb03e607d803"),
+    require(report_transport_launcher(pinned,old_digest),
             "original report launcher is not reviewed source")
     key=route["key"];entry=old_policy["routes"].get(key,{})
-    expected=dict(team=route["team_id"],project=route["project_id"],repository=route["clone_url"],base=route["base_branch"],
-                  root=route["root"],staging=route["staging_url"],source_owner_id=route["source_owner_id"],source_registry_root=str(state/"repository-routes"),
-                  source_paths=route.get("source_paths",[]),source_roots=route.get("source_roots",[]),editable_roots=[],issue_scopes={})
-    if route.get("source_evidence_only") is True:expected["source_evidence_only"]=True
+    expected=expected_report_policy(route,old_digest)
     require(entry==expected,"original report transport route policy differs")
     stage=model.get("stage");claim=stages.get(stage,{})
     if not claim.get("transport_launcher"):
@@ -3601,10 +3628,10 @@ def verify_report_transport(pinned,model):
     require(new.name==old.name and new.parent!=old.parent and new.parent not in old.parent.parents and old.parent not in new.parent.parents,
             "report stage successor companion layout differs")
     new_digest=sha(evidence_transport_file(new));new_config,new_policy=evidence_transport_config(new)
-    require((cloud_v2_report_launcher(pinned,new_digest) or new_digest in ("a56dee811e373fecf833968a026ae6b8b0a37354f283a2462003dea100351366","eb11c35581330106d055e47f642f19bc4907c7ec93e9add35bf432bffdb2b93f","d0b02bf941184066d5fb16982ced4e1e7beee99a1888810e51df2a0b1c8fcd35","59c7e0e8fe551827ec9cb626cc3976eb1bcf8232b4514bff6daa842bf25b5bf5","f6ab68079869fbc748ae3d0cf0a3b7ca2518620828c893107a656796e0b8c79d","f09fa8db9f35255b6be315311eb2245ba1122aebd66dee83bc313a096d67a6a8","fb0a4fe815aa1b57ab9991a6e87184bd411c906eeb29c3abfd834ed4f6aa9d53","364978f9c8247e6851abfc42d636080b0031e1fa953f7b78cff0eb03e607d803"))
+    require(report_transport_launcher(pinned,new_digest)
             and new_digest==claim["transport_launcher_sha256"]==model.get("launcher_sha256")
             and new_config==claim["transport_config_sha256"]==model.get("config_sha256")
-            and new_policy["asset_root"]==old_policy["asset_root"] and new_policy["routes"].get(key)==entry,
+            and new_policy["asset_root"]==old_policy["asset_root"] and new_policy["routes"].get(key)==entry==expected_report_policy(route,new_digest),
             "report stage successor reviewed launcher, config or owner scope differs")
     inputs=[]
     require(type(route.get("trusted_inputs")) is list,"report transport original inputs unavailable")
@@ -3817,7 +3844,7 @@ def report_review_chain(pinned,history,run,reg,uid_hash):
         # reviewer/reader transport and old authority still pinned.
         launcher=Path(pinned["route"]["trusted_launcher"]);config,_=evidence_transport_config(launcher)
         require(sha(evidence_transport_file(launcher))==old_model["launcher_sha256"]
-                and (cloud_v2_report_launcher(pinned,old_model["launcher_sha256"]) or old_model["launcher_sha256"] in TRUSTED_LAUNCHER_SHA256 or old_model["launcher_sha256"] in ("fb0a4fe815aa1b57ab9991a6e87184bd411c906eeb29c3abfd834ed4f6aa9d53","364978f9c8247e6851abfc42d636080b0031e1fa953f7b78cff0eb03e607d803"))
+                and report_transport_launcher(pinned,old_model["launcher_sha256"])
                 and config==old_model["config_sha256"],"report terminal original transport changed")
         author=history[1];common(author,None);stage,claim=terminal_successor_claim(pinned,marker,author)
         require(author.get("nativeClaimStage")==stage and match_native_role(claim,author,role=author["profileName"])
@@ -3950,7 +3977,7 @@ def report_review_chain(pinned,history,run,reg,uid_hash):
 def verify_report_original(item,run,*,retained=None):
     """Verify immutable report, separate reviewer and unchanged public checkout."""
     uid=item["ID"];key=item["Identifier"];reg=state/"repository-routes"
-    require(re.fullmatch(r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}",uid) and re.fullmatch(r"UIF-[1-9][0-9]*",key)
+    require(re.fullmatch(r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}",uid) and re.fullmatch(r"[A-Za-z][A-Za-z0-9]*-[1-9][0-9]*",key)
             and reg.resolve()==reg and reg.is_dir() and reg.stat().st_uid==os.geteuid() and not reg.stat().st_mode&0o077,
             "report original registry unavailable")
     sha=lambda b:hashlib.sha256(b).hexdigest()
@@ -3958,7 +3985,7 @@ def verify_report_original(item,run,*,retained=None):
     pinned=private_original(reg/("route-"+uid_hash+".json"),limit=1024*1024)
     route,authority=report_route_binding(pinned,item)
     require(pinned["issue_id"]==uid and pinned["identifier"]==key and pinned["branch_name"]==run.get("branchName")
-            and re.fullmatch("feature/"+key.lower()+r"-[a-z0-9_-]+",pinned["branch_name"])
+            and re.fullmatch(r"feature/"+re.escape(key.lower())+r"-[a-z0-9_-]+",pinned["branch_name"] or "")
             and set(authority)=={"owner_id","issue_id","team_id","project_id","repository","public","ordinary_source","evidence_only","description_sha256"}
             and authority["issue_id"]==uid and authority["team_id"]==route["team_id"] and authority["project_id"]==route["project_id"]
             and authority["repository"]==route["clone_url"] and authority["public"] is True
