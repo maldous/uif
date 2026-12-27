@@ -9,6 +9,7 @@ This document maps the declared UIF project profiles to the currently documented
 - Shared capability inventory: `docs/agents/skills-and-plugins.md`
 - Delivery flow and limits: `docs/operations/business-as-usual.md`, `docs/agents/delivery-continuation.md`, `docs/local-inference.md`, `docs/operations/uif-publication-destinations.md`
 - Portfolio structure: `docs/architecture.md`
+- Gateway qualification source: `tools/delivery/gateway/quota.py`
 
 ## Shared client surfaces
 
@@ -107,6 +108,17 @@ The following evidence is not established by the current source documents and re
 - No current document proves present-day publication grants, destination credentials or release authority for each product; those must be verified per issue and destination.
 - No current document proves that any capability listed as optional in `docs/agents/environment-profiles.json` is installed in the selected environment.
 - No current document proves that portable metadata files such as `integrations/skills/cq/SKILL.md` or `agents/openai.yaml` correspond to a live registered client integration.
+
+## UIF-1720 Gateway qualification and model availability
+
+The gateway qualification contract (SHA‑256 digest of the packaged `tool.json`) is now recorded in each deployment's `model_info` under the field `uif_qualification_contract_sha256`, as introduced in commit 9a459e8c and implemented in `tools/delivery/gateway/quota.py`. Admission requires that `contract_current()` confirms the recorded digest matches the current contract; otherwise the deployment is excluded. If the contract payload is malformed, `qualification_contract()` raises `ValueError` and no deployment may be admitted. Rows that are unmarked (missing the field) or stale (digest older than the current contract) must go through the `discover`/`qualify` cycle to be re‑qualified, after which the digest is updated.
+
+Liveness, registration and eligibility each establish a distinct gate:
+- **Liveness** – a model is live when it appears in the current provider catalog and its endpoints are operational (checked by the `openrouter`, `cloudflare`, `direct` probes in `availability()`).
+- **Registration** – a deployment is registered when it is present in `llm_router.registry().deployments('uif-tools', source='named')` and its `litellm_params` are stored.
+- **Eligibility** – a route is eligible when it is registered, has a current qualification digest, an active external binding (if applicable), and is not held or stale; `ready_routes()` and `external_binding_ready()` enforce this.
+
+The shared alias (e.g. `uif-tools`) is distinct from the actual backing model. The alias is what the deployment identifier uses, while the backing model is the concrete model name resolved by `identity()` in `quota.py`. Confusing the two can cause admission mismatches because the qualification digest is tied to the alias, whereas the runtime uses the resolved model.
 
 ## Scope note
 
