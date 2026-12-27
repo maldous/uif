@@ -1,0 +1,218 @@
+import pathlib
+import sys
+import tempfile
+import unittest
+
+
+HERE = pathlib.Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import custody_receiver as CUSTODY
+import opened_pr_correction as MODULE
+
+Authority = CUSTODY.Authority
+Receiver = CUSTODY.Receiver
+CustodyError = CUSTODY.CustodyError
+OriginalPublication = MODULE.OriginalPublication
+CorrectionCandidate = MODULE.CorrectionCandidate
+OpenedPRCorrection = MODULE.OpenedPRCorrection
+append_once = MODULE.append_once
+
+
+class FakeForge:
+    def __init__(self, proof, *, lose_reply=False):
+        self.proof = proof
+        old = proof.original
+        self.pr = {"repository": old.repository, "node": old.pr_node,
+                   "number": old.pr_number, "owner": old.owner,
+                   "branch": old.branch, "base": old.base, "base_branch": old.base_branch,
+                   "head": old.original_head, "tree": old.original_tree,
+                   "draft": False, "merged": False, "state": "open"}
+        self.lose_reply = lose_reply
+        self.calls = 0
+
+    def inspect_stage(self, candidate):
+        return {"head": candidate.stage_head, "tree": candidate.corrected_tree,
+                "receipt_sha256": candidate.receipt_sha256,
+                "approval_sha256": candidate.approval_sha256,
+                "signer": candidate.signer}
+
+    def read_publication(self, original):
+        return dict(self.pr)
+
+    def append_expected_head(self, original, candidate, *, expected_head, marker):
+        self.calls += 1
+        if expected_head != self.pr["head"]:
+            raise RuntimeError("expected-head CAS rejected")
+        self.pr.update({"head": "c" * 40, "parent": expected_head,
+                        "tree": candidate.corrected_tree, "marker": marker,
+                        "signer": candidate.signer, "signature_verified": True})
+        if self.lose_reply:
+            self.lose_reply = False
+            raise TimeoutError("destination accepted append but response was lost")
+
+
+class OpenedPRCorrectionTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        root = pathlib.Path(self.tmp.name) / "custody"
+        root.mkdir(mode=0o700)
+        self.authority = Authority(root, boot_id="opened-pr-test")
+        token = self.authority.acquire("fixture-owner", eligible=True, ttl_seconds=120)
+        self.receiver = Receiver(self.authority, token)
+        old = OriginalPublication(
+            repository="example/project", issue_id="0ca55e94-0a55-4dca-8b45-0b0a0b0a0b0a",
+            publication_identity="1" * 64, pr_node="PR_node_1", pr_number="17",
+            owner="example", branch="feature/correction", base="a" * 40,
+            base_branch="develop", original_head="b" * 40, original_tree="9" * 40,
+            authority_sha256="2" * 64,
+        )
+        new = CorrectionCandidate(stage_head="d" * 40, corrected_tree="e" * 40,
+                                  receipt_sha256="3" * 64, approval_sha256="4" * 64,
+                                  signer="reviewer-profile")
+        self.proof = OpenedPRCorrection(old, new)
+        self.forge = FakeForge(self.proof)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def authority_ok(self):
+        return self.proof.original.authority_sha256
+
+    def test_lost_reply_recovers_by_exact_marker_without_resend(self):
+        self.forge.lose_reply = True
+        with self.assertRaises(TimeoutError):
+            append_once(self.proof, receiver=self.receiver, forge=self.forge,
+                        fresh_authority=self.authority_ok)
+        self.assertEqual("sending", self.receiver.inspect(MODULE.correction_operation(self.proof)))
+        result = append_once(self.proof, receiver=self.receiver, forge=self.forge,
+                             fresh_authority=self.authority_ok)
+        self.assertEqual(1, self.forge.calls)
+        self.assertEqual("settled", result["phase"])
+
+    def test_stale_head_and_identity_drift_do_not_send(self):
+        for field, value in (("head", "f" * 40), ("tree", "f" * 40),
+                             ("owner", "other"),
+                             ("node", "other-node"), ("base", "f" * 40),
+                             ("repository", "other/project"), ("base_branch", "release"),
+                             ("draft", True), ("merged", True), ("state", "closed")):
+            with self.subTest(field=field):
+                forge = FakeForge(self.proof)
+                forge.pr[field] = value
+                with self.assertRaises(CustodyError):
+                    append_once(self.proof, receiver=self.receiver, forge=forge,
+                                fresh_authority=self.authority_ok)
+                self.assertEqual(0, forge.calls)
+
+    def test_conflicting_pending_original_blocks_before_append(self):
+        other = ("unrelated-original", "5" * 40)
+        with self.assertRaises(TimeoutError):
+            self.receiver.perform(other, lambda: (_ for _ in ()).throw(TimeoutError("lost")))
+        with self.assertRaises(CustodyError):
+            append_once(self.proof, receiver=self.receiver, forge=self.forge,
+                        fresh_authority=self.authority_ok)
+        self.assertEqual(0, self.forge.calls)
+
+    def test_disjoint_pending_issue_and_known_github_effect_are_allowed(self):
+        disjoint = list(MODULE.correction_operation(self.proof))
+        disjoint[2] = "1ca55e94-0a55-4dca-8b45-0b0a0b0a0b0a"
+        disjoint[3] = "6" * 64
+        disjoint[4] = "PR_node_2"
+        disjoint[5] = "18"
+        disjoint[7] = "feature/other"
+        with self.assertRaises(TimeoutError):
+            self.receiver.perform(tuple(disjoint), lambda: (_ for _ in ()).throw(TimeoutError("lost")))
+        append_once(self.proof, receiver=self.receiver, forge=self.forge,
+                    fresh_authority=self.authority_ok)
+        self.assertEqual(1, self.forge.calls)
+
+        # The existing owner is retained by the active lease, so use fresh custody roots.
+        root = pathlib.Path(self.tmp.name) / "second-custody"; root.mkdir(mode=0o700)
+        auth = Authority(root, boot_id="second")
+        receiver = Receiver(auth, auth.acquire("second", eligible=True, ttl_seconds=120))
+        with self.assertRaises(TimeoutError):
+            receiver.perform(("github", self.proof.original.repository, "other-publication", "a" * 40,
+                              "feature/other", "create-ref", "refs/heads/feature/other", "b" * 40),
+                             lambda: (_ for _ in ()).throw(TimeoutError("lost")))
+        append_once(self.proof, receiver=receiver, forge=FakeForge(self.proof),
+                    fresh_authority=self.authority_ok)
+
+    def test_same_pr_coordinate_or_unknown_same_repo_github_blocks(self):
+        same_number = list(MODULE.correction_operation(self.proof))
+        same_number[2] = "1ca55e94-0a55-4dca-8b45-0b0a0b0a0b0a"
+        same_number[3] = "6" * 64
+        same_number[7] = "feature/other"
+        with self.assertRaises(TimeoutError):
+            self.receiver.perform(tuple(same_number), lambda: (_ for _ in ()).throw(TimeoutError("lost")))
+        with self.assertRaises(CustodyError):
+            append_once(self.proof, receiver=self.receiver, forge=self.forge,
+                        fresh_authority=self.authority_ok)
+
+        root = pathlib.Path(self.tmp.name) / "third-custody"; root.mkdir(mode=0o700)
+        auth = Authority(root, boot_id="third")
+        receiver = Receiver(auth, auth.acquire("third", eligible=True, ttl_seconds=120))
+        with self.assertRaises(TimeoutError):
+            receiver.perform(("github", self.proof.original.repository, "opaque", "shape"),
+                             lambda: (_ for _ in ()).throw(TimeoutError("lost")))
+        with self.assertRaises(CustodyError):
+            append_once(self.proof, receiver=receiver, forge=FakeForge(self.proof),
+                        fresh_authority=self.authority_ok)
+
+    def test_refuses_other_same_repository_effects_without_proven_disjointness(self):
+        for index, (branch, verb, destination) in enumerate((
+            ("feature/other", "merge", "refs/heads/develop"),
+            ("develop", "create-ref", "refs/heads/develop"),
+            ("feature/other", "create-ref", "refs/heads/feature/correction"),
+        )):
+            with self.subTest(verb=verb, branch=branch, destination=destination):
+                root = pathlib.Path(self.tmp.name) / f"pending-{index}"
+                root.mkdir(mode=0o700)
+                authority = Authority(root, boot_id="competing-operation")
+                receiver = Receiver(authority, authority.acquire("fixture-owner", eligible=True, ttl_seconds=120))
+                other = ("github", self.proof.original.repository, "other-publication", "a" * 40,
+                         branch, verb, destination, "b" * 40)
+                with self.assertRaises(TimeoutError):
+                    receiver.perform(other, lambda: (_ for _ in ()).throw(TimeoutError("lost")))
+                with self.assertRaises(CustodyError):
+                    append_once(self.proof, receiver=receiver, forge=self.forge,
+                                fresh_authority=self.authority_ok)
+                self.assertEqual(0, self.forge.calls)
+
+    def test_authority_is_required_before_send_and_before_settle(self):
+        calls = []
+        def expires_before_send():
+            calls.append(1)
+            return self.authority_ok() if len(calls) == 1 else "f" * 64
+        with self.assertRaises(CustodyError):
+            append_once(self.proof, receiver=self.receiver, forge=self.forge,
+                        fresh_authority=expires_before_send)
+        self.assertEqual(0, self.forge.calls)
+
+        # An authority loss after a destination effect leaves custody sending;
+        # re-entry reads proof and settles, never sends it again.
+        calls.clear()
+        def expires_before_settle():
+            calls.append(1)
+            return self.authority_ok() if len(calls) < 4 else "f" * 64
+        with self.assertRaises(CustodyError):
+            append_once(self.proof, receiver=self.receiver, forge=self.forge,
+                        fresh_authority=expires_before_settle)
+        self.assertEqual(1, self.forge.calls)
+        self.assertEqual("sending", self.receiver.inspect(MODULE.correction_operation(self.proof)))
+        append_once(self.proof, receiver=self.receiver, forge=self.forge,
+                    fresh_authority=self.authority_ok)
+        self.assertEqual(1, self.forge.calls)
+
+    def test_missing_or_unrelated_readback_never_resends(self):
+        self.forge.lose_reply = True
+        with self.assertRaises(TimeoutError):
+            append_once(self.proof, receiver=self.receiver, forge=self.forge,
+                        fresh_authority=self.authority_ok)
+        self.forge.pr["marker"] = "unrelated"
+        with self.assertRaises(CustodyError):
+            append_once(self.proof, receiver=self.receiver, forge=self.forge,
+                        fresh_authority=self.authority_ok)
+        self.assertEqual(1, self.forge.calls)
+
+
+if __name__ == "__main__":
+    unittest.main()

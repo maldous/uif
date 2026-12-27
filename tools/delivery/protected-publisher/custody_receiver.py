@@ -252,7 +252,22 @@ class Receiver:
                 return key
             return self._observe(db, key, encoded, verify)
 
-    def perform(self, key, send, *, verify=None, authorize=None):
+    @staticmethod
+    def _require_no_conflicting_send(db, encoded, conflicts_with):
+        # Check and reserve under the same custody lock. An external snapshot
+        # cannot establish that another writer has not entered sending since.
+        rows = db.execute("SELECT op FROM intent WHERE phase='sending' AND op!=?", (encoded,))
+        for serialized, in rows:
+            try:
+                parts = json.loads(serialized)
+                if type(parts) is not list or operation_key(tuple(parts)) != serialized:
+                    raise ValueError("pending operation identity changed")
+            except (TypeError, ValueError) as error:
+                raise CustodyError("invalid pending original operation identity") from error
+            if conflicts_with(tuple(parts)):
+                raise CustodyError("conflicting original operation remains uncertain")
+
+    def perform(self, key, send, *, verify=None, authorize=None, conflicts_with=None, before_send=None):
         encoded = operation_key(key)
         with self._guard(authorize) as (db, token):
             db.execute("INSERT OR IGNORE INTO intent VALUES (?,'unsent',NULL,NULL)", (encoded,))
@@ -262,6 +277,10 @@ class Receiver:
                     raise CustodyError("original receipt changed")
                 return key
             if phase == "unsent":
+                if conflicts_with is not None:
+                    self._require_no_conflicting_send(db, encoded, conflicts_with)
+                if before_send is not None:
+                    before_send()
                 if not self.authority._present(db, token):
                     raise CustodyError("owner expired before actuation")
                 db.execute("UPDATE intent SET phase='sending',sender_epoch=? WHERE op=?",

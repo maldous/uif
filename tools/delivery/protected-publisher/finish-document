@@ -3073,6 +3073,7 @@ _OWNER_ROUTE_CONFIG=here/"publisher-owner-routes.json"
 _OWNER_ROUTE_FIELDS={"profile","team_id","team_key","project_id","project_slug","repository","repository_id","base_branch","source_owner_id","reviewer_profile","source_explicit_repository"}
 _OWNER_PROFILE_FIELDS={"module","module_sha256","incumbent_owner","prepare_only_on_makefile","prepare_only_publication"}
 _OPTIONAL_OWNER_PROFILE_FIELDS={"allow_rebase","owner_managed_checks","prepared_linear_history","source_commit_identity_sha256"}
+_OPENED_PR_CORRECTION="exact-expected-head-append-v1"
 _GENERIC_ORIGINALS={}
 _AUTHORITY_FIELDS={"owner_id","issue_id","team_id","project_id","repository","public","ordinary_source","description_sha256","paths"}
 _OPTIONAL_AUTHORITY_FIELDS={"roots","exact_document"}
@@ -3247,7 +3248,7 @@ def owner_route_config():
                 and type(profile["incumbent_owner"]) is str and profile["incumbent_owner"].strip(),
                 "owner profile enrollment differs")
     for route,spec in routes.items():
-        optional={"ordinary_watch","bind_launcher_config","reviewed_watch","deferred_launcher_sha256","scoped_launcher_sha256","issue_ids"}
+        optional={"ordinary_watch","bind_launcher_config","reviewed_watch","deferred_launcher_sha256","scoped_launcher_sha256","issue_ids","opened_pr_correction"}
         fields=_OWNER_ROUTE_FIELDS|(optional & set(spec) if type(spec) is dict else set())
         require(type(route) is str and re.fullmatch(r"[a-z][a-z0-9-]*",route)
                 and type(spec) is dict and set(spec)==fields and spec.get("profile") in profiles
@@ -3272,6 +3273,12 @@ def owner_route_config():
                       and len(spec["issue_ids"]) == 1 and type(spec["issue_ids"][0]) is str
                       and re.fullmatch(r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}",spec["issue_ids"][0])
                       and ("deferred_launcher_sha256" in spec or "scoped_launcher_sha256" in spec)))
+                and ("opened_pr_correction" not in spec or
+                     (spec["opened_pr_correction"]==_OPENED_PR_CORRECTION
+                      and spec.get("bind_launcher_config") is True
+                      and spec.get("reviewed_watch")=="independent-source-v1"
+                      and bool(spec.get("reviewer_profile"))
+                      and spec.get("source_explicit_repository") is True))
                 and type(spec["source_explicit_repository"]) is bool and type(spec["reviewer_profile"]) is str
                 and re.fullmatch(r"[A-Za-z][A-Za-z0-9]*",spec["team_key"])
                 and re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+",spec["repository"]),
@@ -3593,6 +3600,34 @@ def register_public_original(path):
     if scoped_ordinary_issue_ids(spec,route,uid):
         require(not authority_roots and set(paths) <= set(bounds),
                 "scoped ordinary native authority differs")
+    # A route-policy opt-in is not enough to retrofit correction authority to
+    # a pre-existing native original.  The optional native enum must be exact;
+    # its absence deliberately retains ordinary continuation only.
+    native_correction=route.get("opened_pr_correction")
+    if "opened_pr_correction" in route:
+        require(type(native_correction) is str and native_correction==_OPENED_PR_CORRECTION,
+                "native opened PR correction capability differs")
+    policy_correction=spec.get("opened_pr_correction")
+    if policy_correction is not None:
+        if native_correction is not None:
+            launcher=route.get("trusted_launcher","")
+            require(native_correction==policy_correction
+                    and spec.get("bind_launcher_config") is True
+                    and spec.get("reviewed_watch")=="independent-source-v1"
+                    and bool(spec.get("reviewer_profile"))
+                    and route.get("reviewer_profile")==spec["reviewer_profile"]
+                    and route.get("source_explicit_repository") is True
+                    and route.get("public_source") is True
+                    and route.get("private_stage") is True
+                    and route.get("source_correction") is True
+                    and not route.get("source_evidence_only",False)
+                    and type(launcher) is str and evidence_transport_file(launcher)
+                    and authority_paths(paths) and paths
+                    and not authority_roots and not roots
+                    and not auth.get("evidence_only",False),
+                    "opened PR correction authority differs")
+    elif native_correction is not None:
+        raise SystemExit("native opened PR correction lacks trusted owner policy")
     # This is deliberately opt-in: all existing ordinary source authorities
     # retain their previous semantics, while an exact document may never use
     # a root, evidence mode, or an implicit second file.

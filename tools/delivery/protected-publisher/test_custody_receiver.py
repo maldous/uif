@@ -89,6 +89,73 @@ class TestReceiver(unittest.TestCase):
         self.assertEqual(receiver.perform(unrelated,lambda:posted.append("unrelated"),verify=lambda k:k),unrelated)
         self.assertEqual(posted,["original","unrelated"])
 
+    def test_pending_conflict_is_checked_under_egress_lock(self):
+        receiver = Receiver(self.auth, self.a)
+        other = (*self.key[:-1], "competing-operation")
+        entered = threading.Event()
+        release = threading.Event()
+
+        def lost_response():
+            entered.set()
+            self.assertTrue(release.wait(3))
+            raise TimeoutError("lost original response")
+
+        competing_started = threading.Event()
+
+        def competing_send():
+            competing_started.set()
+            return receiver.perform(other, lambda: self.fail("competing send"),
+                                    conflicts_with=lambda pending: pending[:-1] == other[:-1])
+
+        with ThreadPoolExecutor(2) as pool:
+            original = pool.submit(receiver.perform, self.key, lost_response)
+            try:
+                self.assertTrue(entered.wait(2))
+                competing = pool.submit(competing_send)
+                self.assertTrue(competing_started.wait(2))
+                with self.assertRaises(TimeoutError):
+                    competing.result(timeout=0.1)
+            finally:
+                release.set()
+            with self.assertRaisesRegex(TimeoutError, "lost original response"):
+                original.result(3)
+            with self.assertRaisesRegex(CustodyError, "conflicting original operation"):
+                competing.result(3)
+
+        self.assertIsNone(receiver.inspect(other))
+        self.assertEqual(receiver.inspect(self.key), "sending")
+        self.assertEqual(receiver.reconcile(self.key, lambda key: key), self.key)
+        self.assertEqual(receiver.perform(other, lambda: None, verify=lambda key: key,
+                                          conflicts_with=lambda pending: True), other)
+
+    def test_conflict_sensitive_send_refuses_malformed_pending_identity(self):
+        with self.auth.transaction() as db:
+            db.execute("INSERT INTO intent VALUES (?,'sending',1,NULL)", ('{"bad":"operation"}',))
+        receiver = Receiver(self.auth, self.a)
+        with self.assertRaisesRegex(CustodyError, "invalid pending original operation"):
+            receiver.perform(self.key, lambda: self.fail("sent"),
+                             conflicts_with=lambda pending: False)
+        self.assertIsNone(receiver.inspect(self.key))
+
+    def test_send_preflight_refuses_without_intent_and_never_repeats_during_readback(self):
+        receiver = Receiver(self.auth, self.a)
+
+        def stale_original():
+            raise CustodyError("original head changed")
+
+        with self.assertRaisesRegex(CustodyError, "original head changed"):
+            receiver.perform(self.key, lambda: self.fail("sent"), before_send=stale_original)
+        self.assertIsNone(receiver.inspect(self.key))
+
+        def lost_response():
+            raise TimeoutError("lost reply")
+
+        with self.assertRaisesRegex(TimeoutError, "lost reply"):
+            receiver.perform(self.key, lost_response)
+        self.assertEqual(receiver.inspect(self.key), "sending")
+        self.assertEqual(receiver.perform(self.key, lambda: self.fail("resent"),
+                                          verify=lambda key: key, before_send=stale_original), self.key)
+
     def test_receiver_does_not_send_if_scope_check_expires(self):
         def stale():
             self.now=5

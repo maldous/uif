@@ -46,6 +46,37 @@ class OwnerRouteEnrollment(unittest.TestCase):
         path.write_text(json.dumps(original)); path.chmod(0o600)
         return path, original
 
+    def correction_route(self, path, original):
+        config = json.loads(self.config.read_text())
+        spec = config["routes"]["foo-exact"]
+        spec.update({"ordinary_watch": False,
+                     "bind_launcher_config": True,
+                     "reviewed_watch": "independent-source-v1",
+                     "reviewer_profile": "fixture-reviewer",
+                     "source_explicit_repository": True,
+                     "opened_pr_correction": "exact-expected-head-append-v1"})
+        self.config.write_text(json.dumps(config)); self.config.chmod(0o600)
+        launcher = self.root / "trusted-launcher"
+        launcher.write_text("#!/bin/sh\nexit 0\n"); launcher.chmod(0o700)
+        route = original["route"]
+        route.update({"trusted_launcher": str(launcher),
+                      "reviewer_profile": "fixture-reviewer",
+                      "source_explicit_repository": True,
+                      "public_source": True,
+                      "private_stage": True,
+                      "source_correction": True,
+                      "source_paths": ["src/fresh.py", "src/allowed.py"],
+                      "source_roots": [],
+                      "opened_pr_correction": "exact-expected-head-append-v1"})
+        path.write_text(json.dumps(original)); path.chmod(0o600)
+
+    def forget_original(self, original):
+        selected = "original-" + original["issue_id"]
+        for name in ("_GENERIC_ORIGINALS", "_REGISTERED_SOURCES", "_BOUND_ROUTE_KEYS",
+                     "_PUBLIC_TRANSPORTS", "_CACHED_PUBLIC_PROJECT_SLUGS", "_PUBLIC_SOURCE_PATHS",
+                     "_PUBLIC_OWNER_ROUTES"):
+            self.g[name].pop(selected, None)
+
     def test_dynamic_native_binding_requires_exact_owner_config_and_team_prefix(self):
         path, original = self.record()
         self.assertEqual(self.module["register_public_original"](path), "original-" + original["issue_id"])
@@ -70,7 +101,6 @@ class OwnerRouteEnrollment(unittest.TestCase):
         self.config.write_text(json.dumps(config)); self.config.chmod(0o600)
         with self.assertRaises(SystemExit):
             self.module["owner_route_config"]()
-
     def test_source_commit_identity_pin_is_required_and_typed(self):
         path, original = self.record()
         selected = self.module["register_public_original"](path)
@@ -89,6 +119,61 @@ class OwnerRouteEnrollment(unittest.TestCase):
             self.module["owner_route_config"]()
         config = json.loads((HERE / "publisher-owner-routes.json").read_text())
         config["profiles"]["anqr"]["prepare_only_on_makefile"] = "true"
+        self.config.write_text(json.dumps(config)); self.config.chmod(0o600)
+        with self.assertRaises(SystemExit):
+            self.module["owner_route_config"]()
+
+    def test_opened_pr_correction_requires_exact_policy_native_capability_and_files(self):
+        path, original = self.record()
+        self.correction_route(path, original)
+        self.assertEqual(self.module["register_public_original"](path), "original-" + original["issue_id"])
+
+        for name, mutate in (
+            ("unknown native enum", lambda o: o["route"].__setitem__("opened_pr_correction", "future-v2")),
+            ("authority roots", lambda o: o["source_authority"].__setitem__("roots", ["src"])),
+            ("route roots", lambda o: o["route"].__setitem__("source_roots", ["src"])),
+            ("outside file scope", lambda o: o["route"].__setitem__("source_paths", ["src/other.py"])),
+            ("evidence mode", lambda o: o["route"].__setitem__("source_evidence_only", True)),
+            ("not public", lambda o: o["route"].__setitem__("public_source", False)),
+            ("not private stage", lambda o: o["route"].__setitem__("private_stage", False)),
+            ("no author correction grant", lambda o: o["route"].pop("source_correction")),
+            ("missing trusted launcher", lambda o: o["route"].__setitem__("trusted_launcher", str(self.root / "missing"))),
+        ):
+            with self.subTest(name=name):
+                bad = deepcopy(original)
+                mutate(bad)
+                path.write_text(json.dumps(bad)); path.chmod(0o600)
+                self.forget_original(original)
+                with self.assertRaises(SystemExit):
+                    self.module["register_public_original"](path)
+
+    def test_new_correction_policy_does_not_retrofit_old_native_original(self):
+        path, original = self.record()
+        self.correction_route(path, original)
+        del original["route"]["opened_pr_correction"]
+        path.write_text(json.dumps(original)); path.chmod(0o600)
+        self.assertEqual(self.module["register_public_original"](path), "original-" + original["issue_id"])
+        self.assertNotIn("opened_pr_correction", self.g["_GENERIC_ORIGINALS"]["original-" + original["issue_id"]]["route"])
+
+    def test_native_correction_without_policy_is_refused(self):
+        path, original = self.record()
+        original["route"]["opened_pr_correction"] = "exact-expected-head-append-v1"
+        path.write_text(json.dumps(original)); path.chmod(0o600)
+        with self.assertRaises(SystemExit):
+            self.module["register_public_original"](path)
+
+    def test_correction_policy_rejects_unknown_or_incomplete_enrollment(self):
+        config = json.loads(self.config.read_text())
+        spec = config["routes"]["foo-exact"]
+        spec["opened_pr_correction"] = "future-v2"
+        self.config.write_text(json.dumps(config)); self.config.chmod(0o600)
+        with self.assertRaises(SystemExit):
+            self.module["owner_route_config"]()
+        spec["opened_pr_correction"] = "exact-expected-head-append-v1"
+        spec["bind_launcher_config"] = True
+        spec["reviewed_watch"] = "independent-source-v1"
+        spec["reviewer_profile"] = ""
+        spec["source_explicit_repository"] = True
         self.config.write_text(json.dumps(config)); self.config.chmod(0o600)
         with self.assertRaises(SystemExit):
             self.module["owner_route_config"]()
