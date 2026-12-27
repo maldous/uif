@@ -39,8 +39,6 @@ OWNER_FIELDS = {"source_owner_id", "source_paths", "source_roots", "source_regis
                 "reviewer_profile", "source_explicit_repository"}
 EVIDENCE_ROUTE_FIELDS = {"source_evidence_only"}
 ORDINARY_PUBLIC_ROUTE_FIELDS = {"ordinary_public"}
-DEFERRED_ROUTE_FIELDS = {"deferred_receipt_adapter"}
-DEFERRED_SCOPE_FIELDS = {"issue_ids"}
 
 AUTHORITY_FIELDS = {"owner_id", "issue_id", "team_id", "project_id", "repository", "public",
                     "ordinary_source", "description_sha256", "paths", "exact_document"}
@@ -49,7 +47,7 @@ NATIVE_ROUTE_FIELDS = {"owner_validation_root", "owner_profile_config_sha256", "
                        "source_explicit_repository", "private_stage", "public_source", "source_correction",
                        "post_model_recovery", "exact_source_paths", "evidence_only_report", "owner_profile_validation", "precedes_route_key", "retained_only", "key", "team_id", "project_id",
                        "issue_ids", "existing_labels", "trusted_inputs", "trusted_launcher", "staging_url",
-                       "clone_url", "base_branch", "root", "deferred_receipt_adapter"}
+                       "clone_url", "base_branch", "root"}
 NATIVE_BINDING_FIELDS = {"issue_id", "identifier", "branch_name", "route", "source_authority",
                          "native_launch", "native_stages", "ordinary_resume_transports"}
 
@@ -71,22 +69,6 @@ def source_paths(value):
             and len(value) == len(set(value)))
 
 
-def deferred_receipt_descriptor(value):
-    return (isinstance(value, dict)
-            and set(value) == {"schema", "actor", "contract_sha256", "verifier_sha256"}
-            and value["schema"] == "receipt/deferred-v2"
-            and isinstance(value["actor"], str)
-            and re.fullmatch(r"[a-z][a-z0-9]*(?:[-./][a-z0-9]+)*", value["actor"]) is not None
-            and all(isinstance(value[key], str) and re.fullmatch(r"[a-f0-9]{64}", value[key])
-                    for key in ("contract_sha256", "verifier_sha256")))
-
-
-def deferred_issue_scope(value):
-    return (isinstance(value, list) and bool(value)
-            and all(isinstance(issue, str) and re.fullmatch(UUID, issue) for issue in value)
-            and len(set(value)) == len(value))
-
-
 def native_route_metadata_valid(binding):
     """Mirror the typed optional ProjectRoute metadata, without interpreting it.
 
@@ -104,19 +86,7 @@ def native_route_metadata_valid(binding):
     owner = binding.get("source_owner_id", "")
     evidence = binding.get("source_evidence_only", False)
     retained = binding.get("retained_only", False)
-    deferred = binding.get("deferred_receipt_adapter")
-    if "deferred_receipt_adapter" in binding and (
-            not deferred_receipt_descriptor(deferred)
-            or not binding.get("exact_source_paths") or not binding.get("public_source")
-            or not owner or evidence or not binding.get("source_paths") or binding.get("source_roots")
-            or not binding.get("reviewer_profile") or not binding.get("owner_validation_root")
-            or binding.get("owner_profile_validation")):
-        return False
-    if binding.get("issue_ids") and (
-            deferred is None or not deferred_issue_scope(binding["issue_ids"]) or len(binding["issue_ids"]) != 1):
-        return False
-    if binding.get("exact_source_paths") and (not owner or evidence
-            or (not binding.get("source_roots") and deferred is None)):
+    if binding.get("exact_source_paths") and (not owner or evidence or not binding.get("source_roots")):
         return False
     if binding.get("evidence_only_report") and (not evidence or not binding.get("reviewer_profile")
             or not owner or not binding.get("source_explicit_repository")
@@ -175,7 +145,6 @@ def owner_bound_paths(route, uid):
             or type(route.get("source_evidence_only", False)) is not bool
             or not isinstance(route["reviewer_profile"], str)
             or type(route["source_explicit_repository"]) is not bool
-            or ("issue_ids" in route and uid not in route["issue_ids"])
             or (not route.get("source_evidence_only", False)
                 and route.get("ordinary_public") is not True)):
         raise SystemExit("invalid ordinary public source owner enrollment")
@@ -264,11 +233,10 @@ def verify_owner_original(route, authority):
             or original["identifier"] != Path.cwd().name
             or original.get("source_authority") != authority
             or any(binding.get(key) != value for key,value in expected.items())
-            or binding.get("issue_ids", []) != ([authority["issue_id"]] if route.get("issue_ids") else [])
+            or binding.get("issue_ids", []) != []
             or binding.get("source_evidence_only", False) != route.get("source_evidence_only", False)
             or (route["reviewer_profile"] and binding.get("reviewer_profile") != route["reviewer_profile"])
             or binding.get("source_explicit_repository", False) is not route["source_explicit_repository"]
-            or binding.get("deferred_receipt_adapter") != route.get("deferred_receipt_adapter")
             or sorted(binding.get("source_paths", [])) != sorted(route["source_paths"])
             or sorted(binding.get("source_roots", [])) != sorted(route["source_roots"])):
         raise SystemExit("original source authority record differs")
@@ -303,21 +271,11 @@ def enrolled_route():
     route_shapes = (
         ROUTE_FIELDS,
         ROUTE_FIELDS | OWNER_FIELDS | ORDINARY_PUBLIC_ROUTE_FIELDS,
-        ROUTE_FIELDS | OWNER_FIELDS | ORDINARY_PUBLIC_ROUTE_FIELDS | DEFERRED_ROUTE_FIELDS,
-        ROUTE_FIELDS | OWNER_FIELDS | ORDINARY_PUBLIC_ROUTE_FIELDS | DEFERRED_ROUTE_FIELDS | DEFERRED_SCOPE_FIELDS,
         ROUTE_FIELDS | OWNER_FIELDS | EVIDENCE_ROUTE_FIELDS,
     )
     if not isinstance(route, dict) or set(route) not in route_shapes:
         raise SystemExit("route not enrolled")
     route = {**route, "route_key": key}
-    if "deferred_receipt_adapter" in route and (
-            not deferred_receipt_descriptor(route["deferred_receipt_adapter"])
-            or route["ordinary_public"] is not True or not route["reviewer_profile"]
-            or not source_paths(route["source_paths"]) or not route["source_paths"]
-            or route["source_roots"] != []):
-        raise SystemExit("invalid deferred source owner enrollment")
-    if "issue_ids" in route and not deferred_issue_scope(route["issue_ids"]):
-        raise SystemExit("invalid deferred issue enrollment")
     dynamic = OWNER_FIELDS <= route.keys()
     if (not isinstance(route["base"], str)
             or not re.fullmatch(BASE_BRANCH, route["base"])

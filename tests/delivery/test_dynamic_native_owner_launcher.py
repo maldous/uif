@@ -241,6 +241,9 @@ m=runpy.run_path(sys.argv[1]);original=m['verify_owner_original'](m['ROUTE'],m['
         self.assertNotEqual(self.read_scope(env,work,verify=True).returncode,0)
 
     def test_deferred_owner_scope_enrolls_only_the_explicit_issue(self):
+        patch = SOURCE / "deferred-owner-launcher.patch"
+        subprocess.run(["/usr/bin/git", "apply", "--no-index", "--unidiff-zero", "-p4", str(patch)],
+                       cwd=self.launcher, check=True)
         selected = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
         other = "cccccccc-cccc-4ccc-8ccc-cccccccccccc"
         adapter = dict(schema="receipt/deferred-v2", actor="fixture.owner",

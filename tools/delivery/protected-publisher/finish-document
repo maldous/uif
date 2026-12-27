@@ -3261,7 +3261,11 @@ def verify_watch_binding(binding, item, run):
             and set(auth["paths"]) <= set(route.get("source_paths", []))
             and reviewed_ordinary_handoff_launcher(generation, binding),
             "source watcher excludes non-ordinary public route")
-    staged = verify_public_stage(public_selector(item),item,run,prepare_deferred=deferred)
+    selected = public_selector(item)
+    if deferred:
+        staged = verify_public_stage(selected, item, run, prepare_deferred=True)
+    else:
+        staged = verify_public_stage(selected, item, run)
     history = read(svc/"logs/history.json")
     verify_watch_review(binding, run, staged, history)
 

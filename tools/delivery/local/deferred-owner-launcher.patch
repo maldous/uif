@@ -1,0 +1,61 @@
+diff --git a/tools/delivery/local/opencode b/tools/delivery/local/opencode
+index 2bf2c2fafd766de2e82998f7822e7ec3639cb64b..96acb2024c55ffbb8cb61d2b05bd7260f1dd9280 100755
+--- a/tools/delivery/local/opencode
++++ b/tools/delivery/local/opencode
+@@ -41,0 +42,2 @@ ORDINARY_PUBLIC_ROUTE_FIELDS = {"ordinary_public"}
++DEFERRED_ROUTE_FIELDS = {"deferred_receipt_adapter"}
++DEFERRED_SCOPE_FIELDS = {"issue_ids"}
+@@ -50 +52 @@ NATIVE_ROUTE_FIELDS = {"owner_validation_root", "owner_profile_config_sha256", "
+-                       "clone_url", "base_branch", "root"}
++                       "clone_url", "base_branch", "root", "deferred_receipt_adapter"}
+@@ -71,0 +74,16 @@ def source_paths(value):
++def deferred_receipt_descriptor(value):
++    return (isinstance(value, dict)
++            and set(value) == {"schema", "actor", "contract_sha256", "verifier_sha256"}
++            and value["schema"] == "receipt/deferred-v2"
++            and isinstance(value["actor"], str)
++            and re.fullmatch(r"[a-z][a-z0-9]*(?:[-./][a-z0-9]+)*", value["actor"]) is not None
++            and all(isinstance(value[key], str) and re.fullmatch(r"[a-f0-9]{64}", value[key])
++                    for key in ("contract_sha256", "verifier_sha256")))
++
++
++def deferred_issue_scope(value):
++    return (isinstance(value, list) and bool(value)
++            and all(isinstance(issue, str) and re.fullmatch(UUID, issue) for issue in value)
++            and len(set(value)) == len(value))
++
++
+@@ -89 +107,13 @@ def native_route_metadata_valid(binding):
+-    if binding.get("exact_source_paths") and (not owner or evidence or not binding.get("source_roots")):
++    deferred = binding.get("deferred_receipt_adapter")
++    if "deferred_receipt_adapter" in binding and (
++            not deferred_receipt_descriptor(deferred)
++            or not binding.get("exact_source_paths") or not binding.get("public_source")
++            or not owner or evidence or not binding.get("source_paths") or binding.get("source_roots")
++            or not binding.get("reviewer_profile") or not binding.get("owner_validation_root")
++            or binding.get("owner_profile_validation")):
++        return False
++    if binding.get("issue_ids") and (
++            deferred is None or not deferred_issue_scope(binding["issue_ids"]) or len(binding["issue_ids"]) != 1):
++        return False
++    if binding.get("exact_source_paths") and (not owner or evidence
++            or (not binding.get("source_roots") and deferred is None)):
+@@ -147,0 +178 @@ def owner_bound_paths(route, uid):
++            or ("issue_ids" in route and uid not in route["issue_ids"])
+@@ -236 +267 @@ def verify_owner_original(route, authority):
+-            or binding.get("issue_ids", []) != []
++            or binding.get("issue_ids", []) != ([authority["issue_id"]] if route.get("issue_ids") else [])
+@@ -239,0 +271 @@ def verify_owner_original(route, authority):
++            or binding.get("deferred_receipt_adapter") != route.get("deferred_receipt_adapter")
+@@ -273,0 +306,2 @@ def enrolled_route():
++        ROUTE_FIELDS | OWNER_FIELDS | ORDINARY_PUBLIC_ROUTE_FIELDS | DEFERRED_ROUTE_FIELDS,
++        ROUTE_FIELDS | OWNER_FIELDS | ORDINARY_PUBLIC_ROUTE_FIELDS | DEFERRED_ROUTE_FIELDS | DEFERRED_SCOPE_FIELDS,
+@@ -278,0 +313,8 @@ def enrolled_route():
++    if "deferred_receipt_adapter" in route and (
++            not deferred_receipt_descriptor(route["deferred_receipt_adapter"])
++            or route["ordinary_public"] is not True or not route["reviewer_profile"]
++            or not source_paths(route["source_paths"]) or not route["source_paths"]
++            or route["source_roots"] != []):
++        raise SystemExit("invalid deferred source owner enrollment")
++    if "issue_ids" in route and not deferred_issue_scope(route["issue_ids"]):
++        raise SystemExit("invalid deferred issue enrollment")
