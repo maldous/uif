@@ -268,10 +268,15 @@ TRUSTED_LAUNCHER_SHA256 = frozenset((
 # Fresh ordinary handoff correction is reviewed only for the
 # currently enrolled source owner routes. Historical evidence transports and
 # the mixed CIX-general route deliberately retain their earlier generations.
-ORDINARY_HANDOFF_LAUNCHER_SHA256="6e4caace4b04da2c0ecaa4583d769ce33bcb0b3c620ffdfb636430fdfdf7189e"
+ORDINARY_HANDOFF_LAUNCHER_SHA256="992e69bcf6cb8ece9dfb66baedfaf27874d09cbeaf0fa9614a546834a2d6097f"
+RETAINED_HANDOFF_LAUNCHER_SHA256="6e4caace4b04da2c0ecaa4583d769ce33bcb0b3c620ffdfb636430fdfdf7189e"
 # Immutable preceding launches must still match their own binary and config.
 PREVIOUS_ORDINARY_LAUNCHER_SHA256="a03f5cb4a0a1f481cbddfb575a9d87ab9c03a850b6cd3dd85737847e26734e27"
-ORDINARY_GENERATIONS=frozenset((ORDINARY_HANDOFF_LAUNCHER_SHA256, PREVIOUS_ORDINARY_LAUNCHER_SHA256))
+ORDINARY_GENERATIONS=frozenset((ORDINARY_HANDOFF_LAUNCHER_SHA256, RETAINED_HANDOFF_LAUNCHER_SHA256, PREVIOUS_ORDINARY_LAUNCHER_SHA256))
+
+def uses_public_policy(digest):
+    return digest in (ORDINARY_HANDOFF_LAUNCHER_SHA256, RETAINED_HANDOFF_LAUNCHER_SHA256)
+
 def reviewed_ordinary_handoff_launcher(digest, original):
     """Use the enrolled owner and exact route, never a project inferred from prose."""
     if type(original) is not dict:return False
@@ -288,7 +293,7 @@ def reviewed_ordinary_handoff_launcher(digest, original):
         if spec:return False
         if public.get("ordinary_watch") is not True:
             if (public.get("reviewed_watch")!="independent-source-v1"
-                    or digest!=ORDINARY_HANDOFF_LAUNCHER_SHA256):return False
+                    or not uses_public_policy(digest)):return False
         spec=public
     if not spec:return False
     repo="https://github.com/"+spec["repository"]+".git"
@@ -2761,7 +2766,7 @@ def exact_uif_generation(binding, run):
                   source_registry_root=str(state/"repository-routes"),source_paths=[],source_roots=spec["exact_roots"],
                   source_explicit_repository=route.get("source_explicit_repository",False),reviewer_profile=spec["reviewer_profile"],
                   editable_roots=[],issue_scopes={})
-    if generation==ORDINARY_HANDOFF_LAUNCHER_SHA256:
+    if uses_public_policy(generation):
         expected["ordinary_public"]=True
     require(policy.get("routes",{}).get(route["key"])==expected and config,
             "exact UIF launcher policy differs")
@@ -3166,8 +3171,7 @@ def verify_watch_binding(binding, item, run):
             and reviewed_ordinary_handoff_launcher(ORDINARY_HANDOFF_LAUNCHER_SHA256, binding),
             "source watcher excludes non-ordinary public route")
     launcher = route.get("trusted_launcher")
-    require(launcher and hashlib.sha256(evidence_transport_file(launcher)).hexdigest()
-            == ORDINARY_HANDOFF_LAUNCHER_SHA256, "reviewed source generation differs")
+    require(launcher and uses_public_policy(hashlib.sha256(evidence_transport_file(launcher)).hexdigest()), "reviewed source generation differs")
     staged = verify_public_stage(public_selector(item),item,run)
     history = read(svc/"logs/history.json")
     verify_watch_review(binding, run, staged, history)
@@ -3333,7 +3337,7 @@ def included_source_generation(pinned, generation, model_configs):
         return False
     config, policy = evidence_transport_config(launcher)
     return (pinned["route"]["key"] in policy["routes"]
-            and (generation != ORDINARY_HANDOFF_LAUNCHER_SHA256 or policy["routes"][pinned["route"]["key"]].get("ordinary_public") is True)
+            and (not uses_public_policy(generation) or policy["routes"][pinned["route"]["key"]].get("ordinary_public") is True)
             and all(recorded == config for recorded in model_configs))
 
 
@@ -3578,7 +3582,7 @@ def expected_report_policy(route,digest):
                   root=route["root"],staging=route["staging_url"],source_owner_id=route["source_owner_id"],source_registry_root=str(state/"repository-routes"),
                   source_paths=route.get("source_paths",[]),source_roots=route.get("source_roots",[]),editable_roots=[],issue_scopes={})
     if route.get("source_evidence_only") is True:expected["source_evidence_only"]=True
-    if digest==ORDINARY_HANDOFF_LAUNCHER_SHA256:
+    if uses_public_policy(digest):
         require(route.get("source_evidence_only") is True and not route.get("source_paths")
                 and not route.get("source_roots") and route.get("source_explicit_repository") is True
                 and route.get("reviewer_profile"),"fresh report requires a read-only route with reviewer")
@@ -3602,7 +3606,7 @@ def verify_report_transport(pinned,model):
         require(model.get("role") in ("read","review"),"report launcher cannot authorize unrelated role")
         if not any(c.get("transport_launcher") for c in stages.values()):
             launcher=Path(route["trusted_launcher"]);config,policy=evidence_transport_config(launcher)
-            if model["launcher_sha256"]==ORDINARY_HANDOFF_LAUNCHER_SHA256:
+            if uses_public_policy(model["launcher_sha256"]):
                 require(policy["routes"].get(route["key"])==expected_report_policy(route,model["launcher_sha256"]),
                         "fresh report launcher policy differs")
             require(hashlib.sha256(evidence_transport_file(launcher)).hexdigest()==model["launcher_sha256"]
