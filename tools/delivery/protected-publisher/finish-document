@@ -3240,7 +3240,79 @@ def ordinary_watch_allowed(route):
                 and spec["profile"] in config["profiles"] and not route.get("reviewer_profile"))
 
 
-def verify_watch_binding(binding, item, run):
+def deferred_owner_descriptor(route):
+    """Resolve only the separately enrolled owner-held descriptor."""
+    if not deferred_receipt_descriptor(route.get("deferred_receipt_adapter")):
+        return None
+    sys.path.insert(0, str(here))
+    try:
+        from deferred_watcher import owner_held_descriptor
+        return owner_held_descriptor(route)
+    finally:
+        sys.path.pop(0)
+
+
+def fresh_deferred_owner_scope(binding, item, run, spec, *, expected_state="In Review"):
+    """Read the current tracker authority before an owner-held continuation."""
+    require(expected_state in ("In Review", "Done"), "invalid deferred owner tracker state")
+    authority = binding["source_authority"]
+    uid = binding["issue_id"]
+    data = linear("""query($id:String!){viewer{id} issue(id:$id){creator{id}
+      history(first:50){nodes{updatedDescription actorId}pageInfo{hasNextPage}}
+      id identifier title description branchName state{name}
+      team{id key} project{id} archivedAt trashed assignee{id} delegate{id}
+      children(first:100){nodes{state{type}}pageInfo{hasNextPage}}
+      inverseRelations(first:100){nodes{type issue{state{type}}}pageInfo{hasNextPage}}}}""", id=uid, _timeout=4)
+    issue = data.get("issue")
+    require(isinstance(issue, dict), "deferred owner issue unavailable")
+    owner = spec["source_owner_id"]
+    creator = issue["creator"]["id"]
+    history = issue["history"]
+    writer = next((edit["actorId"] for edit in history["nodes"] if edit["updatedDescription"]), creator)
+    assignee = issue["assignee"]
+    team, project = issue["team"], issue["project"]
+    children, relations = issue["children"], issue["inverseRelations"]
+    terminal = ("completed", "canceled")
+    require(owner == authority["owner_id"] == data["viewer"]["id"] == creator == writer
+            and not history["pageInfo"]["hasNextPage"]
+            and assignee is not None and assignee["id"] == owner and not issue["delegate"]
+            and uid == authority["issue_id"] == issue["id"] == item["ID"]
+            and binding["identifier"] == issue["identifier"] == item["Identifier"]
+            and team == {"id": spec["team_id"], "key": spec["team_key"]}
+            and team["id"] == item["TeamID"] == authority["team_id"]
+            and project and project["id"] == spec["project_id"] == item["ProjectID"] == authority["project_id"]
+            and not issue["archivedAt"] and not issue["trashed"]
+            and issue["title"] == item["Title"] == run["Title"]
+            and issue["description"] == item["Description"]
+            and hashlib.sha256(issue["description"].encode()).hexdigest() == authority["description_sha256"]
+            and issue["branchName"] == item["BranchName"] == binding["branch_name"]
+            and issue["state"]["name"] == item["State"] == expected_state
+            and not children["pageInfo"]["hasNextPage"]
+            and not relations["pageInfo"]["hasNextPage"]
+            and all(child["state"]["type"] in terminal for child in children["nodes"])
+            and all(rel["type"] != "blocks" or rel["issue"]["state"]["type"] in terminal
+                    for rel in relations["nodes"]), "deferred owner source custody changed")
+    fields = ("issue_id", "owner_id", "team_id", "project_id", "repository", "description_sha256", "paths")
+    return dict(authority), {**{field: authority[field] for field in fields}, "identifier": issue["identifier"]}
+
+
+def deferred_owner_module(spec, descriptor):
+    """Load the separately pinned owner adapter after both enrollments agree."""
+    profile = owner_route_config()["profiles"][spec["profile"]]
+    module = here / profile["module"]
+    info = module.lstat()
+    require(module.parent == here and stat.S_ISREG(info.st_mode) and not module.is_symlink()
+            and profile["module_sha256"] == descriptor["owner_adapter_sha256"]
+            and hashlib.sha256(module.read_bytes()).hexdigest() == profile["module_sha256"],
+            "deferred owner module differs")
+    sys.path.insert(0, str(here))
+    try:
+        return runpy.run_path(str(module))
+    finally:
+        sys.path.pop(0)
+
+
+def verify_watch_binding(binding, item, run, *, admit_owner=False):
     """A reviewed route needs a fresh generation and its independent verdict."""
     require(type(binding) is dict, "source watcher excludes non-ordinary public route")
     route = binding["route"]
@@ -3262,7 +3334,12 @@ def verify_watch_binding(binding, item, run):
             and reviewed_ordinary_handoff_launcher(generation, binding),
             "source watcher excludes non-ordinary public route")
     selected = public_selector(item)
+    if admit_owner and deferred_owner_descriptor(route) is not None:
+        verify_public_stage(selected, item, run, admit_owner=True)
+        return True
     if deferred:
+        require(deferred_owner_descriptor(route) is None,
+                "owner validation must run in the protected publisher")
         staged = verify_public_stage(selected, item, run, prepare_deferred=True)
     else:
         staged = verify_public_stage(selected, item, run)
@@ -4394,6 +4471,117 @@ def observe_original_report(op):
     return op if action=="comment" and status in ("In Review","Done") or action=="state" and status=="Done" else None
 
 
+def deferred_owner_settlement_operation(item, run, stage, authority, review, held_proof, acknowledgement):
+    """Bind a settled owner callback to the incumbent Linear receiver key."""
+    authority_sha = hashlib.sha256(json.dumps(authority, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+    review_fields = ("runID", "agentSessionID", "reviewedHead", "reviewedTree")
+    require(all(isinstance(review.get(field), str) for field in review_fields)
+            and re.fullmatch(r"[a-f0-9]{40}", review["reviewedHead"])
+            and re.fullmatch(r"[a-f0-9]{40}", review["reviewedTree"])
+            and re.fullmatch(r"[a-f0-9]{64}", held_proof.get("operation_key", "")),
+            "deferred owner review identity differs")
+    review_sha = hashlib.sha256(json.dumps({field: review[field] for field in review_fields},
+                                           sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+    material_sha = hashlib.sha256(json.dumps({"authority_sha256": authority_sha,
+                                               "review_sha256": review_sha,
+                                               "held_operation_key": held_proof["operation_key"],
+                                               "stage": {field: stage[field] for field in ("base", "head", "tree", "branch")}},
+                                              sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+    operation = acknowledgement.get("operation") if isinstance(acknowledgement, dict) else None
+    require(isinstance(operation, list) and len(operation) == 8 and all(isinstance(part, str) for part in operation)
+            and operation[:5] == ["linear-publication", item["ID"], run["runID"], stage["branch"], stage["head"]]
+            and re.fullmatch(r"[a-f0-9]{40}", operation[5]) and operation[6:] == ["state", "Done"]
+            and acknowledgement.get("stage") == stage and acknowledgement.get("status") == "settled"
+            and acknowledgement.get("authority_sha256") == authority_sha
+            and acknowledgement.get("review_sha256") == review_sha
+            and acknowledgement.get("held_operation_key") == held_proof["operation_key"]
+            and acknowledgement.get("material_sha256") == material_sha
+            and re.fullmatch(r"[a-f0-9]{64}", acknowledgement.get("receipt_sha256", "")),
+            "deferred owner settlement acknowledgement differs")
+    return tuple(operation)
+
+
+def verify_deferred_owner_settlement(receiver, operation, stage, acknowledgement, observe, authorize):
+    """Require both protected receipt custody and destination observation."""
+    require(observe(stage, acknowledgement) == acknowledgement,
+            "deferred owner destination readback differs")
+    require(receiver.inspect(operation) in ("sending", "settled"),
+            "deferred owner receiver effect unavailable")
+    def verify(candidate):
+        return (operation, "observed") if candidate == operation and observe(stage, acknowledgement) == acknowledgement else None
+    require(receiver.reconcile(operation, verify, authorize=authorize) == operation,
+            "deferred owner receiver readback differs")
+
+
+def continue_deferred_owner(selected, item, run, *, receiver):
+    """Continue one configured owner-held validation through exact readback."""
+    require(receiver is not None, "deferred owner receiver unavailable")
+    require(source_watch_admission(item, run) == ("public", selected), "deferred owner original changed")
+    binding = _GENERIC_ORIGINALS[selected]
+    route = binding["route"]
+    spec = owner_route_config()["routes"][route["key"]]
+    descriptor = deferred_owner_descriptor(route)
+    require(descriptor is not None, "deferred owner contract unavailable")
+    authority, scope = fresh_deferred_owner_scope(binding, item, run, spec)
+    owner = deferred_owner_module(spec, descriptor)
+    profile = owner.get("read_owner_validation_profile")
+    prepare = owner.get("build_owner_held_preparer")
+    require(callable(profile) and callable(prepare), "deferred owner validator unavailable")
+    preparer = prepare(descriptor=descriptor, source_authority=authority, tracker_scope=scope,
+                       prior_receipt=profile())
+    pending_stage = verify_public_stage(selected, item, run, prepare_deferred=True,
+                                        owner_held_preparer=preparer)
+    reviewed_stage, held_proof, review = verify_public_stage(selected, item, run, with_owner_review=True)
+    require(reviewed_stage == pending_stage, "deferred owner review source changed")
+    review_evidence = {
+        "author": {key: run[key] for key in ("runID", "agentSessionID")},
+        "reviewer": {key: review[key] for key in ("runID", "agentSessionID", "reviewedHead", "reviewedTree")},
+        "operation_key": held_proof["operation_key"],
+    }
+    advance = owner.get("advance_owner_source")
+    observe = owner.get("read_owner_source_effect")
+    require(callable(advance) and callable(observe), "deferred owner publication unavailable")
+    def current_scope():
+        return fresh_deferred_owner_scope(binding, item, run, spec)
+    require(current_scope() == (authority, scope), "deferred owner authority changed")
+    acknowledgement = advance(reviewed_stage, current_scope=current_scope, receiver=receiver,
+                              review_evidence=review_evidence)
+    # An adapter that cannot bind a final settlement to the incumbent receiver
+    # remains held.  A prepared result alone is not an attributable effect.
+    operation = deferred_owner_settlement_operation(item, run, reviewed_stage, authority, review,
+                                                     held_proof, acknowledgement)
+    def authorize():
+        require(current_scope() == (authority, scope), "deferred owner authority changed")
+    verify_deferred_owner_settlement(receiver, operation, reviewed_stage, acknowledgement, observe, authorize)
+    return {"issue": item["Identifier"], "run": run["runID"],
+            "status": "settled", "receipt_sha256": acknowledgement["receipt_sha256"]}
+
+
+def continue_deferred_owner_done(selected, item, run, *, receiver, expected_operation=None):
+    """Read a settled owner effect only; this path never prepares or advances."""
+    require(ordinary_source_admission(item, run, "Done") == ("public", selected),
+            "deferred Done original changed")
+    binding = _GENERIC_ORIGINALS[selected]
+    route = binding["route"]
+    descriptor = deferred_owner_descriptor(route)
+    require(descriptor is not None, "deferred Done contract unavailable")
+    spec = owner_route_config()["routes"][route["key"]]
+    authority, scope = fresh_deferred_owner_scope(binding, item, run, spec, expected_state="Done")
+    observe = deferred_owner_module(spec, descriptor).get("read_owner_source_effect")
+    require(callable(observe), "deferred Done observer unavailable")
+    stage, held_proof, review = verify_public_stage(selected, item, run, with_owner_review=True)
+    acknowledgement = observe(stage, None)
+    operation = deferred_owner_settlement_operation(item, run, stage, authority, review, held_proof, acknowledgement)
+    require(expected_operation is None or operation == expected_operation,
+            "deferred Done receiver operation differs")
+    def authorize():
+        require(fresh_deferred_owner_scope(binding, item, run, spec, expected_state="Done") == (authority, scope),
+                "deferred Done authority changed")
+    verify_deferred_owner_settlement(receiver, operation, stage, acknowledgement, observe, authorize)
+    return {"issue": item["Identifier"], "run": run["runID"], "status": "settled",
+            "receipt_sha256": acknowledgement["receipt_sha256"], "action": "no replay"}
+
+
 def automatic(selected=None, *, effect_receiver=None, observe_linear_original=None,
               ordinary_source_only=False):
     runs = latest()
@@ -4410,6 +4598,15 @@ def automatic(selected=None, *, effect_receiver=None, observe_linear_original=No
                 continue
             try:
                 source_watch_admission(item, run)
+                sibling = public_selector(item)
+                binding = _GENERIC_ORIGINALS.get(sibling) if sibling else None
+                if binding is not None and deferred_owner_descriptor(binding["route"]) is not None:
+                    # Owner-held validation is a protected invocation, never a
+                    # source-watch wake.  Preserve the original for its sole
+                    # enrolled receiver after the read-only admission succeeds.
+                    print(json.dumps({"issue": key, "run": run["runID"],
+                                      "held": "deferred-owner-receiver-required"}), flush=True)
+                    continue
                 # Keep the watcher outside the credentialed publisher path:
                 # admission is read-only, while the already enrolled per-issue
                 # unit alone owns receivers, reviewers and transports.
@@ -4462,6 +4659,24 @@ def automatic(selected=None, *, effect_receiver=None, observe_linear_original=No
         if ((run.get("repositoryRoute") or {}).get("route") or {}).get("key")=="offmenu":
             require(not selected,"OffMenu original owner identity mismatch")
             continue
+        if item["State"] == "Done":
+            try:
+                sibling = public_selector(item)
+                binding = _GENERIC_ORIGINALS.get(sibling) if sibling else None
+                if binding is not None and deferred_owner_descriptor(binding["route"]) is not None:
+                    # The Done route has no sender.  Its only permitted action
+                    # is an authenticated readback of the prior owner effect.
+                    if selected:
+                        print(json.dumps(continue_deferred_owner_done(sibling, item, run,
+                                                                     receiver=effect_receiver)), flush=True)
+                    else:
+                        ordinary_source_admission(item, run, "Done")
+            except (Exception, SystemExit) as error:
+                print(json.dumps({"issue":key,"run":run["runID"],"held":str(error) if isinstance(error,SystemExit)
+                                  else type(error).__name__}),flush=True)
+                if selected:
+                    raise SystemExit(1) from None
+            continue
         if item["State"]!="In Review":continue
         if run.get("evidencePending") is not None:
             try:
@@ -4480,6 +4695,17 @@ def automatic(selected=None, *, effect_receiver=None, observe_linear_original=No
             require(not selected, "wrong project")
             continue
         try:
+            binding = _GENERIC_ORIGINALS.get(sibling) if sibling else None
+            if binding is not None and deferred_owner_descriptor(binding["route"]) is not None:
+                if selected:
+                    print(json.dumps(continue_deferred_owner(sibling, item, run,
+                                                             receiver=effect_receiver)), flush=True)
+                else:
+                    # The periodic scan never constructs an owner adapter or
+                    # starts an owner process.  It may only preserve this
+                    # already admitted original for the protected receiver.
+                    source_watch_admission(item, run)
+                continue
             if sibling:
                 verify_public_stage(sibling,item,run)
                 if _PUBLIC_TRANSPORTS[sibling]=="cix-public":
@@ -4561,8 +4787,14 @@ def ordinary_source_admission(item, run, expected_state):
             "source watcher project identity unavailable")
     if selected:
         binding = _GENERIC_ORIGINALS.get(selected)
-        verify_watch_binding(binding, item, run)
-        verify_public_stage(selected, item, run)
+        route = binding.get("route", {}) if type(binding) is dict else {}
+        owner_held = deferred_owner_descriptor(route) is not None
+        if owner_held:
+            verify_watch_binding(binding, item, run, admit_owner=True)
+            verify_public_stage(selected, item, run, admit_owner=True)
+        else:
+            verify_watch_binding(binding, item, run)
+            verify_public_stage(selected, item, run)
         return ("public", selected)
 
     # The configured native route is bound by its private original and exact
@@ -6489,8 +6721,8 @@ def observe_original_linear(original):
     return None
 
 
-def source_done_admission(original):
-    """Require the exact finished source run before observing an uncertain Done."""
+def source_done_context(original):
+    """Find the exact finished source run named by a pending Done operation."""
     _, uid, run_id, branch, head, _, _, _ = original
     item, = [row for row in read(state / "tracker_store.json")["Issues"].values()
              if row["ID"] == uid]
@@ -6502,8 +6734,26 @@ def source_done_admission(original):
             and branch == run["branchName"] == stage["branch"] == item["BranchName"]
             and head == stage["head"] and item["Title"] == run["Title"],
             "original terminal source identity changed")
+    return item, run
+
+
+def source_done_admission(original):
+    """Require the exact finished source run before observing an uncertain Done."""
+    item, run = source_done_context(original)
     _, selected = ordinary_source_admission(item, run, "Done")
     return recovery_route(original) == (selected + "_linear" if selected else "linear")
+
+
+def deferred_source_done_selector(original):
+    """Resolve only an authenticated, registered owner-held recovery route."""
+    route = recovery_route(original)
+    if route is None or not route.endswith("_linear"):
+        return None
+    selected = route.removesuffix("_linear")
+    binding = _GENERIC_ORIGINALS.get(selected)
+    if binding is not None and deferred_owner_descriptor(binding["route"]) is not None:
+        return selected
+    return None
 
 
 def recover_originals(receiver, *, observe_linear_original=None, observe_github_ref=None,
@@ -6535,6 +6785,16 @@ def recover_originals(receiver, *, observe_linear_original=None, observe_github_
             try:
                 if not source_done_admission(original):
                     held += 1
+                    continue
+                selected = deferred_source_done_selector(original)
+                if selected is not None:
+                    item, run = source_done_context(original)
+                    outcome = continue_deferred_owner_done(selected, item, run, receiver=receiver,
+                                                          expected_operation=original)
+                    require(outcome.get("status") == "settled" and outcome.get("action") == "no replay"
+                            and receiver.inspect(original) == "settled",
+                            "owner-held recovery did not verify the pending Done")
+                    reconciled += 1
                     continue
             except (Exception, SystemExit):
                 held += 1
@@ -6678,7 +6938,8 @@ _PUBLIC_SOURCE_PATHS = {}
 _PUBLIC_OWNER_ROUTES = {}
 
 
-def verify_public_stage(selected, item, run, *, prepare_deferred=False):
+def verify_public_stage(selected, item, run, *, prepare_deferred=False, admit_owner=False,
+                        owner_held_preparer=None, with_owner_review=False):
     """Validate the original scoped candidate, never acquire publication custody.
 
     Incumbent project source qualification and effect receivers must consume
@@ -6785,6 +7046,7 @@ def verify_public_stage(selected, item, run, *, prepare_deferred=False):
     result=dict(staged, paths=sorted(paths), incumbent_owner=_PUBLIC_OWNER_ROUTES[selected])
     if selected in _GENERIC_ORIGINALS:result["source_authority"]=original["source_authority"]
     if not deferred_receipt_descriptor(route.get("deferred_receipt_adapter")):
+        require(not with_owner_review, "deferred owner review unavailable")
         return result
     sys.path.insert(0, str(here))
     try:
@@ -6802,12 +7064,23 @@ def verify_public_stage(selected, item, run, *, prepare_deferred=False):
                        and not run.get("nativeResumed") and not run.get("nativeSessionMismatch"))
     require(author_lineage_matches(registry, original, run, staged, private_unsent_evidence) or nonstart_author,
             "deferred validation author lineage differs")
+    if with_owner_review:
+        require(not prepare_deferred and not admit_owner and owner_held_preparer is None
+                and deferred_owner_descriptor(route) is not None,
+                "invalid deferred owner review request")
+    if admit_owner:
+        require(not prepare_deferred and owner_held_preparer is None
+                and deferred_owner_descriptor(route) is not None,
+                "invalid deferred owner admission")
+        return result
     proof = deferred_watch_proof(original, item, run, staged, native_root=registry,
-                                 prepare=prepare_deferred)
+                                 prepare=prepare_deferred, owner_held_preparer=owner_held_preparer)
     require(proof and proof.get("status") == "held" and proof.get("effect_authorized") is False
             and proof.get("dispatch") is False, "deferred stage proof unavailable")
     if not prepare_deferred:
-        verify_watch_review(original, run, staged, read(svc / "logs/history.json"))
+        review = verify_watch_review(original, run, staged, read(svc / "logs/history.json"))
+        if with_owner_review:
+            return result, proof, review
     return result
 
 

@@ -83,6 +83,21 @@ def _owner_held_descriptor(config, adapter):
     return value
 
 
+def owner_held_descriptor(route):
+    """Recognize an enrolled owner handoff without loading owner code."""
+    adapter = route.get("deferred_receipt_adapter")
+    if adapter is None:
+        return None
+    config = _config().get(route.get("key"))
+    _require(config is not None and _stable_descriptor(adapter)
+             and adapter["actor"] == config["actor"]
+             and adapter["contract_sha256"] == config["contract_sha256"]
+             and adapter["verifier_sha256"] == config["sha256"]
+             and route.get("owner_validation_root") == config["receipt_root"],
+             "deferred descriptor differs")
+    return _owner_held_descriptor(config, adapter)
+
+
 def _prepare_owner_held(preparer, descriptor, *, binding, item, run, staged, native_root, receipt_root, expected_stage):
     """Invoke only an exact, already-enrolled project owner adapter."""
     _require(preparer is not None and getattr(preparer, "descriptor", None) == descriptor
