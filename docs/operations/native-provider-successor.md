@@ -29,10 +29,6 @@ The configuration retained 42 profiles and added three fresh transports for two 
 
 For rollback, drain new work and confirm no pending effects. Restore the previous service unit, settings, grants and manifest together. Preserve any changed workspaces and receipts. Verify the original executable, both locks, package checks and a fresh tracker poll before resuming.
 
-Verify the diff is confined to this one section and compare every revision, digest and count with this record. Documentation only. No runtime changes.
-
-Describe the actual changes and decisions in one short paragraph. Distinguish edits made from checks left to the host. If blocked, state the unresolved question explicitly.
-
 ## Qualifying nonprivileged Foo cutovers
 
 The release record above predates ordinary user systemd. In this arrangement,
