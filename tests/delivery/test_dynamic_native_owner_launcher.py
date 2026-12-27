@@ -240,6 +240,35 @@ m=runpy.run_path(sys.argv[1]);original=m['verify_owner_original'](m['ROUTE'],m['
         self.route["source_roots"]=["src"];self.write_policy()
         self.assertNotEqual(self.read_scope(env,work,verify=True).returncode,0)
 
+    def test_deferred_owner_scope_enrolls_only_the_explicit_issue(self):
+        selected = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
+        other = "cccccccc-cccc-4ccc-8ccc-cccccccccccc"
+        adapter = dict(schema="receipt/deferred-v2", actor="fixture.owner",
+                       contract_sha256="a" * 64, verifier_sha256="b" * 64)
+        self.route.update(source_paths=["docs/example.md"], source_roots=[], reviewer_profile="reviewer",
+                          source_explicit_repository=True, deferred_receipt_adapter=adapter, issue_ids=[selected])
+        self.write_policy()
+        env, work, _, record, filename = self.fixture(selected, "NOVA-101", ["docs/example.md"])
+        validation_root = self.root / "validation"
+        validation_root.mkdir(mode=0o700)
+        record["route"].update(exact_source_paths=True, public_source=True, issue_ids=[selected],
+                               deferred_receipt_adapter=adapter, owner_validation_root=str(validation_root))
+        filename.write_text(json.dumps(record))
+        result = self.read_scope(env, work, verify=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout), {"files":["docs/example.md"],"roots":[]})
+
+        alien_env, alien_work, *_ = self.fixture(other, "NOVA-102", ["docs/example.md"])
+        self.assertNotEqual(self.read_scope(alien_env, alien_work).returncode, 0)
+        for bad_scope in ([other], [], [selected, other]):
+            invalid = dict(record, route=dict(record["route"], issue_ids=bad_scope))
+            filename.write_text(json.dumps(invalid))
+            self.assertNotEqual(self.read_scope(env, work, verify=True).returncode, 0)
+        filename.write_text(json.dumps(record))
+        self.route.pop("issue_ids")
+        self.write_policy()
+        self.assertNotEqual(self.read_scope(env, work, verify=True).returncode, 0)
+
     def test_root_owner_authority_only_existing_tracked_files(self):
         env,work,home,record,filename=self.fixture("bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb","UIF-2001",[])
         record["source_authority"].pop("paths")

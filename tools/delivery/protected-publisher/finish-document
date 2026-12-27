@@ -278,6 +278,31 @@ ORDINARY_GENERATIONS=frozenset((ORDINARY_HANDOFF_LAUNCHER_SHA256, DISJOINT_HANDO
 def uses_public_policy(digest):
     return digest in (ORDINARY_HANDOFF_LAUNCHER_SHA256, DISJOINT_HANDOFF_LAUNCHER_SHA256, RETAINED_HANDOFF_LAUNCHER_SHA256)
 
+def deferred_receipt_descriptor(value):
+    """Recognise, but never infer, a native-enrolled deferred verifier pin."""
+    return (type(value) is dict and set(value)=={"schema","actor","contract_sha256","verifier_sha256"}
+            and value.get("schema")=="receipt/deferred-v2"
+            and type(value.get("actor")) is str and re.fullmatch(r"[a-z][a-z0-9]*(?:[-./][a-z0-9]+)*",value["actor"])
+            and all(type(value.get(name)) is str and re.fullmatch(r"[a-f0-9]{64}",value[name])
+                    for name in ("contract_sha256","verifier_sha256")))
+
+def deferred_issue_ids(spec, route, issue_id):
+    """Optional deferred enrollment is one retained UUID, never a fallback."""
+    enrolled = spec.get("issue_ids")
+    actual = route.get("issue_ids", [])
+    if enrolled is None:
+        return actual == []
+    return (deferred_receipt_descriptor(route.get("deferred_receipt_adapter"))
+            and enrolled == [issue_id] and actual == enrolled)
+
+def reviewed_deferred_launcher(digest, route, spec):
+    return bool(spec and spec.get("reviewed_watch") == "independent-source-v1"
+                and spec.get("bind_launcher_config") is True
+                and spec.get("deferred_launcher_sha256") == digest
+                and deferred_receipt_descriptor(route.get("deferred_receipt_adapter"))
+                and route.get("public_source") is True and route.get("exact_source_paths") is True
+                and route.get("source_paths") and not route.get("source_roots"))
+
 def reviewed_ordinary_handoff_launcher(digest, original):
     """Use the enrolled owner and exact route, never a project inferred from prose."""
     if type(original) is not dict:return False
@@ -288,16 +313,20 @@ def reviewed_ordinary_handoff_launcher(digest, original):
     if digest in TRUSTED_LAUNCHER_SHA256:
         return not key or (key not in read_enrollment(here/"handoff-routes.json")
                            and key not in owner_route_config()["routes"])
-    if digest not in ORDINARY_GENERATIONS or type(key) is not str:return False
+    if type(key) is not str:return False
     spec=read_enrollment(here/"handoff-routes.json").get(key)
     public=owner_route_config()["routes"].get(key)
     if public is not None:
         if spec:return False
         if public.get("ordinary_watch") is not True:
             if (public.get("reviewed_watch")!="independent-source-v1"
-                    or not uses_public_policy(digest)):return False
+                    or not (uses_public_policy(digest) or reviewed_deferred_launcher(digest, route, public))):return False
         spec=public
     if not spec:return False
+    if deferred_receipt_descriptor(route.get("deferred_receipt_adapter")):
+        if not reviewed_deferred_launcher(digest, route, spec): return False
+    elif digest not in ORDINARY_GENERATIONS:
+        return False
     repo="https://github.com/"+spec["repository"]+".git"
     return (route.get("team_id")==auth.get("team_id")==spec["team_id"]
             and route.get("project_id")==auth.get("project_id")==spec["project_id"]
@@ -427,6 +456,16 @@ def native_launch_shape(value, stage=None):
     # Native profile and session evidence never confers publication authority.
     required={"profile","backend","pool","host","command_sha256"}
     optional={"stage","role_profile","run_id","session"}
+    deferred={"deferred_review_source_run_id","deferred_review_stage_sha256"}
+    if type(value) is dict and deferred & set(value):
+        require(type(stage) is str and re.fullmatch(r"review:[A-Za-z][A-Za-z0-9._-]*",stage)
+                and deferred <= set(value)
+                and type(value["deferred_review_source_run_id"]) is str
+                and type(value["deferred_review_stage_sha256"]) is str
+                and re.fullmatch(r"run-[a-f0-9]+", value["deferred_review_source_run_id"])
+                and re.fullmatch(r"[a-f0-9]{64}", value["deferred_review_stage_sha256"]),
+                "invalid deferred review source selection")
+        required |= deferred
     correction={"correction_author_run_id","correction_base","correction_tree"}
     evidence={"reviewed_evidence_sha","reviewed_evidence_input_sha"}
     transport={"transport_launcher","transport_inputs_sha256","transport_launcher_sha256","transport_config_sha256"}
@@ -2559,13 +2598,22 @@ def native_route_history(pinned, candidate, run, *, active_feedback=False):
                 "native provider original unavailable")
         return
     verified_unsent=native_unsent_continuation(pinned,run,launch)
+    deferred_nonstart=None
+    if verified_unsent and deferred_receipt_descriptor(pinned.get("route",{}).get("deferred_receipt_adapter")):
+        sys.path.insert(0,str(here))
+        try: from deferred_verified_nonstart import verify as verify_deferred_nonstart
+        finally: sys.path.pop(0)
+        deferred_nonstart=verify_deferred_nonstart(state/"repository-routes",pinned,run.get("publicationPending") or {},private_unsent_evidence)
     effective_role=launch.get("role_profile") or launch["profile"]
     require(launch["run_id"]==run.get("nativeOriginalRunID") and
             launch["profile"]==run.get("nativeProviderProfile") and
             effective_role==run.get("profileName") and launch["backend"]==run.get("Backend") and
             launch["pool"]==run.get("pool","") and launch["host"]==run.get("WorkerHost","") and
-            bool(launch.get("session")) and launch["session"]==run.get("agentSessionID") and
-            run.get("nativeExitSessionID",launch["session"])==launch["session"] and
+            ((deferred_nonstart is not None and launch.get("session","")=="" and
+              run.get("agentSessionID")==deferred_nonstart["observed_session"] and
+              run.get("nativeExitSessionID")==deferred_nonstart["observed_session"]) or
+             (deferred_nonstart is None and bool(launch.get("session")) and launch["session"]==run.get("agentSessionID") and
+              run.get("nativeExitSessionID",launch["session"])==launch["session"])) and
             (verified_unsent or run.get("nativeResumed") is True or launch["run_id"]==run.get("runID")) and
             (not run.get("nativeResumed") or launch["run_id"]!=run.get("runID")),
             "native completed provider/session differs from original")
@@ -2623,6 +2671,9 @@ def native_uif_binding(item, run, *, active_feedback=False):
                 and re.fullmatch(r"[a-z][a-z0-9-]*",route["precedes_route_key"]),"invalid precedence grant")
         extras.add("precedes_route_key")
     if type(route) is dict and exact_enrollment(route.get("key")): extras|={"source_owner_id","source_paths","source_roots"}
+    if "deferred_receipt_adapter" in route:
+        require(deferred_receipt_descriptor(route["deferred_receipt_adapter"]),"invalid deferred verifier enrollment")
+        extras.add("deferred_receipt_adapter")
     require(type(route) is dict
             and fields <= set(route) <= fields | extras
             and type(route["key"]) is str and bool(route["key"])
@@ -3155,7 +3206,8 @@ def owner_route_config():
                 and type(profile["incumbent_owner"]) is str and profile["incumbent_owner"].strip(),
                 "owner profile enrollment differs")
     for route,spec in routes.items():
-        fields=_OWNER_ROUTE_FIELDS|({"ordinary_watch","bind_launcher_config","reviewed_watch"} & set(spec) if type(spec) is dict else set())
+        optional={"ordinary_watch","bind_launcher_config","reviewed_watch","deferred_launcher_sha256","issue_ids"}
+        fields=_OWNER_ROUTE_FIELDS|(optional & set(spec) if type(spec) is dict else set())
         require(type(route) is str and re.fullmatch(r"[a-z][a-z0-9-]*",route)
                 and type(spec) is dict and set(spec)==fields and spec.get("profile") in profiles
                 and all(type(spec[name]) is str and spec[name] for name in _OWNER_ROUTE_FIELDS-{"repository_id","reviewer_profile","source_explicit_repository"})
@@ -3166,6 +3218,13 @@ def owner_route_config():
                       and spec.get("bind_launcher_config") is True
                       and spec.get("source_explicit_repository") is True
                       and spec["reviewed_watch"]=="independent-source-v1"))
+                and ("deferred_launcher_sha256" not in spec or
+                     (spec.get("reviewed_watch")=="independent-source-v1" and type(spec["deferred_launcher_sha256"]) is str
+                      and re.fullmatch(r"[a-f0-9]{64}",spec["deferred_launcher_sha256"])))
+                and ("issue_ids" not in spec or
+                     (spec.get("reviewed_watch")=="independent-source-v1" and type(spec["issue_ids"]) is list
+                      and len(spec["issue_ids"]) == 1 and type(spec["issue_ids"][0]) is str
+                      and re.fullmatch(r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}",spec["issue_ids"][0])))
                 and type(spec["source_explicit_repository"]) is bool and type(spec["reviewer_profile"]) is str
                 and re.fullmatch(r"[A-Za-z][A-Za-z0-9]*",spec["team_key"])
                 and re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+",spec["repository"]),
@@ -3189,17 +3248,20 @@ def verify_watch_binding(binding, item, run):
         return
     spec = owner_route_config()["routes"].get(route.get("key"), {})
     auth = binding.get("source_authority", {})
+    launcher = route.get("trusted_launcher")
+    generation = hashlib.sha256(evidence_transport_file(launcher)).hexdigest() if launcher else None
+    deferred = deferred_receipt_descriptor(route.get("deferred_receipt_adapter"))
+    require(generation and (reviewed_deferred_launcher(generation, route, spec)
+                            if deferred else uses_public_policy(generation)), "reviewed source generation differs")
     require(spec.get("reviewed_watch") == "independent-source-v1"
             and spec.get("reviewer_profile") == route.get("reviewer_profile")
             and route.get("reviewer_profile") and not route.get("source_evidence_only")
             and not route.get("retained_only") and not route.get("source_roots")
             and auth.get("paths") and not auth.get("roots")
             and set(auth["paths"]) <= set(route.get("source_paths", []))
-            and reviewed_ordinary_handoff_launcher(ORDINARY_HANDOFF_LAUNCHER_SHA256, binding),
+            and reviewed_ordinary_handoff_launcher(generation, binding),
             "source watcher excludes non-ordinary public route")
-    launcher = route.get("trusted_launcher")
-    require(launcher and uses_public_policy(hashlib.sha256(evidence_transport_file(launcher)).hexdigest()), "reviewed source generation differs")
-    staged = verify_public_stage(public_selector(item),item,run)
+    staged = verify_public_stage(public_selector(item),item,run,prepare_deferred=deferred)
     history = read(svc/"logs/history.json")
     verify_watch_review(binding, run, staged, history)
 
@@ -3229,7 +3291,21 @@ def verify_watch_review(binding, run, staged, history):
             and review.get("nativeProviderProfile")==claim.get("profile") and claim.get("profile")
             and review.get("reviewedHead")==staged["head"] and review.get("reviewedTree")==staged["tree"]
             and review.get("branchName")==staged["branch"], "independent review binding differs")
+    if deferred_receipt_descriptor(binding["route"].get("deferred_receipt_adapter")):
+        verify_deferred_review_source(binding, run, staged, claim)
     native_route_history(binding,review.get("repositoryRoute"),review,active_feedback=True)
+
+
+def verify_deferred_review_source(binding, run, staged, claim):
+    uid = binding["issue_id"]
+    original = state / "repository-routes" / ("stage-" + hashlib.sha256(uid.encode()).hexdigest() + ".json")
+    raw = private_unsent_evidence(original)
+    stored = json.loads(raw)
+    require(stored == run.get("publicationPending") and stored.get("issue_id") == uid
+            and stored.get("run_id") == claim.get("deferred_review_source_run_id") == run.get("runID")
+            and all(stored.get(k) == staged.get(k) for k in ("branch", "base", "head", "tree", "run_id"))
+            and hashlib.sha256(raw).hexdigest() == claim.get("deferred_review_stage_sha256"),
+            "deferred reviewer source stage differs")
 
 
 def authority_paths(value):
@@ -3347,7 +3423,7 @@ def register_public_original(path):
             and route.get("reviewer_profile","")==spec["reviewer_profile"]
             and route.get("source_explicit_repository",False) is spec["source_explicit_repository"]
             and route.get("root")==str(root/"workspaces") and route.get("staging_url")==str(root/"outgoing.git")
-            and route.get("issue_ids",[])==[] and route.get("existing_labels",[])==[]
+            and deferred_issue_ids(spec,route,uid) and route.get("existing_labels",[])==[]
             and (_AUTHORITY_FIELDS-{"paths"})<=fields<=_AUTHORITY_FIELDS|_OPTIONAL_AUTHORITY_FIELDS
             and auth.get("owner_id")==spec["source_owner_id"]
             and auth.get("issue_id")==uid and auth.get("team_id")==spec["team_id"] and auth.get("project_id")==project
@@ -3427,11 +3503,20 @@ def requires_launcher_config(key):
 def included_source_generation(pinned, generation, model_configs):
     """Require the reviewed launcher and the original native configuration."""
     launcher = pinned["route"].get("trusted_launcher", "")
-    if not (generation in ORDINARY_GENERATIONS and model_configs
+    deferred = deferred_receipt_descriptor(pinned["route"].get("deferred_receipt_adapter"))
+    spec = owner_route_config()["routes"].get(pinned["route"]["key"])
+    if not (((generation in ORDINARY_GENERATIONS) or reviewed_deferred_launcher(generation, pinned["route"], spec)) and model_configs
             and reviewed_ordinary_handoff_launcher(generation, pinned)
             and hashlib.sha256(evidence_transport_file(launcher)).hexdigest() == generation):
         return False
     config, policy = evidence_transport_config(launcher)
+    manifest = policy["routes"].get(pinned["route"]["key"])
+    spec = owner_route_config()["routes"].get(pinned["route"]["key"])
+    if deferred_receipt_descriptor(pinned["route"].get("deferred_receipt_adapter")):
+        if not isinstance(manifest, dict) or not isinstance(spec, dict) or not deferred_issue_ids(spec, pinned["route"], pinned["issue_id"]):
+            return False
+        if manifest.get("issue_ids", []) != spec.get("issue_ids", []):
+            return False
     return (pinned["route"]["key"] in policy["routes"]
             and (not uses_public_policy(generation) or policy["routes"][pinned["route"]["key"]].get("ordinary_public") is True)
             and all(recorded == config for recorded in model_configs))
@@ -6589,7 +6674,7 @@ _PUBLIC_SOURCE_PATHS = {}
 _PUBLIC_OWNER_ROUTES = {}
 
 
-def verify_public_stage(selected, item, run):
+def verify_public_stage(selected, item, run, *, prepare_deferred=False):
     """Validate the original scoped candidate, never acquire publication custody.
 
     Incumbent project source qualification and effect receivers must consume
@@ -6613,6 +6698,10 @@ def verify_public_stage(selected, item, run):
         require(register_public_original(path)==selected and public_selected(selected,item),"generic public stage authority changed")
     native_route_history(original, run.get("repositoryRoute"), run)
     route = original["route"]
+    if deferred_receipt_descriptor(route.get("deferred_receipt_adapter")):
+        spec = owner_route_config()["routes"].get(route.get("key"))
+        require(isinstance(spec, dict) and deferred_issue_ids(spec, route, uid),
+                "deferred issue enrollment differs")
     route_key=_BOUND_ROUTE_KEYS[selected]
     root = svc / "home/.local/share/uif/local-inference/project-routes" / route_key
     require(original["issue_id"] == uid and original["identifier"] == key
@@ -6623,7 +6712,8 @@ def verify_public_stage(selected, item, run):
             and route["base_branch"] == "develop"
             and route["root"] == str(root / "workspaces")
             and route["staging_url"] == str(root / "outgoing.git")
-            and (route.get("issue_ids",[])==[] if selected in _GENERIC_ORIGINALS else uid in route.get("issue_ids", []))
+            and (deferred_issue_ids(owner_route_config()["routes"].get(route_key, {}),route,uid)
+                 if selected in _GENERIC_ORIGINALS else uid in route.get("issue_ids", []))
             and route.get("existing_labels", []) == []
             and (_PUBLIC_TRANSPORTS.get(selected)!="cix-public" or route.get("reviewer_profile")=="cix-reviewer"),
             "public source route mismatch")
@@ -6690,6 +6780,30 @@ def verify_public_stage(selected, item, run):
     git("diff", "--check", staged["base"], staged["head"])
     result=dict(staged, paths=sorted(paths), incumbent_owner=_PUBLIC_OWNER_ROUTES[selected])
     if selected in _GENERIC_ORIGINALS:result["source_authority"]=original["source_authority"]
+    if not deferred_receipt_descriptor(route.get("deferred_receipt_adapter")):
+        return result
+    sys.path.insert(0, str(here))
+    try:
+        from deferred_author_lineage import author_lineage_matches
+        from deferred_verified_nonstart import verify as verified_nonstart
+        from deferred_watcher import deferred_watch_proof
+    finally:
+        sys.path.pop(0)
+    nonstart = verified_nonstart(registry, original, staged, private_unsent_evidence)
+    nonstart_author = (nonstart is not None and run.get("nativeVerifiedUnsent") is True
+                       and run.get("runID") == staged["run_id"]
+                       and run.get("nativeOriginalRunID") == original["native_launch"]["run_id"]
+                       and run.get("agentSessionID") == nonstart["observed_session"]
+                       and run.get("nativeExitSessionID") == nonstart["observed_session"]
+                       and not run.get("nativeResumed") and not run.get("nativeSessionMismatch"))
+    require(author_lineage_matches(registry, original, run, staged, private_unsent_evidence) or nonstart_author,
+            "deferred validation author lineage differs")
+    proof = deferred_watch_proof(original, item, run, staged, native_root=registry,
+                                 prepare=prepare_deferred)
+    require(proof and proof.get("status") == "held" and proof.get("effect_authorized") is False
+            and proof.get("dispatch") is False, "deferred stage proof unavailable")
+    if not prepare_deferred:
+        verify_watch_review(original, run, staged, read(svc / "logs/history.json"))
     return result
 
 
