@@ -204,6 +204,16 @@ and out-of-scope paths still prevent success. Reconcile failed attempts
 in place. A commit receipt alone cannot prove task quality. Do not remove
 worktrees or session evidence to clear an error.
 
+On routes with the paired guarded launcher and scheduler, a fresh first edit may
+advance to a newer base before commit. The original editing run, active tracker
+authority and exact staged patch must still match. The newer tip must descend from
+the original base, and no intervening commit may touch a scoped path, even if a
+later commit reverted that change. The scheduler rechecks the single-use grant
+before commit. Stop on drift, unrelated local changes or another base advance.
+Verify the resulting commit has the refreshed tip as its sole parent and preserves
+the scoped patch. An interrupted advance requires reconciliation of the original
+marker. Never replay inference to clear it.
+
 A clean report can use the native Itervox handoff without a project commit.
 The launcher rechecks the source and refuses a pre-existing staged branch.
 Itervox skips the push when it resolves the base and verifies there are
