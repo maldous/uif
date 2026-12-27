@@ -77,18 +77,12 @@ def enrolled_receiver(here, selected=None, *, recovery=False):
     private_owned(installed / "publish-document", uid)
     for policy in ("publisher-owner-routes.json", "handoff-routes.json", "report-routes.json"):
         private_owned(installed / policy, uid)
-    # Check custody of all installed adapters independently of the issue.
-    for owner in installed.glob("*_owner.py"):
-        private_owned(owner, uid)
-    # OffMenu uses the same protected per-issue receiver; if installed,
-    # ensure all owner-specific source modules retain existing custody.
-    for filename in ("offmenu_enrollment.py","offmenu_owner.py","offmenu_owner_flow.py",
-                     "offmenu_source_authority.py","offmenu_review_receipt.py","offmenu_validation.py",
-                     "offmenu_windmill_transport.py","offmenu-owner-rpc.mjs",
-                     "offmenu-owner-runtime.mjs","offmenu-owner-integration.mjs"):
-        owner=installed/filename
-        if owner.exists() or owner.is_symlink():
-            private_owned(owner,uid)
+    # Optional adapters are installed alongside the receiver. Check every
+    # module and policy before loading code, regardless of project or issue.
+    # Directory discovery checks custody only. It never authorizes a route.
+    for member in installed.iterdir():
+        if member.suffix in {".py", ".mjs", ".json"}:
+            private_owned(member, uid)
     module = runpy.run_path(str(source))
     authority = module["Authority"](installed / "pr-receipts")
     receiver = module["EnrolledInvocationReceiver"](authority, actor, ttl_seconds=120)
