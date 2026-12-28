@@ -46,6 +46,37 @@ class OwnerRouteEnrollment(unittest.TestCase):
         path.write_text(json.dumps(original)); path.chmod(0o600)
         return path, original
 
+    def correction_route(self, path, original):
+        config = json.loads(self.config.read_text())
+        spec = config["routes"]["foo-exact"]
+        spec.update({"ordinary_watch": False,
+                     "bind_launcher_config": True,
+                     "reviewed_watch": "independent-source-v1",
+                     "reviewer_profile": "fixture-reviewer",
+                     "source_explicit_repository": True,
+                     "opened_pr_correction": "exact-expected-head-append-v1"})
+        self.config.write_text(json.dumps(config)); self.config.chmod(0o600)
+        launcher = self.root / "trusted-launcher"
+        launcher.write_text("#!/bin/sh\nexit 0\n"); launcher.chmod(0o700)
+        route = original["route"]
+        route.update({"trusted_launcher": str(launcher),
+                      "reviewer_profile": "fixture-reviewer",
+                      "source_explicit_repository": True,
+                      "public_source": True,
+                      "private_stage": True,
+                      "source_correction": True,
+                      "source_paths": ["src/fresh.py", "src/allowed.py"],
+                      "source_roots": [],
+                      "opened_pr_correction": "exact-expected-head-append-v1"})
+        path.write_text(json.dumps(original)); path.chmod(0o600)
+
+    def forget_original(self, original):
+        selected = "original-" + original["issue_id"]
+        for name in ("_GENERIC_ORIGINALS", "_REGISTERED_SOURCES", "_BOUND_ROUTE_KEYS",
+                     "_PUBLIC_TRANSPORTS", "_CACHED_PUBLIC_PROJECT_SLUGS", "_PUBLIC_SOURCE_PATHS",
+                     "_PUBLIC_OWNER_ROUTES"):
+            self.g[name].pop(selected, None)
+
     def test_dynamic_native_binding_requires_exact_owner_config_and_team_prefix(self):
         path, original = self.record()
         self.assertEqual(self.module["register_public_original"](path), "original-" + original["issue_id"])
@@ -70,7 +101,6 @@ class OwnerRouteEnrollment(unittest.TestCase):
         self.config.write_text(json.dumps(config)); self.config.chmod(0o600)
         with self.assertRaises(SystemExit):
             self.module["owner_route_config"]()
-
     def test_source_commit_identity_pin_is_required_and_typed(self):
         path, original = self.record()
         selected = self.module["register_public_original"](path)
@@ -89,6 +119,117 @@ class OwnerRouteEnrollment(unittest.TestCase):
             self.module["owner_route_config"]()
         config = json.loads((HERE / "publisher-owner-routes.json").read_text())
         config["profiles"]["anqr"]["prepare_only_on_makefile"] = "true"
+        self.config.write_text(json.dumps(config)); self.config.chmod(0o600)
+        with self.assertRaises(SystemExit):
+            self.module["owner_route_config"]()
+
+    def test_opened_pr_correction_requires_exact_policy_native_capability_and_files(self):
+        path, original = self.record()
+        self.correction_route(path, original)
+        self.assertEqual(self.module["register_public_original"](path), "original-" + original["issue_id"])
+
+        for name, mutate in (
+            ("unknown native enum", lambda o: o["route"].__setitem__("opened_pr_correction", "future-v2")),
+            ("authority roots", lambda o: o["source_authority"].__setitem__("roots", ["src"])),
+            ("route roots", lambda o: o["route"].__setitem__("source_roots", ["src"])),
+            ("outside file scope", lambda o: o["route"].__setitem__("source_paths", ["src/other.py"])),
+            ("evidence mode", lambda o: o["route"].__setitem__("source_evidence_only", True)),
+            ("not public", lambda o: o["route"].__setitem__("public_source", False)),
+            ("not private stage", lambda o: o["route"].__setitem__("private_stage", False)),
+            ("no author correction grant", lambda o: o["route"].pop("source_correction")),
+            ("missing trusted launcher", lambda o: o["route"].__setitem__("trusted_launcher", str(self.root / "missing"))),
+        ):
+            with self.subTest(name=name):
+                bad = deepcopy(original)
+                mutate(bad)
+                path.write_text(json.dumps(bad)); path.chmod(0o600)
+                self.forget_original(original)
+                with self.assertRaises(SystemExit):
+                    self.module["register_public_original"](path)
+
+    def test_new_correction_policy_does_not_retrofit_old_native_original(self):
+        path, original = self.record()
+        self.correction_route(path, original)
+        del original["route"]["opened_pr_correction"]
+        path.write_text(json.dumps(original)); path.chmod(0o600)
+        self.assertEqual(self.module["register_public_original"](path), "original-" + original["issue_id"])
+        self.assertNotIn("opened_pr_correction", self.g["_GENERIC_ORIGINALS"]["original-" + original["issue_id"]]["route"])
+
+    def test_native_correction_without_policy_is_refused(self):
+        path, original = self.record()
+        original["route"]["opened_pr_correction"] = "exact-expected-head-append-v1"
+        path.write_text(json.dumps(original)); path.chmod(0o600)
+        with self.assertRaises(SystemExit):
+            self.module["register_public_original"](path)
+
+    def test_approved_correction_reader_requires_bound_completed_native_history(self):
+        path, original = self.record()
+        self.correction_route(path, original)
+        description = "synthetic correction scope"
+        original["source_authority"]["description_sha256"] = hashlib.sha256(description.encode()).hexdigest()
+        path.write_text(json.dumps(original)); path.chmod(0o600)
+        selected = self.module["register_public_original"](path)
+        uid = original["issue_id"]; reviewer = "run-dddd"; correction = "run-cccc"
+        base, oldhead, oldtree = "a" * 40, "b" * 40, "c" * 40
+        head, tree = "d" * 40, "e" * 40
+        approval = b'{"verdict":"approve","reasons":["fixture"]}'
+        block = {"version": 1, "phase": "opened-pr-review-blocked", "issue_id": uid,
+                 "identifier": original["identifier"], "route_key": original["route"]["key"],
+                 "repository": original["route"]["clone_url"], "branch": original["branch_name"],
+                 "source_authority_sha256": "1" * 64, "original_run_id": "run-aaaa",
+                 "expected_head": oldhead, "expected_tree": oldtree}
+        block_raw = json.dumps(block, separators=(",", ":")).encode()
+        record = {"version": 1, "phase": "opened-pr-correction-approved", "issue_id": uid,
+                  "identifier": original["identifier"], "route_key": original["route"]["key"],
+                  "repository": original["route"]["clone_url"], "branch": original["branch_name"],
+                  "base": base, "head": head, "tree": tree, "ref": "refs/itervox/fixture",
+                  "original_run_id": "run-aaaa", "original_head": oldhead, "original_tree": oldtree,
+                  "source_authority_sha256": block["source_authority_sha256"],
+                  "correction_run_id": correction, "stage_intent_sha256": "2" * 64,
+                  "review_block_sha256": hashlib.sha256(block_raw).hexdigest(), "reviewer_run_id": reviewer,
+                  "reviewer_stage": "opened-pr-correction-review:" + correction,
+                  "reviewer_profile": "fixture-reviewer", "reviewer_session": "session-reviewer",
+                  "approval_sha256": hashlib.sha256(approval).hexdigest()}
+        record_raw = json.dumps(record, separators=(",", ":")).encode()
+        registry = self.state / "repository-routes"
+        digest = hashlib.sha256((uid + "\0" + reviewer).encode()).hexdigest()
+        for name, raw in (("opened-pr-correction-approved-" + digest + ".json", record_raw),
+                          ("opened-pr-correction-approval-" + digest + ".json", approval),
+                          ("opened-pr-review-" + hashlib.sha256(uid.encode()).hexdigest() + ".json", block_raw)):
+            target = registry / name; target.write_bytes(raw); target.chmod(0o600)
+        proof = {"stage": {"issue_id": uid, "identifier": original["identifier"],
+                  "route_key": original["route"]["key"], "repository": original["route"]["clone_url"],
+                  "branch": original["branch_name"], "base": base, "head": head, "tree": tree,
+                  "run_id": correction}, "ref": record["ref"], "stageIntentSHA256": record["stage_intent_sha256"],
+                 "reviewBlockSHA256": record["review_block_sha256"], "reviewerRunID": reviewer,
+                 "reviewerStage": record["reviewer_stage"], "reviewerProfile": record["reviewer_profile"],
+                 "reviewerSession": record["reviewer_session"], "approvalSHA256": record["approval_sha256"]}
+        logs = self.g["svc"] / "logs"; logs.mkdir(parents=True, mode=0o700); logs.chmod(0o700)
+        (logs / "history.json").write_text(json.dumps([{"runID": reviewer, "Status": "succeeded",
+            "Identifier": original["identifier"], "repositoryRoute": original,
+            "openedPRCorrectionReview": proof}]))
+        (logs / "history.json").chmod(0o644)
+        item = {"ID": uid, "Identifier": original["identifier"], "ProjectID": original["route"]["project_id"],
+                "Description": description}
+        reader = self.module["opened_pr_correction_approved_reader"]
+        expected = dict(record)
+        self.assertEqual(reader(selected, item, reviewer), (expected, record_raw, approval, block_raw))
+        (logs / "history.json").write_text(json.dumps([]))
+        with self.assertRaises(SystemExit):
+            reader(selected, item, reviewer)
+
+    def test_correction_policy_rejects_unknown_or_incomplete_enrollment(self):
+        config = json.loads(self.config.read_text())
+        spec = config["routes"]["foo-exact"]
+        spec["opened_pr_correction"] = "future-v2"
+        self.config.write_text(json.dumps(config)); self.config.chmod(0o600)
+        with self.assertRaises(SystemExit):
+            self.module["owner_route_config"]()
+        spec["opened_pr_correction"] = "exact-expected-head-append-v1"
+        spec["bind_launcher_config"] = True
+        spec["reviewed_watch"] = "independent-source-v1"
+        spec["reviewer_profile"] = ""
+        spec["source_explicit_repository"] = True
         self.config.write_text(json.dumps(config)); self.config.chmod(0o600)
         with self.assertRaises(SystemExit):
             self.module["owner_route_config"]()
