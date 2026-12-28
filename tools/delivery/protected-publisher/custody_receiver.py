@@ -260,7 +260,10 @@ class Receiver:
     def _require_no_conflicting_send(db, encoded, conflicts_with):
         # Check and reserve under the same custody lock. An external snapshot
         # cannot establish that another writer has not entered sending since.
-        rows = db.execute("SELECT op FROM intent WHERE phase='sending' AND op!=?", (encoded,))
+        if encoded is None:
+            rows = db.execute("SELECT op FROM intent WHERE phase='sending'")
+        else:
+            rows = db.execute("SELECT op FROM intent WHERE phase='sending' AND op!=?", (encoded,))
         for serialized, in rows:
             try:
                 parts = json.loads(serialized)
@@ -268,8 +271,29 @@ class Receiver:
                     raise ValueError("pending operation identity changed")
             except (TypeError, ValueError) as error:
                 raise CustodyError("invalid pending original operation identity") from error
-            if conflicts_with(tuple(parts)):
+            try:
+                disjoint = conflicts_with(tuple(parts))
+            except Exception as error:
+                raise CustodyError("pending original operation cannot be classified") from error
+            if disjoint is not False:
                 raise CustodyError("conflicting original operation remains uncertain")
+
+    @contextmanager
+    def readonly_preflight(self, *, authorize=None, conflicts_with):
+        """Hold custody while qualifying a prospective effect without recording one.
+
+        ``conflicts_with`` must return ``False`` only for a proved-disjoint
+        operation.  Unknown or malformed pending records therefore hold the
+        preflight instead of becoming implicit authorization to proceed.
+        """
+        if not callable(conflicts_with):
+            raise ValueError("conflict predicate required")
+        with self._guard(authorize) as (db, token):
+            self._require_no_conflicting_send(db, None, conflicts_with)
+            def require_current():
+                if not self.authority._present(db, token):
+                    raise CustodyError("owner expired during read-only qualification")
+            yield require_current
 
     def perform(self, key, send, *, verify=None, authorize=None, conflicts_with=None, before_send=None):
         encoded = operation_key(key)

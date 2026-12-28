@@ -7,6 +7,7 @@ append.  A lost response is retained by ``custody_receiver`` and is recovered
 only by an exact destination observation.
 """
 from dataclasses import dataclass
+import base64
 import hashlib
 import json
 import re
@@ -23,6 +24,9 @@ _UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-
 _REPO = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
 _TOKEN = re.compile(r"[A-Za-z0-9_.:@/-]{1,160}")
 _BRANCH = re.compile(r"[A-Za-z0-9][A-Za-z0-9._/-]{0,159}")
+_IDENTIFIER = re.compile(r"[A-Za-z][A-Za-z0-9]*-[1-9][0-9]*")
+_MAX_REVIEW_FEEDBACK = 64 * 1024
+_MAX_BLOCK_ENCODED = 128 * 1024
 
 
 @dataclass(frozen=True)
@@ -94,6 +98,25 @@ def validate(proof):
     return proof
 
 
+def _validate_original(old):
+    if not isinstance(old, OriginalPublication):
+        raise ValueError("opened pull request original required")
+    _require(old.repository, _REPO, "repository")
+    _require(old.issue_id, _UUID, "issue identifier")
+    _require(old.publication_identity, _SHA256, "publication identity")
+    _require(old.pr_node, _TOKEN, "pull request node")
+    if type(old.pr_number) is not str or not re.fullmatch(r"[1-9][0-9]*", old.pr_number):
+        raise ValueError("invalid pull request number")
+    _require(old.owner, _TOKEN, "pull request owner")
+    _require(old.branch, _BRANCH, "pull request branch")
+    _require(old.base, _SHA1, "pull request base")
+    _require(old.base_branch, _BRANCH, "pull request base branch")
+    _require(old.original_head, _SHA1, "original pull request head")
+    _require(old.original_tree, _SHA1, "original pull request tree")
+    _require(old.authority_sha256, _SHA256, "authority digest")
+    return old
+
+
 def correction_operation(proof):
     """The complete immutable identity for this one append effect."""
     validate(proof)
@@ -115,7 +138,10 @@ def correction_marker(proof):
 
 
 def _fresh_authority(proof, callback):
-    if not callable(callback) or callback() != proof.original.authority_sha256:
+    original = proof.original if isinstance(proof, OpenedPRCorrection) else proof
+    if not isinstance(original, OriginalPublication):
+        raise ValueError("opened pull request original required")
+    if not callable(callback) or callback() != original.authority_sha256:
         raise CustodyError("opened pull request correction authority is not current")
 
 
@@ -130,8 +156,8 @@ def _read_stage(proof, forge):
     }, "correction stage")
 
 
-def _read_publication(proof, forge, *, before_send):
-    old, new = proof.original, proof.candidate
+def _read_original_publication(old, forge):
+    """Read the immutable open PR coordinates before any correction exists."""
     value = forge.read_publication(old)
     common = {
         "repository": old.repository, "node": old.pr_node,
@@ -139,64 +165,192 @@ def _read_publication(proof, forge, *, before_send):
         "base": old.base, "base_branch": old.base_branch, "draft": False,
         "merged": False, "state": "open",
     }
-    if before_send:
-        common.update({"head": old.original_head, "tree": old.original_tree})
-    else:
-        common.update({
-            "parent": old.original_head, "tree": new.corrected_tree,
-            "marker": correction_marker(proof), "signer": new.signer,
-        })
+    common.update({"head": old.original_head, "tree": old.original_tree})
     _require_fields(value, common, "opened pull request")
     _require(value.get("base_tip"), _SHA1, "opened pull request base tip")
-    if before_send and value["base_tip"] != old.base:
+    if value["base_tip"] != old.base:
         raise CustodyError("opened pull request live base tip changed")
-    if not before_send:
-        _require(value.get("head"), _SHA1, "appended pull request head")
-        if value["head"] == old.original_head:
-            raise CustodyError("opened pull request append did not advance head")
-        if type(value.get("signature_verified")) is not bool or value["signature_verified"] is not True:
-            raise CustodyError("opened pull request append signature is not verified")
 
 
-def _conflicts_with(proof, other):
-    """Return whether a pending recognized original can collide with this one.
+def _read_publication(proof, forge, *, before_send):
+    old, new = proof.original, proof.candidate
+    if before_send:
+        _read_original_publication(old, forge)
+        return
+    value = forge.read_publication(old)
+    common = {
+        "repository": old.repository, "node": old.pr_node,
+        "number": old.pr_number, "owner": old.owner, "branch": old.branch,
+        "base": old.base, "base_branch": old.base_branch, "draft": False,
+        "merged": False, "state": "open", "parent": old.original_head,
+        "tree": new.corrected_tree, "marker": correction_marker(proof),
+        "signer": new.signer,
+    }
+    _require_fields(value, common, "opened pull request")
+    _require(value.get("base_tip"), _SHA1, "opened pull request base tip")
+    _require(value.get("head"), _SHA1, "appended pull request head")
+    if value["head"] == old.original_head:
+        raise CustodyError("opened pull request append did not advance head")
+    if type(value.get("signature_verified")) is not bool or value["signature_verified"] is not True:
+        raise CustodyError("opened pull request append signature is not verified")
 
-    Distinct Linear UUIDs are disjoint.  GitHub effects carry no universally
-    comparable issue UUID, so a same-repository GitHub operation remains
-    conservatively conflicting unless it is demonstrably unrelated by repo.
-    Unknown/malformed identities also block rather than widening egress.
+
+def _publication_conflicts(original, other):
+    """Whether a retained sending effect conflicts with this original.
+
+    This is the same conservative coordinate rule used by ``append_once``;
+    a preflight has no candidate yet, so it intentionally reasons only about
+    the immutable original publication identity.
     """
     if not isinstance(other, tuple) or not all(type(item) is str for item in other):
         return True
-    old = proof.original
     if len(other) >= 1 and other[0] == OPENED_PR_APPEND_OPERATION:
         if len(other) != 18:
             return True
         repo, issue, identity, node, number, branch = other[1], other[2], other[3], other[4], other[5], other[7]
-        if issue == old.issue_id:
+        if issue == original.issue_id:
             return True
-        if repo != old.repository:
+        if repo != original.repository:
             return False
-        # A collision on any immutable PR coordinate is enough.  Requiring all
-        # coordinates to match would allow an altered digest or branch to append
-        # to the same PR while its prior effect remains uncertain.
-        return any((identity == old.publication_identity, node == old.pr_node,
-                    number == old.pr_number, branch == old.branch))
+        return any((identity == original.publication_identity, node == original.pr_node,
+                    number == original.pr_number, branch == original.branch))
     if len(other) >= 1 and other[0] == "linear-publication":
-        return len(other) != 8 or other[1] == old.issue_id
+        return len(other) != 8 or other[1] == original.issue_id
     if len(other) >= 2 and other[0] == "github":
-        if other[1] != old.repository:
+        if other[1] != original.repository:
             return False
-        # Only an ordinary create-ref has a proven, disjoint branch-only
-        # effect. Unknown verbs may change the incumbent head or base.
         if (len(other) == 8 and _TOKEN.fullmatch(other[2]) and _SHA1.fullmatch(other[3])
                 and _BRANCH.fullmatch(other[4]) and other[5] == "create-ref"
                 and other[6] == "refs/heads/" + other[4] and _SHA1.fullmatch(other[7])):
-            return (other[2] == old.publication_identity
-                    or other[4] in (old.branch, old.base_branch))
-        # A same-repository unknown github shape remains ambiguous.
+            return (other[2] == original.publication_identity
+                    or other[4] in (original.branch, original.base_branch))
         return True
     return True
+
+
+def _conflicts_with(proof, other):
+    """Use the preflight collision rule for the append's same original."""
+    return _publication_conflicts(proof.original, other)
+
+
+def _strict_review_feedback(raw):
+    if type(raw) is not bytes or not raw or len(raw) > _MAX_REVIEW_FEEDBACK or b"\0" in raw:
+        raise CustodyError("native review feedback differs")
+    try:
+        text = raw.decode("utf-8")
+        def no_duplicates(pairs):
+            value = {}
+            for key, item in pairs:
+                if key in value:
+                    raise ValueError("duplicate key")
+                value[key] = item
+            return value
+        verdict = json.loads(
+            text, object_pairs_hook=no_duplicates,
+            parse_constant=lambda _value: (_ for _ in ()).throw(ValueError("non-finite constant")),
+        )
+    except (UnicodeDecodeError, ValueError, json.JSONDecodeError) as error:
+        raise CustodyError("native review feedback differs") from error
+    if (type(verdict) is not dict or "verdict" not in verdict or "reasons" not in verdict
+            or verdict["verdict"] != "block" or type(verdict["reasons"]) is not list
+            or not verdict["reasons"]
+            or any(type(reason) is not str or not reason.strip() for reason in verdict["reasons"])):
+        raise CustodyError("native review feedback is not a blocked structured verdict")
+    return verdict
+
+
+def _validate_blocked_review(original, block, feedback):
+    if type(block) is not dict:
+        raise CustodyError("native blocked review differs")
+    fields = {
+        "version", "phase", "issue_id", "identifier", "route_key", "repository", "branch",
+        "source_authority_sha256", "description_sha256", "original_run_id", "stage_intent_sha256",
+        "base", "head", "tree", "pr_number", "pr_node", "pr_owner", "pr_base", "base_ref",
+        "public_branch", "expected_head", "expected_tree", "review_stage", "review_run_id",
+        "review_session", "review_verdict_sha256",
+    }
+    if set(block) != fields:
+        raise CustodyError("native blocked review fields differ")
+    try:
+        encoded = json.dumps(block, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    except (TypeError, ValueError) as error:
+        raise CustodyError("native blocked review differs") from error
+    if len(encoded) > _MAX_BLOCK_ENCODED:
+        raise CustodyError("native blocked review exceeds bound")
+    identifier = block["identifier"]
+    string_fields = fields - {"version", "pr_number", "pr_owner"}
+    if (any(type(block[name]) is not str for name in string_fields)
+            or type(block["version"]) is not int or isinstance(block["version"], bool) or block["version"] != 1
+            or type(block["pr_number"]) is not int or isinstance(block["pr_number"], bool) or block["pr_number"] <= 0
+            or type(block["pr_owner"]) is not int or isinstance(block["pr_owner"], bool) or block["pr_owner"] <= 0
+            or block["phase"] != "opened-pr-review-blocked"
+            or type(identifier) is not str or not _IDENTIFIER.fullmatch(identifier)
+            or not block["route_key"]
+            or block["issue_id"] != original.issue_id
+            or block["repository"] != "https://github.com/" + original.repository + ".git"
+            or not _BRANCH.fullmatch(block["branch"])
+            or not block["branch"].startswith("feature/" + identifier.lower() + "-")
+            or block["source_authority_sha256"] != original.authority_sha256
+            or block["base"] != original.base or block["head"] != original.original_head
+            or block["tree"] != original.original_tree or str(block["pr_number"]) != original.pr_number
+            or str(block["pr_owner"]) != original.owner or block["pr_node"] != original.pr_node
+            or block["pr_base"] != original.base or block["base_ref"] != original.base_branch
+            or block["public_branch"] != original.branch
+            or block["expected_head"] != original.original_head or block["expected_tree"] != original.original_tree
+            or block["review_stage"] != "opened-pr-review:" + block["original_run_id"]
+            or not all(type(block[name]) is str and _SHA256.fullmatch(block[name])
+                       for name in ("description_sha256", "stage_intent_sha256", "review_verdict_sha256"))
+            or not block["original_run_id"] or not block["review_run_id"]
+            or block["review_run_id"] == block["original_run_id"]
+            or not block["review_session"]):
+        raise CustodyError("native blocked review differs")
+    _strict_review_feedback(feedback)
+    if hashlib.sha256(feedback).hexdigest() != block["review_verdict_sha256"]:
+        raise CustodyError("native review feedback digest differs")
+
+
+def qualify_blocked_review(original, *, receiver, forge, fresh_authority, read_native_review, retain=None):
+    """Read-only locked qualification of a blocked review for native custody.
+
+    The caller supplies an already-authenticated native reader.  ``retain`` is
+    an optional protected handoff callback: it receives the exact constructed
+    receipt and the lock-scoped ``require_current`` checker while the receiver
+    lock is still held. A native consumer calls that checker immediately before
+    its durable reservation, so an expired owner lease cannot bridge the
+    Python-to-native handoff.
+    With no callback this remains read-only: it creates no intent, native role,
+    filesystem record, or forge mutation.
+    """
+    _validate_original(original)
+    if (receiver is None or forge is None or not callable(read_native_review)
+            or retain is not None and not callable(retain)):
+        raise ValueError("receiver, forge, native review reader, and optional retainer required")
+    with receiver.readonly_preflight(
+            authorize=lambda: _fresh_authority(original, fresh_authority),
+            conflicts_with=lambda other: _publication_conflicts(original, other)) as require_current:
+        _fresh_authority(original, fresh_authority)
+        value = read_native_review()
+        if type(value) is not tuple or len(value) != 2:
+            raise CustodyError("native blocked review unavailable")
+        block, feedback = value
+        _validate_blocked_review(original, block, feedback)
+        _read_original_publication(original, forge)
+        _fresh_authority(original, fresh_authority)
+        receipt = dict(block)
+        receipt["review_feedback_b64"] = base64.b64encode(feedback).decode("ascii")
+        try:
+            encoded = json.dumps(receipt, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+        except (TypeError, ValueError) as error:
+            raise CustodyError("native blocked review differs") from error
+        if len(encoded) > _MAX_BLOCK_ENCODED:
+            raise CustodyError("native blocked review exceeds bound")
+        # The readback may have consumed most of a short owner lease.  Recheck
+        # immediately before the optional native reservation while the same
+        # custody transaction still excludes another publisher process.
+        require_current()
+        if retain is not None:
+            retain(receipt, require_current)
+        return receipt
 
 
 def append_once(proof, *, receiver, forge, fresh_authority):

@@ -1,8 +1,12 @@
+import base64
+import copy
+import hashlib
 import json
 import pathlib
 import runpy
 import sys
 import tempfile
+import threading
 import unittest
 
 
@@ -20,6 +24,7 @@ OriginalPublication = MODULE.OriginalPublication
 CorrectionCandidate = MODULE.CorrectionCandidate
 OpenedPRCorrection = MODULE.OpenedPRCorrection
 append_once = MODULE.append_once
+qualify_blocked_review = MODULE.qualify_blocked_review
 
 
 class FakeForge:
@@ -123,6 +128,128 @@ class OpenedPRCorrectionTests(unittest.TestCase):
 
     def authority_ok(self):
         return self.proof.original.authority_sha256
+
+    def blocked_review_inputs(self, feedback=b'{"verdict":"block","reasons":["fixture mismatch"]}'):
+        original = OriginalPublication("example/project", self.proof.original.issue_id,
+            self.proof.original.publication_identity, self.proof.original.pr_node,
+            self.proof.original.pr_number, "9", self.proof.original.branch,
+            self.proof.original.base, self.proof.original.base_branch,
+            self.proof.original.original_head, self.proof.original.original_tree,
+            self.proof.original.authority_sha256)
+        block = {"version": 1, "phase": "opened-pr-review-blocked", "issue_id": original.issue_id,
+            "identifier": "UIF-1763", "route_key": "fixture-opened-pr",
+            "repository": "https://github.com/" + original.repository + ".git",
+            "branch": "feature/uif-1763-local-source",
+            "source_authority_sha256": original.authority_sha256, "description_sha256": "a" * 64,
+            "original_run_id": "run-author", "stage_intent_sha256": "b" * 64,
+            "base": original.base, "head": original.original_head, "tree": original.original_tree,
+            "pr_number": int(original.pr_number), "pr_node": original.pr_node, "pr_owner": 9,
+            "pr_base": original.base, "base_ref": original.base_branch,
+            "public_branch": original.branch,
+            "expected_head": original.original_head, "expected_tree": original.original_tree,
+            "review_stage": "opened-pr-review:run-author", "review_run_id": "run-review",
+            "review_session": "ses_fixtureReview", "review_verdict_sha256": hashlib.sha256(feedback).hexdigest()}
+        return original, block, feedback, FakeForge(OpenedPRCorrection(original, self.proof.candidate), self.root)
+
+    def test_qualify_blocked_review_is_locked_read_only_and_returns_native_payload(self):
+        original, block, feedback, forge = self.blocked_review_inputs()
+        feedback = b'{"verdict":"block","reasons":["fixture mismatch"],"profile":"native-review","comments":[]}'
+        block["review_verdict_sha256"] = hashlib.sha256(feedback).hexdigest()
+        retained = []
+        receipt = qualify_blocked_review(
+            original, receiver=self.receiver, forge=forge,
+            fresh_authority=lambda: original.authority_sha256,
+            read_native_review=lambda: (block, feedback),
+            retain=lambda value, require_current: (require_current(), retained.append(value))[-1])
+        self.assertIs(receipt, retained[0])
+        self.assertEqual(block, {key: receipt[key] for key in block})
+        self.assertEqual(feedback, base64.b64decode(receipt["review_feedback_b64"], validate=True))
+        with self.authority.transaction() as db:
+            self.assertEqual(0, db.execute("SELECT count(*) FROM intent").fetchone()[0])
+
+    def test_blocked_review_retainer_runs_before_the_custody_lock_exits(self):
+        original, block, feedback, forge = self.blocked_review_inputs()
+        started, acquired = threading.Event(), threading.Event()
+        threads = []
+
+        def retain(_receipt, _require_current):
+            def contender():
+                started.set()
+                with self.authority.transaction():
+                    acquired.set()
+            thread = threading.Thread(target=contender)
+            threads.append(thread)
+            thread.start()
+            self.assertTrue(started.wait(1))
+            self.assertFalse(acquired.wait(0.05))
+
+        qualify_blocked_review(
+            original, receiver=self.receiver, forge=forge,
+            fresh_authority=lambda: original.authority_sha256,
+            read_native_review=lambda: (block, feedback), retain=retain)
+        self.assertTrue(acquired.wait(1))
+        threads[0].join(1)
+        self.assertFalse(threads[0].is_alive())
+
+    def test_blocked_review_retainer_must_recheck_a_current_lease(self):
+        original, block, feedback, forge = self.blocked_review_inputs()
+        prior_clock = self.authority.clock
+        called = []
+
+        def retain(_receipt, require_current):
+            called.append(True)
+            self.authority.clock = lambda: float("inf")
+            try:
+                require_current()
+            finally:
+                self.authority.clock = prior_clock
+
+        with self.assertRaises(CustodyError):
+            qualify_blocked_review(
+                original, receiver=self.receiver, forge=forge,
+                fresh_authority=lambda: original.authority_sha256,
+                read_native_review=lambda: (block, feedback), retain=retain)
+        self.assertEqual([True], called)
+        with self.authority.transaction() as db:
+            self.assertEqual(0, db.execute("SELECT count(*) FROM intent").fetchone()[0])
+
+    def test_qualify_blocked_review_refuses_tamper_drift_and_conflicts(self):
+        original, block, feedback, forge = self.blocked_review_inputs()
+        bad = copy.deepcopy(block); bad["expected_head"] = "f" * 40
+        with self.assertRaises(CustodyError):
+            qualify_blocked_review(original, receiver=self.receiver, forge=forge,
+                fresh_authority=lambda: original.authority_sha256,
+                read_native_review=lambda: (bad, feedback))
+        duplicate = b'{"verdict":"block","verdict":"block","reasons":["x"]}'
+        bad = copy.deepcopy(block); bad["review_verdict_sha256"] = hashlib.sha256(duplicate).hexdigest()
+        with self.assertRaises(CustodyError):
+            qualify_blocked_review(original, receiver=self.receiver, forge=forge,
+                fresh_authority=lambda: original.authority_sha256,
+                read_native_review=lambda: (bad, duplicate))
+        for bad_constant in (b'{"verdict":"block","reasons":["x"],"stamp":NaN}',
+                             b'{"verdict":"block","reasons":["x"],"stamp":Infinity}',
+                             b'{"verdict":"block","reasons":["x"],"stamp":-Infinity}'):
+            bad = copy.deepcopy(block)
+            bad["review_verdict_sha256"] = hashlib.sha256(bad_constant).hexdigest()
+            with self.assertRaises(CustodyError):
+                qualify_blocked_review(original, receiver=self.receiver, forge=forge,
+                    fresh_authority=lambda: original.authority_sha256,
+                    read_native_review=lambda: (bad, bad_constant))
+        drift = FakeForge(OpenedPRCorrection(original, self.proof.candidate), self.root)
+        drift.pr["head"] = "f" * 40
+        with self.assertRaises(CustodyError):
+            qualify_blocked_review(original, receiver=self.receiver, forge=drift,
+                fresh_authority=lambda: original.authority_sha256,
+                read_native_review=lambda: (block, feedback))
+        with self.assertRaises(TimeoutError):
+            self.receiver.perform(("unknown-original", "5" * 40),
+                lambda: (_ for _ in ()).throw(TimeoutError("lost")))
+        called = []
+        with self.assertRaises(CustodyError):
+            qualify_blocked_review(original, receiver=self.receiver, forge=forge,
+                fresh_authority=lambda: original.authority_sha256,
+                read_native_review=lambda: (called.append(True), (block, feedback))[1])
+        self.assertEqual([], called)
 
     def test_lost_reply_recovers_by_exact_marker_without_resend(self):
         self.forge.lose_reply = True
