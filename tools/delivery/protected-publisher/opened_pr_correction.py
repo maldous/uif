@@ -147,6 +147,9 @@ def _read_publication(proof, forge, *, before_send):
             "marker": correction_marker(proof), "signer": new.signer,
         })
     _require_fields(value, common, "opened pull request")
+    _require(value.get("base_tip"), _SHA1, "opened pull request base tip")
+    if before_send and value["base_tip"] != old.base:
+        raise CustodyError("opened pull request live base tip changed")
     if not before_send:
         _require(value.get("head"), _SHA1, "appended pull request head")
         if value["head"] == old.original_head:
@@ -202,6 +205,8 @@ def append_once(proof, *, receiver, forge, fresh_authority):
     ``forge`` is intentionally a narrow adapter with only ``inspect_stage``,
     ``read_publication`` and ``append_expected_head``.  The latter must be an
     expected-head CAS and must not create, merge, wake, or force a PR.
+    ``read_publication`` supplies the observed PR base and independently reads
+    ``base_tip`` from the current target branch ref before authorizing an append.
     """
     validate(proof)
     if receiver is None or forge is None:

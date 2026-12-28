@@ -29,12 +29,14 @@ class FakeForge:
         self.pr = {"repository": old.repository, "node": old.pr_node,
                    "number": old.pr_number, "owner": old.owner,
                    "branch": old.branch, "base": old.base, "base_branch": old.base_branch,
+                   "base_tip": old.base,
                    "head": old.original_head, "tree": old.original_tree,
                    "draft": False, "merged": False, "state": "open"}
         self.lose_reply = lose_reply
         self.root = root
         self.calls = 0
         self.stale_at_append = False
+        self.advance_base_after_send = False
         self.requests = []
 
     def inspect_stage(self, candidate):
@@ -58,6 +60,9 @@ class FakeForge:
             self.pr.update({"head": "c" * 40, "parent": expected_head,
                             "tree": candidate.corrected_tree, "marker": message["body"],
                             "signer": candidate.signer, "signature_verified": True})
+            if self.advance_base_after_send:
+                self.pr["base_tip"] = "f" * 40
+                self.advance_base_after_send = False
             if self.lose_reply:
                 self.lose_reply = False
                 raise TimeoutError("destination accepted append but response was lost")
@@ -130,6 +135,32 @@ class OpenedPRCorrectionTests(unittest.TestCase):
         self.assertEqual(1, self.forge.calls)
         self.assertEqual("settled", result["phase"])
         self.assertEqual(1, len(self.forge.requests))
+
+    def test_readback_accepts_base_tip_advance_after_exact_append(self):
+        self.forge.lose_reply = True
+        self.forge.advance_base_after_send = True
+        with self.assertRaises(TimeoutError):
+            append_once(self.proof, receiver=self.receiver, forge=self.forge,
+                        fresh_authority=self.authority_ok)
+        self.assertEqual("f" * 40, self.forge.pr["base_tip"])
+        result = append_once(self.proof, receiver=self.receiver, forge=self.forge,
+                             fresh_authority=self.authority_ok)
+        self.assertEqual("settled", result["phase"])
+        self.assertEqual(1, self.forge.calls)
+
+    def test_live_base_tip_advance_before_send_refuses_without_append(self):
+        self.forge.pr["base_tip"] = "f" * 40
+        with self.assertRaisesRegex(CustodyError, "live base tip changed"):
+            append_once(self.proof, receiver=self.receiver, forge=self.forge,
+                        fresh_authority=self.authority_ok)
+        self.assertEqual(0, self.forge.calls)
+
+    def test_invalid_live_base_tip_refuses_without_append(self):
+        self.forge.pr["base_tip"] = "not-an-object"
+        with self.assertRaisesRegex(ValueError, "base tip"):
+            append_once(self.proof, receiver=self.receiver, forge=self.forge,
+                        fresh_authority=self.authority_ok)
+        self.assertEqual(0, self.forge.calls)
 
     def test_typed_transport_stale_head_refuses_without_append(self):
         self.forge.stale_at_append = True
