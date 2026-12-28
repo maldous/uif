@@ -12,9 +12,9 @@ import json
 import re
 
 try:
-    from custody_receiver import CustodyError, operation_key
+    from custody_receiver import CustodyError, OPENED_PR_APPEND_OPERATION, operation_key
 except ImportError:  # Allows the module to be loaded by path in isolated tests.
-    from .custody_receiver import CustodyError, operation_key
+    from .custody_receiver import CustodyError, OPENED_PR_APPEND_OPERATION, operation_key
 
 
 _SHA1 = re.compile(r"[0-9a-f]{40}")
@@ -99,7 +99,7 @@ def correction_operation(proof):
     validate(proof)
     old, new = proof.original, proof.candidate
     return (
-        "github-opened-pr-append-v1", old.repository, old.issue_id,
+        OPENED_PR_APPEND_OPERATION, old.repository, old.issue_id,
         old.publication_identity, old.pr_node, old.pr_number, old.owner,
         old.branch, old.base, old.base_branch, old.original_head, old.original_tree,
         new.corrected_tree,
@@ -166,7 +166,7 @@ def _conflicts_with(proof, other):
     if not isinstance(other, tuple) or not all(type(item) is str for item in other):
         return True
     old = proof.original
-    if len(other) >= 1 and other[0] == "github-opened-pr-append-v1":
+    if len(other) >= 1 and other[0] == OPENED_PR_APPEND_OPERATION:
         if len(other) != 18:
             return True
         repo, issue, identity, node, number, branch = other[1], other[2], other[3], other[4], other[5], other[7]

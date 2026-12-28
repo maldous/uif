@@ -4,7 +4,8 @@ import tempfile
 import threading
 import unittest
 
-from custody_receiver import Authority, CustodyError, Receiver
+from custody_receiver import Authority, CustodyError, EnrolledInvocationReceiver, Receiver
+from opened_pr_correction import CorrectionCandidate, OpenedPRCorrection, OriginalPublication, correction_operation
 
 
 class TestReceiver(unittest.TestCase):
@@ -242,3 +243,56 @@ class TestReceiver(unittest.TestCase):
         self.assertEqual(reopened.next_recovery_batch(keys[2:],lane="effects",size=2),keys[2:4])
         selected=reopened.next_recovery_batch(("merge-1.json","merge-2.json"),lane="merge-sidecars",size=1)
         self.assertEqual(selected,("merge-1.json",))
+
+
+class TestSourceObservation(unittest.TestCase):
+    def setUp(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        authority = Authority(root, boot_id="fixture-observation")
+        self.receiver = EnrolledInvocationReceiver(authority, "fixture", ttl_seconds=5)
+        self.original = OriginalPublication(
+            "example/new-project", "11111111-1111-4111-8111-111111111111", "a" * 64,
+            "pr-node", "1", "owner", "feature/example-public", "b" * 40, "develop",
+            "c" * 40, "d" * 40, "e" * 64,
+        )
+
+    def observe(self, *, issue_id=None, identity=None, head=None, ref=None):
+        original = self.original
+        return self.receiver.source_observation(
+            original.repository, identity or original.publication_identity,
+            issue_id or original.issue_id, head or original.original_head,
+            "feature/example-original", ref or "refs/heads/" + original.branch,
+        )
+
+    def test_fresh_source_observation_preserves_ordinary_create_ref_custody(self):
+        with self.observe():
+            pass
+        original = self.original
+        ref = "refs/heads/" + original.branch
+        operation = ("github", original.repository, original.publication_identity, original.original_head,
+                     "feature/example-original", "create-ref", ref, original.original_head)
+        self.assertTrue(self.receiver.reserve(operation))
+        with self.assertRaisesRegex(CustodyError, "original source effect already has protected custody"):
+            with self.observe():
+                self.fail("observation ignored an existing ordinary source intent")
+        self.assertEqual(self.receiver.inspect(operation), "unsent")
+
+    def test_fresh_source_observation_respects_opened_pr_intent_without_blocking_disjoint_work(self):
+        candidate = CorrectionCandidate("f" * 40, "1" * 40, "2" * 64, "3" * 64, "owner")
+        operation = correction_operation(OpenedPRCorrection(self.original, candidate))
+        self.assertIsNone(self.receiver.perform(operation, lambda: None))
+        distinct = dict(issue_id="22222222-2222-4222-8222-222222222222", identity="4" * 64, head="5" * 40)
+        with self.assertRaisesRegex(CustodyError, "original source effect already has protected custody"):
+            with self.observe(**distinct):
+                self.fail("observation ignored an uncertain append to the same public ref")
+        with self.observe(**distinct, ref="refs/heads/feature/unrelated"):
+            pass
+        self.assertEqual(self.receiver.inspect(operation), "sending")
+
+    def test_fresh_source_observation_refuses_unknown_opened_pr_intent(self):
+        operation = ("github-opened-pr-append-v2", self.original.repository, self.original.issue_id)
+        self.assertIsNone(self.receiver.perform(operation, lambda: None))
+        with self.assertRaisesRegex(CustodyError, "opened pull request intent cannot be authenticated"):
+            with self.observe():
+                self.fail("observation ignored an unrecognized append record")
+        self.assertEqual(self.receiver.inspect(operation), "sending")

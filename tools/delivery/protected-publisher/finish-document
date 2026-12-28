@@ -6295,6 +6295,30 @@ def cix_human_merge(item, run, staged):
     return False
 
 
+def create_commit_on_branch(scoped, *, root, repository, branch, expected_head,
+                            message, additions, deletions):
+    """Send the exact expected-head GitHub append used by protected routes.
+
+    Callers validate source, route, review, and destination custody before
+    reaching this narrow transport helper.  It deliberately retains the
+    historic payload shape and returns only the acknowledged commit OID.
+    """
+    query = "mutation($input:CreateCommitOnBranchInput!){createCommitOnBranch(input:$input){commit{oid}}}"
+    variables = {
+        "input": {
+            "branch": {"repositoryNameWithOwner": repository, "branchName": branch},
+            "expectedHeadOid": expected_head,
+            "message": message,
+            "fileChanges": {"additions": additions, "deletions": deletions},
+        },
+    }
+    with tempfile.NamedTemporaryFile(mode="w", dir=root) as payload:
+        json.dump({"query": query, "variables": variables}, payload)
+        payload.flush()
+        reply = scoped["api"]("graphql", "--input", payload.name)
+    return reply["data"]["createCommitOnBranch"]["commit"]["oid"]
+
+
 def append_prepared_correction(selected,item,run,staged,scoped,receiver,blocked_host):
     """One expected-head append to the incumbent numbered PR; never create/force/merge."""
     import base64
@@ -6427,14 +6451,11 @@ def append_prepared_correction(selected,item,run,staged,scoped,receiver,blocked_
         copy_exact(file(".pending"),json.dumps(pending_record).encode() if current!=before else private_unsent_evidence(numbered))
     def send():
         destination(old["head"])
-        query="mutation($input:CreateCommitOnBranchInput!){createCommitOnBranch(input:$input){commit{oid}}}"
-        variables={"input":{"branch":{"repositoryNameWithOwner":repo,"branchName":old["public_branch"]},
-                            "expectedHeadOid":old["head"],"message":{"headline":key+" Update related files"},
-                            "fileChanges":{"additions":additions,"deletions":deletions}}}
-        with tempfile.NamedTemporaryFile(mode="w",dir=root) as payload:
-            json.dump({"query":query,"variables":variables},payload);payload.flush()
-            reply=scoped["api"]("graphql","--input",payload.name)
-        head=reply["data"]["createCommitOnBranch"]["commit"]["oid"]
+        head = create_commit_on_branch(
+            scoped, root=root, repository=repo, branch=old["public_branch"],
+            expected_head=old["head"], message={"headline": key + " Update related files"},
+            additions=additions, deletions=deletions,
+        )
         require(re.fullmatch(r"[a-f0-9]{40}",head) and head!=old["head"],"prepared append acknowledgement invalid")
         ack=dict(pending_record,ack_head=head,observed_head=head)
         scoped["record"](file(".ack"),ack,exclusive=True)

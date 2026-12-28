@@ -27,6 +27,10 @@ class CustodyError(RuntimeError):
     pass
 
 
+_OPENED_PR_APPEND_FAMILY = "github-opened-pr-append-"
+OPENED_PR_APPEND_OPERATION = _OPENED_PR_APPEND_FAMILY + "v1"
+
+
 def operation_key(parts):
     if not isinstance(parts, tuple) or not parts or not all(
         type(item) is str and item and "\x00" not in item for item in parts
@@ -329,6 +333,37 @@ class EnrolledInvocationReceiver(Receiver):
                 continue
         return tuple(results)
 
+
+    @contextmanager
+    def source_observation(self, repository, identity, issue_id, head, branch, ref):
+        """Serialize an affirmative readback against all original source intents."""
+        operation_key(("github", repository, identity, head, branch, "create-ref", ref, head))
+        operation_key(("linear-publication", issue_id))
+        with self._guard() as (db, _):
+            for (serialized,) in db.execute("SELECT op FROM intent"):
+                try:
+                    parts = json.loads(serialized)
+                    if type(parts) is not list or operation_key(tuple(parts)) != serialized:
+                        raise ValueError("noncanonical operation identity")
+                    original = tuple(parts)
+                except (TypeError, ValueError) as error:
+                    raise CustodyError("original source intent cannot be authenticated") from error
+
+                related = original[:2] == ("linear-publication", issue_id)
+                if original[:2] == ("github", repository):
+                    related = (len(original) < 6 or original[2] == identity
+                               or any(value in original[3:] for value in (head, branch, ref)))
+                if original[0].startswith(_OPENED_PR_APPEND_FAMILY):
+                    if original[0] != OPENED_PR_APPEND_OPERATION or len(original) != 18:
+                        raise CustodyError("opened pull request intent cannot be authenticated")
+                    _, repo, issue, prior_identity, _, _, _, public_branch, _, _, prior_head, *_ = original
+                    related = issue == issue_id or (repo == repository and (
+                        prior_identity == identity or prior_head == head
+                        or public_branch == branch or "refs/heads/" + public_branch == ref
+                    ))
+                if related:
+                    raise CustodyError("original source effect already has protected custody")
+            yield
 
     def pending_originals_snapshot(self):
         """Stable snapshot for one wake; concurrent settlements cannot shift pages."""
