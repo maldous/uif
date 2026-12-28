@@ -32,6 +32,14 @@ class PreStageProof(unittest.TestCase):
         with patch.dict(verify.__globals__,read=lambda _:history,match_native_role=lambda *_a,**_k:True,
                         native_route_history=lambda *_a,**_k:None):
             self.assertEqual(verify(pinned,pinned,new),old)
+            enrollment = {"profiles": {"new-owner": {}},
+                          "routes": {"new-route": {"ordinary_watch": True, "profile": "new-owner"}}}
+            with patch.dict(verify.__globals__, owner_route_config=lambda: enrollment):
+                prospective = dict(pinned, route={"key": "new-route"})
+                self.assertEqual(verify(prospective, prospective, new), old)
+                with patch.dict(enrollment["routes"]["new-route"], ordinary_watch=False):
+                    with self.assertRaisesRegex(SystemExit, "outside approved ordinary source"):
+                        verify(prospective, prospective, new)
             for altered in (dict(agentSessionID="old"),dict(publicationPending={"unexpected":True})):
                 row=new if "agentSessionID" in altered else old;saved=dict(row);row.update(altered)
                 try:
