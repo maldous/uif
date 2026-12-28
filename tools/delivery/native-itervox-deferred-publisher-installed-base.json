@@ -1,0 +1,34 @@
+{
+  "base_protected_merge": "6b88c3a24b7f2e443c18adf55224813ac579785e",
+  "configuration_change": false,
+  "installed_predecessor": {
+    "binary_sha256": "657924b78f49b2121fe58577833ceb6106dc930752eee92c620bc72f7bd11fe7",
+    "commit": "70f9fa825fcbd45367972e2cf2e5bae8080b5832",
+    "tree": "3f77d510dcfe5cb2f816224a70acacec1ac94d19"
+  },
+  "native_candidate": {
+    "binary_sha256": "062ef76ba31e520c8fdce175b035afd61bc452b253e13f0236b11705bf589edf",
+    "commit": "1c998971f6689aadc5eaa363eaee8c13ab872ab1",
+    "embedded_web_manifest_sha256": "4c6858df94b4b6fe70980274c8c3b9aee79b7ccf0f15541fccde4714ebd50f3d",
+    "go": "1.26.11",
+    "parents": [
+      "70f9fa825fcbd45367972e2cf2e5bae8080b5832",
+      "57d1cbcc253ccb82e5b0f9a4790bfd5912cdaf3a"
+    ],
+    "tree": "42ca0d0cc76602984c54ba8b3fea5e008f117ecf"
+  },
+  "publisher_source_manifest_sha256": "2244d11a9d67ee91d51a149f5ebc3306277bb8088b88776c252ae96fc27a6081",
+  "qualification": {
+    "full_unattended_delivery_verified": false,
+    "live_rollout_verified": false,
+    "two_unrelated_authorities_under_one_enrollment": true,
+    "unfamiliar_project_deferred_staging_and_restart": true
+  },
+  "schema": "native-deferred-publisher-installed-base-candidate/1",
+  "shared_lane_ceiling": 64,
+  "source_patch": "native-itervox-deferred-publisher-installed-base.patch",
+  "source_patch_apply_flags": [
+    "--unidiff-zero"
+  ],
+  "source_patch_sha256": "2908c6b0c0186a225b08d47cd2f2f50a06b08fea890cbcbf84c9541e075a6524"
+}

@@ -423,6 +423,33 @@ class ReviewedWatch(unittest.TestCase):
         handoff.assert_called_once()
         wake.assert_not_called()
 
+    def test_source_watch_wakes_only_verified_ordinary_fresh_predecessor(self):
+        item = {"Identifier": "NOVA-9", "State": "In Review"}
+        run = {"Status": "succeeded", "runID": "run-author",
+               "publicationPending": {"stage": "exact"}}
+        binding = {"route": {"key": "ordinary"}}
+        wake = Mock()
+        with patch.dict(self.glob,
+                        read=lambda _: {"Issues": {"id": item}},
+                        latest=lambda: {"NOVA-9": run}, pending=lambda _: False,
+                        offmenu_ordinary_selected=lambda *_: False,
+                        public_selector=lambda _: "ordinary",
+                        _GENERIC_ORIGINALS={"ordinary": binding},
+                        deferred_owner_descriptor=lambda _: None,
+                        source_watch_admission=lambda *_: ("public", "ordinary")), \
+                patch.object(self.glob["subprocess"], "run", wake):
+            self.module["automatic"](ordinary_source_only=True)
+        wake.assert_called_once_with(["systemctl", "--user", "start", "--no-block",
+                                      "uif-publish@NOVA-9.service"], check=True)
+
+    def test_fresh_predecessor_rejects_deferred_route_before_wake(self):
+        binding = {"identifier": "NOVA-9", "route": {
+            "reviewer_profile": "reviewer", "deferred_receipt_adapter": {}},
+            "source_authority": {}}
+        with patch.dict(self.glob, adopted_review_binding_source=self.module["adopted_review_binding_source"]):
+            self.assertIsNone(self.module["fresh_review_predecessor"](
+                binding, {"runID": "run-author"}, {"branch": "feature/nova-9"}, []))
+
     def test_invalid_owner_route_does_not_abort_an_unrelated_publication_scan(self):
         items = {
             key: {"Identifier": key, "State": state}
