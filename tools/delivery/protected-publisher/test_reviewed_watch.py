@@ -73,14 +73,16 @@ class ReviewedWatch(unittest.TestCase):
         history = [{"Identifier": key, "runID": "run-author", "Status": "succeeded"}, review]
         seen = []
         with patch.dict(self.glob, native_route_history=lambda *args, **kwargs: seen.append((args, kwargs))):
-            self.module["verify_watch_review"](binding, run, staged, history)
+            self.assertIs(self.module["verify_watch_review"](binding, run, staged, history), review)
         self.assertEqual(seen[0][0][0], binding)
         self.assertEqual(seen[0][0][1], review["repositoryRoute"])
         self.assertEqual(seen[0][1], {"active_feedback": True})
-        bad = copy.deepcopy(history)
-        bad[-1]["agentSessionID"] = run["agentSessionID"]
-        with patch.dict(self.glob, native_route_history=lambda *_a, **_k: self.fail("unexpected acceptance")), self.assertRaises(SystemExit):
-            self.module["verify_watch_review"](binding, run, staged, bad)
+        for invalid in ({"agentSessionID": run["agentSessionID"]}, {"reviewedTree": "c" * 40}):
+            with self.subTest(invalid=invalid):
+                bad = [history[0], {**review, **invalid}]
+                with patch.dict(self.glob, native_route_history=lambda *_a, **_k: self.fail("unexpected acceptance")), \
+                        self.assertRaisesRegex(SystemExit, "independent review binding differs"):
+                    self.module["verify_watch_review"](binding, run, staged, bad)
 
 
 if __name__ == "__main__":

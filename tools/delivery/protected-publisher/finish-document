@@ -3590,7 +3590,7 @@ def observe_fresh_review(selected, item, author, staged, receiver):
 
 
 def verify_watch_review(binding, run, staged, history):
-    """Require a distinct exact-source review before waking the existing owner."""
+    """Return the distinct exact-source review after verifying its custody."""
     role = binding["route"]["reviewer_profile"]
     stage = "review:" + role
     claim = binding.get("native_stages",{}).get(stage,{})
@@ -3624,6 +3624,7 @@ def verify_watch_review(binding, run, staged, history):
     if deferred_receipt_descriptor(binding["route"].get("deferred_receipt_adapter")):
         verify_deferred_review_source(binding, run, staged, claim)
     native_route_history(binding,review.get("repositoryRoute"),review,active_feedback=True)
+    return review
 
 
 def verify_fresh_review_observation(raw, route_raw, old, author_id, staged, host):
