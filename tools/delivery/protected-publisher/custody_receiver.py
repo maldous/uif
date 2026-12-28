@@ -311,6 +311,27 @@ class EnrolledInvocationReceiver(Receiver):
         return tuple(results)
 
 
+    @contextmanager
+    def source_observation(self, repository, identity, issue_id, head, branch, ref):
+        """Serialize an affirmative readback against all original source intents."""
+        operation_key(("github", repository, identity, head, branch, "create-ref", ref, head))
+        operation_key(("linear-publication", issue_id))
+        with self._guard() as (db, _):
+            for (serialized,) in db.execute("SELECT op FROM intent"):
+                try:
+                    original = tuple(json.loads(serialized))
+                    if operation_key(original) != serialized:
+                        raise ValueError("noncanonical operation identity")
+                except (TypeError, ValueError) as exc:
+                    raise CustodyError("original source intent cannot be authenticated") from exc
+                if original[:2] == ("linear-publication", issue_id) or (
+                        original[:2] == ("github", repository)
+                        and (len(original) < 6 or original[2] == identity
+                             or any(value in original[3:] for value in (head, branch, ref)))):
+                    raise CustodyError("original source effect already has protected custody")
+            yield
+
+
     def pending_originals_snapshot(self):
         """Stable snapshot for one wake; concurrent settlements cannot shift pages."""
         results = []

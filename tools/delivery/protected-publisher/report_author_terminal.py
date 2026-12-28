@@ -8,7 +8,10 @@ import base64
 import datetime
 import hashlib
 import json
+import os
 import re
+import stat
+from pathlib import Path
 
 PHASE="report-author-provider-terminal-no-delivery"
 MARKER_PREFIX="report-author-terminal:"
@@ -26,13 +29,41 @@ def packet_failure(p):
             and type(p.get("limit_tpm")) is int and type(p.get("requested_tpm")) is int
             and 0<p["limit_tpm"]<p["requested_tpm"]<=999999999)
 
-ROUTES={"cix-public-general":("9015ca89-b012-4b29-98f9-dbc17c9b8eb6","https://github.com/cix-project/cix.git","cix-reviewer"),
-        "anqr-report":("e780fce4-7412-4060-90bc-68b1fc000502","https://github.com/maldous/anqr-v3.git","anqr-reviewer"),
-        "cloud-report":("b434235f-cc3f-4077-b031-1ff52d7b63cf","https://github.com/maldous/aldous-info-platform.git","cloud-reviewer")}
-TEAM="53f584e7-70a1-4b1e-b982-b815210e47d4"; OWNER="ba297b04-d7be-4b25-b9ae-27cecdf3d411"
+REPORT_ROUTES_NAME="report-routes.json"
+REPORT_ROUTE_FIELDS={"project_id","repository","reviewer","project_slug","owner","evidence_only","team_id","team_key","base","launcher_sha256s"}
 
 def require(ok,why):
     if not ok:raise ValueError(why)
+
+def report_route_spec(route):
+    """Use only the protected installed report enrollment as the allowlist."""
+    script=Path(__file__).resolve()
+    path=script.with_name(REPORT_ROUTES_NAME)
+    require(script.name=="report_author_terminal.py" and path.name==REPORT_ROUTES_NAME
+            and path.parent==script.parent,"report route enrollment path differs")
+    pre=path.lstat()
+    require(stat.S_ISREG(pre.st_mode) and pre.st_uid==os.geteuid() and stat.S_IMODE(pre.st_mode)==0o600
+            and pre.st_nlink==1 and 0<pre.st_size<=65536,"report route enrollment is not a private regular file")
+    fd=os.open(path,os.O_RDONLY|os.O_NOFOLLOW|os.O_CLOEXEC)
+    with os.fdopen(fd,"rb") as source:
+        info=os.fstat(source.fileno())
+        require((info.st_dev,info.st_ino,info.st_mode,info.st_uid,info.st_nlink,info.st_size,info.st_mtime_ns,info.st_ctime_ns)
+                ==(pre.st_dev,pre.st_ino,pre.st_mode,pre.st_uid,pre.st_nlink,pre.st_size,pre.st_mtime_ns,pre.st_ctime_ns),"report route enrollment changed before read")
+        raw=source.read(pre.st_size+1)
+        post=os.fstat(source.fileno())
+    require(len(raw)==pre.st_size and (post.st_dev,post.st_ino,post.st_mode,post.st_uid,post.st_nlink,post.st_size,post.st_mtime_ns,post.st_ctime_ns)
+            ==(pre.st_dev,pre.st_ino,pre.st_mode,pre.st_uid,pre.st_nlink,pre.st_size,pre.st_mtime_ns,pre.st_ctime_ns),"report route enrollment changed during read")
+    data=json.loads(raw,object_pairs_hook=_unique);key=route.get("key")
+    require(type(data) is dict and type(key) is str and re.fullmatch(r"[a-z][a-z0-9-]*",key) and key in data,"report route is not enrolled")
+    spec=data[key]
+    require(type(spec) is dict and set(spec)==REPORT_ROUTE_FIELDS and type(spec["evidence_only"]) is bool
+            and all(type(value) is str and value for name,value in spec.items() if name not in {"evidence_only","launcher_sha256s"})
+            and type(spec["launcher_sha256s"]) is list and bool(spec["launcher_sha256s"])
+            and all(type(value) is str and re.fullmatch(r"[a-f0-9]{64}",value) for value in spec["launcher_sha256s"]),"invalid report route enrollment")
+    require((route.get("project_id"),route.get("clone_url"),route.get("reviewer_profile"),route.get("team_id"),route.get("source_owner_id"),route.get("base_branch"))
+            ==(spec["project_id"],spec["repository"],spec["reviewer"],spec["team_id"],spec["owner"],spec["base"]),"report route enrollment differs")
+    require(not spec["evidence_only"] or route.get("source_evidence_only") is True,"report route evidence mode differs")
+    return spec
 
 def sha(raw):return hashlib.sha256(raw).hexdigest()
 
@@ -79,10 +110,10 @@ def terminal_archive_proof(pinned,failed,archive_raw,journal_raw):
     """
     a=pinned["source_authority"];r=pinned["route"];launch=pinned["native_launch"]
     uid=pinned["issue_id"];ident=pinned["identifier"];old=launch["run_id"]
-    require(r.get("key") in ROUTES and (r["project_id"],r["clone_url"],r["reviewer_profile"])==ROUTES[r["key"]]
-            and r["team_id"]==TEAM and r["source_owner_id"]==OWNER and r["base_branch"]=="develop"
-            and (r["key"]=="cix-public-general" or r.get("source_evidence_only") is True)
-            and a["owner_id"]==OWNER and a["issue_id"]==uid and a["team_id"]==TEAM and a["project_id"]==r["project_id"]
+    spec=report_route_spec(r)
+    require(r["team_id"]==spec["team_id"] and r["source_owner_id"]==spec["owner"] and r["base_branch"]==spec["base"]
+            and (not spec["evidence_only"] or r.get("source_evidence_only") is True)
+            and a["owner_id"]==spec["owner"] and a["issue_id"]==uid and a["team_id"]==spec["team_id"] and a["project_id"]==r["project_id"]
             and a["repository"]==r["clone_url"] and a["public"] is True and a["ordinary_source"] is False and a["evidence_only"] is True and _hash(a["description_sha256"]),
             "report terminal owner report scope differs")
     require(_run(old) and failed["runID"]==old==failed["nativeOriginalRunID"] and failed["Identifier"]==ident

@@ -805,6 +805,28 @@ def match_native_role(claim, run, *, role):
             and not any(run.get(k) for k in ("nativeResumed","nativeVerifiedUnsent","nativeSessionMismatch")))
 
 
+def adopted_review_binding_source(pinned, role):
+    """Data-gate a no-effect reviewer retry to one ordinary protected route."""
+    route=pinned.get("route",{});authority=pinned.get("source_authority",{})
+    required=("owner_id","issue_id","team_id","project_id","repository","description_sha256","paths")
+    return (type(route) is dict and type(authority) is dict
+            # Deferred validation has its own retained proof/owner path and
+            # must never inherit this ordinary-source recovery.
+            and "deferred_receipt_adapter" not in route
+            and route.get("public_source") is True and route.get("private_stage") is True
+            and route.get("source_explicit_repository") is True and route.get("reviewer_profile")==role
+            and type(route.get("source_paths")) is list and route["source_paths"]
+            and route["source_paths"] == sorted(set(route["source_paths"])) and not route.get("source_roots")
+            and authority.get("public") is True and authority.get("ordinary_source") is True
+            and authority.get("evidence_only") is not True and all(authority.get(k) for k in required)
+            and authority["issue_id"]==pinned.get("issue_id")
+            and authority["repository"]==route.get("clone_url")
+            and authority["paths"] == sorted(set(authority["paths"]))
+            and set(authority["paths"]) <= set(route["source_paths"]) and not authority.get("roots")
+            and authority["owner_id"]==route.get("source_owner_id")
+            and authority["team_id"]==route.get("team_id") and authority["project_id"]==route.get("project_id"))
+
+
 def verify_native_cix_correction(pinned, candidate, run, *, historical=False, parked_stage=None,lineage=None,held_source=False):
     """Check the native correction lineage; existing independent review follows."""
     route=pinned.get("route",{});authority=pinned.get("source_authority",{})
@@ -3254,13 +3276,14 @@ def owner_route_config():
                 and type(profile["incumbent_owner"]) is str and profile["incumbent_owner"].strip(),
                 "owner profile enrollment differs")
     for route,spec in routes.items():
-        optional={"ordinary_watch","bind_launcher_config","reviewed_watch","deferred_launcher_sha256","scoped_launcher_sha256","issue_ids"}
+        optional={"ordinary_watch","bind_launcher_config","reviewed_watch","deferred_launcher_sha256","scoped_launcher_sha256","issue_ids","deferred_owner_wake"}
         fields=_OWNER_ROUTE_FIELDS|(optional & set(spec) if type(spec) is dict else set())
         require(type(route) is str and re.fullmatch(r"[a-z][a-z0-9-]*",route)
                 and type(spec) is dict and set(spec)==fields and spec.get("profile") in profiles
                 and all(type(spec[name]) is str and spec[name] for name in _OWNER_ROUTE_FIELDS-{"repository_id","reviewer_profile","source_explicit_repository"})
                 and type(spec["repository_id"]) is int and type(spec.get("ordinary_watch",False)) is bool
                 and type(spec.get("bind_launcher_config",False)) is bool
+                and type(spec.get("deferred_owner_wake",False)) is bool
                 and ("reviewed_watch" not in spec or
                      (spec.get("ordinary_watch",False) is False and spec.get("reviewer_profile")
                       and spec.get("bind_launcher_config") is True
@@ -3279,6 +3302,11 @@ def owner_route_config():
                       and len(spec["issue_ids"]) == 1 and type(spec["issue_ids"][0]) is str
                       and re.fullmatch(r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}",spec["issue_ids"][0])
                       and ("deferred_launcher_sha256" in spec or "scoped_launcher_sha256" in spec)))
+                and (not spec.get("deferred_owner_wake",False) or
+                     (spec.get("reviewed_watch")=="independent-source-v1"
+                      and spec.get("bind_launcher_config") is True
+                      and type(spec.get("deferred_launcher_sha256")) is str
+                      and bool(spec.get("reviewer_profile"))))
                 and type(spec["source_explicit_repository"]) is bool and type(spec["reviewer_profile"]) is str
                 and re.fullmatch(r"[A-Za-z][A-Za-z0-9]*",spec["team_key"])
                 and re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+",spec["repository"]),
@@ -3323,6 +3351,49 @@ def deferred_owner_descriptor(route):
         return owner_held_descriptor(route)
     finally:
         sys.path.pop(0)
+
+
+def deferred_owner_profile_bytes(spec, descriptor):
+    """Re-read a pinned owner module without importing or executing it."""
+    config = owner_route_config()
+    profile = config["profiles"].get(spec.get("profile")) if type(spec) is dict else None
+    require(type(profile) is dict and type(descriptor) is dict,
+            "deferred owner profile unavailable")
+    module = here / profile["module"]
+    info = module.lstat()
+    require(module.parent == here and stat.S_ISREG(info.st_mode) and not module.is_symlink()
+            and profile["module_sha256"] == descriptor.get("owner_adapter_sha256"),
+            "deferred owner module differs")
+    raw = evidence_transport_file(module)
+    require(hashlib.sha256(raw).hexdigest() == profile["module_sha256"],
+            "deferred owner module differs")
+    return profile, module, raw
+
+
+def deferred_owner_wake_allowed(binding):
+    """Permit the existing issue wake after read-only owner-held checks.
+
+    This stops before ``deferred_owner_module``. The source watcher proves
+    immutable enrollment and module bytes, while the per-issue publisher unit
+    remains the sole caller allowed to import or execute an owner adapter.
+    """
+    require(type(binding) is dict and type(binding.get("route")) is dict,
+            "deferred owner binding unavailable")
+    route = binding["route"]
+    descriptor = deferred_owner_descriptor(route)
+    require(descriptor is not None, "deferred owner contract unavailable")
+    config = owner_route_config()
+    spec = config["routes"].get(route.get("key"))
+    if type(spec) is not dict or spec.get("deferred_owner_wake") is not True:
+        return False
+    launcher = route.get("trusted_launcher")
+    digest = hashlib.sha256(evidence_transport_file(launcher)).hexdigest() if launcher else None
+    require(reviewed_deferred_launcher(digest, route, spec)
+            and spec.get("reviewer_profile") == route.get("reviewer_profile")
+            and bool(route.get("reviewer_profile")),
+            "deferred owner wake source generation differs")
+    deferred_owner_profile_bytes(spec, descriptor)
+    return True
 
 
 def fresh_deferred_owner_scope(binding, item, run, spec, *, expected_state="In Review"):
@@ -3424,7 +3495,98 @@ def verify_watch_binding(binding, item, run, *, admit_owner=False):
     else:
         staged = verify_public_stage(selected, item, run)
     history = read(svc/"logs/history.json")
+    prior = fresh_review_predecessor(binding, run, staged, history)
+    if prior is not None:
+        return ("fresh-review", staged, prior)
     verify_watch_review(binding, run, staged, history)
+
+
+def fresh_review_predecessor(binding, author, staged, history):
+    """Recognize an unbound predecessor without treating its approval as usable."""
+    role = binding["route"].get("reviewer_profile")
+    if not role or not adopted_review_binding_source(binding, role):
+        return None
+    runs = [row for row in history if row.get("Identifier") == binding["identifier"]]
+    if len(runs) < 2 or runs[-2] != author or len({row.get("runID") for row in runs}) != len(runs):
+        return None
+    prior = runs[-1]; name = "review:" + role; claim = binding.get("native_stages", {}).get(name, {})
+    omitted = ("reviewNoSourceStage", "reviewArtifactMissing", "reviewedVerdictSHA",
+               "reviewMalformedArtifactSHA", "reviewedHead", "reviewedTree",
+               "reviewedEvidenceSHA", "reviewedEvidenceInputSHA", "publicationPending",
+               "evidencePending", "PRURL", "prURL", "CommentCount")
+    if (prior.get("Kind") != "reviewer" or prior.get("Status") != "succeeded"
+            or prior.get("reviewVerdict") != "approve" or any(prior.get(field) for field in omitted)
+            or prior.get("nativeClaimStage") != name or not match_native_role(claim, prior, role=role)
+            or prior.get("repositoryRoute") != binding or prior.get("branchName") != staged["branch"]
+            or prior.get("agentSessionID") == author.get("agentSessionID")):
+        return None
+    launch = binding.get("native_launch", {})
+    if (not launch.get("session") or author.get("agentSessionID") != launch["session"]
+            or author.get("nativeExitSessionID") != launch["session"]
+            or author.get("nativeOriginalRunID") != launch.get("run_id")
+            or author.get("runID") != staged["run_id"]):
+        return None
+    predecessor = {**binding, "native_stages": {
+        stage: operation for stage, operation in binding["native_stages"].items() if stage != name
+    }}
+    if not predecessor["native_stages"]:
+        del predecessor["native_stages"]
+    observed = dict(author.get("repositoryRoute") or {})
+    if observed.get("native_stages") == {}:
+        del observed["native_stages"]
+    return prior if observed == predecessor else None
+
+
+def observe_fresh_review(selected, item, author, staged, receiver):
+    """Seal only an exact affirmative no-effect readback for native recovery."""
+    require(receiver is not None, "enrolled review observer unavailable")
+    binding = _GENERIC_ORIGINALS.get(selected)
+    require(type(binding) is dict and not deferred_receipt_descriptor(binding.get("route", {}).get("deferred_receipt_adapter")),
+            "fresh review observer is not an ordinary route")
+    repo = _REGISTERED_SOURCES[selected][3]; uid, key = item["ID"], item["Identifier"]
+    identity = hashlib.sha256(json.dumps([(key, author["runID"], uid, item["Description"]), item["Title"]]).encode()).hexdigest()
+    public = "feature/" + key.lower() + "-" + staged["head"][:12]; ref = "refs/heads/" + public
+    registry = state / "repository-routes"; issue_hash = hashlib.sha256(uid.encode()).hexdigest()
+    route_path = registry / ("route-" + issue_hash + ".json"); stage_path = registry / ("stage-" + issue_hash + ".json")
+    sys.path.insert(0, str(here))
+    try:
+        from binding_unqualified_fresh_observe import current_observation, seal_observation
+    finally:
+        sys.path.pop(0)
+    with receiver.source_observation(repo, identity, uid, staged["head"], staged["branch"], ref):
+        route_raw = private_unsent_evidence(route_path, limit=1024 * 1024); route = json.loads(route_raw)
+        prior = fresh_review_predecessor(route, author, staged, read(svc / "logs/history.json"))
+        require(prior is not None and not pending(item), "fresh review predecessor changed")
+        fresh, = [row for row in read(state / "tracker_store.json")["Issues"].values() if row["ID"] == uid]
+        live = operator("state")
+        require(fresh == item and fresh.get("State") == "In Review" and not live.get("dispatchPaused")
+                and key not in live["paused"] and not any(row["identifier"] == key for group in ("running", "retrying") for row in live[group])
+                and verify_public_stage(selected, fresh, author) == staged, "fresh review source custody changed")
+        previous = current_observation(registry, uid, prior["runID"], author["runID"], staged, route_raw)
+        if previous is not None:
+            return previous
+        status, links = publication_scope(fresh, author, staged["branch"], key, selected, event=True)
+        require(status == "In Review" and not any(link.startswith("https://github.com/" + repo + "/pull/") for link in links),
+                "fresh review has an existing tracker publication")
+        scoped = public_transport(selected); root = scoped["RECEIPTS"]; reentry = original_reentry_module()
+        require(not os.path.lexists(root / ("create-" + staged["head"] + ".json")) and reentry["read_wake"](root, key) is None,
+                "fresh review has an existing publication receipt")
+        for other in root.glob("*.json"):
+            if re.fullmatch(r"(?:merge-)?[1-9][0-9]*[.]json", other.name):
+                require(reentry["private_receipt"](other).get("binding") != [identity, staged["head"], staged["branch"]],
+                        "fresh review has an existing numbered publication")
+        scoped["check_publisher"](); refs = scoped["run"]("git", "ls-remote", scoped["URL"], ref, timeout=4)
+        pulls = scoped["api"]("repos/" + repo + "/pulls", "-X", "GET", "-f", "state=all",
+                              "-f", "head=" + repo.split("/")[0] + ":" + public, "-F", "per_page=2", timeout=4)
+        require(refs == b"" and pulls == [], "fresh review has an existing or uncertain remote publication")
+        require(route_raw == private_unsent_evidence(route_path, limit=1024 * 1024)
+                and json.loads(private_unsent_evidence(stage_path)) == author["publicationPending"]
+                and fresh_review_predecessor(route, author, staged, read(svc / "logs/history.json")) == prior
+                and not pending(fresh), "fresh review observation changed")
+        linear_scope = dict(id=uid, identifier=key, state=status, project_id=route["route"]["project_id"],
+                            description_sha256=route["source_authority"]["description_sha256"], branch=staged["branch"], links=sorted(links))
+        return seal_observation(registry, issue_id=uid, identifier=key, old_run=prior["runID"], author_run=author["runID"],
+                                stage=staged, route_raw=route_raw, linear=linear_scope, refs=refs, prs=pulls)
 
 
 def verify_watch_review(binding, run, staged, history):
@@ -3441,6 +3603,13 @@ def verify_watch_review(binding, run, staged, history):
     require(later and all(r.get("Kind")=="reviewer" for r in later),
             "independent review is absent or superseded")
     review=later[-1]
+    fresh = re.fullmatch(r"review:([A-Za-z][A-Za-z0-9._-]*):binding-unqualified-fresh:(run-[a-f0-9]+)",
+                         review.get("nativeClaimStage", ""))
+    if fresh:
+        require(fresh.group(1) == role,
+                "fresh binding-unqualified reviewer profile differs")
+        stage = verify_binding_unqualified_fresh_reviewer(binding, run, review, staged, stage)
+        claim = binding.get("native_stages", {}).get(stage, {})
     require(review.get("nativeClaimStage")==stage and claim.get("role_profile")==role
             and review.get("profileName")==role and review.get("Status")=="succeeded"
             and review.get("reviewVerdict")=="approve" and not review.get("reviewArtifactMissing")
@@ -3455,6 +3624,109 @@ def verify_watch_review(binding, run, staged, history):
     if deferred_receipt_descriptor(binding["route"].get("deferred_receipt_adapter")):
         verify_deferred_review_source(binding, run, staged, claim)
     native_route_history(binding,review.get("repositoryRoute"),review,active_feedback=True)
+
+
+def verify_fresh_review_observation(raw, route_raw, old, author_id, staged, host):
+    """Validate the native-consumed no-effect observation byte-for-byte."""
+    import datetime
+    try:
+        body = json.loads(raw)
+        canonical = json.dumps(body, sort_keys=True, separators=(",", ":"),
+                               ensure_ascii=False).encode()
+        host_started = datetime.datetime.fromisoformat(host["StartedAt"].replace("Z", "+00:00"))
+    except (KeyError, TypeError, ValueError, json.JSONDecodeError, OverflowError):
+        raise SystemExit("fresh reviewer observation differs") from None
+    timestamp = body.get("observed_at")
+    started = int(host_started.timestamp())
+    sha = lambda value: hashlib.sha256(value).hexdigest()
+    require(host_started.tzinfo is not None and type(timestamp) is int
+            and 0 <= started - timestamp <= 600
+            and type(body.get("linear_sha256")) is str
+            and re.fullmatch(r"[a-f0-9]{64}", body["linear_sha256"])
+            and body == dict(version=1, phase="binding-unqualified-fresh-no-effect",
+                             issue_id=staged["issue_id"], identifier=staged["identifier"],
+                             source_run_id=old["runID"], author_run_id=author_id,
+                             stage_run_id=staged["run_id"], branch=staged["branch"],
+                             base=staged["base"], head=staged["head"], tree=staged["tree"],
+                             route_sha256=sha(route_raw), linear_sha256=body["linear_sha256"],
+                             observed_at=timestamp, no_effect=True)
+            and canonical == raw, "fresh reviewer observation differs")
+
+
+def verify_binding_unqualified_fresh_reviewer(pinned, run, reviewer, staged, expected):
+    """Consume the native host marker only after sealing the original no-effect proof."""
+    sha = lambda value: hashlib.sha256(value).hexdigest()
+    uid, key = pinned["issue_id"], pinned["identifier"]
+    match = re.fullmatch(r"review:([A-Za-z][A-Za-z0-9._-]*):binding-unqualified-fresh:(run-[a-f0-9]+)",
+                         reviewer.get("nativeClaimStage", ""))
+    require(match is not None, "fresh binding-unqualified reviewer claim differs")
+    role, prior = match.groups()
+    slot = "review-binding-unqualified-fresh:" + prior
+    host_id = "run-" + sha((uid + "\0" + prior + "\0review-binding-unqualified-fresh:").encode())[:16]
+    require(adopted_review_binding_source(pinned, role), "fresh binding-unqualified source differs")
+    stages = pinned.get("native_stages", {})
+    oldclaim, marker = stages.get(expected, {}), stages.get(slot, {})
+    history = [row for row in read(svc / "logs/history.json") if row.get("Identifier") == key]
+    ids = [row.get("runID") for row in history]
+    require(len(ids) == len(set(ids)) and all(value in ids for value in
+            (run.get("runID"), prior, host_id, reviewer.get("runID"))),
+            "fresh binding-unqualified history missing")
+    a, b, c, d = (ids.index(value) for value in (run["runID"], prior, host_id, reviewer["runID"]))
+    require(b == a + 1 and c == b + 1 and d == c + 1 and history[d] == reviewer,
+            "fresh binding-unqualified history differs")
+    old, host = history[b], history[c]
+    registry = state / "repository-routes"
+    stem = registry / ("review-binding-unqualified-fresh-" + sha((uid + "\0" + prior).encode()))
+    require(not stem.with_suffix(".baseline").exists() and not stem.with_suffix(".comments").exists(),
+            "fresh binding-unqualified absent sidecars present")
+    raw = private_unsent_evidence(stem.with_suffix(".json"), limit=1024 * 1024)
+    side = {name: private_unsent_evidence(stem.with_suffix("." + name), limit=1024 * 1024)
+            for name in ("history", "route", "stage", "model", "verdict", "no-effect")}
+    intent, model, receipt = json.loads(side["stage"]), json.loads(side["model"]), json.loads(raw)
+    expected_intent = {name: staged[name] for name in ("issue_id", "identifier", "route_key", "repository",
+                                                        "stage", "branch", "run_id", "base", "head", "tree",
+                                                        "handoff_sha256")}
+    require(intent == expected_intent and json.loads(side["history"]) == old
+            and json.loads(side["route"]) == old.get("repositoryRoute"),
+            "fresh binding-unqualified sidecar differs")
+    historical = json.loads(side["route"])
+    require(fresh_review_predecessor(historical, run, staged, history[:b + 1]) == old,
+            "fresh binding-unqualified predecessor differs")
+    verify_fresh_review_observation(side["no-effect"], side["route"], old, run["runID"], staged, host)
+    require(model.get("run_id") == prior and model.get("issue_id") == uid
+            and model.get("phase") == "finished" and model.get("exit") == 0
+            and model.get("role") == "review" and model.get("role_original_run") == prior
+            and model.get("stage") == expected and model.get("role_profile") == role
+            and not model.get("session"), "fresh binding-unqualified terminal model differs")
+    expected_receipt = dict(version=1, phase="fresh-source-bound-review-after-binding-unqualified",
+        issue_id=uid, identifier=key, source_run_id=prior, source_stage=expected,
+        source_session=old.get("agentSessionID"), host_run_id=host_id, author_run_id=run["runID"],
+        stage_run_id=staged["run_id"], base=staged["base"], head=staged["head"], tree=staged["tree"],
+        stage_intent_sha256=sha(side["stage"]), history_sha256=sha(side["history"]),
+        route_sha256=sha(side["route"]), terminal_model_sha256=sha(side["model"]),
+        held_verdict_sha256=sha(side["verdict"]), no_effect_sha256=sha(side["no-effect"]),
+        baseline_absent=True, comments_absent=True)
+    require(receipt == expected_receipt and set(receipt) == set(expected_receipt)
+            and raw == json.dumps(expected_receipt, separators=(",", ":")).encode(),
+            "fresh binding-unqualified receipt differs")
+    require(marker == dict(stage=slot, run_id=host_id, role_profile=oldclaim.get("role_profile"),
+        profile=oldclaim.get("profile"), backend=oldclaim.get("backend"), pool=oldclaim.get("pool"),
+        host=oldclaim.get("host"), command_sha256=oldclaim.get("command_sha256"),
+        correction_author_run_id=prior, correction_base=staged["base"], correction_head=staged["head"],
+        correction_tree=staged["tree"], correction_failure_sha256=sha(raw)),
+        "fresh binding-unqualified marker differs")
+    require(old.get("Status") == "succeeded" and old.get("reviewVerdict") == "approve"
+            and not old.get("reviewedHead") and not old.get("reviewedTree")
+            and match_native_role(oldclaim, old, role=role), "fresh binding-unqualified old review differs")
+    require(host.get("runID") == host.get("SessionID") == host_id
+            and host.get("Kind") == "review-binding-unqualified-fresh" and host.get("Status") == "succeeded"
+            and host.get("nativeSourceReviewReceiptSHA256") == sha(raw) and not host.get("agentSessionID")
+            and not host.get("reviewVerdict") and all(host.get(name) == 0 for name in
+                ("TurnCount", "TotalTokens", "InputTokens", "OutputTokens")),
+            "fresh binding-unqualified host differs")
+    require(len({run.get("agentSessionID"), old.get("agentSessionID"), reviewer.get("agentSessionID")}) == 3,
+            "fresh binding-unqualified reviewer not independent")
+    return reviewer["nativeClaimStage"]
 
 
 def verify_deferred_review_source(binding, run, staged, claim):
@@ -4696,12 +4968,13 @@ def automatic(selected=None, *, effect_receiver=None, observe_linear_original=No
                 sibling = public_selector(item)
                 binding = _GENERIC_ORIGINALS.get(sibling) if sibling else None
                 if binding is not None and deferred_owner_descriptor(binding["route"]) is not None:
-                    # Owner-held validation is a protected invocation, never a
-                    # source-watch wake.  Preserve the original for its sole
-                    # enrolled receiver after the read-only admission succeeds.
-                    print(json.dumps({"issue": key, "run": run["runID"],
-                                      "held": "deferred-owner-receiver-required"}), flush=True)
-                    continue
+                    # This reads only the sealed owner descriptor and pinned
+                    # module bytes. The existing per-issue publisher remains
+                    # the sole caller allowed to import the owner adapter.
+                    if not deferred_owner_wake_allowed(binding):
+                        print(json.dumps({"issue": key, "run": run["runID"],
+                                          "held": "deferred-owner-receiver-required"}), flush=True)
+                        continue
                 # Keep the watcher outside the credentialed publisher path:
                 # admission is read-only, while the already enrolled per-issue
                 # unit alone owns receivers, reviewers and transports.
@@ -4801,6 +5074,24 @@ def automatic(selected=None, *, effect_receiver=None, observe_linear_original=No
                     # already admitted original for the protected receiver.
                     source_watch_admission(item, run)
                 continue
+            if (sibling and binding is not None
+                    and adopted_review_binding_source(binding, binding.get("route", {}).get("reviewer_profile"))):
+                fresh = verify_watch_binding(binding, item, run)
+                if isinstance(fresh, tuple) and fresh[0] == "fresh-review":
+                    # The source watcher can only wake this already admitted
+                    # ordinary route.  The selected publisher seals the
+                    # no-effect observation; it cannot reconcile or publish
+                    # until native supplies the new independent review.
+                    if selected:
+                        require(effect_receiver is not None,
+                                "fresh review observer requires protected receiver")
+                        _, staged, _ = fresh
+                        print(json.dumps(observe_fresh_review(sibling, item, run, staged,
+                                                              effect_receiver)), flush=True)
+                    else:
+                        subprocess.run(["systemctl", "--user", "start", "--no-block",
+                                        "uif-publish@"+key+".service"], check=True)
+                    continue
             if sibling:
                 verify_public_stage(sibling,item,run)
                 if _PUBLIC_TRANSPORTS[sibling]=="cix-public":

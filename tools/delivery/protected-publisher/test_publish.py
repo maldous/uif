@@ -327,6 +327,79 @@ class SourceWatchAdmission(unittest.TestCase):
         self.assertEqual([call.args[0][-1] for call in started.call_args_list],
                          ["uif-publish@UIF-10.service", "uif-publish@UIF-11.service"])
 
+    def test_owner_held_wake_requires_opt_in_and_reads_module_without_importing(self):
+        globals_ = self.watch.__globals__
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            launcher, module = root / "launcher", root / "fixture_owner.py"
+            launcher.write_bytes(b"reviewed launcher")
+            module.write_bytes(b"owner adapter bytes")
+            descriptor = {"schema": "receipt/deferred-owner-held-v1", "actor": "fixture.owner",
+                          "owner_adapter_sha256": hashlib.sha256(module.read_bytes()).hexdigest()}
+            route = {"key": "fixture", "trusted_launcher": str(launcher), "reviewer_profile": "reviewer",
+                     "public_source": True, "exact_source_paths": True, "source_paths": ["docs/a.md"],
+                     "source_roots": [], "deferred_receipt_adapter": {"schema": "receipt/deferred-v2",
+                     "actor": "fixture.owner", "contract_sha256": "a" * 64, "verifier_sha256": "b" * 64}}
+            binding = {"route": route}
+            spec = {"profile": "fixture", "reviewed_watch": "independent-source-v1",
+                    "bind_launcher_config": True, "deferred_launcher_sha256": hashlib.sha256(launcher.read_bytes()).hexdigest(),
+                    "reviewer_profile": "reviewer", "deferred_owner_wake": True}
+            config = {"routes": {"fixture": spec}, "profiles": {"fixture": {
+                "module": module.name, "module_sha256": descriptor["owner_adapter_sha256"]}}}
+            with patch.dict(globals_, here=root, owner_route_config=lambda: config,
+                            deferred_owner_descriptor=lambda _: descriptor):
+                self.assertTrue(globals_["deferred_owner_wake_allowed"](binding))
+                for name, mutate in (
+                    ("missing", lambda: config["routes"]["fixture"].pop("deferred_owner_wake")),
+                    ("false", lambda: config["routes"]["fixture"].update(deferred_owner_wake=False)),
+                    ("module mismatch", lambda: config["profiles"]["fixture"].update(module_sha256="0" * 64)),
+                ):
+                    saved = json.loads(json.dumps(config))
+                    with self.subTest(name=name):
+                        mutate()
+                        if name == "module mismatch":
+                            with self.assertRaises(SystemExit):
+                                globals_["deferred_owner_wake_allowed"](binding)
+                        else:
+                            self.assertFalse(globals_["deferred_owner_wake_allowed"](binding))
+                    config.clear(); config.update(saved)
+
+    def test_owner_held_opt_in_wakes_only_existing_unit_after_admission(self):
+        binding = {"route": {"key": "fixture"}}
+        admitted, gate, owner = Mock(return_value=("public", "original")), Mock(return_value=True), Mock()
+        with patch.dict(self.watch.__globals__, latest=lambda: {"UIF-9": self.run},
+                        read=lambda _: {"Issues": {"fixture": self.item}}, pending=lambda _: False,
+                        source_watch_admission=admitted, public_selector=lambda _: "original",
+                        _GENERIC_ORIGINALS={"original": binding},
+                        deferred_owner_descriptor=lambda _: {"schema": "owner"},
+                        deferred_owner_wake_allowed=gate, deferred_owner_module=owner), \
+             patch.object(subprocess, "run") as wake:
+            self.watch()
+        admitted.assert_called_once_with(self.item, self.run)
+        gate.assert_called_once_with(binding)
+        owner.assert_not_called()
+        wake.assert_called_once_with(["systemctl", "--user", "start", "--no-block",
+                                      "uif-publish@UIF-9.service"], check=True)
+
+    def test_owner_held_wake_gate_failure_never_wakes(self):
+        binding = {"route": {"key": "fixture"}}
+        with patch.dict(self.watch.__globals__, latest=lambda: {"UIF-9": self.run},
+                        read=lambda _: {"Issues": {"fixture": self.item}}, pending=lambda _: False,
+                        source_watch_admission=Mock(return_value=("public", "original")),
+                        public_selector=lambda _: "original", _GENERIC_ORIGINALS={"original": binding},
+                        deferred_owner_descriptor=lambda _: {"schema": "owner"},
+                        deferred_owner_wake_allowed=Mock(side_effect=SystemExit("wake denied"))), \
+             patch.object(subprocess, "run") as wake:
+            self.watch()
+        wake.assert_not_called()
+
+    def test_owner_held_wake_config_refuses_unreviewed_route(self):
+        config = self.watch.__globals__["owner_route_config"]()
+        config["routes"]["anqr-general"]["deferred_owner_wake"] = True
+        with patch.dict(self.watch.__globals__, read_enrollment=lambda _: config):
+            with self.assertRaises(SystemExit):
+                self.watch.__globals__["owner_route_config"]()
+
     def test_periodic_timer_reuses_only_the_existing_source_watch_service(self):
         timer = (ROOT / "units/uif-source-watch.timer").read_text()
         self.assertIn("Unit=uif-source-watch.service", timer)
