@@ -10,12 +10,21 @@ intake; historical ledgers remain provenance and custody evidence.
 Use the [repository and setup verification checklist](repositories-and-setup.md)
 for actual project mounts/baselines, shared storage boundaries, caller-local
 plugins/skills and completed task setup. Saved configurations and submitted
-restarts do not establish those facts; the existing inventory/comparator does
+restarts do not establish those facts; the existing inventory/comparator (historical fixture) does
 not automatically discover or enforce them.
 
 The [14 November checkpoint](recovery-reuse-20261114.md) records the reviewed
 comparison and reconstruction sources. Preserve original operations and verify
 which stages completed before resuming work.
+
+## Routing
+
+Current setup and preflight readers should follow:
+- Maintained startup/recovery contract: [startup-and-recovery.md](startup-and-recovery.md)
+- Native Linear intake and capability details: [operations/client-capabilities.md](../operations/client-capabilities.md)
+- Receipt verification instructions: [operations/receipt-index.md](../operations/receipt-index.md)
+
+The earlier **comparator** and **Windmill transport** references in the document are historical fixtures or provenance material; they remain relevant for record but are not active startup steps. Preserve the comparator, its fixtures and all operating controls.
 
 ## Language and tooling
 
@@ -43,12 +52,12 @@ Do not use this command to trigger publication or service start.
 ## Declaration and observation contract
 
 `config/white-room.json` distinguishes Foo-only prerequisites from isolated cloud
-requirements and names exact discovered Windmill interfaces. Null expectations,
+requirements and names exact discovered Windmill interfaces (historical provenance). Null expectations,
 unqualified repository mappings and `discovery_complete: false` deliberately
 prevent a readiness pass. Fill them only through reviewed, project-specific
 source discovery. This is an incomplete inventory, not permission to redefine
 requirements to match the running host. A cloud task requiring Foo data or
-Windmill must explicitly include those dependencies in its reviewed cloud profile.
+Windmill (historical) must explicitly include those dependencies in its reviewed cloud profile.
 An unrelated cloud task does not inherit them merely because Foo is unavailable.
 
 Every observation is bound to SHA-256 of canonical JSON of the entire declaration
@@ -124,7 +133,7 @@ owner for each applicable dependency.
 | --- | --- |
 | Agent and checkout | Agent acknowledgment of the parent and project policy hashes, selected repository, accepted remote ref and commit, task worktree and branch, owner, clean status, and disposition of recoverable work. Use the project's accepted baseline when it has an explicit branch exception. |
 | Host and toolchain | Actual Foo account and paths, required mounts and access, storage and measured capacity, runtime binaries and versions from the path each service uses, and current provider availability for any selected reasoning route. |
-| Windmill transport | Effective workspace, deployed script/source/schema/dependencies, eligible worker tags and health, target host and execution identity, and terminal readback under the original job ID. Check project-specific scripts only when the workflow calls them. |
+| Windmill transport (historical fixture/provenance) | Effective workspace, deployed script/source/schema/dependencies, eligible worker tags and health, target host and execution identity, and terminal readback under the original job ID. Check project-specific scripts only when the workflow calls them. |
 | Prior operations | Verify the current owner, original job IDs, published commits and remaining uncertain outcomes. |
 | Publication | Check the exact reviewed revision and the existing publisher’s authority. Verify any published result at its original destination. |
 
@@ -135,8 +144,8 @@ operation evidence before recovery or admission.
 
 ## Recovery test boundary
 
-Unit scenarios cover unavailable Foo while cloud continues, renamed Windmill,
-source supersession, owner/epoch conflicts, unresolved ownership,
+Unit scenarios cover unavailable Foo while cloud continues, renamed Windmill
+(historical), source supersession, owner/epoch conflicts, unresolved ownership,
 uncertain original operations, unpublished work, dirty-work preservation,
 checkpoint schema mismatch and bound resume. These are pure synthetic comparisons.
 An isolated temporary Git fixture verifies inventory preserves file bytes, reports unknown dirtiness, and
