@@ -25,6 +25,7 @@ CorrectionCandidate = MODULE.CorrectionCandidate
 OpenedPRCorrection = MODULE.OpenedPRCorrection
 append_once = MODULE.append_once
 qualify_blocked_review = MODULE.qualify_blocked_review
+qualify_approved_correction = MODULE.qualify_approved_correction
 
 
 class FakeForge:
@@ -250,6 +251,66 @@ class OpenedPRCorrectionTests(unittest.TestCase):
                 fresh_authority=lambda: original.authority_sha256,
                 read_native_review=lambda: (called.append(True), (block, feedback))[1])
         self.assertEqual([], called)
+
+    def test_qualify_approved_correction_binds_current_native_record_and_raw_archives(self):
+        feedback = b'{"verdict":"block","reasons":["' + b'x' * (17 * 1024) + b'"]}'
+        original, block, blocked_feedback, forge = self.blocked_review_inputs(feedback)
+        block = dict(block, original_run_id="run-aaaa", review_stage="opened-pr-review:run-aaaa",
+                     review_run_id="run-bbbb", review_session="ses_blockedReview")
+        block_raw = json.dumps({**block, "review_feedback_b64": base64.b64encode(blocked_feedback).decode("ascii")},
+                               separators=(",", ":")).encode()
+        approval = b'{"verdict":"approve","reasons":["corrected"]}'
+        record = {
+            "version": 1, "phase": "opened-pr-correction-approved", "issue_id": original.issue_id,
+            "identifier": block["identifier"], "route_key": block["route_key"], "repository": block["repository"],
+            "branch": block["branch"], "base": original.base, "head": "d" * 40, "tree": "e" * 40,
+            "ref": "refs/itervox/opened-pr-corrections/" + hashlib.sha256(original.issue_id.encode()).hexdigest() + "/run-cccc",
+            "original_run_id": block["original_run_id"],
+            "original_head": original.original_head, "original_tree": original.original_tree,
+            "source_authority_sha256": original.authority_sha256, "correction_run_id": "run-cccc",
+            "stage_intent_sha256": "c" * 64, "review_block_sha256": hashlib.sha256(block_raw).hexdigest(),
+            "reviewer_run_id": "run-dddd", "reviewer_stage": "opened-pr-correction-review:run-cccc",
+            "reviewer_profile": "fixture-reviewer", "reviewer_session": "ses_correctionReview",
+            "approval_sha256": hashlib.sha256(approval).hexdigest(),
+        }
+        raw = json.dumps(record, separators=(",", ":")).encode()
+        proof = qualify_approved_correction(
+            original, receiver=self.receiver, forge=forge,
+            fresh_authority=lambda: original.authority_sha256,
+            expected_signer=lambda: "publisher-signer",
+            read_native_snapshot=lambda: (dict(record), raw, approval, block_raw))
+        self.assertEqual("d" * 40, proof.candidate.stage_head)
+        self.assertEqual("e" * 40, proof.candidate.corrected_tree)
+        self.assertEqual(hashlib.sha256(raw).hexdigest(), proof.candidate.receipt_sha256)
+        self.assertEqual("publisher-signer", proof.candidate.signer)
+        with self.authority.transaction() as db:
+            self.assertEqual(0, db.execute("SELECT count(*) FROM intent").fetchone()[0])
+
+        bad = dict(record); bad["reviewer_session"] = "ses_other"
+        with self.assertRaises(CustodyError):
+            qualify_approved_correction(
+                original, receiver=self.receiver, forge=forge,
+                fresh_authority=lambda: original.authority_sha256,
+                expected_signer=lambda: "publisher-signer",
+                read_native_snapshot=lambda: (dict(record), json.dumps(bad, separators=(",", ":")).encode(), approval, block_raw))
+        with self.assertRaises(CustodyError):
+            qualify_approved_correction(
+                original, receiver=self.receiver, forge=forge,
+                fresh_authority=lambda: original.authority_sha256,
+                expected_signer=lambda: "publisher-signer",
+                read_native_snapshot=lambda: (dict(record), raw, b'{"verdict":"block"}', block_raw))
+        drift = FakeForge(OpenedPRCorrection(original, self.proof.candidate), self.root)
+        drift.inspect_stage = lambda candidate: {
+            "head": candidate.stage_head, "tree": "f" * 40,
+            "receipt_sha256": candidate.receipt_sha256,
+            "approval_sha256": candidate.approval_sha256, "signer": candidate.signer,
+        }
+        with self.assertRaises(CustodyError):
+            qualify_approved_correction(
+                original, receiver=self.receiver, forge=drift,
+                fresh_authority=lambda: original.authority_sha256,
+                expected_signer=lambda: "publisher-signer",
+                read_native_snapshot=lambda: (dict(record), raw, approval, block_raw))
 
     def test_lost_reply_recovers_by_exact_marker_without_resend(self):
         self.forge.lose_reply = True

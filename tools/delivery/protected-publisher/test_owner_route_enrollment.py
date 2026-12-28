@@ -162,6 +162,62 @@ class OwnerRouteEnrollment(unittest.TestCase):
         with self.assertRaises(SystemExit):
             self.module["register_public_original"](path)
 
+    def test_approved_correction_reader_requires_bound_completed_native_history(self):
+        path, original = self.record()
+        self.correction_route(path, original)
+        description = "synthetic correction scope"
+        original["source_authority"]["description_sha256"] = hashlib.sha256(description.encode()).hexdigest()
+        path.write_text(json.dumps(original)); path.chmod(0o600)
+        selected = self.module["register_public_original"](path)
+        uid = original["issue_id"]; reviewer = "run-dddd"; correction = "run-cccc"
+        base, oldhead, oldtree = "a" * 40, "b" * 40, "c" * 40
+        head, tree = "d" * 40, "e" * 40
+        approval = b'{"verdict":"approve","reasons":["fixture"]}'
+        block = {"version": 1, "phase": "opened-pr-review-blocked", "issue_id": uid,
+                 "identifier": original["identifier"], "route_key": original["route"]["key"],
+                 "repository": original["route"]["clone_url"], "branch": original["branch_name"],
+                 "source_authority_sha256": "1" * 64, "original_run_id": "run-aaaa",
+                 "expected_head": oldhead, "expected_tree": oldtree}
+        block_raw = json.dumps(block, separators=(",", ":")).encode()
+        record = {"version": 1, "phase": "opened-pr-correction-approved", "issue_id": uid,
+                  "identifier": original["identifier"], "route_key": original["route"]["key"],
+                  "repository": original["route"]["clone_url"], "branch": original["branch_name"],
+                  "base": base, "head": head, "tree": tree, "ref": "refs/itervox/fixture",
+                  "original_run_id": "run-aaaa", "original_head": oldhead, "original_tree": oldtree,
+                  "source_authority_sha256": block["source_authority_sha256"],
+                  "correction_run_id": correction, "stage_intent_sha256": "2" * 64,
+                  "review_block_sha256": hashlib.sha256(block_raw).hexdigest(), "reviewer_run_id": reviewer,
+                  "reviewer_stage": "opened-pr-correction-review:" + correction,
+                  "reviewer_profile": "fixture-reviewer", "reviewer_session": "session-reviewer",
+                  "approval_sha256": hashlib.sha256(approval).hexdigest()}
+        record_raw = json.dumps(record, separators=(",", ":")).encode()
+        registry = self.state / "repository-routes"
+        digest = hashlib.sha256((uid + "\0" + reviewer).encode()).hexdigest()
+        for name, raw in (("opened-pr-correction-approved-" + digest + ".json", record_raw),
+                          ("opened-pr-correction-approval-" + digest + ".json", approval),
+                          ("opened-pr-review-" + hashlib.sha256(uid.encode()).hexdigest() + ".json", block_raw)):
+            target = registry / name; target.write_bytes(raw); target.chmod(0o600)
+        proof = {"stage": {"issue_id": uid, "identifier": original["identifier"],
+                  "route_key": original["route"]["key"], "repository": original["route"]["clone_url"],
+                  "branch": original["branch_name"], "base": base, "head": head, "tree": tree,
+                  "run_id": correction}, "ref": record["ref"], "stageIntentSHA256": record["stage_intent_sha256"],
+                 "reviewBlockSHA256": record["review_block_sha256"], "reviewerRunID": reviewer,
+                 "reviewerStage": record["reviewer_stage"], "reviewerProfile": record["reviewer_profile"],
+                 "reviewerSession": record["reviewer_session"], "approvalSHA256": record["approval_sha256"]}
+        logs = self.g["svc"] / "logs"; logs.mkdir(parents=True, mode=0o700); logs.chmod(0o700)
+        (logs / "history.json").write_text(json.dumps([{"runID": reviewer, "Status": "succeeded",
+            "Identifier": original["identifier"], "repositoryRoute": original,
+            "openedPRCorrectionReview": proof}]))
+        (logs / "history.json").chmod(0o644)
+        item = {"ID": uid, "Identifier": original["identifier"], "ProjectID": original["route"]["project_id"],
+                "Description": description}
+        reader = self.module["opened_pr_correction_approved_reader"]
+        expected = dict(record)
+        self.assertEqual(reader(selected, item, reviewer), (expected, record_raw, approval, block_raw))
+        (logs / "history.json").write_text(json.dumps([]))
+        with self.assertRaises(SystemExit):
+            reader(selected, item, reviewer)
+
     def test_correction_policy_rejects_unknown_or_incomplete_enrollment(self):
         config = json.loads(self.config.read_text())
         spec = config["routes"]["foo-exact"]

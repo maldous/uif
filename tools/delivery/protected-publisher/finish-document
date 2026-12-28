@@ -3816,6 +3816,99 @@ def public_selected(selected,item):
 
 
 
+def opened_pr_correction_approved_reader(selected, item, reviewer_run_id):
+    """Return only the sealed native inputs for an enrolled correction route.
+
+    This reader neither reserves a native role nor creates publisher custody or
+    a forge effect.  The pure correction qualifier owns parsing of the exact
+    raw record, verdict and original blocked-review receipt.
+    """
+    require(type(selected) is str and public_selected(selected,item),
+            "opened PR correction current owner binding differs")
+    binding=_GENERIC_ORIGINALS.get(selected)
+    require(type(binding) is dict and type(binding.get("route")) is dict
+            and binding["route"].get("opened_pr_correction")==_OPENED_PR_CORRECTION,
+            "opened PR correction is not enrolled for this owner")
+    uid=binding.get("issue_id");key=binding.get("identifier");route=binding["route"]
+    require(type(uid) is str and type(key) is str and type(reviewer_run_id) is str
+            and re.fullmatch(r"run-[a-f0-9]+",reviewer_run_id),
+            "opened PR correction reviewer identity differs")
+    registry=state/"repository-routes"
+    info=registry.lstat()
+    require(registry.resolve()==registry and stat.S_ISDIR(info.st_mode)
+            and info.st_uid==os.geteuid() and not info.st_mode&0o077,
+            "opened PR correction registry is not private")
+    route_path=registry/("route-"+hashlib.sha256(uid.encode()).hexdigest()+".json")
+    require(private_original(route_path,limit=1024*1024)==binding,
+            "opened PR correction registered route changed")
+    digest=hashlib.sha256((uid+"\0"+reviewer_run_id).encode()).hexdigest()
+    record_raw=private_unsent_evidence(registry/("opened-pr-correction-approved-"+digest+".json"),limit=16*1024)
+    approval_raw=private_unsent_evidence(registry/("opened-pr-correction-approval-"+digest+".json"),limit=64*1024)
+    block_raw=private_unsent_evidence(registry/("opened-pr-review-"+hashlib.sha256(uid.encode()).hexdigest()+".json"),limit=128*1024)
+    def unique(raw,label):
+        def pairs(values):
+            result={}
+            for name,value in values:
+                require(name not in result,"duplicate "+label+" field")
+                result[name]=value
+            return result
+        try:value=json.loads(raw,object_pairs_hook=pairs)
+        except (UnicodeDecodeError,json.JSONDecodeError):raise SystemExit("invalid "+label) from None
+        require(type(value) is dict,"invalid "+label)
+        return value
+    record=unique(record_raw,"opened PR correction approval record")
+    require(record.get("version")==1 and record.get("phase")=="opened-pr-correction-approved"
+            and record.get("issue_id")==uid and record.get("identifier")==key
+            and record.get("route_key")==route.get("key")
+            and record.get("repository")==route.get("clone_url")
+            and record.get("branch")==binding.get("branch_name")
+            and record.get("reviewer_run_id")==reviewer_run_id
+            and record.get("reviewer_profile")==route.get("reviewer_profile")
+            and record.get("reviewer_stage")=="opened-pr-correction-review:"+record.get("correction_run_id","")
+            and all(type(record.get(name)) is str and re.fullmatch(r"[a-f0-9]{64}",record[name])
+                    for name in ("stage_intent_sha256","review_block_sha256","approval_sha256"))
+            and hashlib.sha256(block_raw).hexdigest()==record["review_block_sha256"]
+            and hashlib.sha256(approval_raw).hexdigest()==record["approval_sha256"],
+            "opened PR correction native member differs")
+    block=unique(block_raw,"opened PR correction original block")
+    require(block.get("issue_id")==uid and block.get("identifier")==key
+            and block.get("route_key")==route.get("key")
+            and block.get("repository")==route.get("clone_url")
+            and block.get("branch")==binding.get("branch_name")
+            and block.get("source_authority_sha256")==record.get("source_authority_sha256"),
+            "opened PR correction original block differs")
+    history=read(svc/"logs/history.json")
+    matches=[entry for entry in history if type(entry) is dict and entry.get("runID")==reviewer_run_id]
+    require(len(matches)==1,"opened PR correction completed reviewer history differs")
+    reviewer=matches[0];proof=reviewer.get("openedPRCorrectionReview")
+    require(reviewer.get("Status")=="succeeded" and reviewer.get("Identifier")==key
+            and reviewer.get("repositoryRoute")==binding and type(proof) is dict
+            and proof.get("reviewerRunID")==reviewer_run_id
+            and proof.get("reviewerStage")==record["reviewer_stage"]
+            and proof.get("reviewerProfile")==record["reviewer_profile"]
+            and proof.get("reviewerSession")==record.get("reviewer_session")
+            and proof.get("approvalSHA256")==record["approval_sha256"]
+            and proof.get("stageIntentSHA256")==record["stage_intent_sha256"]
+            and proof.get("reviewBlockSHA256")==record["review_block_sha256"]
+            and type(proof.get("stage")) is dict
+            and all(proof["stage"].get(name)==record.get(name)
+                    for name in ("issue_id","identifier","route_key","repository","branch","base","head","tree"))
+            and proof["stage"].get("run_id")==record.get("correction_run_id")
+            and proof.get("ref")==record.get("ref"),
+            "opened PR correction completed reviewer proof differs")
+    stage=proof["stage"]
+    expected={"version":1,"phase":"opened-pr-correction-approved","issue_id":uid,"identifier":key,
+              "route_key":route["key"],"repository":route["clone_url"],"branch":binding["branch_name"],
+              "base":stage["base"],"head":stage["head"],"tree":stage["tree"],"ref":proof["ref"],
+              "original_run_id":block.get("original_run_id"),"original_head":block.get("expected_head"),
+              "original_tree":block.get("expected_tree"),"source_authority_sha256":block["source_authority_sha256"],
+              "correction_run_id":stage.get("run_id"),"stage_intent_sha256":proof["stageIntentSHA256"],
+              "review_block_sha256":hashlib.sha256(block_raw).hexdigest(),"reviewer_run_id":reviewer_run_id,
+              "reviewer_stage":proof["reviewerStage"],"reviewer_profile":proof["reviewerProfile"],
+              "reviewer_session":proof["reviewerSession"],"approval_sha256":hashlib.sha256(approval_raw).hexdigest()}
+    return expected,record_raw,approval_raw,block_raw
+
+
 def public_selector(item):
     selected=next((k for k in _PUBLIC_TRANSPORTS if public_selected(k,item)),None)
     if selected:return selected

@@ -25,8 +25,12 @@ _REPO = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
 _TOKEN = re.compile(r"[A-Za-z0-9_.:@/-]{1,160}")
 _BRANCH = re.compile(r"[A-Za-z0-9][A-Za-z0-9._/-]{0,159}")
 _IDENTIFIER = re.compile(r"[A-Za-z][A-Za-z0-9]*-[1-9][0-9]*")
+_NATIVE_RUN = re.compile(r"run-[a-f0-9]+")
 _MAX_REVIEW_FEEDBACK = 64 * 1024
 _MAX_BLOCK_ENCODED = 128 * 1024
+_MAX_CORRECTION_RECORD = 16 * 1024
+_CORRECTION_APPROVAL_PHASE = "opened-pr-correction-approved"
+_GIT_URL = re.compile(r"https://github[.]com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+[.]git")
 
 
 @dataclass(frozen=True)
@@ -58,6 +62,15 @@ class CorrectionCandidate:
 class OpenedPRCorrection:
     original: OriginalPublication
     candidate: CorrectionCandidate
+
+
+_CORRECTION_APPROVAL_FIELDS = {
+    "version", "phase", "issue_id", "identifier", "route_key", "repository", "branch",
+    "base", "head", "tree", "ref", "original_run_id", "original_head", "original_tree",
+    "source_authority_sha256", "correction_run_id", "stage_intent_sha256",
+    "review_block_sha256", "reviewer_run_id", "reviewer_stage", "reviewer_profile",
+    "reviewer_session", "approval_sha256",
+}
 
 
 def _require(value, matcher, name):
@@ -351,6 +364,151 @@ def qualify_blocked_review(original, *, receiver, forge, fresh_authority, read_n
         if retain is not None:
             retain(receipt, require_current)
         return receipt
+
+
+def _strict_object(raw, *, fields, name, limit):
+    if type(raw) is not bytes or not raw or len(raw) > limit or b"\0" in raw:
+        raise CustodyError(name + " differs")
+    try:
+        def no_duplicates(pairs):
+            result = {}
+            for key, value in pairs:
+                if key in result:
+                    raise ValueError("duplicate key")
+                result[key] = value
+            return result
+        value = json.loads(raw.decode("utf-8"), object_pairs_hook=no_duplicates,
+                           parse_constant=lambda _: (_ for _ in ()).throw(ValueError("non-finite constant")))
+    except (UnicodeDecodeError, ValueError, json.JSONDecodeError) as error:
+        raise CustodyError(name + " differs") from error
+    if type(value) is not dict or set(value) != fields:
+        raise CustodyError(name + " fields differ")
+    return value
+
+
+def _native_original_block(original, raw, digest):
+    _require(digest, _SHA256, "review block digest")
+    if type(raw) is not bytes or hashlib.sha256(raw).hexdigest() != digest:
+        raise CustodyError("native original review block digest differs")
+    fields = {
+        "version", "phase", "issue_id", "identifier", "route_key", "repository", "branch",
+        "source_authority_sha256", "description_sha256", "original_run_id", "stage_intent_sha256",
+        "base", "head", "tree", "pr_number", "pr_node", "pr_owner", "pr_base", "base_ref",
+        "public_branch", "expected_head", "expected_tree", "review_stage", "review_run_id",
+        "review_session", "review_verdict_sha256", "review_feedback_b64",
+    }
+    value = _strict_object(raw, fields=fields, name="native original review block", limit=_MAX_BLOCK_ENCODED)
+    try:
+        feedback = base64.b64decode(value.pop("review_feedback_b64"), validate=True)
+    except (TypeError, ValueError) as error:
+        raise CustodyError("native original review feedback differs") from error
+    _validate_blocked_review(original, value, feedback)
+    return value
+
+
+def _approved_native_feedback(raw, digest):
+    _require(digest, _SHA256, "approval digest")
+    if type(raw) is not bytes or hashlib.sha256(raw).hexdigest() != digest:
+        raise CustodyError("native approval digest differs")
+    if len(raw) == 0 or len(raw) > _MAX_REVIEW_FEEDBACK or b"\0" in raw:
+        raise CustodyError("native approval differs")
+    try:
+        def no_duplicates(pairs):
+            result = {}
+            for key, value in pairs:
+                if key in result:
+                    raise ValueError("duplicate key")
+                result[key] = value
+            return result
+        verdict = json.loads(raw.decode("utf-8"), object_pairs_hook=no_duplicates,
+                             parse_constant=lambda _: (_ for _ in ()).throw(ValueError("non-finite constant")))
+    except (UnicodeDecodeError, ValueError, json.JSONDecodeError) as error:
+        raise CustodyError("native approval differs") from error
+    if type(verdict) is not dict or verdict.get("verdict") != "approve":
+        raise CustodyError("native approval is not approved")
+    if any(key != "verdict" and key.lower() == "verdict" for key in verdict):
+        raise CustodyError("native approval verdict alias differs")
+
+
+def _approved_correction_record(original, raw, expected):
+    if not isinstance(expected, dict) or set(expected) != _CORRECTION_APPROVAL_FIELDS:
+        raise ValueError("current native correction binding required")
+    record = _strict_object(raw, fields=_CORRECTION_APPROVAL_FIELDS,
+                            name="native correction approval", limit=_MAX_CORRECTION_RECORD)
+    if record != expected:
+        raise CustodyError("native correction approval differs from current binding")
+    string_fields = _CORRECTION_APPROVAL_FIELDS - {"version"}
+    if (any(type(record[name]) is not str for name in string_fields)
+            or type(record["version"]) is not int or isinstance(record["version"], bool)
+            or record["version"] != 1 or record["phase"] != _CORRECTION_APPROVAL_PHASE
+            or not _UUID.fullmatch(record["issue_id"]) or not _IDENTIFIER.fullmatch(record["identifier"])
+            or not _TOKEN.fullmatch(record["route_key"]) or not _GIT_URL.fullmatch(record["repository"])
+            or not _BRANCH.fullmatch(record["branch"]) or not _SHA1.fullmatch(record["base"])
+            or not _SHA1.fullmatch(record["head"]) or not _SHA1.fullmatch(record["tree"])
+            or not _TOKEN.fullmatch(record["ref"]) or not record["ref"].startswith("refs/")
+            or not all(_SHA256.fullmatch(record[name]) for name in (
+                "source_authority_sha256", "stage_intent_sha256", "review_block_sha256", "approval_sha256"))
+            or not all(_NATIVE_RUN.fullmatch(record[name]) for name in (
+                "original_run_id", "correction_run_id", "reviewer_run_id"))
+            or not all(_TOKEN.fullmatch(record[name]) for name in (
+                "reviewer_stage", "reviewer_profile", "reviewer_session"))):
+        raise CustodyError("native correction approval differs")
+    if (record["issue_id"] != original.issue_id or record["repository"] != "https://github.com/" + original.repository + ".git"
+            or record["base"] != original.base or record["original_head"] != original.original_head
+            or record["original_tree"] != original.original_tree or record["source_authority_sha256"] != original.authority_sha256
+            or record["head"] == original.original_head or record["tree"] == original.original_tree
+            or len({record["original_run_id"], record["correction_run_id"], record["reviewer_run_id"]}) != 3
+            or record["reviewer_stage"] != "opened-pr-correction-review:" + record["correction_run_id"]
+            or record["ref"] != "refs/itervox/opened-pr-corrections/"
+            + hashlib.sha256(record["issue_id"].encode("utf-8")).hexdigest() + "/" + record["correction_run_id"]):
+        raise CustodyError("native correction approval identity differs")
+    return record
+
+
+def qualify_approved_correction(original, *, receiver, forge, fresh_authority,
+                                expected_signer, read_native_snapshot):
+    """Read a native-approved correction without reserving or sending an effect."""
+    _validate_original(original)
+    if (receiver is None or forge is None or not all(callable(item) for item in (
+            fresh_authority, expected_signer, read_native_snapshot))):
+        raise ValueError("protected correction qualification inputs required")
+    with receiver.readonly_preflight(authorize=lambda: _fresh_authority(original, fresh_authority),
+                                     conflicts_with=lambda other: _publication_conflicts(original, other)) as require_current:
+        signer = expected_signer()
+        _require(signer, _TOKEN, "trusted signer")
+        snapshot = read_native_snapshot()
+        if type(snapshot) is not tuple or len(snapshot) != 4:
+            raise CustodyError("native correction approval snapshot differs")
+        expected, raw, approval, block_raw = snapshot
+        record = _approved_correction_record(original, raw, expected)
+        block = _native_original_block(original, block_raw, record["review_block_sha256"])
+        _approved_native_feedback(approval, record["approval_sha256"])
+        if (record["identifier"] != block["identifier"] or record["route_key"] != block["route_key"]
+                or record["branch"] != block["branch"] or record["original_run_id"] != block["original_run_id"]
+                or record["reviewer_run_id"] == block["review_run_id"]
+                or record["reviewer_session"] == block["review_session"]):
+            raise CustodyError("native correction approval lineage differs")
+        _read_original_publication(original, forge)
+        _fresh_authority(original, fresh_authority)
+        snapshot_after = read_native_snapshot()
+        if type(snapshot_after) is not tuple or len(snapshot_after) != 4:
+            raise CustodyError("native correction approval snapshot differs")
+        expected_after, raw_after, approval_after, block_after = snapshot_after
+        record_after = _approved_correction_record(original, raw_after, expected_after)
+        _native_original_block(original, block_after, record_after["review_block_sha256"])
+        _approved_native_feedback(approval_after, record_after["approval_sha256"])
+        signer_after = expected_signer()
+        _require(signer_after, _TOKEN, "trusted signer")
+        if (expected_after != expected or raw_after != raw or block_after != block_raw
+                or approval_after != approval or signer_after != signer):
+            raise CustodyError("native correction approval changed during qualification")
+        proof = OpenedPRCorrection(original, CorrectionCandidate(
+            stage_head=record["head"], corrected_tree=record["tree"],
+            receipt_sha256=hashlib.sha256(raw).hexdigest(),
+            approval_sha256=record["approval_sha256"], signer=signer))
+        _read_stage(proof, forge)
+        require_current()
+        return proof
 
 
 def append_once(proof, *, receiver, forge, fresh_authority):
