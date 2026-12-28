@@ -262,6 +262,38 @@ class SourceWatchAdmission(unittest.TestCase):
             wake.assert_called_once_with(["systemctl", "--user", "start", "--no-block",
                                           "uif-publish@UIF-9.service"], check=True)
 
+    def test_only_bound_public_pre_stage_correction_reaches_stage_verifier(self):
+        binding = {"route": {"key": "unfamiliar-ordinary", "team_id": self.item["TeamID"]}}
+        run = dict(self.run, nativeClaimStage="pre-stage-correction:run-abcd")
+        validate = Mock()
+        watch = Mock()
+        spec = {"team_id": self.item["TeamID"], "team_key": self.item["TeamKey"],
+                "ordinary_watch": True, "profile": "unfamiliar"}
+        enrollment = {"profiles": {"unfamiliar": {}}, "routes": {"unfamiliar-ordinary": spec}}
+        values = dict(pending=lambda _: False, public_selector=lambda _: "original",
+                      _GENERIC_ORIGINALS={"original": binding}, owner_route_config=lambda: enrollment,
+                      verify_watch_binding=watch, verify_public_stage=validate)
+        with patch.dict(self.admit.__globals__, values):
+            self.assertEqual(self.admit(self.item, run), ("public", "original"))
+            watch.assert_called_once_with(binding, self.item, run)
+            validate.assert_called_once_with("original", self.item, run)
+            validate.reset_mock()
+            for stage in ("owner-correction:run-abcd", "pre-stage-correction:run-nothex"):
+                with self.subTest(stage=stage), self.assertRaisesRegex(SystemExit, "successor runs"):
+                    self.admit(self.item, dict(run, nativeClaimStage=stage))
+            validate.assert_not_called()
+            with patch.dict(spec, ordinary_watch=False):
+                with self.assertRaisesRegex(SystemExit, "ordinary owner enrollment"):
+                    self.admit(self.item, run)
+            validate.assert_not_called()
+            with patch.dict(self.admit.__globals__, public_selector=lambda _: None):
+                with self.assertRaisesRegex(SystemExit, "ordinary owner enrollment"):
+                    self.admit(self.item, run)
+            validate.assert_not_called()
+            validate.side_effect = SystemExit("invalid private failure archive")
+            with self.assertRaisesRegex(SystemExit, "invalid private failure archive"):
+                self.admit(self.item, run)
+
     def test_empty_native_kind_and_claim_stage_are_not_report_markers(self):
         stage = Mock()
         with patch.dict(self.admit.__globals__, pending=lambda _: False, public_selector=lambda _: None,

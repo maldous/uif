@@ -1,5 +1,6 @@
 {
   "schema": "uif-protected-publisher-owner-routes-v1",
+  "retained_pre_stage_routes": ["anqr", "anqr-next", "cix-public", "cix-public-general"],
   "profiles": {
     "anqr": {
       "module": "anqr_owner.py",

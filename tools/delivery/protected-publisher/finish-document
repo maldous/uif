@@ -1252,8 +1252,10 @@ def verify_owner_failure_archive(selected,item,run,pinned,git,*,failed_intermedi
 def verify_native_prestage_correction(pinned,candidate,run,*,held_host=None,historical=False):
     """Only a fresh, independently selected run after a typed host source failure."""
     match=re.fullmatch(r"pre-stage-correction:(run-[a-f0-9]+)",str(run.get("nativeClaimStage","")))
-    require(match is not None and not run.get("Kind") and run.get("Status")==("input_required" if held_host else "succeeded")
-            and pinned.get("route",{}).get("key") in ("anqr","anqr-next","anqr-general","cix-public","cix-public-general","cloud-general"),
+    require(match is not None and not run.get("Kind") and run.get("Status")==("input_required" if held_host else "succeeded"),
+            "native pre-stage correction outside approved ordinary source")
+    route = pinned.get("route", {})
+    require(ordinary_watch_allowed(route) or route.get("key") in owner_route_config().get("retained_pre_stage_routes", ()),
             "native pre-stage correction outside approved ordinary source")
     stage=run["nativeClaimStage"];claim=pinned["native_stages"].get(stage,{})
     require(claim==candidate.get("native_stages",{}).get(stage)
@@ -3227,7 +3229,12 @@ UIF_PROJECT_SLUG=_NATIVE_DEFAULT["project_slug"]
 def owner_route_config():
     """Load the reviewed publisher enrollment; the native registry is not policy."""
     data=read_enrollment(_OWNER_ROUTE_CONFIG)
-    require(set(data)=={"schema","profiles","routes"}
+    fields = {"schema", "profiles", "routes"}
+    retained = data.get("retained_pre_stage_routes", [])
+    require(fields <= set(data) <= fields | {"retained_pre_stage_routes"}
+            and type(retained) is list
+            and all(type(key) is str and re.fullmatch(r"[a-z][a-z0-9-]*", key) for key in retained)
+            and len(set(retained)) == len(retained)
             and data["schema"]=="uif-protected-publisher-owner-routes-v1"
             and type(data["profiles"]) is dict and type(data["routes"]) is dict,
             "owner route enrollment configuration differs")
@@ -4862,11 +4869,17 @@ def ordinary_source_admission(item, run, expected_state):
             and not pending(item), "source watcher candidate is not pending ordinary publication")
     require(type(run.get("publicationPending")) is dict,
             "source watcher original publication intent unavailable")
+    stage = run.get("nativeClaimStage")
+    pre_stage_correction = type(stage) is str and re.fullmatch(r"pre-stage-correction:run-[a-f0-9]+", stage)
     require(run.get("evidencePending") is None and not run.get("Kind")
-            and not run.get("nativeClaimStage"),
+            and (not stage or pre_stage_correction),
             "source watcher excludes report, evidence and successor runs")
 
     selected = public_selector(item)
+    if pre_stage_correction:
+        original = _GENERIC_ORIGINALS.get(selected, {})
+        require(ordinary_watch_allowed(original.get("route")),
+                "source watcher excludes corrections outside ordinary owner enrollment")
     native = None if selected else native_route_for_item(item)
     candidates=() if selected else native_routes_for_item(item)
     require(selected is not None or candidates,"source watcher native route unavailable")
