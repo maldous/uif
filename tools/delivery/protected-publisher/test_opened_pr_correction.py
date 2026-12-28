@@ -26,6 +26,7 @@ OpenedPRCorrection = MODULE.OpenedPRCorrection
 append_once = MODULE.append_once
 qualify_blocked_review = MODULE.qualify_blocked_review
 qualify_approved_correction = MODULE.qualify_approved_correction
+observe_original_publication = MODULE.observe_original_publication
 
 
 class FakeForge:
@@ -167,6 +168,106 @@ class OpenedPRCorrectionTests(unittest.TestCase):
         self.assertEqual(feedback, base64.b64decode(receipt["review_feedback_b64"], validate=True))
         with self.authority.transaction() as db:
             self.assertEqual(0, db.execute("SELECT count(*) FROM intent").fetchone()[0])
+
+    def test_readonly_github_observation_normalizes_original_without_mutation(self):
+        original = self.proof.original
+        calls = []
+
+        def api(path, *, timeout):
+            calls.append((path, timeout))
+            values = {
+                "repos/example/project/pulls/17": {
+                    "node_id": original.pr_node, "number": 17, "user": {"id": "example"},
+                    "draft": False, "merged_at": None, "state": "open",
+                    "head": {"repo": {"full_name": original.repository, "id": 71}, "ref": original.branch,
+                             "sha": original.original_head},
+                    "base": {"repo": {"full_name": original.repository, "id": 71}, "ref": original.base_branch,
+                             "sha": original.base},
+                },
+                "repos/example/project/git/commits/" + original.original_head: {
+                    "sha": original.original_head, "tree": {"sha": original.original_tree},
+                },
+                "repos/example/project/git/ref/heads/develop": {
+                    "ref": "refs/heads/develop", "object": {"type": "commit", "sha": original.base},
+                },
+                "repos/example/project/git/ref/heads/feature/correction": {
+                    "ref": "refs/heads/feature/correction",
+                    "object": {"type": "commit", "sha": original.original_head},
+                },
+            }
+            return values[path]
+
+        observed = observe_original_publication(
+            original, api=api, repository=original.repository, repository_id=71)
+        self.assertEqual(self.forge.pr, observed)
+        self.assertEqual([
+            ("repos/example/project/pulls/17", 4),
+            ("repos/example/project/git/commits/" + original.original_head, 4),
+            ("repos/example/project/git/ref/heads/develop", 4),
+            ("repos/example/project/git/ref/heads/feature/correction", 4),
+        ], calls)
+        with self.authority.transaction() as db:
+            self.assertEqual(0, db.execute("SELECT count(*) FROM intent").fetchone()[0])
+
+    def test_readonly_github_observation_refuses_cross_repository_and_drift(self):
+        original = self.proof.original
+
+        def api(path, *, timeout):
+            if path.endswith("/pulls/17"):
+                return {
+                    "node_id": original.pr_node, "number": 17, "user": {"id": "example"},
+                    "draft": False, "merged_at": None, "state": "open",
+                    "head": {"repo": {"full_name": original.repository, "id": 71}, "ref": original.branch,
+                             "sha": original.original_head},
+                    "base": {"repo": {"full_name": original.repository, "id": 71}, "ref": original.base_branch,
+                             "sha": original.base},
+                }
+            if "/commits/" in path:
+                return {"sha": original.original_head, "tree": {"sha": original.original_tree}}
+            if path.endswith("/heads/develop"):
+                return {"ref": "refs/heads/develop", "object": {"type": "commit", "sha": "f" * 40}}
+            return {"ref": "refs/heads/feature/correction", "object": {"type": "commit", "sha": original.original_head}}
+
+        with self.assertRaises(CustodyError):
+            observe_original_publication(original, api=api, repository=original.repository, repository_id=71)
+        with self.assertRaises(ValueError):
+            observe_original_publication(original, api=api, repository="other/project", repository_id=71)
+
+    def test_readonly_github_observation_requires_repo_ids_explicit_status_and_live_head_ref(self):
+        original = self.proof.original
+
+        def payloads():
+            return {
+                "repos/example/project/pulls/17": {
+                    "node_id": original.pr_node, "number": 17, "user": {"id": "example"},
+                    "draft": False, "merged_at": None, "state": "open",
+                    "head": {"repo": {"full_name": original.repository, "id": 71}, "ref": original.branch,
+                             "sha": original.original_head},
+                    "base": {"repo": {"full_name": original.repository, "id": 71}, "ref": original.base_branch,
+                             "sha": original.base},
+                },
+                "repos/example/project/git/commits/" + original.original_head: {
+                    "sha": original.original_head, "tree": {"sha": original.original_tree},
+                },
+                "repos/example/project/git/ref/heads/develop": {
+                    "ref": "refs/heads/develop", "object": {"type": "commit", "sha": original.base},
+                },
+                "repos/example/project/git/ref/heads/feature/correction": {
+                    "ref": "refs/heads/feature/correction",
+                    "object": {"type": "commit", "sha": original.original_head},
+                },
+            }
+
+        for mutate in (
+            lambda data: data["repos/example/project/pulls/17"]["head"]["repo"].__setitem__("id", 72),
+            lambda data: data["repos/example/project/pulls/17"].pop("merged_at"),
+            lambda data: data["repos/example/project/git/ref/heads/feature/correction"]["object"].__setitem__("sha", "f" * 40),
+        ):
+            data = payloads()
+            mutate(data)
+            with self.assertRaises(CustodyError):
+                observe_original_publication(original, api=lambda path, *, timeout: data[path],
+                                             repository=original.repository, repository_id=71)
 
     def test_blocked_review_retainer_runs_before_the_custody_lock_exits(self):
         original, block, feedback, forge = self.blocked_review_inputs()

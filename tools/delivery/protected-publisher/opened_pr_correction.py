@@ -169,9 +169,8 @@ def _read_stage(proof, forge):
     }, "correction stage")
 
 
-def _read_original_publication(old, forge):
-    """Read the immutable open PR coordinates before any correction exists."""
-    value = forge.read_publication(old)
+def _verify_original_publication_observation(old, value):
+    """Validate one normalized, read-only observation of the original PR."""
     common = {
         "repository": old.repository, "node": old.pr_node,
         "number": old.pr_number, "owner": old.owner, "branch": old.branch,
@@ -183,6 +182,90 @@ def _read_original_publication(old, forge):
     _require(value.get("base_tip"), _SHA1, "opened pull request base tip")
     if value["base_tip"] != old.base:
         raise CustodyError("opened pull request live base tip changed")
+
+
+def _read_original_publication(old, forge):
+    """Read the immutable open PR coordinates before any correction exists."""
+    _verify_original_publication_observation(old, forge.read_publication(old))
+
+
+def observe_original_publication(original, *, api, repository, repository_id):
+    """Read one open GitHub pull request into the protected forge shape.
+
+    This is deliberately an observation-only adapter for the initial native
+    correction reservation.  It has neither an expected-head append method
+    nor a correction-tree payload builder, so it cannot become a sender by
+    being passed to a generic publisher call site.  The separately enrolled
+    publisher signing policy remains the source of any signer identity.
+    """
+    _validate_original(original)
+    _require(repository, _REPO, "configured repository")
+    if (repository != original.repository or not callable(api)
+            or type(repository_id) is not int or isinstance(repository_id, bool) or repository_id <= 0):
+        raise ValueError("configured repository transport required")
+
+    def read(path):
+        # The configured transport has the same bounded read form as the
+        # protected publisher API. Do not retry after an adapter TypeError:
+        # a second invocation would make the observation ambiguous.
+        value = api(path, timeout=4)
+        if type(value) is not dict:
+            raise CustodyError("opened pull request forge readback differs")
+        return value
+
+    pr = read("repos/" + repository + "/pulls/" + original.pr_number)
+    head = pr.get("head")
+    base = pr.get("base")
+    user = pr.get("user")
+    if not all(type(value) is dict for value in (head, base, user)):
+        raise CustodyError("opened pull request forge readback differs")
+    head_repo = head.get("repo")
+    base_repo = base.get("repo")
+    if not all(type(value) is dict for value in (head_repo, base_repo)):
+        raise CustodyError("opened pull request forge readback differs")
+    head_sha = head.get("sha")
+    if type(head_sha) is not str or not _SHA1.fullmatch(head_sha):
+        raise CustodyError("opened pull request forge head differs")
+    commit = read("repos/" + repository + "/git/commits/" + head_sha)
+    tree = commit.get("tree")
+    ref = read("repos/" + repository + "/git/ref/heads/" + original.base_branch)
+    head_ref = read("repos/" + repository + "/git/ref/heads/" + original.branch)
+    obj = ref.get("object")
+    head_obj = head_ref.get("object")
+    if type(tree) is not dict or type(obj) is not dict or type(head_obj) is not dict:
+        raise CustodyError("opened pull request forge readback differs")
+    owner = user.get("id")
+    number = pr.get("number")
+    if (type(owner) is bool or not isinstance(owner, (str, int))
+            or type(number) is bool or not isinstance(number, (str, int))):
+        raise CustodyError("opened pull request forge coordinates differ")
+    if (not all(repo.get("full_name") == repository and repo.get("id") == repository_id
+                for repo in (head_repo, base_repo))
+            or commit.get("sha") != head_sha
+            or ref.get("ref") != "refs/heads/" + original.base_branch
+            or head_ref.get("ref") != "refs/heads/" + original.branch
+            or obj.get("type") != "commit" or head_obj.get("type") != "commit"
+            or head_obj.get("sha") != head_sha
+            or pr.get("draft") is not False or "merged_at" not in pr or pr.get("merged_at") is not None
+            or pr.get("state") != "open"):
+        raise CustodyError("opened pull request forge coordinates differ")
+    observed = {
+        "repository": repository,
+        "node": pr.get("node_id"),
+        "number": str(number),
+        "owner": str(owner),
+        "branch": head.get("ref"),
+        "base": base.get("sha"),
+        "base_branch": base.get("ref"),
+        "base_tip": obj.get("sha"),
+        "head": head_sha,
+        "tree": tree.get("sha"),
+        "draft": pr.get("draft"),
+        "merged": pr.get("merged_at") is not None,
+        "state": pr.get("state"),
+    }
+    _verify_original_publication_observation(original, observed)
+    return observed
 
 
 def _read_publication(proof, forge, *, before_send):
