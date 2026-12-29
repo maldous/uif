@@ -70,6 +70,8 @@ def private(path):
 
 
 class Journal:
+    reporter = None
+
     def __init__(self, root, config, *, bootstrap=False):
         self.root = Path(root)
         self.root.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -184,6 +186,12 @@ class Journal:
             with closing(sqlite3.connect(self.uri, uri=True)) as db:
                 append(db)
         print(json.dumps(event), flush=True)
+        if self.reporter is not None:
+            try:
+                self.reporter(event)
+            except Exception:
+                # The authoritative record is already durable.
+                pass
 
     def record_build(self, op, result):
         # The build thread records evidence only. The owner advances the operation.
