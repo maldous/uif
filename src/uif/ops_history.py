@@ -14,11 +14,18 @@ from pathlib import Path
 from threading import Lock
 from uuid import UUID
 
+from .ops_metrics import SAMPLE_SECONDS, MetricException, MetricsSample
+
 _PAGE = 500
 _REPLAY = 100
 _RETENTION_DAYS = 90
 _DISK_RESERVE = 64 * 1024**2
-_SOURCE_CHECKPOINT = "select identity,cursor,release,epoch,anchor from source"
+_METRIC_RETENTION_DAYS = 90
+_MAX_METRIC_ROWS = _METRIC_RETENTION_DAYS * 86400 // SAMPLE_SECONDS
+_METRIC_WINDOW = timedelta(hours=1)
+_METRIC_WINDOW_ROWS = 120
+_METRIC_EXCEPTION_ROWS = 60
+_SOURCE_CHECKPOINT = "select identity,cursor,release,epoch,anchor,standby_anchor from source"
 _SOURCE_EVENT = "seq, at, op, case when length(cast(data as blob))<=? then data end"
 _MAX_PAYLOAD = 65536
 _STAGES = frozenset(
@@ -81,7 +88,7 @@ _ERRORS = frozenset(
     ]
 )
 _JOURNAL_OUTCOMES = _POSITIVE | _ERRORS | {"stopped_reconcile_original", "unknown"}
-_OUTCOMES = _JOURNAL_OUTCOMES | {"gap"}
+_OUTCOMES = _JOURNAL_OUTCOMES | {"gap", "standby"}
 _LEVELS = {"debug", "info", "warning", "error"}
 _ACTIONS = frozenset(
     [
@@ -113,6 +120,14 @@ create table if not exists finding(
 );
 create index if not exists finding_recent on finding(last_seen);
 
+create table if not exists telemetry(
+    id integer primary key, at text not null, cpu_pct real, rss_bytes integer,
+    disk_free_bytes integer, poll_age_s real, scans integer, active integer,
+    exceptions integer not null
+);
+create index if not exists telemetry_recent on telemetry(at,id);
+create index if not exists telemetry_exceptions_recent on telemetry(at,id) where exceptions > 0;
+
 create table if not exists event(
     seq integer primary key autoincrement, at text not null, operation text,
     stage text not null, outcome text not null, level text not null,
@@ -137,7 +152,7 @@ end;
 create table if not exists source(
     slot integer primary key check(slot=1), identity text not null,
     cursor integer not null, release text, epoch integer not null default 0,
-    anchor text
+    anchor text, standby_anchor text
 );
 create table if not exists gap(
     seq integer primary key, kind text not null, first integer, last integer
@@ -209,7 +224,8 @@ def _event(at, operation, data, release):
     if not _membership(stage, _STAGES):
         return None
     outcome = data.get("outcome")
-    if not _membership(outcome, _JOURNAL_OUTCOMES):
+    standby = stage == "startup" and outcome == "standby"
+    if not standby and not _membership(outcome, _JOURNAL_OUTCOMES):
         outcome = (
             "unknown_error"
             if data.get("action") in ("bounded_backoff", "recheck_original")
@@ -292,6 +308,8 @@ class History:
                 )
             if "anchor" not in columns:
                 conn.execute("alter table source add column anchor text")
+            if "standby_anchor" not in columns:
+                conn.execute("alter table source add column standby_anchor text")
 
     def _connect(self):
         conn = sqlite3.connect(self.db, timeout=1)
@@ -309,9 +327,16 @@ class History:
         return self._clock().astimezone(UTC).isoformat(timespec="microseconds")
 
     @staticmethod
-    def _anchor(row):
+    def _anchor(row, *, legacy_standby=False):
         _, at, operation, payload = row
-        safe = _event(at, operation, _json(payload), None)
+        data = _json(payload)
+        if legacy_standby:
+            if data.get("stage") != "startup" or data.get("outcome") != "standby":
+                return None
+            # Earlier observers classified an intentional standby as unknown.
+            # Keep their projection in anchor and the exact one in standby_anchor.
+            data.pop("outcome")
+        safe = _event(at, operation, data, None)
         return sha256(json.dumps(safe, separators=(",", ":")).encode()).hexdigest()
 
     def _disk(self):
@@ -368,7 +393,70 @@ class History:
             ).fetchone()
         return dict(row) if row else None
 
-    def _source_page(self, path, cursor, identity, anchor):
+    def sample_metrics(self, sample: MetricsSample):
+        """Append one local sample and cap retention by age and stored rows."""
+        self._require_disk()
+        since = self._clock().astimezone(UTC) - timedelta(
+            days=min(self.retention_days, _METRIC_RETENTION_DAYS)
+        )
+        with self._write() as conn:
+            row = conn.execute(
+                """insert into telemetry
+                   (at,cpu_pct,rss_bytes,disk_free_bytes,poll_age_s,scans,active,exceptions)
+                   values(?,?,?,?,?,?,?,?)""",
+                (
+                    sample.at.astimezone(UTC).isoformat(timespec="microseconds"),
+                    sample.cpu_pct,
+                    sample.rss_bytes,
+                    sample.disk_free_bytes,
+                    sample.poll_age_s,
+                    sample.scans,
+                    sample.active,
+                    int(sample.exceptions),
+                ),
+            )
+            conn.execute(
+                "delete from telemetry where at<?",
+                (since.isoformat(timespec="microseconds"),),
+            )
+            conn.execute(
+                "delete from telemetry where id<=?", (row.lastrowid - _MAX_METRIC_ROWS,)
+            )
+
+    def _metrics(self, conn, now, *, exceptions_only=False):
+        query = """select at,cpu_pct,rss_bytes,disk_free_bytes,poll_age_s,scans,active,exceptions
+                   from telemetry where at between ? and ?"""
+        if exceptions_only:
+            window = timedelta(days=min(self.retention_days, _METRIC_RETENTION_DAYS))
+            limit = _METRIC_EXCEPTION_ROWS
+            query += " and exceptions > 0"
+        else:
+            window = _METRIC_WINDOW
+            limit = _METRIC_WINDOW_ROWS
+        try:
+            rows = self._rows(
+                conn,
+                query + " order by at desc,id desc limit ?",
+                (
+                    (now - window).isoformat(timespec="microseconds"),
+                    now.isoformat(timespec="microseconds"),
+                    limit,
+                ),
+            )
+        except sqlite3.Error:
+            return []
+        if not exceptions_only:
+            rows.reverse()
+        for row in rows:
+            mask = row["exceptions"]
+            row["exceptions"] = [
+                flag.name.lower()
+                for flag in MetricException
+                if type(mask) is int and mask & flag
+            ]
+        return rows
+
+    def _source_page(self, path, cursor, identity, anchor, standby_anchor):
         path = Path(path).absolute()
         stat = path.stat()
         with closing(
@@ -387,6 +475,7 @@ class History:
             upper = conn.execute("select max(seq) from events").fetchone()[0]
             kind = None
             current_anchor = None
+            observed = None
             if identity is not None and identity != current:
                 kind = "journal_replaced"
             elif (upper or 0) < cursor:
@@ -398,10 +487,17 @@ class History:
                 ).fetchone()
                 if observed is not None:
                     current_anchor = self._anchor(observed)
-                    if anchor is not None and current_anchor != anchor:
+                    if (
+                        (standby_anchor is not None and current_anchor != standby_anchor)
+                        or (
+                            anchor is not None
+                            and current_anchor != anchor
+                            and self._anchor(observed, legacy_standby=True) != anchor
+                        )
+                    ):
                         kind = "journal_rewound"
             if kind is not None:
-                cursor, current_anchor = 0, None
+                cursor, current_anchor, observed = 0, None, None
             rows = conn.execute(
                 f"select {_SOURCE_EVENT} from events where seq>? order by seq limit ?",
                 (_MAX_PAYLOAD, cursor, _PAGE),
@@ -410,12 +506,20 @@ class History:
         if (after.st_dev, after.st_ino) != (stat.st_dev, stat.st_ino):
             raise ValueError("journal changed during observation")
         if rows:
-            current_anchor = self._anchor(rows[-1])
+            observed = rows[-1]
+            current_anchor = self._anchor(observed)
+        if observed is not None:
+            # The previous observer names its columns explicitly on replacement.
+            # Its next checkpoint therefore clears the optional precise digest.
+            legacy = self._anchor(observed, legacy_standby=True)
+            standby_anchor = current_anchor if legacy is not None else None
+            anchor = legacy or current_anchor
         return (
             current,
             cursor,
             kind,
-            current_anchor or (anchor if not kind else None),
+            anchor if not kind or rows else None,
+            standby_anchor if not kind or rows else None,
             rows,
         )
 
@@ -453,22 +557,23 @@ class History:
                 return "disk_unavailable"
             with closing(self._connect()) as conn:
                 checkpoint = conn.execute(_SOURCE_CHECKPOINT).fetchone()
-            identity, cursor, release, epoch, anchor = checkpoint or (
+            identity, cursor, release, epoch, anchor, standby_anchor = checkpoint or (
                 None,
                 0,
                 None,
                 0,
+                None,
                 None,
             )
             try:
-                current, cursor, gap_kind, observed_anchor, rows = self._source_page(
-                    journal, cursor, identity, anchor
+                current, cursor, gap_kind, observed_anchor, precise, rows = self._source_page(
+                    journal, cursor, identity, anchor, standby_anchor
                 )
             except (OSError, sqlite3.Error, ValueError):
                 self._health = "unavailable", self._health[1]
                 self._maintain_archive()
                 return "unavailable"
-            if rows or current != identity or gap_kind or anchor != observed_anchor:
+            if rows or current != identity or gap_kind or (anchor, standby_anchor) != (observed_anchor, precise):
                 with self._write() as conn:
                     actual = conn.execute(_SOURCE_CHECKPOINT).fetchone()
                     if actual != checkpoint:
@@ -493,9 +598,9 @@ class History:
                             release = event[5]
                         cursor = sequence
                     conn.execute(
-                        "insert or replace into source(slot,identity,cursor,release,epoch,anchor) "
-                        "values(1,?,?,?,?,?)",
-                        (current, cursor, release, epoch, observed_anchor),
+                        "insert or replace into source(slot,identity,cursor,release,epoch,anchor,standby_anchor) "
+                        "values(1,?,?,?,?,?,?)",
+                        (current, cursor, release, epoch, observed_anchor, precise),
                     )
             self._health = (
                 ("catching_up" if len(rows) == _PAGE else "observed"),
@@ -918,7 +1023,8 @@ class History:
 
     def summary(self):
         """Read indexed, bounded trend and incident summaries plus local health."""
-        today = self._clock().astimezone(UTC).date()
+        now = self._clock().astimezone(UTC)
+        today = now.date()
         week = (today - timedelta(days=6)).isoformat()
         month = (today - timedelta(days=29)).isoformat()
         with closing(self._connect()) as conn:
@@ -947,6 +1053,8 @@ class History:
             )
             gaps = self._gaps(conn)
             latest = self._latest(conn)
+            telemetry = self._metrics(conn, now)
+            telemetry_exceptions = self._metrics(conn, now, exceptions_only=True)
         state, last_sync = self._health
         return {
             "state": state,
@@ -956,6 +1064,8 @@ class History:
             "retention_days": self.retention_days,
             "trends": trends,
             "incidents": incidents,
+            "telemetry": telemetry,
+            "telemetry_exceptions": telemetry_exceptions,
             "archives": segments,
             "archive_stats": archive_stats,
             "archive_state": "integrity_error"

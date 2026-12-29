@@ -188,6 +188,10 @@ function Public() {
             <p>
               {text("heroDescription")}
             </p>
+            <details className="guest-assist">
+              <summary>{text("askUif")}</summary>
+              <p>{text("assistantAccess")}</p>
+            </details>
           </div>
           <section className="guest-lifecycle" id="story" aria-labelledby="lifecycle-title">
             <h2 id="lifecycle-title">{text("deliveryLifecycle")}</h2>

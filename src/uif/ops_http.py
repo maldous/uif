@@ -364,6 +364,7 @@ def create_app(core, auth, assets: Path, origins: list[str]) -> FastAPI:
         hosts=hosts,
         origins=approved_origins,
         max_body=MAX_BODY,
+        private_validation=True,
     )
 
     @asynccontextmanager
@@ -523,10 +524,42 @@ def create_app(core, auth, assets: Path, origins: list[str]) -> FastAPI:
             headers={"X-Accel-Buffering": "no"},
         )
 
+    @app.post("/api/v1/review_uif_draft", include_in_schema=False)
+    async def review_uif_draft(request: Request, payload: dict):
+        from uif.ops_drafts import review
+
+        actor = await actor_for(request, csrf=True)
+        if actor.get("human") is not True or actor.get("role") != "admin":
+            raise HTTPException(403, "Private administrator required")
+        if payload.keys() != {"document"}:
+            raise HTTPException(422, "Expected a review document")
+        try:
+            return review(payload["document"], core.project, core.revision)
+        except (ValueError, TypeError, OverflowError, RecursionError):
+            raise HTTPException(422, "Invalid or mismatched UIF draft") from None
+
     def endpoint_for(name: str, model: type[BaseModel]):
         async def operation(payload, request: Request) -> dict:
             actor = await actor_for(request, csrf=True)
-            return await invoke(actor, name, payload.model_dump(exclude_unset=True))
+            values = payload.model_dump(exclude_unset=True)
+            if name != "ask" or not actor.get("conversation"):
+                return await invoke(actor, name, values)
+            from .ops_inference import browser_active
+
+            cookie = request.cookies.get(COOKIE, "")
+
+            def active():
+                session = auth.browser(cookie)
+                return session is not None and session.conversation == actor["conversation"]
+
+            binding = browser_active.set(active)
+            try:
+                result = await invoke(actor, name, values)
+                if not await work(active):
+                    raise HTTPException(401, "Browser session required")
+                return result
+            finally:
+                browser_active.reset(binding)
 
         operation.__annotations__["payload"] = model
         return operation

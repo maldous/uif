@@ -228,6 +228,48 @@ class HistoryTests(unittest.TestCase):
         self.assertEqual(reopened.summary()["latest"], latest)
         self.assertEqual(len(reopened.summary()["gaps"]), 1)
 
+    def test_standby_is_informational_only_at_startup_and_preserves_old_checkpoint(
+        self,
+    ):
+        row = (
+            1,
+            NOW.isoformat(),
+            None,
+            json.dumps({"stage": "startup", "outcome": "standby"}),
+        )
+        append(self.journal, row)
+        self.history.sync(self.journal)
+        self.assertEqual(
+            self.history.search(outcome="standby")["items"][0]["level"], "info"
+        )
+        previous = (*row[:3], json.dumps({"stage": "startup", "outcome": "unknown"}))
+        legacy = History._anchor(previous)
+        self.assertNotEqual(legacy, History._anchor(row))
+        with closing(sqlite3.connect(self.history.db)) as conn, conn:
+            conn.execute("update source set standby_anchor=NULL,anchor=?", (legacy,))
+        self.history.sync(self.journal)
+        self.assertFalse(self.history.summary()["gaps"])
+        append(self.journal, event(2, stage="build", outcome="standby"))
+        self.history.sync(self.journal)
+        self.assertEqual(len(self.history.search(outcome="standby")["items"]), 1)
+        self.assertFalse(self.history.summary()["gaps"])
+
+    def test_standby_checkpoint_preserves_rollback_and_detects_rewrite(self):
+        row = (1, NOW.isoformat(), None, json.dumps(dict(stage="startup", outcome="standby")))
+        append(self.journal, row)
+        self.history.sync(self.journal)
+        old_row = (*row[:3], json.dumps(dict(stage="startup", outcome="unknown")))
+        with closing(sqlite3.connect(self.history.db)) as db:
+            self.assertEqual(
+                db.execute("select anchor,standby_anchor from source").fetchone(),
+                (History._anchor(old_row), History._anchor(row)),
+            )
+        # Changing standby to unknown leaves the old digest unchanged.
+        with closing(sqlite3.connect(self.journal)) as db, db:
+            db.execute("update events set data=? where seq=1", (old_row[3],))
+        self.history.sync(self.journal)
+        self.assertEqual(self.history.summary()["gaps"][0]["kind"], "journal_rewound")
+
     def test_changed_anchor_detects_rewind_that_already_reached_checkpoint(self):
         append(self.journal, event(1), event(2, stage="merge"))
         self.history.sync(self.journal)

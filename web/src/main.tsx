@@ -13,10 +13,14 @@ import React, { useCallback, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import Views, { clearInvestigations } from "./Views";
 import "./style.css";
+import Assistant from "./Assistant";
+import Pulse, { demoTelemetry } from "./Pulse";
 
 type Session = { actor: string; role: string; csrf: string };
 type Datum = Record<string, any>;
 const demo = new URLSearchParams(location.search).get("demo") === "1";
+const dockBreakpoint = "(max-width: 1050px)";
+const replaySamples = demo ? demoTelemetry() : [];
 const demoData: Record<string, Datum> = {
   get_health_report: {
     state: "unknown",
@@ -104,6 +108,8 @@ const demoData: Record<string, Datum> = {
   },
   get_history: {
     state: "observing",
+    telemetry: replaySamples,
+    telemetry_exceptions: replaySamples.filter(s => s.exceptions.length).reverse(),
     trends: [
       { day: "2026-12-27", level: "info", total: 12 },
       { day: "2026-12-28", level: "info", total: 18 },
@@ -114,7 +120,8 @@ const demoData: Record<string, Datum> = {
   },
   get_provider_capacity: {
     items: [
-      { name: "Example provider", state: "Available", model: "Demonstration" },
+      { name: "Example provider", state: "Available", model: "Demonstration", account_label: "example",
+        quotas: [{unit:"percent",used:42,limit:100,window:"weekly",observed_at:"2026-12-29T02:45:00Z"}] },
     ],
   },
 };
@@ -316,6 +323,10 @@ function Overview({
   portfolio?: boolean;
   wallboard?: boolean;
 }) {
+  const isOverview = !wallboard && !portfolio;
+  const [panel, setPanel] = useState<"delivery" | "signals" | "outcomes">(
+    "delivery",
+  );
   const [status, setStatus] = useState<Datum | null>(null),
     [projects, setProjects] = useState<Datum[]>([]),
     [operations, setOperations] = useState<Datum[]>([]),
@@ -414,11 +425,13 @@ function Overview({
               ? translate(copy.projectInventory)
               : translate(copy.projectPortfolio)}
           </h2>
-          <p>
-            {portfolio
-              ? translate(copy.enrolmentHint)
-              : translate(copy.portfolioHint)}
-          </p>
+          {!isOverview && (
+            <p>
+              {portfolio
+                ? translate(copy.enrolmentHint)
+                : translate(copy.portfolioHint)}
+            </p>
+          )}
         </div>
         {!portfolio && (
           <a href="#portfolio">
@@ -489,7 +502,7 @@ function Overview({
       <div className="section-head">
         <div>
           <h2 id="history-heading">{translate(copy.outcomesAndIncidents)}</h2>
-          <p>{translate(copy.journalHint)}</p>
+          {!isOverview && <p>{translate(copy.journalHint)}</p>}
         </div>
         <a href="#history">
           {translate(copy.inspectHistory)} <Icon name="next" />
@@ -560,9 +573,54 @@ function Overview({
       </div>
     </>
   );
+  const dailyCounts = (
+    <>
+      <p className="history-caption">
+        {translate(copy.historyCoverage)}{" "}
+      </p>
+      {trends.length ? (
+        <div
+          className="table-wrap"
+          tabIndex={0}
+          role="region"
+          aria-label={translate(copy.dailyEventCounts)}
+        >
+          <table>
+            <caption className="sr-only">
+              {translate(copy.historyEventsByUtcDayAndLevel)}{" "}
+            </caption>
+            <thead>
+              <tr>
+                <th>UTC day</th>
+                <th>{translate(copy.level)}</th>
+                <th>{translate(copy.events)}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {trends.map((row, i) => (
+                <tr key={i}>
+                  <td>
+                    <bdi>{show(row.day)}</bdi>
+                  </td>
+                  <td>{show(row.level)}</td>
+                  <td>{show(row.total)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : (
+        <p className="empty">
+          {history
+            ? translate(copy.noTrendRowsReturned)
+            : translate(copy.historyObservationUnavailable)}
+        </p>
+      )}
+    </>
+  );
   return (
     <>
-      <header className="page-title">
+      <header className={"page-title" + (isOverview ? " overview-title" : "")}>
         <div>
           <h1>
             {translate(
@@ -575,16 +633,21 @@ function Overview({
           </h1>
           <p>
             {demo ? (
-              translate(copy.illustrativeReplay)
-            ) : status?.release ? (
-              <span>
-                {translate(copy.release)}{" "}
-                <bdi>{String(status.release).slice(0, 8)}</bdi>
-              </span>
+              !isOverview && <>{translate(copy.illustrativeReplay)} · </>
             ) : (
-              translate(copy.releaseUnavailable)
-            )}{" "}
-            · {translate(copy.observed)} {date(status?.observed_at)}
+              <>
+                {status?.release ? (
+                  <span>
+                    {translate(copy.release)}{" "}
+                    <bdi>{String(status.release).slice(0, 8)}</bdi>
+                  </span>
+                ) : (
+                  translate(copy.releaseUnavailable)
+                )}
+                {" · "}
+              </>
+            )}
+            {translate(copy.observed)} {date(status?.observed_at)}
           </p>
         </div>
         <button className="quiet-button" onClick={refresh} disabled={loading}>
@@ -644,7 +707,7 @@ function Overview({
           </div>
         </details>
       )}
-      <div className="observation">
+      <div className={"observation" + (isOverview ? " overview-observation" : "")}>
         <a href="#health">
           <Status value={status?.state} />
           <span>{translate(copy.coordinator)}</span>
@@ -661,51 +724,87 @@ function Overview({
           {translate(copy.scans)} <strong>{show(status?.scans)}</strong>
         </a>
       </div>
-      {!wallboard && !portfolio && (
-        <div className="priorities">
-          <div>
-            <Register
-              items={operations}
-              unavailable={unavailable}
-              truncated={truncated}
-              loading={loading}
-            />
-            {inventory}
-            <section
-              className="history-section"
-              aria-labelledby="history-heading"
-            >
-              {outcomes}
-            </section>
+      {wallboard && history?.telemetry?.length > 0 && <Pulse key="wall" history={history} compact />}
+      {isOverview && (
+        <>
+          <Pulse history={history} />
+          <div
+            className="overview-switcher"
+            role="group"
+            aria-label={translate(copy.overviewSections)}
+          >
+            {([
+              ["delivery", copy.delivery, "portfolio"],
+              ["signals", copy.overviewSignals, "health"],
+              ["outcomes", copy.overviewOutcomes, "history"],
+            ] as const).map(([key, label, icon]) => (
+              <button
+                key={key}
+                type="button"
+                aria-pressed={panel === key}
+                aria-controls="overview-panels"
+                onClick={() => setPanel(key)}
+              >
+                <Icon name={icon} />
+                <span>{translate(label)}</span>
+              </button>
+            ))}
           </div>
-          <div>
-            <Findings items={checks} />
-            <div className="recent">
-              <Trend items={trends} />
-              <header className="region-title">
-                <h2>{translate(copy.providerCapacity)}</h2>
-                <a href="#providers">
-                  {translate(copy.details)} <Icon name="next" />
-                </a>
-              </header>
-              {providers.length ? (
-                providers.map((p) => (
-                  <div
-                    className="provider"
-                    key={String(p.name) + String(p.account_label)}
-                  >
-                    <span>{p.name}</span>
-                    <Status value={p.state} />
-                  </div>
-                ))
-              ) : (
-                <p className="empty">
-                  {translate(copy.noProviderObservationAvailable)}
-                </p>
-              )}
+          <div
+            className="priorities overview-priorities"
+            id="overview-panels"
+            data-panel={panel}
+          >
+            <div>
+              <div className="overview-delivery">
+                <Register
+                  items={operations}
+                  unavailable={unavailable}
+                  truncated={truncated}
+                  loading={loading}
+                />
+                {inventory}
+              </div>
+              <section
+                className="history-section overview-outcomes"
+                aria-labelledby="history-heading"
+              >
+                {outcomes}
+              </section>
+            </div>
+            <div>
+              <div className="overview-signals">
+                <Findings items={checks} />
+              </div>
+              <div className="overview-trend">
+                <Trend items={trends} />
+              </div>
+              <div className="recent overview-signals">
+                <header className="region-title">
+                  <h2>{translate(copy.providerCapacity)}</h2>
+                  <a href="#providers">
+                    {translate(copy.details)} <Icon name="next" />
+                  </a>
+                </header>
+                {providers.length ? (
+                  providers.map((p) => (
+                    <div
+                      className="provider"
+                      key={JSON.stringify([p.name,p.account_label,p.model])}
+                    >
+                      <span>{p.name}{p.model && <> · <bdi>{p.model}</bdi></>}</span>
+                      <Status value={p.state} />
+                    </div>
+                  ))
+                ) : (
+                  <p className="empty">
+                    {translate(copy.noProviderObservationAvailable)}
+                  </p>
+                )}
+              </div>
             </div>
           </div>
-        </div>
+        </>
       )}
       {!wallboard && !portfolio ? null : wallboard && slide === 1 ? (
         <div className="overview-grid">
@@ -818,56 +917,28 @@ function Overview({
       )}
       {!portfolio && (
         <section
-          className="history-section"
+          className={
+            "history-section" + (isOverview ? " overview-journal-data" : "")
+          }
           aria-labelledby={wallboard ? "history-heading" : "throughput-heading"}
+          data-panel={isOverview ? panel : undefined}
         >
           {wallboard && outcomes}
-          <div className="history-trends">
-            <h2 id="throughput-heading">
-              {translate(copy.eventThroughputByDayAndLevel)}
-            </h2>
-            <p className="history-caption">
-              {translate(copy.historyCoverage)}{" "}
-            </p>
-            {trends.length ? (
-              <div
-                className="table-wrap"
-                tabIndex={0}
-                role="region"
-                aria-label={translate(copy.dailyEventCounts)}
-              >
-                <table>
-                  <caption className="sr-only">
-                    {translate(copy.historyEventsByUtcDayAndLevel)}{" "}
-                  </caption>
-                  <thead>
-                    <tr>
-                      <th>UTC day</th>
-                      <th>{translate(copy.level)}</th>
-                      <th>{translate(copy.events)}</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {trends.map((row, i) => (
-                      <tr key={i}>
-                        <td>
-                          <bdi>{show(row.day)}</bdi>
-                        </td>
-                        <td>{show(row.level)}</td>
-                        <td>{show(row.total)}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            ) : (
-              <p className="empty">
-                {history
-                  ? translate(copy.noTrendRowsReturned)
-                  : translate(copy.historyObservationUnavailable)}
-              </p>
-            )}
-          </div>
+          {isOverview ? (
+            <details>
+              <summary id="throughput-heading">
+                {translate(copy.eventThroughputByDayAndLevel)}
+              </summary>
+              {dailyCounts}
+            </details>
+          ) : (
+            <div className="history-trends">
+              <h2 id="throughput-heading">
+                {translate(copy.eventThroughputByDayAndLevel)}
+              </h2>
+              {dailyCounts}
+            </div>
+          )}
         </section>
       )}
     </>
@@ -894,6 +965,21 @@ function App() {
     [menuOpen, setMenuOpen] = useState(false),
     [notice, setNotice] = useState(""),
     [settingsOpen, setSettingsOpen] = useState(false);
+  const [mobileDock, setMobileDock] = useState(
+    () => matchMedia(dockBreakpoint).matches,
+  );
+  const [headerLauncher, setHeaderLauncher] = useState<HTMLDivElement | null>(null);
+  const [dockLauncher, setDockLauncher] = useState<HTMLDivElement | null>(null);
+  useEffect(() => {
+    const media = matchMedia(dockBreakpoint);
+    function update() {
+      setMobileDock(media.matches);
+      setMenuOpen(false);
+    }
+    setMobileDock(media.matches);
+    media.addEventListener("change", update);
+    return () => media.removeEventListener("change", update);
+  }, []);
   const previousPage = React.useRef(page);
   function focusDestination() {
     const heading = document.querySelector<HTMLElement>("#main h1");
@@ -936,9 +1022,35 @@ function App() {
     return () => removeEventListener("hashchange", h);
   }, []);
   useEffect(() => {
+    if (!menuOpen || !mobileDock) return;
+    const selected =
+      document.querySelector<HTMLElement>('#destinations [aria-current="page"]') ??
+      document.querySelector<HTMLElement>("#destinations a");
+    selected?.focus({ preventScroll: true });
+    selected?.scrollIntoView({ block: "nearest" });
+    const navigationSelector = "#destinations, .mobile-dock";
+    function dismissOnBlur(event: FocusEvent) {
+      const from = event.target;
+      const to = event.relatedTarget;
+      if (
+        from instanceof Element &&
+        from.closest(navigationSelector) &&
+        !(to instanceof Element && to.closest(navigationSelector))
+      ) {
+        setMenuOpen(false);
+      }
+    }
+    document.addEventListener("focusout", dismissOnBlur);
+    return () => document.removeEventListener("focusout", dismissOnBlur);
+  }, [menuOpen, mobileDock]);
+  useEffect(() => {
     if (demo) return;
     fetch("/api/v1/session", { credentials: "same-origin" })
-      .then((r) => (r.ok ? r.json() : null))
+      .then(async (r) => {
+        if (r.ok) return r.json();
+        await r.body?.cancel();
+        return null;
+      })
       .then((current) => {
         if (!current) clearInvestigations();
         setSession(current);
@@ -998,7 +1110,7 @@ function App() {
           const d = await r.json();
           if (typeof d.detail === "string") message = d.detail;
         } catch {}
-        throw new Error(message);
+        throw Object.assign(new Error(message), { status: r.status });
       }
       return r.json();
     },
@@ -1046,6 +1158,11 @@ function App() {
     );
   const route = page.split("/")[0];
   const known = navigation.some(([id]) => id === route);
+  function moveTo(id: string) {
+    if (page === id) focusDestination();
+    setMenuOpen(false);
+    window.scrollTo({ top: 0 });
+  }
   return (
     <div
       className={page === "wallboard" ? "app-shell wall-display" : "app-shell"}
@@ -1063,19 +1180,6 @@ function App() {
       <aside className={"sidebar" + (menuOpen ? " open" : "")}>
         <div className="rail-top">
           <Brand />
-          <button
-            className="menu-toggle"
-            type="button"
-            aria-controls="destinations"
-            aria-expanded={menuOpen}
-            onClick={() => {
-              setSettingsOpen(false);
-              setMenuOpen(!menuOpen);
-            }}
-          >
-            <Icon name={menuOpen ? "close" : "menu"} />
-            {menuOpen ? translate(copy.close) : translate(copy.menu)}
-          </button>
         </div>
         <nav id="destinations" aria-label={translate(copy.workspace)}>
           {Object.entries({
@@ -1094,11 +1198,7 @@ function App() {
                   <a
                     key={id}
                     href={"#" + id}
-                    onClick={() => {
-                      if (page === id) focusDestination();
-                      setMenuOpen(false);
-                      window.scrollTo({ top: 0 });
-                    }}
+                    onClick={() => moveTo(id)}
                     className={route === id ? "selected" : ""}
                     aria-current={route === id ? "page" : undefined}
                   >
@@ -1119,12 +1219,17 @@ function App() {
       </aside>
       <div className="workspace">
         <header className="topbar">
-          <span className="current-view">
-            <span>UIF / </span>
-            {translate(
-              navigation.find((a) => a[0] === route)?.[1] || "Workspace",
-            )}
-          </span>
+          <div className="mobile-brand">
+            <Brand />
+          </div>
+          {route !== "overview" && (
+            <span className="current-view">
+              <span>UIF / </span>
+              {translate(
+                navigation.find((a) => a[0] === route)?.[1] || copy.workspace,
+              )}
+            </span>
+          )}
           <button
             className="mobile-settings"
             aria-expanded={settingsOpen}
@@ -1150,6 +1255,7 @@ function App() {
               </div>
             </details>
             <Theme />
+            <div className="header-launch-slot" ref={setHeaderLauncher} />
             <span className="actor">
               {session.actor === session.role
                 ? session.role
@@ -1166,7 +1272,7 @@ function App() {
           </div>
         )}
         <main id="main" tabIndex={-1} className="main-content">
-          {!known ? (
+          {route === "chat" ? null : !known ? (
             <div>
               <h1>{translate(copy.pageNotFound)}</h1>
               <a href="#overview">{translate(copy.returnToOverview)}</a>
@@ -1186,7 +1292,53 @@ function App() {
               demo={demo}
             />
           )}
+          <Assistant
+            page={page}
+            demo={demo}
+            call={call}
+            settings={() => setSettingsOpen(true)}
+            launchHost={mobileDock ? dockLauncher : headerLauncher}
+            onLaunch={() => {
+              setMenuOpen(false);
+              setSettingsOpen(false);
+            }}
+          />
         </main>
+      </div>
+      <div
+        className="mobile-dock"
+        role="navigation"
+        aria-label={translate(copy.quickNavigation)}
+      >
+        {([
+          ["overview", copy.quickHome],
+          ["activity", copy.activity],
+          ["portfolio", copy.quickProjects],
+        ] as const).map(([id, label]) => (
+          <a
+            key={id}
+            href={"#" + id}
+            aria-current={route === id ? "page" : undefined}
+            onClick={() => moveTo(id)}
+          >
+            <Icon name={id} />
+            <span>{translate(label)}</span>
+          </a>
+        ))}
+        <div className="dock-launch-slot" ref={setDockLauncher} />
+        <button
+          className="menu-toggle"
+          type="button"
+          aria-controls="destinations"
+          aria-expanded={menuOpen}
+          onClick={() => {
+            setSettingsOpen(false);
+            setMenuOpen(!menuOpen);
+          }}
+        >
+          <Icon name={menuOpen ? "close" : "menu"} />
+          <span>{translate(menuOpen ? copy.close : copy.menu)}</span>
+        </button>
       </div>
     </div>
   );

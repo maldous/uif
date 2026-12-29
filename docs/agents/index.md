@@ -17,6 +17,7 @@ Use the linked sources for scope, exceptions and approval requirements.
 - [Maintaining the instruction index](../../docs/agents/documentation-standard.md) — consult for scope
 - [UIF white-room startup and recovery](../../docs/white-room/startup-and-recovery.md) — consult for scope
 - [Operating procedure](../../docs/operating-procedure.md) — consult for scope
+- [UIF administration for Morgan and the orchestration dashboard](../../docs/agents/uif-operations.md) — consult for scope
 - [Delivery continuation](../../docs/agents/delivery-continuation.md) — consult for scope
 - [Architecture](../../docs/architecture.md) — consult for scope
 - [Product qualification](../../docs/stock-products.md) — consult for scope

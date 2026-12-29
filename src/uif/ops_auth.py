@@ -11,7 +11,7 @@ import threading
 import time
 from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 COOKIE = "__Host-uif_operations"
@@ -104,10 +104,11 @@ class BrowserSession:
     csrf: str
     expires: float
     credential_salt: bytes
+    conversation: str = field(default_factory=lambda: secrets.token_hex(24), repr=False)
 
     @property
     def actor(self) -> dict:
-        return {"actor": self.role, "role": self.role, "human": True, "scopes": []}
+        return {"actor": self.role, "role": self.role, "human": True, "scopes": [], "conversation": self.conversation}
 
     @property
     def public(self) -> dict:

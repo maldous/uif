@@ -2,6 +2,21 @@
 
 Use this guide with [AGENTS.md](../AGENTS.md) and the [recovery checklist](white-room/startup-and-recovery.md). The service has no built-in production enrollment. Commission only from accepted source on the assigned Linux account. Preserve existing owners, unresolved effects, protected evidence and all operational holds.
 
+## Unattended delivery
+
+For enrolled, eligible work the coordinator proceeds on verified machine
+evidence alone. No routine human review count, request document, browser
+session, manual confirmation or Morgan acknowledgment is required. Enforce
+the configured checks and current ownership. Retry pending observations
+automatically and reconcile uncertain submissions under their original IDs.
+Keep scoped holds separate so unrelated eligible work progresses.
+
+The [optional administration guide](agents/uif-operations.md) applies to
+out-of-band requests. Do not route ordinary delivery, recovery of an existing
+operation or the configured service release path through dashboard controls.
+Unattended processing does not activate a frozen deployment or create missing
+permissions.
+
 ## Source and checks
 
 Use an independent clone of the canonical GitHub repository. Confirm the current integration branch and full source identity. Run the [offline checks](../README.md#check-a-clean-checkout) with the distribution Python 3.12, Git, Bubblewrap, systemd and GitHub CLI. The App broker requires Python cryptography. Record exact tool versions with each qualification. Avoid interactive shell startup. A partially injected Git configuration is a launch defect. The unit and Git children use explicit clean environments.

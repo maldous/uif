@@ -149,6 +149,44 @@ class TransportTests(unittest.IsolatedAsyncioTestCase):
             self.assertFalse(thread.is_alive())
             self.assertEqual(thread_errors, [])
 
+    async def test_draft_review_requires_private_admin_and_matching_revision(self):
+        from uif.ops_drafts import Drafts
+
+        self.core.project = {
+            "repository": "maldous/uif",
+            "id": "fixture",
+            "enrolled": True,
+        }
+        self.core.revision = "a" * 40
+        drafts = Drafts(["draft_restart_uif"], self.core.project, self.core.revision)
+        raw = drafts.compose("draft_restart_uif", {})["review_document"]
+        url = "/api/v1/review_uif_draft"
+        async with self.asgi_client() as client:
+
+            async def check(headers, status, document=raw):
+                response = await client.post(
+                    url, json={"document": document}, headers=headers
+                )
+                self.assertEqual(response.status_code, status)
+                if status == 200:
+                    self.assertFalse(response.json()["executed"])
+
+            await check(authorization(self.token), 403)
+            for secret, code in ((OPERATOR_SECRET, 403), (ADMIN_SECRET, 200)):
+                headers = {"Origin": APPROVED_ORIGIN}
+                login = await client.post(
+                    "/api/v1/login", json={"secret": secret}, headers=headers
+                )
+                await check(headers, 403)
+                headers["X-CSRF-Token"] = login.json()["csrf"]
+                await check(headers, code)
+            await check(headers, 422, raw.replace("fixture", "other"))
+            await check(
+                headers, 422, raw.replace("restart_uif", "restore_operations_service")
+            )
+            await check(headers, 422, raw.replace("{}", '{"extra":1}'))
+            self.assertFalse(self.core.calls)
+
     async def test_browser_session_origin_csrf_human_role_and_asset_surface(self):
         async with self.asgi_client() as client:
             headers = {"Origin": APPROVED_ORIGIN}
@@ -383,6 +421,113 @@ class TransportTests(unittest.IsolatedAsyncioTestCase):
             [response.status_code for response in results], [200] * 8 + [503] * 4
         )
 
+    async def test_private_validation_requires_exact_scope_admin_and_loopback(self):
+        from uif.ops_core import Core
+        from uif.ops_validation import CHECKS, PLACEHOLDER
+
+        self.core.specs = Core.specs
+        name = "validate_restart_uif"
+        admin = self.auth.issue_token("fixture", [name], role="admin")
+        operator = self.auth.issue_token("operator", [name])
+        async with self.asgi_client() as client:
+
+            async def request(token, method, *, local=True, **params):
+                response = await client.post(
+                    ("http://127.0.0.1" if local else APPROVED_ORIGIN) + "/mcp",
+                    headers=authorization(token)
+                    | {"Accept": "application/json, text/event-stream"},
+                    json={
+                        "jsonrpc": "2.0",
+                        "id": 1,
+                        "method": method,
+                        "params": params,
+                    },
+                )
+                self.assertEqual(response.status_code, 200)
+                return response.json()["result"]
+
+            for token, local in [(admin, False), (operator, True), (self.token, True)]:
+                tools = (await request(token, "tools/list", local=local))["tools"]
+                self.assertFalse({t["name"] for t in tools} & set(CHECKS))
+                self.assertTrue(
+                    (
+                        await request(
+                            token, "tools/call", local=local, name=name, arguments={}
+                        )
+                    )["isError"]
+                )
+            tools = (await request(admin, "tools/list"))["tools"]
+            self.assertEqual([t["name"] for t in tools], [name])
+            verdict = (await request(admin, "tools/call", name=name, arguments={}))[
+                "structuredContent"
+            ]
+            self.assertTrue(verdict["inputs_valid"])
+            self.assertFalse(
+                verdict["authorized"]
+                or verdict["executed"]
+                or verdict["target_verified"]
+            )
+            for other in ("restart_uif", "validate_shutdown_uif", "confirm_action"):
+                self.assertTrue(
+                    (await request(admin, "tools/call", name=other, arguments={}))[
+                        "isError"
+                    ]
+                )
+            all_checks = self.auth.issue_token("fixture", CHECKS, role="admin")
+            tools = (await request(all_checks, "tools/list"))["tools"]
+            self.assertEqual(len(tools), 58)
+            self.assertEqual({t["name"] for t in tools}, set(CHECKS))
+            for tool in tools:
+                self.assertTrue(tool["annotations"]["readOnlyHint"])
+                self.assertFalse(tool["inputSchema"]["additionalProperties"])
+            for value in (PLACEHOLDER, "private fixture secret"):
+                result = await request(
+                    all_checks,
+                    "tools/call",
+                    name="validate_confirm_action",
+                    arguments={"confirmation": value},
+                )
+                self.assertEqual(result.get("isError", False), value != PLACEHOLDER)
+                self.assertNotIn(value, json.dumps(result))
+            self.assertEqual(self.core.calls, [])
+
+    async def test_admin_machine_grant_cannot_expand_mcp(self):
+        from uif.ops_admin import Capability
+        from uif.ops_auth import ADMIN_OPERATIONS, CONFIRMATIONS
+
+        # Deliberately register every name, so the fixture itself cannot explain denial.
+        denied = ADMIN_OPERATIONS | {c.value for c in Capability} | {"future_operation"}
+        self.core.specs = self.core.specs | {key: {} for key in denied}
+        token = self.auth.issue_token(
+            "private", (denied - CONFIRMATIONS) | {"get_system_status"}, role="admin"
+        )
+        headers = authorization(token) | {
+            "Accept": "application/json, text/event-stream"
+        }
+        async with self.asgi_client() as client:
+
+            async def invoke(method, **params):
+                response = await client.post(
+                    "/mcp",
+                    headers=headers,
+                    json={
+                        "jsonrpc": "2.0",
+                        "id": 1,
+                        "method": method,
+                        "params": params,
+                    },
+                )
+                self.assertEqual(response.status_code, 200)
+                return response.json()["result"]
+
+            tools = (await invoke("tools/list"))["tools"]
+            self.assertEqual([t["name"] for t in tools], ["get_system_status"])
+            self.assertIs(tools[0]["annotations"]["readOnlyHint"], True)
+            for name in sorted(denied):
+                result = await invoke("tools/call", name=name, arguments={})
+                self.assertIs(result["isError"], True, name)
+            self.assertEqual(self.core.calls, [])
+
     async def test_real_sdk_and_typed_cli_parity_reconnect_denial_and_revocation(self):
         import httpx
         from mcp import ClientSession
@@ -487,6 +632,13 @@ class TransportTests(unittest.IsolatedAsyncioTestCase):
                         self.assertEqual(
                             "ask" in {tool.name for tool in listed.tools}, expected
                         )
+                        for tool in listed.tools:
+                            self.assertIs(
+                                tool.annotations.readOnlyHint, tool.name != "ask"
+                            )
+                            self.assertIs(
+                                tool.annotations.openWorldHint, tool.name == "ask"
+                            )
 
     async def test_real_event_replay_header_gap_revocation_and_explicit_scope(self):
         import httpx

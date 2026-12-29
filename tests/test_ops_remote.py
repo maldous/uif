@@ -165,7 +165,7 @@ class RemoteTests(unittest.IsolatedAsyncioTestCase):
         )
 
     @asynccontextmanager
-    async def client(self, core=None, *, peer="127.0.0.1"):
+    async def client(self, core=None, *, peer="127.0.0.1", config=None):
         import httpx
 
         from uif.ops_remote import create_remote
@@ -189,7 +189,7 @@ class RemoteTests(unittest.IsolatedAsyncioTestCase):
                 stream=KeyResponse(body),
             )
 
-        app = create_remote(core or self.core, CONFIG)
+        app = create_remote(core or self.core, config or CONFIG)
         async with (
             app.router.lifespan_context(app),
             httpx.AsyncClient(transport=httpx.MockTransport(issuer)) as cf,
@@ -214,6 +214,155 @@ class RemoteTests(unittest.IsolatedAsyncioTestCase):
             ],
         )
 
+    async def test_standby_draft_preserves_original_journal_without_live_adapters(self):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from uuid import uuid4
+
+        from test_ops_core import fixture
+
+        from uif.ops_drafts import DRAFTS, review
+
+        root = Path(self.enterContext(TemporaryDirectory()))
+        journal, _ = fixture(root)
+        self.addCleanup(journal.close)
+        project = {"repository": "maldous/uif", "id": str(uuid4()), "enrolled": True}
+        core = Core(
+            root / "state.db", "a" * 40, project, None, None, None, None, standby=True
+        )
+        before = list(journal.db.iterdump())
+        config = CONFIG | {"draft_tools": sorted(DRAFTS)}
+        async with self.client(core, config=config) as client:
+            headers = [(HEADER, self.assertion())]
+            listed = (await self.post(client, headers)).json()["result"]["tools"]
+            self.assertEqual(len(listed), 34)
+            self.assertEqual({tool["name"] for tool in listed}, TOOLS | set(DRAFTS))
+
+            async def call(name, **args):
+                response = await self.post(
+                    client, headers, method="tools/call", name=name, arguments=args
+                )
+                return response.json()["result"]
+
+            status = (await call("get_system_status"))["structuredContent"]
+            self.assertEqual(status["state"], "standby")
+            self.assertEqual(status["scans"], 7)
+            name = "draft_prepare_configuration_change"
+            doc = (await call(name, debug_minutes=5))["structuredContent"][
+                "review_document"
+            ]
+            result = review(doc, project, core.revision)
+            self.assertEqual(result["arguments"], {"debug_minutes": 5})
+            self.assertFalse(
+                result["submitted"] or result["executed"] or result["authorized"]
+            )
+            self.assertTrue((await call(name, debug_minutes=61))["isError"])
+            self.assertTrue(
+                (
+                    await call(
+                        "draft_set_delivery_concurrency_limit",
+                        project="Other",
+                        max_active=1,
+                    )
+                )["isError"]
+            )
+            self.assertTrue(
+                (
+                    await call(
+                        "confirm_action", confirmation="synthetic-confirmation-only"
+                    )
+                )["isError"]
+            )
+            self.assertEqual(
+                (await call("get_system_status"))["structuredContent"]["state"],
+                "standby",
+            )
+        self.assertEqual(list(journal.db.iterdump()), before)
+
+    async def test_morgan_drafts_are_separate_from_commands(self):
+        from uuid import uuid4
+
+        from uif.ops_admin import DEFINITIONS
+        from uif.ops_drafts import DRAFTS, review
+
+        self.core.project = {
+            "repository": "maldous/uif",
+            "id": str(uuid4()),
+            "enrolled": True,
+        }
+        self.core.revision = "a" * 40
+        self.assertEqual(
+            set(DRAFTS),
+            {"draft_" + n for n, d in DEFINITIONS.items() if not d.local_only},
+        )
+        config = CONFIG | {"draft_tools": sorted(DRAFTS)}
+        async with self.client(config=config) as client:
+            headers = [(HEADER, self.assertion())]
+            response = await self.post(client, headers)
+            descriptors = {t["name"]: t for t in response.json()["result"]["tools"]}
+            self.assertEqual(set(descriptors), TOOLS | set(DRAFTS))
+            digest = "b" * 64
+            examples = {
+                "project": "UIF",
+                "segment": f"1-10-{digest}.jsonl.gz",
+                "archive_sha256": digest,
+                "snapshot_sha256": digest,
+                "artifact_sha256": digest,
+                "release_revision": "a" * 40,
+                "operation": str(uuid4()),
+            }
+            for name in DRAFTS:
+                schema = descriptors[name]["inputSchema"]
+                args = {
+                    k: examples.get(k, f.get("minimum", f.get("enum", ["sample"])[0]))
+                    for k, f in schema["properties"].items()
+                    if k in schema["required"]
+                }
+                response = await self.post(
+                    client, headers, method="tools/call", name=name, arguments=args
+                )
+                result = response.json()["result"]
+                self.assertFalse(result.get("isError"), (name, result))
+                doc = result["structuredContent"]["review_document"]
+                parsed = review(doc, self.core.project, self.core.revision)
+                self.assertEqual(parsed["arguments"], args)
+                self.assertFalse(
+                    any(
+                        parsed[k]
+                        for k in (
+                            "target_verified",
+                            "submitted",
+                            "authorized",
+                            "executed",
+                        )
+                    )
+                )
+                with self.assertRaises(ValueError):
+                    review(doc, self.core.project, "f" * 40)
+                response = await self.post(
+                    client,
+                    headers,
+                    method="tools/call",
+                    name=name,
+                    arguments={"unknown": 1},
+                )
+                self.assertTrue(response.json()["result"]["isError"])
+            self.assertFalse(self.core.calls)
+        async with self.client(
+            config=CONFIG | {"draft_tools": ["draft_restart_uif"]}
+        ) as client:
+            for name in (
+                "draft_shutdown_uif",
+                "restart_uif",
+                "draft_confirm_action",
+                "draft_restore_operations_service",
+            ):
+                response = await self.post(
+                    client, headers, method="tools/call", name=name, arguments={}
+                )
+                self.assertTrue(response.json()["result"]["isError"])
+        self.assertFalse(self.core.calls)
+
     async def test_sdk_read_allowlist_output_projection_and_role(self):
         from mcp import ClientSession
         from mcp.client.streamable_http import streamable_http_client
@@ -228,9 +377,19 @@ class RemoteTests(unittest.IsolatedAsyncioTestCase):
                 ClientSession(receive, send) as session,
             ):
                 await session.initialize()
-                self.assertEqual(
-                    {tool.name for tool in (await session.list_tools()).tools}, TOOLS
-                )
+                tools = (await session.list_tools()).tools
+                self.assertEqual({tool.name for tool in tools}, TOOLS)
+                for tool in tools:
+                    self.assertEqual(
+                        tool.annotations.model_dump(by_alias=True, exclude_none=True),
+                        {
+                            "readOnlyHint": True,
+                            "destructiveHint": False,
+                            "idempotentHint": True,
+                            "openWorldHint": False,
+                        },
+                        tool.name,
+                    )
                 results = {}
                 for name in TOOLS:
                     arguments = {
@@ -278,6 +437,8 @@ class RemoteTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(
                     results["get_health_report"]["comparison"], "insufficient_evidence"
                 )
+                for name in ("validate_restart_uif", "validate_get_system_status"):
+                    self.assertTrue((await session.call_tool(name, {})).isError, name)
                 for name in self.core.specs.keys() - TOOLS:
                     self.assertTrue((await session.call_tool(name, {})).isError, name)
                 comparison = await session.call_tool(

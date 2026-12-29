@@ -54,7 +54,7 @@ _READ.update(
     list_files=dict(head=str, path=str | None),
     read_file=dict(head=str, path=str),
     get_file_history=dict(head=str, path=str),
-    ask=dict(question=str, project=str, session=str | None, route=str | None),
+    ask=dict(question=str, project=str, session=str | None, route=str | None, context=str | None),
 )
 _PREPARE = {
     "prepare_issue": dict(
@@ -156,6 +156,7 @@ class Core:
         self.controls, self.sources, self.chat = controls, sources, chat
         self.capacity = capacity
         self.standby = standby
+        self.availability = None
         self.effects = False
         self.history_error = None
         self._status_lock = Lock()
@@ -305,13 +306,12 @@ class Core:
             return self.capacity()
         from .ops_capacity import provider_capacity
 
+        rows = self.availability.observations() if self.availability else []
+        if not any(row.get("name") == "OpenRouter" for row in rows):
+            rows.append(dict(name="OpenRouter", state="supported", supported=True))
         return provider_capacity(
             [
-                dict(
-                    name="OpenRouter",
-                    state="supported",
-                    supported=True,
-                ),
+                *rows,
                 dict(
                     name="UIF OpenAPI",
                     state="reachable",
@@ -357,7 +357,12 @@ class Core:
             if not records:
                 raise LookupError("No observed operation")
             return records[0]
-        result = self._dispatch(actor["actor"], name, args)
+        if name == "ask":
+            from .ops_guide import explain
+
+            result = explain(self, actor, **args)
+        else:
+            result = self._dispatch(actor["actor"], name, args)
         if (
             not isinstance(result, dict)
             or len(json.dumps(result, allow_nan=False).encode()) > 524288
@@ -468,29 +473,6 @@ class Core:
             return self.history.search(**args)
         if name == "inspect_error":
             return self.history.inspect(**args)
-        if name == "ask":
-            if args["project"] != self.project["id"]:
-                raise PermissionError()
-            evidence = {
-                "get_system_status": self.status(),
-                "list_operations": self.operations(),
-                "get_provider_capacity": self.providers(),
-                "search_logs": self.history.search(limit=10),
-            }
-            return self.chat.ask(
-                actor=actor,
-                evidence={
-                    "sources": [
-                        {
-                            "reference": key,
-                            "text": json.dumps(value)[:1800],
-                            "visibility": "private",
-                        }
-                        for key, value in evidence.items()
-                    ]
-                },
-                **args,
-            )
         if name in _PREPARE:
             if name == "prepare_issue" and args["project"] != self.project["id"]:
                 raise PermissionError()

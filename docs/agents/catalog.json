@@ -10,6 +10,7 @@
     "documentation-standard": "docs/agents/documentation-standard.md",
     "startup-and-recovery": "docs/white-room/startup-and-recovery.md",
     "operating-procedure": "docs/operating-procedure.md",
+    "uif-operations": "docs/agents/uif-operations.md",
     "continuation": "docs/agents/delivery-continuation.md",
     "architecture": "docs/architecture.md",
     "qualification": "docs/stock-products.md"

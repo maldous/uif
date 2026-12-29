@@ -2,7 +2,7 @@
 version: 1
 slug: "web-src-main-tsx"
 primary_target: "web/src/main.tsx"
-related_targets: ["web/src/Views.tsx","web/src/Register.tsx","web/src/style.css"]
+related_targets: ["web/src/Views.tsx","web/src/Register.tsx","web/src/style.css","web/src/Assistant.tsx","web/src/assistant.css"]
 ---
 
 # UIF Operations workbench and wallboard

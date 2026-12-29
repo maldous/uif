@@ -1,10 +1,12 @@
 # Operations capability contract v1
 
+[Unattended delivery](../operating-procedure.md#unattended-delivery) runs independently of Morgan and the dashboard. Administrative drafts and confirmations are optional interventions outside the delivery loop. Never wait for them to advance eligible work.
+
 The integration owner controls publication and rollout. One coordinator remains the only writer of delivery state. The default installation opens no port, changes no activation and needs no extra dependency. An owner-selected, digest-verified offline bundle enables a loopback ASGI thread, bounded worker concurrency and an independent observation thread. Process failure, stale input and unavailable adapters must be visible. No observations initiate work. No new scheduler, system service or database of actionable issues is introduced.
 
 ## Shared calls
 
-Clients use POST /api/v1/{name} with a JSON object of named parameters and receive a JSON object directly. Collections use items. Errors use a non-success HTTP status and bounded detail without request contents. GET /api/v1/events streams Server-Sent Events with integer ids and JSON data. Reconnect with Last-Event-ID. A gap requires a refresh. GET /api/v1/session reports actor, role and csrf. POST /api/v1/login takes secret and returns the same fields. POST /api/v1/logout revokes. Send X-CSRF-Token on authenticated browser POST. Machine tokens are separate, revocable and scoped. MCP uses /mcp. Keep the application private. The separately approved [Morgan origin](remote.md) exposes only a restricted subset of reads through its own authenticated listener. It has no route to private HTTP, the UI or administrative capabilities.
+Clients use POST /api/v1/{name} with a JSON object of named parameters and receive a JSON object directly. Collections use items. Errors use a non-success HTTP status and bounded detail without request contents. GET /api/v1/events streams Server-Sent Events with integer ids and JSON data. Reconnect with Last-Event-ID. A gap requires a refresh. GET /api/v1/session reports actor, role and csrf. POST /api/v1/login takes secret and returns the same fields. POST /api/v1/logout revokes. Send X-CSRF-Token on authenticated browser POST. Machine tokens are separate, revocable and scoped. MCP uses /mcp. Keep the application private. The separately approved [Morgan origin](remote.md) exposes restricted reads and optional bounded reads, drafts and private owner correspondence through its own authenticated listener. It has no route to private HTTP, the UI or administrative execution.
 
 | Group | Names and inputs |
 |---|---|
@@ -15,7 +17,7 @@ Clients use POST /api/v1/{name} with a JSON object of named parameters and recei
 | Confirmation | submit_confirmed_issue(confirmation), apply_confirmed_configuration(confirmation), execute_confirmed_repair(confirmation), confirm_action(confirmation) |
 | Conversation | ask(question,project,session?,route?) |
 
-Operators can inspect current permitted evidence. Administrators may prepare consequences. Confirmation requires a human browser session, current actor, current target revision, exact payload, expiry, one use and durable identity before submission. Machine and model clients cannot confirm. Unsupported destinations fail closed. The coordinator rechecks grants and reads the original result before any further effect. The rollout owner has authorized review of read-only integration only. Effects remain disconnected until separately commissioned.
+Operators can inspect current permitted evidence. Administrators may prepare consequences. Confirmation requires a human browser session, current actor, current target revision, exact payload, expiry, one use and durable identity before submission. Machine and model clients cannot confirm. Unsupported destinations fail closed. The coordinator rechecks grants and reads the original result before any further effect. The private human administrator may inspect an unsigned draft with `POST /api/v1/review_uif_draft` and a single `document` string under the same browser origin and CSRF controls. Inspection cannot submit an intent. Effects remain disconnected until separately commissioned.
 
 ## Read model
 

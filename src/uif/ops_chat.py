@@ -26,6 +26,7 @@ _MAX_QUESTION = 4_000
 _MAX_ANSWER = 6_000
 _MAX_EVIDENCE = 16_000
 _MAX_SOURCES = 16
+_MAX_DISCOVERED_ROUTES = 16
 _OUTPUT_TOKENS = 768
 _DELIVERY_ACCOUNT = OpenRouter.account
 _INSTRUCTION = (
@@ -115,6 +116,7 @@ class Admission:
     zero_price: bool = False
     context_window: int = 0
     capabilities: frozenset[str] = frozenset()
+    included_usage: bool = False
 
 
 @dataclass(frozen=True)
@@ -172,12 +174,31 @@ class Route:
             raise TypeError("invalid provider evidence scope")
 
 
+@dataclass(frozen=True)
+class _RouteIdentity:
+    key: str
+    provider: str
+    model: str
+    account: str
+
+    @classmethod
+    def of(cls, route):
+        return cls(route.key, route.provider, route.model, route.account)
+
+
+@dataclass(frozen=True)
+class _Attempt:
+    result: Answer | str
+    sent: bool = False
+    declined: bool = False
+
+
 @dataclass
 class _Session:
     actor: str
     project: str
     expires: float
-    route: Route | None = None
+    route: _RouteIdentity | None = None
     busy: bool = False
     attempts: int = 0
     turns: deque = field(default_factory=lambda: deque(maxlen=4))
@@ -255,12 +276,17 @@ def _summary(turns, sources):
 
 
 class Chat:
-    """One bounded private conversation store per coordinator process."""
+    """One bounded private conversation store per coordinator process.
+
+    Discovery supplies the current project route inventory, in preference order.
+    It receives no prompt and confers no provider or evidence approval.
+    """
 
     def __init__(
         self,
         routes=(),
         *,
+        discover: Callable[[str], tuple[Route, ...]] | None = None,
         reserve: Callable[[str], AbstractContextManager[bool]] | None = None,
         clock=time.monotonic,
         session_ttl=1_800,
@@ -274,6 +300,9 @@ class Chat:
         self._routes = {route.key: route for route in routes}
         if len(self._routes) != len(routes):
             raise ValueError("duplicate conversation route")
+        if discover is not None and not callable(discover):
+            raise TypeError("invalid conversation route discovery")
+        self._discover = discover
         self._reserve = reserve
         if any(
             type(limit) is not int or limit <= 0
@@ -375,20 +404,24 @@ class Chat:
 
     def _attempt(self, route, prompt, state):
         if route.account == _DELIVERY_ACCOUNT and self._reserve is None:
-            return "ineligible", None
+            return _Attempt("ineligible")
         if status := self._budget(state):
-            return status, None
+            return _Attempt(status)
         with self._lock:
             if route.account in self._disabled:
-                return "disabled", None
+                return _Attempt("disabled")
+            now = self._clock()
+            for expired in [
+                key for key, (until, _) in self._cooldowns.items() if until <= now
+            ]:
+                del self._cooldowns[expired]
             cool_until, status = self._cooldowns.get(route.account, (0, "unknown"))
-            if cool_until > self._clock():
-                return status, None
+            if cool_until > now:
+                return _Attempt(status)
             if route.account in self._active_accounts:
-                return "busy", None
+                return _Attempt("busy")
             self._active_accounts.add(route.account)
         sent = False
-        previous = None
         response = None
         try:
             reservation = (
@@ -401,49 +434,77 @@ class Chat:
                     granted is not True
                     or route.approve(state.actor, state.project, prompt) is not True
                 ):
-                    return "ineligible", None
+                    return _Attempt("ineligible")
                 window = prompt.required_context()
                 admission = route.verify(window)
                 if not isinstance(admission, Admission):
-                    return "unknown", None
+                    return _Attempt("unknown")
                 if admission.state != "available":
                     status = admission.state
                     if not isinstance(status, str) or status not in STATES:
                         status = "unknown"
                     if status in {"throttled", "exhausted", "unreachable", "unknown"}:
                         self._hold(route, status)
-                    return status, None
+                    return _Attempt(status)
+                # The isolated ChatGPT host bounds structured text instead of
+                # offering a provider max_tokens flag. Never generalise this
+                # exception to a metered endpoint or a private evidence route.
+                included = (
+                    route.account == "codex_included"
+                    and route.provider == "Codex/ChatGPT"
+                    and not route.private_evidence
+                    and admission.included_usage is True
+                    and {"text", "bounded_json"} <= admission.capabilities
+                )
+                free = (
+                    admission.zero_price is True
+                    and {"text", "max_tokens"} <= admission.capabilities
+                )
                 if (
-                    admission.zero_price is not True
+                    not (included or free)
                     or type(admission.context_window) is not int
                     or admission.context_window < window
-                    or not {"text", "max_tokens"} <= admission.capabilities
                 ):
-                    return "ineligible", None
+                    return _Attempt("ineligible")
                 if status := self._budget(state, count=True):
-                    return status, None
+                    return _Attempt(status)
                 sent = True
-                previous = state.route
-                state.route = route
-                response = route.complete(prompt)
+                try:
+                    response = route.complete(prompt)
+                    if (
+                        isinstance(response, Answer)
+                        and response.cost is not None
+                        and not _zero_cost(response.cost)
+                    ):
+                        raise _UnexpectedBilling()
+                except Rejected as error:
+                    # Only the completion adapter can confirm a pre-inference
+                    # decline. A failing reservation exit can still override it.
+                    return _Attempt(
+                        self._hold(route, error.state), sent=True, declined=True
+                    )
+                except _UnexpectedBilling:
+                    with self._lock:
+                        self._disabled.add(route.account)
+                    return _Attempt("unexpected_billing", sent=True)
             if not isinstance(response, Answer):
                 raise TypeError("unverified completion response")
-            if response.cost is not None and not _zero_cost(response.cost):
-                raise _UnexpectedBilling()
         except Rejected as error:
-            return self._hold(route, error.state), previous
+            return _Attempt(
+                self._hold(route, "uncertain" if sent else error.state), sent
+            )
         except _UnexpectedBilling:
             with self._lock:
                 self._disabled.add(route.account)
-            return "unexpected_billing", previous
+            return _Attempt("unexpected_billing", sent)
         # A callback can fail after submission. Keep that outcome uncertain and
         # avoid recording the exception, which can contain provider payloads.
         except Exception:  # noqa: BLE001
-            return self._hold(route, "uncertain" if sent else "unknown"), previous
+            return _Attempt(self._hold(route, "uncertain" if sent else "unknown"), sent)
         finally:
             with self._lock:
                 self._active_accounts.remove(route.account)
-        return response, previous
+        return _Attempt(response, sent=True)
 
     def _hold(self, route, status):
         with self._lock:
@@ -453,16 +514,65 @@ class Chat:
             )
         return status
 
-    def _ask(self, key, state, question, sources, selected):
-        route = self._routes.get(selected) if selected is not None else state.route
-        if selected is not None and (
-            route is None or state.project not in route.projects
-        ):
-            return self._response(key, state, "ineligible", question, sources)
-        routes = (route,) if route else tuple(self._routes.values())
+    def _candidates(self, state, selected):
         status = "unavailable"
+        routes = self._routes
+        if self._discover is not None:
+            try:
+                discovered = self._discover(state.project)
+                if (
+                    type(discovered) is not tuple
+                    or len(discovered) > _MAX_DISCOVERED_ROUTES
+                    or not all(isinstance(route, Route) for route in discovered)
+                ):
+                    raise ValueError("invalid discovered conversation routes")
+                fresh = {route.key: route for route in discovered}
+                if len(fresh) != len(discovered):
+                    raise ValueError("duplicate discovered conversation route")
+                # Static configuration owns its names. Discovery supplies
+                # the preferred order of the rest for this request only.
+                routes = {
+                    key: route
+                    for key, route in fresh.items()
+                    if key not in self._routes
+                } | self._routes
+            except Rejected as error:
+                status = error.state
+            except Exception:  # noqa: BLE001 - Discovery errors may contain private metadata.
+                status = "unknown"
+        if selected is not None:
+            route = routes.get(selected)
+            if route is None or state.project not in route.projects:
+                return (), "ineligible"
+            return (route,), status
+        if state.route is not None:
+            pinned = routes.get(state.route.key)
+            if pinned is not None and _RouteIdentity.of(pinned) == state.route:
+                if self._discover is None:
+                    return (pinned,), status
+                return (
+                    pinned,
+                    *(route for route in routes.values() if route.key != pinned.key),
+                ), status
+        return tuple(routes.values()), status
+
+    def _ask(self, key, state, question, sources, selected):
+        if self._discover is not None:
+            if not sources:
+                return self._response(
+                    key, state, "insufficient_evidence", question, sources
+                )
+            if status := self._budget(state):
+                return self._response(key, state, status, question, sources)
+        routes, status = self._candidates(state, selected)
+        previous = state.route
+        can_switch = self._discover is not None and selected is None
+        held_accounts = set()
         for candidate in routes:
-            if state.project not in candidate.projects:
+            if (
+                state.project not in candidate.projects
+                or candidate.account in held_accounts
+            ):
                 continue
             allowed = tuple(
                 source
@@ -474,14 +584,21 @@ class Chat:
                 continue
             available = _source_digests(allowed)
             summary = _summary(state.turns, available)
-            result, previous = self._attempt(
+            attempt = self._attempt(
                 candidate, Prompt(question, allowed, summary), state
             )
+            result = attempt.result
+            settled_route = attempt.sent and not (can_switch and attempt.declined)
+            if settled_route:
+                state.route = _RouteIdentity.of(candidate)
             if isinstance(result, str):
                 status = result
-                if state.route == candidate or status in {
+                if status in {"throttled", "exhausted"}:
+                    held_accounts.add(candidate.account)
+                if settled_route or status in {
                     "session_limit",
                     "budget_exhausted",
+                    "unexpected_billing",
                 }:
                     return self._response(
                         key, state, status, question, sources, previous=previous

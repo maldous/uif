@@ -284,6 +284,37 @@ class EngineTests(unittest.TestCase):
             self.tick()
         self.fail(f"delivery did not settle: {self.operation(issue_id)}")
 
+    def test_unattended_delivery_without_dashboard_or_human_confirmation(self):
+        fx = self.fixture
+        # No operator, browser, MCP, administrative queue or confirmation service.
+        with patch("builtins.input", side_effect=AssertionError("interactive prompt")), (
+            patch.dict("sys.modules", {f"uif.ops_{name}": None for name in
+                                      ("http", "mcp", "drafts", "controls", "admin")})
+        ):
+            self.boot(bootstrap=True)
+            self.tick()
+            held = fx.add_issue(number=1)
+            fx.issues[held]["labels"] = ["hold delivery"]
+            eligible = fx.add_issue(number=2, project=False)
+            fx.checks_pending = True
+            self.tick()
+            self.tick()
+            self.assertEqual(self.operation(eligible)["stage"], "merge")
+            self.assertFalse(fx.merges)
+            self.boot()
+            fx.checks_pending = False
+            fx.destination_unavailable = True
+            self.tick()
+            self.assertEqual(self.operation(eligible)["stage"], "destination")
+            self.assertFalse(fx.comments)
+            self.boot()
+            fx.destination_unavailable = False
+            self.finish(eligible)
+            self.assertEqual(fx.mutations, EXPECTED_MUTATIONS)
+            self.assertEqual(fx.issues[eligible]["state_id"], fx.binding["states"]["done"])
+            self.assertFalse(fx.builds[held])
+            self.assertEqual(fx.issues[held]["state_id"], fx.binding["states"]["todo"])
+
     def test_hold_and_missing_destination_never_acquire_a_claim(self):
         fx = self.fixture
         self.boot(bootstrap=True)

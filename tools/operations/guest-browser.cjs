@@ -17,7 +17,7 @@ const { chromium } = require("playwright");
     ]) {
       const context = await browser.newContext({ viewport: { width, height }, colorScheme,
         hasTouch: width < 500, reducedMotion: "reduce", serviceWorkers: "block" });
-      const requests = new Set();
+      const requests = [];
       const errors = [];
       await context.route("**/*", route => {
         const url = new URL(route.request().url());
@@ -25,7 +25,7 @@ const { chromium } = require("playwright");
           ? route.continue() : route.abort();
       });
       const page = await context.newPage();
-      page.on("request", request => requests.add(request.url()));
+      page.on("request", request => requests.push(request.url()));
       page.on("pageerror", error => errors.push(error.message));
       await page.goto(origin + (locale === "en-AU" ? "/" : "/?locale=" + locale));
       await page.locator(".pulse-tag").waitFor();
@@ -61,13 +61,37 @@ const { chromium } = require("playwright");
       const screenshot = path.join(output, width + "-" + colorScheme + "-" + locale + ".png");
       await page.evaluate(() => document.fonts.ready);
       await page.screenshot({ path: screenshot, animations: "disabled", fullPage: true });
+      const assistant = page.locator(".guest-assist");
+      const ask = assistant.locator("summary");
+      const explanation = assistant.locator("p");
+      const beforeAsk = requests.length;
+      assert.match(await ask.innerText(), /UIF/);
+      assert.equal(await explanation.isVisible(), false);
+      if (width < 500) await ask.tap();
+      else {
+        await ask.focus();
+        await page.keyboard.press("Enter");
+        assert.equal(await ask.evaluate(element => element === document.activeElement), true);
+      }
+      assert.equal(await explanation.isVisible(), true);
+      assert.match(await explanation.innerText(), /UIF/);
+      if (locale === "en-AU") {
+        assert.equal(await ask.innerText(), "Ask UIF");
+        assert.equal(await explanation.innerText(),
+          "The UIF assistant is available only when you’re signed in to an account.");
+      }
+      assert.equal(await assistant.locator("a, form, input, textarea, select, [contenteditable], iframe").count(), 0);
+      assert.equal(await scroll(), width);
+      const assistantScreenshot = path.join(output, "ask-" + width + "-" + colorScheme + "-" + locale + ".png");
+      await page.screenshot({ path: assistantScreenshot, animations: "disabled", fullPage: true });
+      assert.equal(requests.length, beforeAsk);
       await page.locator(".guest-values summary").focus();
       await page.keyboard.press("Space");
       assert.equal(await page.locator(".guest-values tbody tr").count(), 14);
       await page.addScriptTag({ path: require.resolve("axe-core/axe.min.js") });
       const axe = await page.evaluate(() => window.axe.run());
       const violations = axe.violations.map(({id, nodes}) => ({id, nodes: nodes.map(({target}) => target)}));
-      console.log(JSON.stringify({ width, colorScheme, locale, axe: violations, screenshot }));
+      console.log(JSON.stringify({ width, colorScheme, locale, axe: violations, screenshot, assistantScreenshot }));
       assert.deepEqual(violations, []);
       if (locale !== "ar-XB") {
         await settings.last().selectOption("ar-XB");
@@ -77,8 +101,11 @@ const { chromium } = require("playwright");
         await settings.last().selectOption("en-AU");
         assert.equal(await page.locator("html").getAttribute("dir"), "ltr");
       }
+      await ask.focus();
+      await page.keyboard.press("Space");
+      assert.equal(await explanation.isVisible(), false);
       assert.deepEqual(errors, []);
-      assert([...requests].every(value => {
+      assert(requests.every(value => {
         const url = new URL(value);
         return url.origin === origin && /^\/(?:assets\/[a-zA-Z0-9_.-]+)?$/.test(url.pathname);
       }));
