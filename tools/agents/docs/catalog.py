@@ -183,9 +183,11 @@ def main():
     bound = [CONFIG, MAP] + [r['path'] for r in rows]
     if (root / POLICY).exists():
         bound.append(POLICY)
-    for path in bound:
-        require(git(root, 'rev-parse', revision + ':' + path) ==
-                git(root, 'hash-object', '--', path), 'unbound source ' + path)
+    expected = git(root, 'rev-parse', *(revision + ':' + path for path in bound)).splitlines()
+    actual = git(root, 'hash-object', '--', *bound).splitlines()
+    require(len(expected) == len(actual) == len(bound), 'incomplete source verification')
+    for path, want, got in zip(bound, expected, actual):
+        require(want == got, 'unbound source ' + path)
     manifest, _ = policy()
     if args.mode == 'export':
         print(json.dumps(dict(**cfg, revision=revision, policy_sha256=manifest['sha256'],

@@ -74,6 +74,29 @@ class CatalogTest(unittest.TestCase):
         self.put('README.md', '# New overview')
         self.assertNotEqual(self.run_cli('check').returncode, 0)
 
+    def test_export_verifies_each_blob_even_when_status_is_clean(self):
+        guide = 'docs/guide with spaces.md'
+        self.put(guide, '# Guide')
+        self.put(catalog.CONFIG, json.dumps(dict(self.cfg, guides={'guide': guide})))
+        self.put(catalog.MAP, catalog.render(*catalog.collect(self.root)))
+        catalog.git(self.root, '-c', 'user.name=Test', '-c', 'user.email=test@example.invalid',
+                    'commit', '-qm', 'fixture')
+        for mode in ('export', 'brief'):
+            result = self.run_cli(mode)
+            self.assertEqual(result.returncode, 0, result.stderr)
+        for path in (catalog.CONFIG, 'AGENTS.md', guide):
+            with self.subTest(path=path):
+                source = self.root / path
+                original = source.read_bytes()
+                catalog.git(self.root, 'update-index', '--assume-unchanged', path)
+                source.write_bytes(original + b'\n')
+                self.assertEqual(catalog.git(self.root, 'status', '--porcelain'), '')
+                for mode in ('export', 'brief'):
+                    result = self.run_cli(mode)
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn('unbound source ' + path, result.stderr)
+                source.write_bytes(original)
+
     def test_project_policy_must_match_overlay(self):
         reference = dict(schema='uif-worker-policy-reference-v1',
                          required_policy_version='2.1.0', policy_id='uif-worker-policy',
