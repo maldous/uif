@@ -63,7 +63,7 @@ class Rollout:
         self.pub = publisher
         self.enabled = enabled
 
-    def __call__(self, op, text):
+    def __call__(self, op, text, *, before_switch=None):
         requested = contract(text, op["paths"])
         require(requested == op["contract"])
         if requested != "service":
@@ -113,21 +113,28 @@ class Rollout:
             op["rollout"] = intent
             self.j.save(op)
             self.j.event(op, stage="rollout", outcome="prepared", release=artifact)
-        stopping = getattr(self.pub, "stopping", None)
-        require(stopping is None or not stopping.is_set())
-        require(release_pointer(root, "current") == current)
-        require(release_pointer(root, "previous") == previous)
+
+        def authorize(expected_current, expected_previous):
+            require(callable(before_switch))
+            stopping = getattr(self.pub, "stopping", None)
+            require(stopping is None or not stopping.is_set())
+            require(self.pub.base_tip(target["repository"], target["base_branch"]) == revision)
+            before_switch()
+            require(release_pointer(root, "current") == expected_current)
+            require(release_pointer(root, "previous") == expected_previous)
+            require(stopping is None or not stopping.is_set())
+
         if current == original:
             if previous != original:
+                authorize(original, previous)
                 replace_link(root, "previous", original)
             else:
                 sync_install(root)
-            require(release_pointer(root, "current") == original)
-            require(release_pointer(root, "previous") == original)
-            require(stopping is None or not stopping.is_set())
+            authorize(original, original)
             replace_link(root, "current", revision)
         else:
             sync_install(root)
+            authorize(revision, original)
         require(release_pointer(root, "current") == revision)
         require(release_pointer(root, "previous") == original)
         # The user manager launches exactly one successor. The original

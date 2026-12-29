@@ -160,11 +160,36 @@ class ServiceAcceptance(unittest.TestCase):
         prepare = self.enterContext(patch.object(rollout, "prepare", return_value=desired))
         return rollout, desired, prepare
 
+    def test_release_requires_authority_before_each_pointer_and_after_interruption(self):
+        rollout, desired, prepare = self.prepare_rollout()
+        current = self.installs / "current"
+        previous = self.installs / "previous"
+        with self.assertRaises(Hold):
+            rollout(self.op, "Correct issue recovery")
+        self.assertEqual(previous.resolve().name, self.rollback["commit"])
+        self.assertEqual(current.resolve().name, self.running["commit"])
+        check = Mock(side_effect=[None, Hold("revoked")])
+        with self.assertRaises(Hold):
+            rollout(self.journal.active()[0], "Correct issue recovery", before_switch=check)
+        self.assertEqual(check.call_count, 2)
+        self.assertEqual(previous.resolve().name, self.running["commit"])
+        self.assertEqual(current.resolve().name, self.running["commit"])
+        check = Mock(side_effect=Hold("still revoked"))
+        with self.assertRaises(Hold):
+            rollout(self.journal.active()[0], "Correct issue recovery", before_switch=check)
+        self.assertEqual(current.resolve().name, self.running["commit"])
+        replace_link(self.installs, "current", desired["commit"])
+        with self.assertRaises(Hold):
+            rollout(self.journal.active()[0], "Correct issue recovery", before_switch=check)
+        self.assertEqual(check.call_count, 2)
+        self.assertNotIn("proof", self.journal.active()[0])
+        prepare.assert_called_once()
+
     def test_rollout_switches_pointers_and_requests_successor(self):
         rollout, desired, prepare = self.prepare_rollout()
         with patch("uif.rollout.sync_install", wraps=sync_install) as synced:
             with self.assertRaises(SystemExit) as handoff:
-                rollout(self.op, "Correct issue recovery")
+                rollout(self.op, "Correct issue recovery", before_switch=lambda: None)
         self.assertEqual(handoff.exception.code, 75)
         self.assertEqual(synced.call_count, 2)
         prepare.assert_called_once()
@@ -189,7 +214,7 @@ class ServiceAcceptance(unittest.TestCase):
 
         with patch("uif.rollout.sync_install", side_effect=fail_after_replace):
             with self.assertRaises(OSError) as failed:
-                rollout(self.journal.active()[0], "Correct issue recovery")
+                rollout(self.journal.active()[0], "Correct issue recovery", before_switch=lambda: None)
         self.assertEqual(failed.exception.errno, errno.EIO)
         intent = self.journal.active()[0]["rollout"]
         self.assertEqual(previous.resolve().name, self.running["commit"])
@@ -205,7 +230,7 @@ class ServiceAcceptance(unittest.TestCase):
                 patch("uif.rollout.sync_install", side_effect=OSError(errno.EIO, "fixture")),
                 self.assertRaises(OSError),
             ):
-                rollout(self.journal.active()[0], "Correct issue recovery")
+                rollout(self.journal.active()[0], "Correct issue recovery", before_switch=lambda: None)
             replace.assert_not_called()
 
         with (
@@ -213,7 +238,7 @@ class ServiceAcceptance(unittest.TestCase):
             patch("uif.rollout.sync_install", wraps=sync_install) as synced,
             self.assertRaises(SystemExit) as handoff,
         ):
-            rollout(self.journal.active()[0], "Correct issue recovery")
+            rollout(self.journal.active()[0], "Correct issue recovery", before_switch=lambda: None)
         if switched:
             replace.assert_not_called()
         else:
@@ -234,14 +259,14 @@ class ServiceAcceptance(unittest.TestCase):
     def test_rollout_recovery_holds_changed_base_artifact_or_intent(self):
         rollout, _, _ = self.prepare_rollout()
         with self.assertRaises(SystemExit):
-            rollout(self.op, "Correct issue recovery")
+            rollout(self.op, "Correct issue recovery", before_switch=lambda: None)
         stored = self.journal.active()[0]
         with (
             patch.object(rollout.pub.base_tip, "return_value", self.rollback["commit"]),
             patch("uif.rollout.replace_link") as replace,
             self.assertRaises(Hold),
         ):
-            rollout(stored, "Correct issue recovery")
+            rollout(stored, "Correct issue recovery", before_switch=lambda: None)
         replace.assert_not_called()
 
         for obj, change in (
@@ -254,13 +279,13 @@ class ServiceAcceptance(unittest.TestCase):
                 patch("uif.rollout.replace_link") as replace,
                 self.assertRaises(Hold),
             ):
-                rollout(stored, "Correct issue recovery")
+                rollout(stored, "Correct issue recovery", before_switch=lambda: None)
             replace.assert_not_called()
 
     def test_rollout_resumes_older_intent_after_both_pointers_changed(self):
         rollout, _, prepare = self.prepare_rollout()
         with self.assertRaises(SystemExit):
-            rollout(self.op, "Correct issue recovery")
+            rollout(self.op, "Correct issue recovery", before_switch=lambda: None)
         stored = self.journal.active()[0]
         del stored["rollout"]["previous_before"]
         self.journal.save(stored)
@@ -269,7 +294,7 @@ class ServiceAcceptance(unittest.TestCase):
             patch("uif.rollout.sync_install", wraps=sync_install) as synced,
             self.assertRaises(SystemExit) as handoff,
         ):
-            rollout(self.journal.active()[0], "Correct issue recovery")
+            rollout(self.journal.active()[0], "Correct issue recovery", before_switch=lambda: None)
         self.assertEqual(handoff.exception.code, 75)
         synced.assert_called_once_with(self.installs)
         replace.assert_not_called()
@@ -278,7 +303,7 @@ class ServiceAcceptance(unittest.TestCase):
     def test_rollout_recovery_refuses_unexpected_pointer_changes(self):
         rollout, _, _ = self.prepare_rollout()
         with self.assertRaises(SystemExit):
-            rollout(self.op, "Correct issue recovery")
+            rollout(self.op, "Correct issue recovery", before_switch=lambda: None)
         for name in ("previous", "current"):
             link = self.installs / name
             expected = link.readlink()
@@ -290,7 +315,7 @@ class ServiceAcceptance(unittest.TestCase):
                     patch("uif.rollout.replace_link") as replace,
                     self.assertRaises(Hold),
                 ):
-                    rollout(self.journal.active()[0], "Correct issue recovery")
+                    rollout(self.journal.active()[0], "Correct issue recovery", before_switch=lambda: None)
                 replace.assert_not_called()
                 self.assertEqual(link.readlink(), Path(self.rollback["commit"]))
             finally:

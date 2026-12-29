@@ -648,6 +648,40 @@ class EngineTests(unittest.TestCase):
                 self.assertEqual(fx.mutations, EXPECTED_MUTATIONS)
                 self.close_journal()
 
+    def test_revocation_during_service_preparation_blocks_switch_after_merge(self):
+        fx = self.fixture
+        fx.config["service_release"] = True
+        self.boot(bootstrap=True)
+        self.tick()
+        issue = fx.add_issue()
+        attempted = []
+
+        def build(op, text):
+            return dict(fx.build(op, text), contract="service", paths=["src/uif/engine.py"])
+
+        def prepare(op, text, *, before_switch):
+            before_switch()
+            attempted.append("prepared")
+            fx.issues[issue]["state_id"] = fx.binding["states"]["canceled"]
+            before_switch()
+            attempted.append("switched")
+            return fx.destination(op, text)
+
+        self.engine.build = build
+        self.engine.destination = prepare
+        self.tick()
+        self.tick()
+        self.assertEqual(attempted, ["prepared"])
+        held = self.operation(issue)
+        self.assertEqual(held["stage"], "destination")
+        self.assertNotIn("proof", held)
+        self.tick()
+        stopped = self.operation(issue)
+        self.assertEqual(stopped["stage"], "canceled")
+        self.assertEqual(stopped["merged"], held["merged"])
+        self.assertEqual(fx.mutations["merge"], 1)
+        self.assertEqual(fx.mutations["evidence"] + fx.mutations["done"], 0)
+
     def test_same_body_wrong_comment_does_not_reconcile_lost_write(self):
         fx = self.fixture
         self.boot(bootstrap=True)
