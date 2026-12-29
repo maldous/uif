@@ -105,9 +105,21 @@ expressly does not enroll a project or grant publication authority.
 
 ### Configuration example (UIF-only; intentionally not a runnable file)
 
-Merge only the applicable keys into the existing effective settings layers.
-Replace every angle-bracket placeholder with an independently verified absolute
-operator-owned value. Do not manufacture directories, grant permissions, widen
+Use this example to interpret existing settings. The UIF team and projects
+were recreated. A familiar team key, issue number or repository can refer to
+different records. The `Ready` state below belongs to the historical candidate.
+Do not create it or change intake to reproduce this example.
+
+For a read-only check, resolve the workspace, team, project and issue in
+native Linear. Compare their UUIDs with the original operation and the
+owner's approved route. The tracker uses the project's `slugId` while the
+route uses its UUID. Both must identify the same project. If any identity
+differs or cannot be verified, leave the route and pending operations intact.
+Record the discrepancy on the current coordination issue. Rebinding requires
+separate authorization from the existing owner.
+
+Use operator-owned absolute paths for path placeholders.
+Do not manufacture directories, grant permissions, widen
 the model pool or copy existing credentials as part of this example. Leave
 existing provider settings unchanged. The same common launcher can be used as the native trusted executable for a sibling only when its exact operator-approved tuple and issue file scope are enrolled. The optional owner-only native-launcher-routes.json beside the reviewed launcher is absent from this package; when used it is an additional exact read-only trusted input. The common launcher offline fixture tests ANQR and OffMenu through the same synthetic local pool. An optional actual OpenCode run of the same fixture proves denied out-of-scope and successful exact allowed edits without production inference or remote effects. A native filter replaces legacy
 `project_slug`, `team`, `assignee` and `labels`; do not set both.
@@ -117,8 +129,8 @@ tracker:
   kind: linear
   api_key: <existing-scheduler-credential-reference>
   filter:
-    - teams: ["53f584e7-70a1-4b1e-b982-b815210e47d4"]
-      projects: ["21558318e036"]
+    - teams: ["<team-uuid>"]
+      projects: ["<project-slug-id>"]
   active_states: ["Ready", "In Progress"]
   working_state: "In Progress"
   completion_state: "In Review"
@@ -135,8 +147,8 @@ workspace:
   route_registry_root: <existing-service-state>/.itervox/repository-routes
   repository_routes:
     - key: uif
-      team_id: "53f584e7-70a1-4b1e-b982-b815210e47d4"
-      project_id: "ffb6c7d9-4eff-46eb-a805-99f0cc2edfa0"
+      team_id: "<team-uuid>"
+      project_id: "<project-uuid>"
       clone_url: https://github.com/maldous/uif.git
       base_branch: develop
       root: <existing-service-home>/.local/share/uif/local-inference/workspaces
@@ -169,9 +181,11 @@ copied.
 
 ## Project identity records and outstanding enrollment
 
-Team is UIF `53f584e7-70a1-4b1e-b982-b815210e47d4` throughout. These are
-verified historical source identities; re-fetch develop and current grant
-readback before any actual release. A Ready issue, GitHub pull permission or
+The rows below describe the former UIF team
+`53f584e7-70a1-4b1e-b982-b815210e47d4`. Preserve these identifiers for
+reconciling historical receipts. Never copy them into a live filter or route.
+Re-fetch develop and verify current grants before any release.
+A Ready issue, GitHub pull permission or
 advertised push permission is not an enrolled protected publisher.
 
 | Route | Exact Linear project / slug | Repository, source branch and observed SHA | Pilot and existing outstanding condition |
@@ -197,10 +211,10 @@ without pilot issue lists, and normal existing hosted checks. Future normal
 merge and source identities remain unqualified until independently observed;
 the fixture does not implement or claim them.
 
-When a sibling's existing authority is verified, add its project slug (the native Linear filter matches slugId) to the
-same native tracker filter and one route entry with the row's exact
-`project_id`, `clone_url`, `base_branch: develop`, distinct enrolled
-absolute `root` and `staging_url`. Each owner needs the native source checks,
+For separately authorized sibling enrollment, verify the project `slugId`
+and UUID together as described above. Check the repository URL, accepted
+base branch and distinct enrolled absolute `root` and `staging_url` against
+the owner's current grant. Each owner needs the native source checks,
 exact receipt and protected publisher appropriate to that repository.
 Do not install the UIF publisher under another scope or give sibling routes
 UIF credentials. CIX's two route entries additionally require disjoint,
