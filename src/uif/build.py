@@ -10,6 +10,7 @@ import shutil
 import subprocess
 import time
 
+from .capacity import sandboxes
 from .engine import Hold, digest, private, require
 from .publisher import Publication
 from .worker import run_worker, require_authority
@@ -29,6 +30,7 @@ def resources(root, memory=None):
 
 
 def git(root, *args):
+    require_authority()
     env = dict(
         PATH="/usr/bin:/bin",
         LANG="C.UTF-8",
@@ -64,6 +66,11 @@ def git(root, *args):
 
 
 def sandbox(root, *command):
+    with sandboxes.admit(require_authority):
+        return _sandbox(root, *command)
+
+
+def _sandbox(root, *command):
     # The .git directory here is a disposable anonymous HTTPS clone. There is
     # no service home, credential mount, writable checkout or host network.
     args = [
@@ -148,6 +155,7 @@ def qualify(root):
         ("documentation", ["bash", "tools/agents/docs/check.sh", "."]),
         ("tests", ["python3", "-m", "unittest", "discover", "-s", "tests"]),
     ):
+        require_authority()
         if not sandbox(root, *command):
             return name + " failed"
     return None

@@ -14,11 +14,14 @@ import secrets
 import stat
 import threading
 import time
+from contextlib import contextmanager
 from contextvars import ContextVar
 from datetime import UTC, datetime
 from decimal import Decimal
 from difflib import unified_diff
 from pathlib import Path
+
+from .capacity import SLOTS
 
 
 class WorkerError(RuntimeError):
@@ -90,7 +93,49 @@ def _tool(name, fields):
 
 _TEXT = {"type": "string"}
 _PROBE = _tool("record_color", {"color": _TEXT})
-_ACCOUNT = threading.Lock()  # single service, all clients share the same allowance
+_ACCOUNT = threading.Lock()  # Chat still requires exclusive access.
+
+
+class _DeliveryReservations:
+    """Share the free allowance while keeping chat out of delivery reservations."""
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.clients = self.active = self.issued = 0
+
+    @contextmanager
+    def reserve(self, allowance):
+        with self.lock:
+            if self.clients >= SLOTS:
+                raise CapacityError("delivery capacity reserved")
+            if not self.clients and not _ACCOUNT.acquire(blocking=False):
+                raise CapacityError("shared account busy")
+            self.clients += 1
+            # Include reservations still active at the start and those
+            # issued while the read is in flight, even if already finished.
+            completed = self.issued - self.active
+        admitted = False
+        try:
+            require_authority()
+            remaining = allowance()
+            with self.lock:
+                require_authority()
+                if self.issued - completed >= remaining:
+                    raise CapacityError("shared free quota reserved")
+                self.active += 1
+                self.issued += 1
+                admitted = True
+            yield remaining
+        finally:
+            with self.lock:
+                self.clients -= 1
+                if admitted:
+                    self.active -= 1
+                if not self.clients:
+                    _ACCOUNT.release()
+
+
+_reserve = _DeliveryReservations().reserve
 
 
 def _prompt(instruction, data, tool):
@@ -270,7 +315,11 @@ class OpenRouter:
                 "max_price": {"prompt": 0, "completion": 0, "request": 0, "image": 0},
             },
         }
-        remaining = self._allowance()
+        with _reserve(self._allowance) as remaining:
+            return self._submit(route, stage, tool, payload, remaining)
+
+    def _submit(self, route, stage, tool, payload, remaining):
+        name, tag = route
         # Local correlation only. An unmatched intent proves neither submission
         # nor consumption. No identifier or operation metadata enters the request.
         attempt = {
@@ -356,32 +405,31 @@ class OpenRouter:
     def ask(self, stage, instruction, data, tool):
         messages, window = _prompt(instruction, data, tool)
         excluded = set()
-        with _ACCOUNT:
-            try:
-                for _ in range(8):
-                    route = self._choose(window, excluded)
-                    try:
-                        if stage == "probe" or self.qualified.get(route, 0) <= time.monotonic():
-                            self._call(
-                                route,
-                                "probe",
-                                [{"role": "user", "content": "Call record_color once with color blue."}],
-                                _PROBE,
-                                512,
-                            )
-                            if stage == "probe":
-                                return
-                            continue  # refresh model, endpoint and allowance before task disclosure
-                        return self._call(route, stage, messages, tool, 4096)
-                    except _Unavailable:
-                        excluded.add(route)
-                        self.cooldown[route] = time.monotonic() + 60
-                        self.qualified.pop(route, None)
-                raise CapacityError("free endpoint retries exhausted")
-            except _Unavailable as error:
-                raise CapacityError(str(error)) from None
-            except (LookupError, TypeError, ValueError, AttributeError):
-                raise CapacityError("invalid eligibility evidence") from None
+        try:
+            for _ in range(8):
+                route = self._choose(window, excluded)
+                try:
+                    if stage == "probe" or self.qualified.get(route, 0) <= time.monotonic():
+                        self._call(
+                            route,
+                            "probe",
+                            [{"role": "user", "content": "Call record_color once with color blue."}],
+                            _PROBE,
+                            512,
+                        )
+                        if stage == "probe":
+                            return
+                        continue  # refresh model, endpoint and allowance before task disclosure
+                    return self._call(route, stage, messages, tool, 4096)
+                except _Unavailable:
+                    excluded.add(route)
+                    self.cooldown[route] = time.monotonic() + 60
+                    self.qualified.pop(route, None)
+            raise CapacityError("free endpoint retries exhausted")
+        except _Unavailable as error:
+            raise CapacityError(str(error)) from None
+        except (LookupError, TypeError, ValueError, AttributeError):
+            raise CapacityError("invalid eligibility evidence") from None
 
 
 def safe_path(path: str) -> bool:

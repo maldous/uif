@@ -2,7 +2,7 @@
 
 from dataclasses import asdict
 from datetime import datetime, UTC
-from contextlib import closing
+from contextlib import closing, contextmanager
 from copy import deepcopy
 import fcntl
 import hashlib
@@ -86,6 +86,7 @@ class Journal:
             self.uri = db.as_uri() + "?mode=rw"
             self.db = sqlite3.connect(self.uri, uri=True)
             self.thread = threading.get_ident()
+            self.writer = threading.Lock()
             self.db.execute("pragma synchronous=FULL")
             self.key = digest(config)
             self.debug = config.get("debug") is True
@@ -187,11 +188,8 @@ class Journal:
                     "delete from events where seq <= (select max(seq)-10000 from events)"
                 )
 
-        if threading.get_ident() == self.thread:
-            append(self.db)
-        else:
-            with closing(sqlite3.connect(self.uri, uri=True)) as db:
-                append(db)
+        with self.writer, self.connection() as db:
+            append(db)
         print(json.dumps(event), flush=True)
         if self.reporter is not None:
             try:
@@ -202,25 +200,34 @@ class Journal:
 
     def record_build(self, op, result):
         # The build thread records evidence only. The owner advances the operation.
-        with closing(sqlite3.connect(self.uri, uri=True)) as db, db:
-            db.execute("pragma synchronous=FULL")
+        with self.writer, self.connection() as db, db:
             db.execute(
                 "insert into builds values(?,?,?,?)",
                 (op["op"], op["attempt"], op["scope"], json.dumps(result)),
             )
 
+    @contextmanager
+    def connection(self):
+        if threading.get_ident() == self.thread:
+            yield self.db
+        else:
+            with closing(sqlite3.connect(self.uri, uri=True)) as db:
+                db.execute("pragma synchronous=FULL")
+                yield db
+
     def completed_build(self, op):
-        row = self.db.execute(
-            "select scope,body from builds where operation=? and attempt=?",
-            (op["op"], op["attempt"]),
-        ).fetchone()
+        with self.connection() as db:
+            row = db.execute(
+                "select scope,body from builds where operation=? and attempt=?",
+                (op["op"], op["attempt"]),
+            ).fetchone()
         if row:
             require(row[0] == op["scope"])
             return json.loads(row[1])
 
     def save(self, op):
-        with self.db:
-            self.db.execute(
+        with self.writer, self.connection() as db, db:
+            db.execute(
                 "update operations set state=?,body=? where id=?",
                 (op["stage"], json.dumps(op), op["id"]),
             )
@@ -241,7 +248,7 @@ class Journal:
             ).isoformat()
         )
         issues = client.list_created(binding, start, through)
-        with self.db:
+        with self.writer, self.db:
             for issue in issues:
                 uid = str(UUID(issue["id"]))
                 if (
@@ -407,12 +414,15 @@ class Engine:
         self.cycle_revoked = False
         self.executor = executor
         self.running = None
+        self.wave = threading.Event()
+        self.integration = threading.Lock()
 
     def revoke(self, op=None):
         if op is None:
             self.cycle_revoked = True
-        if self.running and (op is None or self.running[0] == op["op"]):
-            self.running[2].set()
+        current = self.running
+        if current and (op is None or current[0] == op["op"]):
+            current[2].set()
 
     def _build(self, op, text, signal=None):
         from .worker import revoked, require_authority
@@ -774,19 +784,24 @@ class Engine:
             if stage not in op["effects"] or not p.lookup_merge(target, op["pr"]):
                 op["checks"] = p.preflight(target, op["pr"], review)
                 require(read() == issue)
-            merged = self.effect(
-                op,
-                stage,
-                lambda: p.lookup_merge(target, op["pr"]),
-                lambda: p.merge_pr(
-                    target,
-                    op["pr"],
-                    review,
-                    before_submit=lambda: authorized(transport=False),
-                    on_verified=verified,
-                    before_transport=authorized,
-                ),
-            )
+            # Read-only preflight can overlap. Serialize only the exact
+            # conditional merge and reconciliation on the shared base.
+            with self.integration:
+                if self.interrupted():
+                    return
+                merged = self.effect(
+                    op,
+                    stage,
+                    lambda: p.lookup_merge(target, op["pr"]),
+                    lambda: p.merge_pr(
+                        target,
+                        op["pr"],
+                        review,
+                        before_submit=lambda: authorized(transport=False),
+                        on_verified=verified,
+                        before_transport=authorized,
+                    ),
+                )
             return self.advance(op, "destination", merged=asdict(merged))
         self.verify(op, text, issue)
         if stage == "destination":
@@ -841,11 +856,15 @@ class Engine:
         op["proof"] = proof
 
     def interrupted(self):
-        return self.stopping.is_set() or self.cycle_revoked
+        return self.stopping.is_set() or self.cycle_revoked or self.wave.is_set()
 
     def tick(self, after_scan=None):
         if self.stopping.is_set():
             return
+        self.scan(after_scan)
+        self.progress(self.j.active())
+
+    def scan(self, after_scan):
         self.cycle_revoked = False
         try:
             self.tracker.validate(self.b)
@@ -855,9 +874,10 @@ class Engine:
             raise
         if after_scan:
             after_scan()
-        active = self.j.active()
+
+    def progress(self, active):
         if self.running and self.running[1].done():
-            # A held or canceled operation must not retain the single build slot.
+            # A held or canceled operation must not retain its build slot.
             # Completion remains bound to its own receipt, even after restart.
             key, future, _ = self.running
             self.running = None
@@ -879,7 +899,21 @@ class Engine:
                     if self.interrupted():
                         return
                     previous = op["stage"]
-                    self.step(op)
+                    # All lanes share one integration branch and release pointer.
+                    exclusive = (
+                        op.get("contract") == "service" and previous in
+                        ("destination", "evidence", "done_write")
+                    )
+                    if exclusive and not self.integration.acquire(blocking=False):
+                        return
+                    try:
+                        self.step(op)
+                    except SystemExit:
+                        self.stopping.set()
+                        raise
+                    finally:
+                        if exclusive:
+                            self.integration.release()
                     if previous == "build" or op["stage"] in (
                         "done",
                         "excluded",
