@@ -91,15 +91,15 @@
       "owner": "design",
       "reviewer": "Independent source and evidence reviewer",
       "status": "verified",
-      "accepted_source": "7429be95ba05d5f1d29cc2c7dcbd5ce682a7d140",
-      "candidate": "c414844ecff9fa7ca5f0eb4aaa83fba58d282ac2",
-      "evidence": "PRODUCT.md and DESIGN.md establish local design. Reviewed and invoked Impeccable context and detector. No global hooks or automatic discovery assumed.",
+      "accepted_source": "af7303926d3c92c014be6bfe830e7d1088124ff2",
+      "candidate": "b522767d8d68d94acde4b493a32993bcdea56523",
+      "evidence": "UIF context, Operate surface brief and detector configuration. Impeccable 4.13.22 resolved the product, design and brief, with interactive selection in an isolated Vite checkout. No global hooks.",
       "model_effort": "Terra High and Sol Medium",
       "cost": "No added spend. Shared Foo CPU, storage and existing allowances only.",
       "risk_rollback": "Do not promote an unverified layer. Retain previous release, configuration and original receipts.",
       "decision": "No source decision outstanding for the stated test scope.",
       "next_action": "Owner to approve external content and direction.",
-      "last_verified": "2026-12-29T02:52:27+00:00"
+      "last_verified": "2026-12-29T03:20:31+00:00"
     },
     {
       "id": "D06",
@@ -473,15 +473,15 @@
       "owner": "design",
       "reviewer": "Independent source and evidence reviewer",
       "status": "blocked",
-      "accepted_source": "7429be95ba05d5f1d29cc2c7dcbd5ce682a7d140",
-      "candidate": "c414844ecff9fa7ca5f0eb4aaa83fba58d282ac2",
-      "evidence": "Private axe checks clean and two guest widths clean with two manual checks each. Keyboard, dark, light, reduced motion, mobile and RTL captures. Navigation catalogue only.",
+      "accepted_source": "af7303926d3c92c014be6bfe830e7d1088124ff2",
+      "candidate": "b522767d8d68d94acde4b493a32993bcdea56523",
+      "evidence": "Australian English catalogues for guest, workbench and operational views. Chromium fixtures passed 28 private axe checks and eight unsigned guest cases. Tested keyboard, touch, forced colours, reduced motion, system, light and dark themes, RTL, expanded labels and 320 to 3840 px widths.",
       "model_effort": "Terra High and Sol Medium",
       "cost": "No added spend. Shared Foo CPU, storage and existing allowances only.",
       "risk_rollback": "Do not promote an unverified layer. Retain previous release, configuration and original receipts.",
-      "decision": "Complete body localisation, real assistive technology, high-contrast and device review before AA sign-off.",
-      "next_action": "Complete body localisation, real assistive technology, high-contrast and device review before AA sign-off.",
-      "last_verified": "2026-12-29T02:52:27+00:00"
+      "decision": "Australian English for release. Expanded and RTL modes are layout tests only.",
+      "next_action": "Complete real device and assistive technology acceptance, including colour vision and the owner-approved mobile route.",
+      "last_verified": "2026-12-29T03:20:31+00:00"
     },
     {
       "id": "D24",
@@ -533,16 +533,16 @@
       ],
       "owner": "architecture",
       "reviewer": "Independent source and evidence reviewer",
-      "status": "review",
-      "accepted_source": "7429be95ba05d5f1d29cc2c7dcbd5ce682a7d140",
-      "candidate": "c414844ecff9fa7ca5f0eb4aaa83fba58d282ac2",
-      "evidence": "Independent exact reviews covered software, after-fix screenshots and seven preparatory layers. Corrected shutdown, stale samples, interrupted recovery, rights and fixture coverage.",
+      "status": "verified",
+      "accepted_source": "af7303926d3c92c014be6bfe830e7d1088124ff2",
+      "candidate": "9c16d1faa8de5af3acfa27c7f626ff005b9cfd34",
+      "evidence": "Independent exact reviews covered software, after-fix screenshots and seven preparatory layers. Corrected shutdown, stale samples, interrupted recovery, rights and fixture coverage. The single-parent publication candidate for PR 658 matched the reviewed tree.",
       "model_effort": "Astra High",
       "cost": "No added spend. Shared Foo CPU, storage and existing allowances only.",
       "risk_rollback": "Do not promote an unverified layer. Retain previous release, configuration and original receipts.",
-      "decision": "Recheck the final guide, ledger and service-hook layer at exact head before protected publication.",
-      "next_action": "Recheck the final guide, ledger and service-hook layer at exact head before protected publication.",
-      "last_verified": "2026-12-29T02:52:27+00:00"
+      "decision": "Scoped to PR 658.",
+      "next_action": "Repeat the exact comparison on every new candidate.",
+      "last_verified": "2026-12-29T03:20:31+00:00"
     },
     {
       "id": "D27",
@@ -593,15 +593,15 @@
       "owner": "design",
       "reviewer": "Independent source and evidence reviewer",
       "status": "blocked",
-      "accepted_source": "7429be95ba05d5f1d29cc2c7dcbd5ce682a7d140",
-      "candidate": "c414844ecff9fa7ca5f0eb4aaa83fba58d282ac2",
-      "evidence": "Rendered Impeccable detector and independent before and after review. Corrected 320px state, 4K scale and contrast. Editorial and line-break advisories retained.",
+      "accepted_source": "af7303926d3c92c014be6bfe830e7d1088124ff2",
+      "candidate": "b522767d8d68d94acde4b493a32993bcdea56523",
+      "evidence": "Follow-up independent critique and measurement. Corrected misleading missing replay results, System dark primary contrast from 1.87 to 6.50, mobile keyboard focus, chart target widths and sign-in visibility. Impeccable detector clean across 16 workbench renders plus two guest renders.",
       "model_effort": "Terra High and Sol Medium",
       "cost": "No added spend. Shared Foo CPU, storage and existing allowances only.",
       "risk_rollback": "Do not promote an unverified layer. Retain previous release, configuration and original receipts.",
       "decision": "Resolve remaining human review and D23 and D27 dependencies before final acceptance.",
-      "next_action": "Resolve remaining human review and D23 and D27 dependencies before final acceptance.",
-      "last_verified": "2026-12-29T02:52:27+00:00"
+      "next_action": "Repeat the design review after the remaining integrated evidence and device tests.",
+      "last_verified": "2026-12-29T03:20:31+00:00"
     },
     {
       "id": "D29",
@@ -636,16 +636,16 @@
       ],
       "owner": "publisher",
       "reviewer": "UIF integration owner",
-      "status": "blocked",
-      "accepted_source": "7429be95ba05d5f1d29cc2c7dcbd5ce682a7d140",
-      "candidate": null,
-      "evidence": "Prepared seven additive layers with unchanged service and a final integration boundary. No protected checks or remote acceptance claimed.",
+      "status": "verified",
+      "accepted_source": "af7303926d3c92c014be6bfe830e7d1088124ff2",
+      "candidate": "9c16d1faa8de5af3acfa27c7f626ff005b9cfd34",
+      "evidence": "The authorised publisher integrated PR 658 after Engineering and GitGuardian checks. Merge af730392 matches the reviewed candidate at tree 108935fd46da9a0f8a0ada68a45cc4a53b196fd9.",
       "model_effort": "Owner controlled",
       "cost": "No added spend. Shared Foo CPU, storage and existing allowances only.",
       "risk_rollback": "Owner restores prior verified release and journal custody. Recheck process, authority and polls.",
-      "decision": "Sole publisher to revalidate exact head, review evidence and safe window. No independent push.",
-      "next_action": "Sole publisher to revalidate exact head, review evidence and safe window. No independent push.",
-      "last_verified": "2026-12-29T02:52:27+00:00"
+      "decision": "Source-only integration of the default-off foundation. Remaining packages retain their own acceptance criteria.",
+      "next_action": "Keep the same publisher for subsequent source changes. Installation is separate.",
+      "last_verified": "2026-12-29T03:20:31+00:00"
     },
     {
       "id": "D31",
@@ -753,12 +753,34 @@
       "decision": "Assess an authorised genuine correction against baseline and destination. Morgan must stay outside intake and execution.",
       "next_action": "Assess an authorised genuine correction against baseline and destination. Morgan must stay outside intake and execution.",
       "last_verified": "2026-12-29T02:52:27+00:00"
+    },
+    {
+      "id": "D36",
+      "deliverable": "Impeccable workbench and showcase refinement",
+      "acceptance": "Verify role-specific interactions and accessible rendered layouts, commission the exact tree through the sole publisher and record the accepted revision.",
+      "dependencies": [
+        "D05",
+        "D12",
+        "D13"
+      ],
+      "owner": "Operations presentation",
+      "reviewer": "Independent visual and source reviewers",
+      "status": "review",
+      "accepted_source": "af7303926d3c92c014be6bfe830e7d1088124ff2",
+      "candidate": "ade90a4707e683e9ddf94d07237231f8cfeffcb8",
+      "evidence": "Real component selection and inspection with Impeccable Live in an isolated demonstration. Matched expanded records, journal filters, access states and navigation in Chromium. D23 and D28 describe qualification limits. An independent review identified shared investigation filters, epoch retry times and narrow columns. The revised fixture exercises replay isolation, expiry cleanup, scheduled retry display and readable mobile records.",
+      "model_effort": "Sol and Terra review lanes. Coordinator setting requested as Astra High.",
+      "cost": "Local CPU and disk only. No new paid service or production dependency.",
+      "risk_rollback": "Retain the previous reviewed application and UI assets as a unit. Keep rollout disabled until commissioned.",
+      "decision": "AU English, translation-ready catalogues and labelled test locales.",
+      "next_action": "Verify the direct-parent publication commit including this receipt and obtain owner readback.",
+      "last_verified": "2026-12-29T03:23:28+00:00"
     }
   ],
   "installed_application": "8f28e54ad7fa127f4b55915eb2423706d7a9dd20",
   "installed_policy": "2.1.0",
   "source_policy": "2.1.1",
-  "source_candidate": "c414844ecff9fa7ca5f0eb4aaa83fba58d282ac2",
-  "qualification": "The software candidate precedes the field guide and ledger receipt. Rebuild every release at the exact accepted revision. See README.md for operating limits.",
+  "source_candidate": "ade90a4707e683e9ddf94d07237231f8cfeffcb8",
+  "qualification": "PR 658 is the accepted source baseline for presentation work. The local presentation revision precedes this ledger receipt. Rebuild and verify at the exact publication and accepted revisions. See README.md for operating limits.",
   "effort_note": "Delegated lanes used Luna Medium, Sol Medium or High, Terra High and Astra High where reported. Coordinator model and effort are requested settings. Per-agent token totals and monetary accounting were unavailable. No paid inference or purchased service was authorised."
 }

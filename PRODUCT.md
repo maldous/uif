@@ -29,3 +29,11 @@ Source-only work; no activation, deployment, additional spend or change to curre
 ## Accessibility & Inclusion
 
 Target WCAG AA, keyboard access, responsive layouts, reduced motion, light/dark/system themes, Australian date conventions and local timezone. Layouts support right-to-left direction.
+
+## Operator tasks
+
+An operator checks the age of a scan, expands an operation, inspects a finding, and compares it with a later observation. An administrator can preview a narrowly defined intervention. A proposal neither establishes permission nor proves a destination effect. Morgan can observe approved evidence independently of the delivery workflow when access is commissioned.
+
+## Release language
+
+Use Australian English and Melbourne time by default. Offer UTC and the operator's local time in the workbench. Maintain separate translation-ready catalogues for the workbench, specialised views and public showcase. Label expanded text and right-to-left modes as layout tests. Keep original identities and evidence values unchanged.

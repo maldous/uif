@@ -1,16 +1,58 @@
-import {date, navigation, translate, rtl, pseudo, formatNumber} from "./locale";
+import { copy } from "./messages/workbench.en-AU";
+import { Brand, Icon, Status } from "./Identity";
+import { Register, Findings, Trend } from "./Register";
+import {
+  date,
+  navigation,
+  translate,
+  rtl,
+  pseudo,
+  formatNumber,
+} from "./locale";
 import React, { useCallback, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
-import Views from "./Views";
+import Views, { clearInvestigations } from "./Views";
 import "./style.css";
 
 type Session = { actor: string; role: string; csrf: string };
 type Datum = Record<string, any>;
 const demo = new URLSearchParams(location.search).get("demo") === "1";
 const demoData: Record<string, Datum> = {
-  get_health_report: {state:"unknown", items:[{id:"example",component:"Intake",state:"unknown",reason:"Replay has no live checks",reference:"get_system_status"}]},
+  get_health_report: {
+    state: "unknown",
+    items: [
+      {
+        id: "demo-intake",
+        component: "Intake",
+        state: "current",
+        reason: "Example of a recent scan",
+        reference: "get_system_status",
+      },
+      {
+        id: "demo-delivery",
+        component: "Delivery",
+        state: "attention",
+        reason: "Held",
+        reference: "get_operation_timeline",
+      },
+      {
+        id: "demo-access",
+        component: "Credential scope",
+        state: "unknown",
+        reason: "Replay has no live checks",
+        reference: "get_system_status",
+      },
+      {
+        id: "demo-history",
+        component: "History",
+        state: "current",
+        reason: "Example of retained observations",
+        reference: "get_history",
+      },
+    ],
+  },
   get_system_status: {
-    state: "Observing",
+    state: "current",
     release: "Demo release",
     active: 3,
     scans: 128,
@@ -35,26 +77,26 @@ const demoData: Record<string, Datum> = {
   list_operations: {
     items: [
       {
-        operation: "Demonstration operation",
-        issue: "Example request",
+        operation: "Example operation 1",
+        issue: "Review deployment evidence",
         stage: "Review",
         attempt: 1,
       },
       {
-        operation: "Demonstration operation",
-        issue: "Example request",
+        operation: "Example operation 2",
+        issue: "Verify project checks",
         stage: "Validation",
         attempt: 1,
       },
       {
-        operation: "Demonstration operation",
-        issue: "Example request",
+        operation: "Example operation 3",
+        issue: "Resolve a pending receipt",
         stage: "Held",
         attempt: 2,
       },
       {
         operation: "Demonstration completed operation",
-        issue: "Example completed request",
+        issue: "Confirm a destination",
         stage: "done",
         attempt: 1,
       },
@@ -77,19 +119,30 @@ const demoData: Record<string, Datum> = {
   },
 };
 const show = (v: unknown) =>
-  v === null || v === undefined || v === "" ? "—" : typeof v === "number" ? formatNumber.format(v) : String(v);
-function Brand() {
+  v === null || v === undefined || v === ""
+    ? "—"
+    : typeof v === "number"
+      ? formatNumber.format(v)
+      : String(v);
+function Language() {
+  const locale = rtl ? "ar-XB" : pseudo ? "en-XA" : "en-AU";
   return (
-    <a className="brand" href="#overview">
-      <span className="brand-mark" aria-hidden="true">
-        U<span>I</span>F
-      </span>
-      <span className="brand-word">
-        OPERATIONS
-        <br />
-        <small>Autonomous delivery</small>
-      </span>
-    </a>
+    <label className="theme-control">
+      {translate(copy.language)}
+      <select
+        aria-label={translate(copy.language)}
+        value={locale}
+        onChange={(event) => {
+          const url = new URL(location.href);
+          url.searchParams.set("locale", event.target.value);
+          location.assign(url);
+        }}
+      >
+        <option value="en-AU">English (AU)</option>
+        <option value="en-XA">Expanded English · test</option>
+        <option value="ar-XB">RTL · test</option>
+      </select>
+    </label>
   );
 }
 function Theme() {
@@ -102,20 +155,26 @@ function Theme() {
   }, [theme]);
   return (
     <label className="theme-control">
-      Theme{" "}
+      {translate(copy.theme)}{" "}
       <select
         value={theme}
         onChange={(e) => setTheme(e.target.value)}
-        aria-label="Colour theme"
+        aria-label={translate(copy.colourTheme)}
       >
-        <option value="system">System</option>
-        <option value="light">Light</option>
-        <option value="dark">Dark</option>
+        <option value="system">{translate(copy.system)}</option>
+        <option value="light">{translate(copy.light)}</option>
+        <option value="dark">{translate(copy.dark)}</option>
       </select>
     </label>
   );
 }
-function Login({ onSession }: { onSession: (s: Session) => void }) {
+function Login({
+  onSession,
+  notice,
+}: {
+  notice: string;
+  onSession: (s: Session) => void;
+}) {
   const [secret, setSecret] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -132,43 +191,46 @@ function Login({ onSession }: { onSession: (s: Session) => void }) {
       });
       if (!res.ok)
         throw new Error(
-          "Sign in failed. Check your credentials and try again.",
+          res.status === 401
+            ? translate(copy.invalidSecret)
+            : res.status === 429
+              ? translate(copy.signInRateLimit)
+              : translate(copy.serviceUnavailable),
         );
       onSession(await res.json());
       setSecret("");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Unable to sign in.");
+      setError(
+        err instanceof TypeError
+          ? translate(copy.connectionFailed)
+          : err instanceof Error
+            ? err.message
+            : translate(copy.unableToSignIn),
+      );
     } finally {
       setBusy(false);
     }
   }
   return (
     <div className="login-layout">
-      <div className="login-intro">
+      <header className="access-bar">
         <Brand />
         <div>
-          <p className="login-caption">A clear view of work in motion.</p>
-          <h1>
-            Good work
-            <br />
-            <em>needs a clear</em>
-            <br />
-            line of sight.
-          </h1>
-          <p>
-            UIF Operations brings the evidence, activity and decisions behind
-            delivery into one place.
-          </p>
+          <Language />
+          <Theme />
         </div>
-        <p className="fine">UIF / OPERATIONS CONSOLE</p>
-      </div>
+      </header>
       <main className="login-form">
-        <Theme />
         <form onSubmit={submit}>
-          <span className="overline">PRIVATE WORKSPACE</span>
-          <h2>Welcome back.</h2>
-          <p>Sign in to see the operations workbench.</p>
-          <label htmlFor="secret">Access secret</label>
+          <Icon name="lock" />
+          <h1>{translate(copy.signInToOperations)}</h1>
+          <p>{translate(copy.signInHint)}</p>
+          {notice && (
+            <p role="alert" className="error">
+              {notice}
+            </p>
+          )}
+          <label htmlFor="secret">{translate(copy.accessSecret)}</label>
           <input
             id="secret"
             type="password"
@@ -179,7 +241,8 @@ function Login({ onSession }: { onSession: (s: Session) => void }) {
             autoFocus
           />
           <button className="primary" disabled={busy}>
-            {busy ? "Signing in…" : "Sign in"} <span aria-hidden="true">→</span>
+            {busy ? translate(copy.signingIn) : translate(copy.signIn)}{" "}
+            <Icon name="next" />
           </button>
           {error && (
             <p role="alert" className="error">
@@ -187,14 +250,26 @@ function Login({ onSession }: { onSession: (s: Session) => void }) {
             </p>
           )}
         </form>
-        <p className="fine">Access is limited to authorised operators.</p>
+        <aside className="demo-access">
+          <h2>{translate(copy.exploreWithoutSigningIn)}</h2>
+          <p>{translate(copy.demoHint)} </p>
+          <a
+            href={
+              pseudo
+                ? "?demo=1&locale=" + (rtl ? "ar-XB" : "en-XA") + "#overview"
+                : "?demo=1#overview"
+            }
+          >
+            {translate(copy.openDemonstration)} <Icon name="next" />
+          </a>
+        </aside>
       </main>
     </div>
   );
 }
 function Direction() {
-  const [direction, setDirection] = useState(
-    () => rtl ? "rtl" : (localStorage.getItem("uif-direction") || "ltr"),
+  const [direction, setDirection] = useState(() =>
+    rtl ? "rtl" : localStorage.getItem("uif-direction") || "ltr",
   );
   useEffect(() => {
     document.documentElement.dir = direction;
@@ -202,10 +277,10 @@ function Direction() {
   }, [direction]);
   return (
     <label className="theme-control">
-      Direction{" "}
+      {translate(copy.direction)}{" "}
       <select value={direction} onChange={(e) => setDirection(e.target.value)}>
-        <option value="ltr">Left to right</option>
-        <option value="rtl">Right to left</option>
+        <option value="ltr">{translate(copy.leftToRight)}</option>
+        <option value="rtl">{translate(copy.rightToLeft)}</option>
       </select>
     </label>
   );
@@ -216,7 +291,7 @@ function Zone() {
   );
   return (
     <label className="theme-control">
-      Time zone{" "}
+      {translate(copy.timeZone)}{" "}
       <select
         value={zone}
         onChange={(e) => {
@@ -225,19 +300,11 @@ function Zone() {
           window.dispatchEvent(new Event("uif-zone"));
         }}
       >
-        <option value="local">Local</option>
-        <option value="Australia/Melbourne">Melbourne</option>
+        <option value="local">{translate(copy.local)}</option>
+        <option value="Australia/Melbourne">{translate(copy.melbourne)}</option>
         <option value="UTC">UTC</option>
       </select>
     </label>
-  );
-}
-function Status({ value }: { value: unknown }) {
-  return (
-    <span className="status">
-      <i aria-hidden="true" />
-      {show(value)}
-    </span>
   );
 }
 function Overview({
@@ -253,6 +320,9 @@ function Overview({
     [projects, setProjects] = useState<Datum[]>([]),
     [operations, setOperations] = useState<Datum[]>([]),
     [providers, setProviders] = useState<Datum[]>([]),
+    [checks, setChecks] = useState<Datum[]>([]),
+    [unavailable, setUnavailable] = useState(false),
+    [truncated, setTruncated] = useState(false),
     [history, setHistory] = useState<Datum | null>(null),
     [projectState, setProjectState] = useState("unknown"),
     [error, setError] = useState("");
@@ -271,7 +341,9 @@ function Overview({
     return () => clearInterval(timer);
   }, [wallboard, rotation]);
   const [loading, setLoading] = useState(true);
+  const request = React.useRef(0);
   const refresh = useCallback(async () => {
+    const seq = ++request.current;
     setLoading(true);
     setError("");
     const results = await Promise.allSettled([
@@ -280,7 +352,9 @@ function Overview({
       call("list_operations"),
       call("get_provider_capacity"),
       call("get_history"),
+      call("get_health_report"),
     ]);
+    if (seq !== request.current) return;
     if (results[0].status === "fulfilled") setStatus(results[0].value);
     else setStatus(null);
     if (results[1].status === "fulfilled") {
@@ -290,6 +364,13 @@ function Overview({
       setProjects([]);
       setProjectState("unavailable");
     }
+    setUnavailable(results[2].status === "rejected");
+    setTruncated(
+      results[2].status === "fulfilled" && !!results[2].value.truncated,
+    );
+    setChecks(
+      results[5].status === "fulfilled" ? results[5].value.items || [] : [],
+    );
     if (results[2].status === "fulfilled")
       setOperations(results[2].value.items || []);
     else setOperations([]);
@@ -306,8 +387,9 @@ function Overview({
   }, [call]);
   useEffect(() => {
     void refresh();
-    if (!wallboard) return;
-    const timer = setInterval(() => void refresh(), 30000);
+    const timer = setInterval(() => {
+      if (document.visibilityState === "visible") void refresh();
+    }, 30000);
     return () => clearInterval(timer);
   }, [refresh, wallboard]);
   const activeOperations = operations.filter(
@@ -323,33 +405,191 @@ function Overview({
   const incidents: Datum[] = Array.isArray(history?.incidents)
     ? history.incidents
     : [];
+  const inventory = (
+    <section className="section-block">
+      <div className="section-head">
+        <div>
+          <h2>
+            {portfolio
+              ? translate(copy.projectInventory)
+              : translate(copy.projectPortfolio)}
+          </h2>
+          <p>
+            {portfolio
+              ? translate(copy.enrolmentHint)
+              : translate(copy.portfolioHint)}
+          </p>
+        </div>
+        {!portfolio && (
+          <a href="#portfolio">
+            {translate(copy.viewPortfolio)} <Icon name="next" />
+          </a>
+        )}
+      </div>
+      <div
+        className="table-wrap"
+        tabIndex={0}
+        role="region"
+        aria-label={translate(copy.projectObservations)}
+      >
+        <table className="project-table">
+          <thead>
+            <tr>
+              <th>{translate(copy.project)}</th>
+              <th>{translate(copy.source)}</th>
+              <th>{translate(copy.enrolment)}</th>
+              <th>{translate(copy.state)}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {projects
+              .slice(0, portfolio ? 100 : wallboard ? 6 : 7)
+              .map((p, i) => (
+                <tr key={String(p.id || p.name || i)}>
+                  <th scope="row">
+                    <span className="project-dot" />
+                    <span>{show(p.name)}</span>
+                    <span className="narrow-source">{show(p.repository)}</span>
+                  </th>
+                  <td>{show(p.repository)}</td>
+                  <td>
+                    {p.enrolled === true
+                      ? translate(copy.enrolled)
+                      : p.enrolled === false
+                        ? translate(copy.portfolioOnly)
+                        : "Unknown"}
+                  </td>
+                  <td>
+                    <Status value={p.state} />
+                  </td>
+                </tr>
+              ))}
+          </tbody>
+        </table>
+        {projects.length > (portfolio ? 100 : wallboard ? 6 : 7) && (
+          <a href="#portfolio">
+            {translate(copy.all)} {projects.length} {translate(copy.projects)}
+          </a>
+        )}
+        {projectState === "unavailable" && (
+          <p className="notice">{translate(copy.sourceUnavailable)} </p>
+        )}
+        {!projects.length && (
+          <p className="empty">
+            {loading
+              ? translate(copy.loadingProjects)
+              : translate(copy.noProjectObservationsAvailable)}
+          </p>
+        )}
+      </div>
+    </section>
+  );
+  const outcomes = (
+    <>
+      <div className="section-head">
+        <div>
+          <h2 id="history-heading">{translate(copy.outcomesAndIncidents)}</h2>
+          <p>{translate(copy.journalHint)}</p>
+        </div>
+        <a href="#history">
+          {translate(copy.inspectHistory)} <Icon name="next" />
+        </a>
+      </div>
+      <div className="history-grid">
+        <div>
+          <h3>{translate(copy.recentlyCompleted)}</h3>
+          <p className="history-caption">{translate(copy.activityHint)} </p>
+          {completedOperations.length ? (
+            <ul className="outcome-list">
+              {completedOperations.slice(0, 5).map((o, i) => (
+                <li key={String(o.operation) + i}>
+                  <a href="#activity">{show(o.issue)}</a>
+                  <span>{show(o.operation)}</span>
+                  <strong>{translate(copy.done)}</strong>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="empty">
+              {loading
+                ? translate(copy.loadingOperations)
+                : translate(copy.noCompleted)}
+            </p>
+          )}
+        </div>
+        <div>
+          <h3>{translate(copy.incidentSummary)}</h3>
+          <p className="history-caption">
+            {translate(copy.historyState)} {show(history?.state)}
+          </p>
+          <p className="history-caption">{translate(copy.incidentHint)} </p>
+          {incidents.length ? (
+            <div
+              className="table-wrap"
+              tabIndex={0}
+              role="region"
+              aria-label={translate(copy.incidentCounts)}
+            >
+              <table>
+                <thead>
+                  <tr>
+                    <th>{translate(copy.stage)}</th>
+                    <th>{translate(copy.outcome)}</th>
+                    <th>{translate(copy.events)}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {incidents.map((row, i) => (
+                    <tr key={i}>
+                      <td>{show(row.stage)}</td>
+                      <td>{show(row.outcome)}</td>
+                      <td>{show(row.total)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <p className="empty">
+              {history
+                ? translate(copy.noIncidentRowsReturned)
+                : translate(copy.historyObservationUnavailable)}
+            </p>
+          )}
+        </div>
+      </div>
+    </>
+  );
   return (
     <>
       <header className="page-title">
         <div>
-          <p className="context">
-            {wallboard
-              ? "SHARED VIEW"
-              : "OPERATIONS / " + (portfolio ? "PORTFOLIO" : "OVERVIEW")}
-          </p>
           <h1>
-            {wallboard
-              ? "Work in motion."
-              : portfolio
-                ? "The portfolio."
-                : "Operations overview."}
+            {translate(
+              wallboard
+                ? copy.operationsWallboard
+                : portfolio
+                  ? copy.projectPortfolio
+                  : copy.operationsOverview,
+            )}
           </h1>
           <p>
-            {wallboard
-              ? "A read-only view of the latest observed activity."
-              : portfolio
-                ? "A common view across the projects in scope."
-                : "Current coordinator, project and operation observations."}
+            {demo ? (
+              translate(copy.illustrativeReplay)
+            ) : status?.release ? (
+              <span>
+                {translate(copy.release)}{" "}
+                <bdi>{String(status.release).slice(0, 8)}</bdi>
+              </span>
+            ) : (
+              translate(copy.releaseUnavailable)
+            )}{" "}
+            · {translate(copy.observed)} {date(status?.observed_at)}
           </p>
         </div>
         <button className="quiet-button" onClick={refresh} disabled={loading}>
-          {loading ? "Refreshing…" : "Refresh observations"}{" "}
-          <span aria-hidden="true">↻</span>
+          <Icon name="refresh" />
+          {loading ? translate(copy.refreshing) : translate(copy.refresh)}
         </button>
       </header>
       {error && (
@@ -359,28 +599,32 @@ function Overview({
       )}
       {wallboard && (
         <details className="wall-settings">
-          <summary>Wallboard controls</summary>
+          <summary>{translate(copy.wallboardControls)}</summary>
           <div className="wall-controls">
             <button
               className="quiet-button"
               onClick={() => setRotation(!rotation)}
             >
-              {rotation ? "Pause rotation" : "Resume rotation"}
+              {rotation
+                ? translate(copy.pauseRotation)
+                : translate(copy.resumeRotation)}
             </button>
             <button
               className="quiet-button"
               onClick={() => setSlide((slide + 1) % 2)}
             >
-              Next panel
+              {translate(copy.nextPanel)}{" "}
             </button>
             <label>
-              Density{" "}
+              {translate(copy.density)}{" "}
               <select
                 value={density}
                 onChange={(e) => setDensity(e.target.value)}
               >
-                <option value="comfortable">Comfortable</option>
-                <option value="compact">Compact</option>
+                <option value="comfortable">
+                  {translate(copy.comfortable)}
+                </option>
+                <option value="compact">{translate(copy.compact)}</option>
               </select>
             </label>
             <button
@@ -390,71 +634,90 @@ function Overview({
                 else void document.documentElement.requestFullscreen();
               }}
             >
-              Toggle fullscreen
+              {translate(copy.toggleFullscreen)}{" "}
             </button>
             <span aria-live="polite">
               {slide === 0
-                ? "Portfolio and operations"
-                : "Providers and interventions"}
+                ? translate(copy.portfolioAndOperations)
+                : translate(copy.providersAndInterventions)}
             </span>
           </div>
         </details>
       )}
       <div className="observation">
+        <a href="#health">
+          <Status value={status?.state} />
+          <span>{translate(copy.coordinator)}</span>
+        </a>
         <span>
-          <i />{" "}
-          {loading
-            ? "Updating observations"
-            : status
-              ? "Latest observation"
-              : "Observation unavailable"}
+          {translate(copy.lastScan)} <strong>{date(status?.last_sync)}</strong>{" "}
+          · {localStorage.getItem("uif-zone") || "Australia/Melbourne"}
         </span>
-        <span>
-          <bdi dir="ltr">{date(status?.observed_at)}</bdi>
-        </span>
-        <span>
-          Times: {localStorage.getItem("uif-zone") || "Australia/Melbourne"}
-        </span>
-      </div>
-      <div className="stat-strip">
-        <div>
-          <a href="#activity">Coordinator</a>
-          <strong>{show(status?.state)}</strong>
-          <small>Observed state</small>
-        </div>
-        <div>
-          <a href="#activity">Active operations</a>
+        <a href="#activity">
+          {translate(copy.activeOperations)}{" "}
           <strong>{show(status?.active)}</strong>
-          <small>At last observation</small>
-        </div>
-        <div>
-          <a href="#portfolio">Projects</a>
-          <strong>
-            {loading || projectState === "unavailable" ? "—" : projects.length}
-          </strong>
-          <small>
-            {projectState === "unavailable"
-              ? "Source unavailable"
-              : "Returned by source"}
-          </small>
-        </div>
-        <div>
-          <a href="#history">Last sync</a>
-          <strong className="stat-time">
-            <bdi dir="ltr">{date(status?.last_sync)}</bdi>
-          </strong>
-          <small>Source time</small>
-        </div>
+        </a>
+        <a href="#history">
+          {translate(copy.scans)} <strong>{show(status?.scans)}</strong>
+        </a>
       </div>
-      {wallboard && slide === 1 ? (
+      {!wallboard && !portfolio && (
+        <div className="priorities">
+          <div>
+            <Register
+              items={operations}
+              unavailable={unavailable}
+              truncated={truncated}
+              loading={loading}
+            />
+            {inventory}
+            <section
+              className="history-section"
+              aria-labelledby="history-heading"
+            >
+              {outcomes}
+            </section>
+          </div>
+          <div>
+            <Findings items={checks} />
+            <div className="recent">
+              <Trend items={trends} />
+              <header className="region-title">
+                <h2>{translate(copy.providerCapacity)}</h2>
+                <a href="#providers">
+                  {translate(copy.details)} <Icon name="next" />
+                </a>
+              </header>
+              {providers.length ? (
+                providers.map((p) => (
+                  <div
+                    className="provider"
+                    key={String(p.name) + String(p.account_label)}
+                  >
+                    <span>{p.name}</span>
+                    <Status value={p.state} />
+                  </div>
+                ))
+              ) : (
+                <p className="empty">
+                  {translate(copy.noProviderObservationAvailable)}
+                </p>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+      {!wallboard && !portfolio ? null : wallboard && slide === 1 ? (
         <div className="overview-grid">
           <section className="section-block">
             <div className="section-head">
               <div>
-                <h2>Provider capacity</h2>
-                <p>Latest returned observations</p>
+                <h2>{translate(copy.providerCapacity)}</h2>
+                <p>{translate(copy.latestReturnedObservations)}</p>
               </div>
-              <a href="#providers">Inspect providers ↗</a>
+              <a href="#providers">
+                {translate(copy.inspectProviders)} <Icon name="next" />
+              </a>
             </div>
             {providers.length ? (
               providers.map((p, i) => (
@@ -465,22 +728,28 @@ function Overview({
                 </div>
               ))
             ) : (
-              <p className="empty">No provider observations available.</p>
+              <p className="empty">
+                {translate(copy.noProviderObservationsAvailable)}
+              </p>
             )}
           </section>
           <section className="section-block">
             <div className="section-head">
               <div>
-                <h2>Interventions</h2>
-                <p>Operations requiring attention, as returned by the source</p>
+                <h2>{translate(copy.interventions)}</h2>
+                <p>{translate(copy.attentionHint)}</p>
               </div>
-              <a href="#activity">Inspect activity ↗</a>
+              <a href="#activity">
+                {translate(copy.inspectActivity)} <Icon name="next" />
+              </a>
             </div>
             {operations
-              .filter((o) =>
-                /hold|error|fail|block/i.test(
-                  String(o.stage || "") + " " + String(o.error || ""),
-                ),
+              .filter(
+                (o) =>
+                  o.error ||
+                  /hold|held|error|fail|block/i.test(
+                    String(o.stage || "") + " " + String(o.error || ""),
+                  ),
               )
               .map((o, i) => (
                 <div className="activity-row" key={i}>
@@ -489,9 +758,7 @@ function Overview({
                   <Status value={o.stage} />
                 </div>
               ))}
-            <p className="empty">
-              Review activity for full details and unobserved states.
-            </p>
+            <p className="empty">{translate(copy.reviewHint)} </p>
           </section>
         </div>
       ) : (
@@ -500,104 +767,33 @@ function Overview({
             "overview-grid " + (density === "compact" ? "compact" : "")
           }
         >
-          <section className="section-block">
-            <div className="section-head">
-              <div>
-                <h2>
-                  {portfolio ? "Project inventory" : "Across the portfolio"}
-                </h2>
-                <p>
-                  {portfolio
-                    ? "Enrollment is shown separately from portfolio membership."
-                    : "Project observations and enrollment"}
-                </p>
-              </div>
-              {!portfolio && (
-                <a href="#portfolio">
-                  View portfolio <span aria-hidden="true">↗</span>
-                </a>
-              )}
-            </div>
-            <div className="table-wrap" tabIndex={0} role="region" aria-label="Scrollable operational evidence">
-              <table className="project-table">
-                <thead>
-                  <tr>
-                    <th>Project</th>
-                    <th>Source</th>
-                    <th>Enrollment</th>
-                    <th>State</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {projects.map((p, i) => (
-                    <tr key={String(p.id || p.name || i)}>
-                      <th scope="row">
-                        <span className="project-dot" />
-                        <span>{show(p.name)}</span>
-                        <span className="narrow-source">{show(p.repository)}</span>
-                      </th>
-                      <td>{show(p.repository)}</td>
-                      <td>
-                        {p.enrolled === true
-                          ? "Enrolled"
-                          : p.enrolled === false
-                            ? "Portfolio only"
-                            : "Unknown"}
-                      </td>
-                      <td>
-                        <Status value={p.state} />
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-              {projectState === "unavailable" && (
-                <p className="notice">
-                  Project inventory is unavailable; displayed projects may be
-                  incomplete.
-                </p>
-              )}
-              {!projects.length && (
-                <p className="empty">
-                  {loading
-                    ? "Loading projects…"
-                    : "No project observations available."}
-                </p>
-              )}
-            </div>
-          </section>
+          {inventory}
           {portfolio ? (
             <section className="section-block">
               <div className="section-head">
                 <div>
-                  <h2>Understanding enrollment</h2>
-                  <p>
-                    Project inventory and coordinator enrollment are separate
-                    observations.
-                  </p>
+                  <h2>{translate(copy.understandingEnrolment)}</h2>
+                  <p>{translate(copy.inventoryHint)} </p>
                 </div>
               </div>
-              <p>
-                Enrolled identifies the coordinator's configured project.
-                Portfolio only identifies a listed project without confirmed
-                enrollment in this coordinator. Unknown means the source did not
-                provide an enrollment state.
-              </p>
-              <a href="#integrations">Inspect source availability ↗</a>
+              <p>{translate(copy.enrolmentDefinition)} </p>
+              <a href="#integrations">
+                {translate(copy.inspectSourceAvailability)} <Icon name="next" />
+              </a>
             </section>
           ) : (
             <section className="section-block activity-block">
               <div className="section-head">
                 <div>
-                  <h2>In progress</h2>
-                  <p>Operations returned by the coordinator</p>
+                  <h2>{translate(copy.inProgress)}</h2>
+                  <p>{translate(copy.operationsHint)}</p>
                 </div>
                 <a href="#activity">
-                  All activity <span aria-hidden="true">↗</span>
+                  {translate(copy.allActivity)} <Icon name="next" />
                 </a>
               </div>
               {activeOperations.length ? (
-                activeOperations.map((o, i) => (
+                activeOperations.slice(0, 5).map((o, i) => (
                   <div className="activity-row" key={String(o.operation) + i}>
                     <span className="activity-index">
                       {String(i + 1).padStart(2, "0")}
@@ -612,8 +808,8 @@ function Overview({
               ) : (
                 <p className="empty">
                   {loading
-                    ? "Loading operations…"
-                    : "No non-terminal operations returned."}
+                    ? translate(copy.loadingOperations)
+                    : translate(copy.noNonTerminalOperationsReturned)}
                 </p>
               )}
             </section>
@@ -621,96 +817,34 @@ function Overview({
         </div>
       )}
       {!portfolio && (
-        <section className="history-section" aria-labelledby="history-heading">
-          <div className="section-head">
-            <div>
-              <h2 id="history-heading">Recent outcomes and event trends</h2>
-              <p>
-                Bounded observations; event counts are not a count of completed
-                deliveries.
-              </p>
-            </div>
-            <a href="#history">Inspect history ↗</a>
-          </div>
-          <div className="history-grid">
-            <div>
-              <h3>Last returned as done</h3>
-              <p className="history-caption">
-                Operation state only; inspect activity for destination evidence.
-              </p>
-              {completedOperations.length ? (
-                <ul className="outcome-list">
-                  {completedOperations.slice(0, 5).map((o, i) => (
-                    <li key={String(o.operation) + i}>
-                      <a href="#activity">{show(o.issue)}</a>
-                      <span>{show(o.operation)}</span>
-                      <strong>Done</strong>
-                    </li>
-                  ))}
-                </ul>
-              ) : (
-                <p className="empty">
-                  {loading
-                    ? "Loading operations…"
-                    : "No completed operations returned; completion times are not available here."}
-                </p>
-              )}
-            </div>
-            <div>
-              <h3>Incident summary</h3>
-              <p className="history-caption">
-                History state: {show(history?.state)}
-              </p>
-              <p className="history-caption">
-                Error events by stage and outcome, last seven UTC days.
-              </p>
-              {incidents.length ? (
-                <div className="table-wrap" tabIndex={0} role="region" aria-label="Scrollable operational evidence">
-                  <table>
-                    <thead>
-                      <tr>
-                        <th>Stage</th>
-                        <th>Outcome</th>
-                        <th>Events</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {incidents.map((row, i) => (
-                        <tr key={i}>
-                          <td>{show(row.stage)}</td>
-                          <td>{show(row.outcome)}</td>
-                          <td>{show(row.total)}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              ) : (
-                <p className="empty">
-                  {history
-                    ? "No incident rows returned."
-                    : "History observation unavailable."}
-                </p>
-              )}
-            </div>
-          </div>
+        <section
+          className="history-section"
+          aria-labelledby={wallboard ? "history-heading" : "throughput-heading"}
+        >
+          {wallboard && outcomes}
           <div className="history-trends">
-            <h3>Event throughput by day and level</h3>
+            <h2 id="throughput-heading">
+              {translate(copy.eventThroughputByDayAndLevel)}
+            </h2>
             <p className="history-caption">
-              Last 30 UTC days reported by history. Missing days are not assumed
-              to be zero.
+              {translate(copy.historyCoverage)}{" "}
             </p>
             {trends.length ? (
-              <div className="table-wrap" tabIndex={0} role="region" aria-label="Scrollable operational evidence">
+              <div
+                className="table-wrap"
+                tabIndex={0}
+                role="region"
+                aria-label={translate(copy.dailyEventCounts)}
+              >
                 <table>
                   <caption className="sr-only">
-                    History events by UTC day and level
+                    {translate(copy.historyEventsByUtcDayAndLevel)}{" "}
                   </caption>
                   <thead>
                     <tr>
                       <th>UTC day</th>
-                      <th>Level</th>
-                      <th>Events</th>
+                      <th>{translate(copy.level)}</th>
+                      <th>{translate(copy.events)}</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -729,27 +863,73 @@ function Overview({
             ) : (
               <p className="empty">
                 {history
-                  ? "No trend rows returned."
-                  : "History observation unavailable."}
+                  ? translate(copy.noTrendRowsReturned)
+                  : translate(copy.historyObservationUnavailable)}
               </p>
             )}
           </div>
         </section>
       )}
-      <div className="bottom-note">
-        <span>Follow the evidence for each operation.</span>
-        <span>UIF / READ ONLY</span>
-      </div>
     </>
   );
 }
 function App() {
+  useEffect(() => {
+    document.documentElement.lang = pseudo
+      ? rtl
+        ? "ar-XB"
+        : "en-XA"
+      : "en-AU";
+    document.documentElement.dir = rtl
+      ? "rtl"
+      : pseudo
+        ? "ltr"
+        : localStorage.getItem("uif-direction") || "ltr";
+  }, []);
   const [session, setSession] = useState<Session | null>(
       demo ? { actor: "Demonstration", role: "operator", csrf: "" } : null,
     ),
     [checking, setChecking] = useState(!demo),
     [page, setPage] = useState(location.hash.slice(1) || "overview"),
+    [menuOpen, setMenuOpen] = useState(false),
+    [notice, setNotice] = useState(""),
     [settingsOpen, setSettingsOpen] = useState(false);
+  const previousPage = React.useRef(page);
+  function focusDestination() {
+    const heading = document.querySelector<HTMLElement>("#main h1");
+    if (heading) {
+      heading.tabIndex = -1;
+      heading.focus({ preventScroll: true });
+    }
+  }
+  useEffect(() => {
+    const close = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        if (menuOpen)
+          document.querySelector<HTMLButtonElement>(".menu-toggle")?.focus();
+        if (settingsOpen)
+          document
+            .querySelector<HTMLButtonElement>(".mobile-settings")
+            ?.focus();
+        document
+          .querySelector<HTMLDetailsElement>(".preferences")
+          ?.removeAttribute("open");
+        setMenuOpen(false);
+        setSettingsOpen(false);
+      }
+    };
+    addEventListener("keydown", close);
+    return () => removeEventListener("keydown", close);
+  }, [menuOpen, settingsOpen]);
+  useEffect(() => {
+    if (previousPage.current.split("/")[0] !== page.split("/")[0]) {
+      window.scrollTo({ top: 0 });
+      focusDestination();
+    }
+    previousPage.current = page;
+    setMenuOpen(false);
+    setSettingsOpen(false);
+  }, [page]);
   useEffect(() => {
     const h = () => setPage(location.hash.slice(1) || "overview");
     addEventListener("hashchange", h);
@@ -759,15 +939,44 @@ function App() {
     if (demo) return;
     fetch("/api/v1/session", { credentials: "same-origin" })
       .then((r) => (r.ok ? r.json() : null))
-      .then(setSession)
-      .catch(() => setSession(null))
+      .then((current) => {
+        if (!current) clearInvestigations();
+        setSession(current);
+      })
+      .catch(() => {
+        clearInvestigations();
+        setSession(null);
+      })
       .finally(() => setChecking(false));
   }, []);
   const call = useCallback(
     async (name: string, args: Record<string, unknown> = {}) => {
       if (demo) {
+        if (
+          name === "search_logs" &&
+          Object.keys(args).every((k) => k === "limit")
+        )
+          return {
+            items: [
+              {
+                seq: 3,
+                at: "2026-12-29T02:45:00Z",
+                stage: "review",
+                outcome: "checking",
+                level: "info",
+              },
+              {
+                seq: 4,
+                at: "2026-12-29T02:46:00Z",
+                stage: "build",
+                outcome: "confirmed",
+                level: "info",
+              },
+            ],
+            latest: 4,
+          };
         if (demoData[name]) return structuredClone(demoData[name]);
-        return { items: [] };
+        throw new Error(translate(copy.replayUnavailable));
       }
       const r = await fetch("/api/v1/" + encodeURIComponent(name), {
         method: "POST",
@@ -778,7 +987,11 @@ function App() {
         },
         body: JSON.stringify(args),
       });
-      if (r.status === 401) setSession(null);
+      if (r.status === 401) {
+        if (!demo) clearInvestigations();
+        setNotice(translate(copy.yourSessionHasExpiredSignInAgain));
+        setSession(null);
+      }
       if (!r.ok) {
         let message = "Request failed (" + r.status + ").";
         try {
@@ -791,90 +1004,172 @@ function App() {
     },
     [session],
   );
+  useEffect(() => {
+    if (!session) {
+      setMenuOpen(false);
+      setSettingsOpen(false);
+    }
+  }, [session]);
   async function logout() {
-    if (!demo)
-      await fetch("/api/v1/logout", {
-        method: "POST",
-        credentials: "same-origin",
-        headers: { "X-CSRF-Token": session?.csrf || "" },
-      });
-    sessionStorage.removeItem("uif-operations-investigations");
-    setSession(null);
+    setNotice("");
+    try {
+      if (!demo) {
+        const response = await fetch("/api/v1/logout", {
+          method: "POST",
+          credentials: "same-origin",
+          headers: { "X-CSRF-Token": session?.csrf || "" },
+          signal: AbortSignal.timeout(5000),
+        });
+        if (!response.ok && response.status !== 401) throw new Error();
+      } else {
+        location.assign(location.pathname);
+      }
+    } catch {
+      setNotice(translate(copy.unconfirmedLogout));
+    } finally {
+      if (!demo) clearInvestigations();
+      setSession(null);
+    }
   }
-  if (checking) return <main className="loading">Opening workspace…</main>;
-  if (!session) return <Login onSession={setSession} />;
-  const route=page.split("/")[0];
+  if (checking)
+    return <main className="loading">{translate(copy.openingWorkspace)}</main>;
+  if (!session)
+    return (
+      <Login
+        notice={notice}
+        onSession={(s) => {
+          clearInvestigations();
+          setSession(s);
+          setNotice("");
+        }}
+      />
+    );
+  const route = page.split("/")[0];
   const known = navigation.some(([id]) => id === route);
   return (
-    <div className={page === "wallboard" ? "app-shell wall-display" : "app-shell"}>
-      <a className="skip" href="#main" onClick={event => {
-        event.preventDefault();
-        document.getElementById("main")?.focus();
-      }}>
-        Skip to content
+    <div
+      className={page === "wallboard" ? "app-shell wall-display" : "app-shell"}
+    >
+      <a
+        className="skip"
+        href="#main"
+        onClick={(event) => {
+          event.preventDefault();
+          document.getElementById("main")?.focus();
+        }}
+      >
+        {translate(copy.skipToContent)}{" "}
       </a>
-      <aside className="sidebar">
-        <Brand />
-        <p className="side-label">WORKSPACE</p>
-        <nav aria-label="Workspace">
-          {navigation.map(([id, label]) => (
-            <a
-              key={id}
-              href={"#" + id}
-              className={route === id ? "selected" : ""}
-              aria-current={route === id ? "page" : undefined}
-            >
-              <span dir="auto">{translate(label)}</span>
-              {route === id && <span aria-hidden="true">↗</span>}
-            </a>
+      <aside className={"sidebar" + (menuOpen ? " open" : "")}>
+        <div className="rail-top">
+          <Brand />
+          <button
+            className="menu-toggle"
+            type="button"
+            aria-controls="destinations"
+            aria-expanded={menuOpen}
+            onClick={() => {
+              setSettingsOpen(false);
+              setMenuOpen(!menuOpen);
+            }}
+          >
+            <Icon name={menuOpen ? "close" : "menu"} />
+            {menuOpen ? translate(copy.close) : translate(copy.menu)}
+          </button>
+        </div>
+        <nav id="destinations" aria-label={translate(copy.workspace)}>
+          {Object.entries({
+            Monitor: ["overview", "health", "activity", "wallboard"],
+            Delivery: ["portfolio", "linear", "github", "acceptance"],
+            Investigate: ["history", "providers", "chat"],
+            Manage: ["integrations", "audit", "admin"],
+          }).map(([group, ids]) => (
+            <div key={group}>
+              <h2>
+                {translate(copy.groups[group as keyof typeof copy.groups])}
+              </h2>
+              {ids.map((id) => {
+                const label = navigation.find((a) => a[0] === id)![1];
+                return (
+                  <a
+                    key={id}
+                    href={"#" + id}
+                    onClick={() => {
+                      if (page === id) focusDestination();
+                      setMenuOpen(false);
+                      window.scrollTo({ top: 0 });
+                    }}
+                    className={route === id ? "selected" : ""}
+                    aria-current={route === id ? "page" : undefined}
+                  >
+                    <Icon name={id} />
+                    <span dir="auto">{translate(label)}</span>
+                  </a>
+                );
+              })}
+            </div>
           ))}
         </nav>
-        <span className="nav-hint">Scroll for more sections →</span>
         <div className="sidebar-foot">
-          <span className="live-dot" />{" "}
-          {demo ? "DEMONSTRATION" : "PRIVATE WORKSPACE"}
-          <small>UIF / OPERATIONS</small>
+          <Icon name="lock" />
+          {demo
+            ? translate(copy.isolatedReplay)
+            : translate(copy.readOnlyAccess)}
         </div>
       </aside>
       <div className="workspace">
         <header className="topbar">
-          <span>
-            UIF <span className="divider">/</span>{" "}
-            {navigation.find(([id]) => id === route)?.[1] || "Workspace"}
+          <span className="current-view">
+            <span>UIF / </span>
+            {translate(
+              navigation.find((a) => a[0] === route)?.[1] || "Workspace",
+            )}
           </span>
           <button
             className="mobile-settings"
             aria-expanded={settingsOpen}
-            onClick={() => setSettingsOpen(!settingsOpen)}
+            onClick={() => {
+              setMenuOpen(false);
+              setSettingsOpen(!settingsOpen);
+            }}
           >
-            Display &amp; session
+            <Icon name="user" />
+            <span>{translate(copy.displaySession)}</span>
           </button>
           <div
             className={
               "topbar-controls " + (settingsOpen ? "mobile-expanded" : "")
             }
           >
-            <Direction />
-            <Zone />
+            <details className="preferences">
+              <summary>{translate(copy.displayOptions)}</summary>
+              <div>
+                <Language />
+                <Direction />
+                <Zone />
+              </div>
+            </details>
             <Theme />
             <span className="actor">
-              {session.actor === session.role ? session.role : session.actor + " · " + session.role}
+              {session.actor === session.role
+                ? session.role
+                : session.actor + " · " + session.role}
             </span>
             <button className="link-button" onClick={logout}>
-              Sign out
+              {demo ? translate(copy.exitReplay) : translate(copy.signOut)}
             </button>
           </div>
         </header>
         {demo && (
           <div className="demo-banner" dir="auto">
-            Demonstration data · This view is isolated from live services.
+            {translate(copy.demoBanner)}{" "}
           </div>
         )}
         <main id="main" tabIndex={-1} className="main-content">
           {!known ? (
             <div>
-              <h1>Page not found</h1>
-              <a href="#overview">Return to overview</a>
+              <h1>{translate(copy.pageNotFound)}</h1>
+              <a href="#overview">{translate(copy.returnToOverview)}</a>
             </div>
           ) : ["overview", "portfolio", "wallboard"].includes(page) ? (
             <Overview
@@ -883,7 +1178,13 @@ function App() {
               wallboard={page === "wallboard"}
             />
           ) : (
-            <Views key={page} page={route} call={call} role={session.role} demo={demo} />
+            <Views
+              key={page}
+              page={route}
+              call={call}
+              role={session.role}
+              demo={demo}
+            />
           )}
         </main>
       </div>

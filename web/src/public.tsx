@@ -1,47 +1,121 @@
 import React, { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { guest } from "./snapshot";
-import "./style.css";
-type Snapshot = {
-  at: string;
-  projects: number;
-  completed: number;
-  active: number;
-  days: number[];
-};
-const replay: Snapshot = {
+import { guestMessages, type GuestMessageKey } from "./messages/guest.en-AU";
+import "./public.css";
+
+const replay = {
   at: "2026-12-01T00:00:00Z",
   projects: 5,
   completed: 28,
   active: 4,
   days: [2, 4, 3, 5, 2, 6, 4, 3, 5, 4, 7, 3, 5, 6],
 };
+
+const lifecycle = [
+  {
+    title: "requestTitle",
+    evidence: "requestSource",
+    description: "requestDescription",
+  },
+  {
+    title: "reviewTitle",
+    evidence: "reviewEvidence",
+    description: "reviewDescription",
+  },
+  {
+    title: "deliveryTitle",
+    evidence: "deliveryEvidence",
+    description: "deliveryDescription",
+  },
+] as const;
+
+const productNames: Readonly<Record<string, string>> = { uif: "UIF", linear: "Linear" };
+const projects = [productNames.uif, "ANQR", "OffMenu", "CircularQuay", "CIX"];
+const number = new Intl.NumberFormat("en-AU");
+const date = new Intl.DateTimeFormat("en-AU", {
+  dateStyle: "medium",
+  timeZone: "Australia/Melbourne",
+});
+
+type Locale = "en-AU" | "en-XA" | "ar-XB";
+type Theme = "system" | "light" | "dark";
+type Snapshot = Awaited<ReturnType<typeof guest>>;
+
+function initialLocale(): Locale {
+  const value = new URLSearchParams(location.search).get("locale");
+  return value === "en-XA" || value === "ar-XB" ? value : "en-AU";
+}
+
+function initialTheme(): Theme {
+  try {
+    const value = localStorage.getItem("uif-guest-theme");
+    if (value === "light" || value === "dark") return value;
+  } catch {
+    // The theme can still be changed for this visit when storage is unavailable.
+  }
+  return "system";
+}
+
+function guestText(locale: Locale, key: GuestMessageKey, values?: Readonly<Record<string, string>>) {
+  const pseudo = locale !== "en-AU";
+  const message = guestMessages[key].replace(/\{([a-z]+)\}|[aeiou]/gi, (part, placeholder?: string) => {
+    if (placeholder) return values?.[placeholder] ?? productNames[placeholder] ?? part;
+    return pseudo ? part + part : part;
+  });
+  if (!pseudo) return message;
+  return "［" + (locale === "ar-XB" ? "اختبار " : "") + message + "］";
+}
+
 function Public() {
-  const [data, setData] = useState<Snapshot | null>(null);
-  const [replayed, setReplayed] = useState(true);
+  const [snapshot, setSnapshot] = useState<Snapshot>(null);
+  const [theme, setTheme] = useState(initialTheme);
+  const [locale, setLocale] = useState(initialLocale);
+  const text = (key: GuestMessageKey, values?: Readonly<Record<string, string>>) =>
+    guestText(locale, key, values);
+
+  useEffect(() => {
+    document.documentElement.dataset.publicTheme = theme;
+    try {
+      localStorage.setItem("uif-guest-theme", theme);
+    } catch {
+      // The selected theme still applies without storage.
+    }
+  }, [theme]);
+
+  useEffect(() => {
+    document.title = guestText(locale, "pageTitle");
+    document.documentElement.lang = locale;
+    document.documentElement.dir = locale === "ar-XB" ? "rtl" : "ltr";
+  }, [locale]);
+
+  function changeLocale(value: Locale) {
+    const url = new URL(location.href);
+    if (value === "en-AU") url.searchParams.delete("locale");
+    else url.searchParams.set("locale", value);
+    history.replaceState(history.state, "", url);
+    setLocale(value);
+  }
+
   useEffect(() => {
     let alive = true;
     let generation = 0;
     let expiryTimer: ReturnType<typeof setTimeout> | undefined;
-    const fallback = () => {
-      setData(replay);
-      setReplayed(true);
-    };
+    const fallback = () => setSnapshot(null);
     const refresh = async () => {
       const current = ++generation;
-      const v = await guest().catch(() => null);
+      const value = await guest().catch(() => null);
       if (!alive || current !== generation) return;
       if (expiryTimer) clearTimeout(expiryTimer);
       const now = Date.now();
-      const expiry = v
-        ? Math.min(v.expires * 1000, Date.parse(v.at) + 300000)
+      const expiry = value
+        ? Math.min(value.expires * 1000, Date.parse(value.at) + 300000)
         : 0;
-      if (!v || Date.parse(v.at) > now || expiry <= now) {
+      if (!value || Date.parse(value.at) > now || expiry <= now) {
         fallback();
         return;
       }
-      setData(v);
-      setReplayed(false);
+      setSnapshot(value);
       expiryTimer = setTimeout(fallback, Math.max(0, expiry - Date.now()));
     };
     void refresh();
@@ -63,207 +137,175 @@ function Public() {
       document.removeEventListener("visibilitychange", visible);
     };
   }, []);
+
+  const data = snapshot ?? replay;
+  const replayed = snapshot === null;
+  const max = Math.max(1, ...data.days);
+  const stats = [
+    [data.projects, "projects"],
+    [data.completed, "completed"],
+    [data.active, "active"],
+  ] as const;
+
   return (
-    <div className="public-page">
-      <header className="public-nav">
-        <a className="brand" href="#top">
-          <span className="brand-mark" aria-hidden="true">
+    <div className="public-page" id="top">
+      <a href="#main" className="guest-skip">{text("skipToContent")}</a>
+      <header className="public-nav guest-container">
+        <a className="guest-brand" href="#top">
+          <span className="guest-mark" dir="ltr">
             U<span>I</span>F
           </span>
-          <span className="brand-word">
-            UIF
-            <br />
-            OPERATIONS
-          </span>
+          <span className="guest-wordmark">{text("operations")}</span>
         </a>
-        <a href="#story">
-          Explore the work <span aria-hidden="true">↘</span>
-        </a>
+        <nav aria-label={text("pageNavigation")}>
+          <a href="#story">{text("deliveryLifecycle")}</a>
+          <a href="#portfolio">{text("portfolioActivity")}</a>
+        </nav>
+        <div className="guest-preferences">
+          <label>
+            {text("theme")}
+            <select value={theme} onChange={(event) => setTheme(event.target.value as Theme)}>
+              <option value="system">{text("systemTheme")}</option>
+              <option value="light">{text("lightTheme")}</option>
+              <option value="dark">{text("darkTheme")}</option>
+            </select>
+          </label>
+          <label>
+            {text("language")}
+            <select value={locale} onChange={(event) => changeLocale(event.target.value as Locale)}>
+              <option value="en-AU" lang="en-AU">{guestMessages.englishAU}</option>
+              <option value="en-XA">{guestMessages.pseudoLTR}</option>
+              <option value="ar-XB">{guestMessages.pseudoRTL}</option>
+            </select>
+          </label>
+        </div>
       </header>
-      <main id="top">
-        <section className="public-hero">
-          <div>
-            <p className="public-kicker">A FRAMEWORK FOR WORK THAT MOVES</p>
-            <h1>
-              From request
-              <br />
-              <em>to reviewed</em>
-              <br />
-              delivery<span>.</span>
-            </h1>
-          </div>
-          <div className="public-hero-side">
+
+      <main id="main" tabIndex={-1}>
+        <section className="guest-hero guest-container" aria-labelledby="guest-title">
+          <div className="guest-intro">
+            <h1 id="guest-title">{text("heroTitle")}</h1>
             <p>
-              UIF takes an authorised native Linear request through reviewed
-              code and checks the requested destination before marking the work
-              complete.
+              {text("heroDescription")}
             </p>
-            <a
-              className="round-link"
-              href="#story"
-              aria-label="Explore the work"
-            >
-              ↓
-            </a>
           </div>
-          <div className="hero-bottom">
-            <span>FROM LINEAR TO</span>
-            <span>VERIFIED DESTINATION</span>
-          </div>
+          <section className="guest-lifecycle" id="story" aria-labelledby="lifecycle-title">
+            <h2 id="lifecycle-title">{text("deliveryLifecycle")}</h2>
+            <ol role="list">
+              {lifecycle.map((stage, index) => (
+                <li key={stage.title}>
+                  <details name="guest-lifecycle" open={index === 0}>
+                    <summary>
+                      <span className="guest-step" aria-hidden="true">{index + 1}</span>
+                      <span>
+                        <strong>{text(stage.title)}</strong>
+                        <small>{text(stage.evidence)}</small>
+                      </span>
+                    </summary>
+                    <p>{text(stage.description)}</p>
+                  </details>
+                </li>
+              ))}
+            </ol>
+          </section>
         </section>
-        <section className="public-story" id="story">
-          <div>
-            <p className="public-kicker">THE IDEA</p>
-            <h2>
-              The work,
-              <br />
-              <em>made visible.</em>
-            </h2>
-          </div>
-          <div>
-            <p className="lede">
-              An authorised request is the beginning, not the receipt.
-            </p>
-            <p>
-              UIF reads native Linear for eligible work, prepares changes in
-              isolation, and checks the candidate before publication. Completion
-              depends on evidence from the requested destination. An unavailable
-              observation or unresolved effect stays open for review.
-            </p>
-            <div className="story-rule">
-              <span>01 / INTENT</span>
-              <span>02 / WORK</span>
-              <span>03 / EVIDENCE</span>
-            </div>
-          </div>
-        </section>
-        <section className="public-story public-evidence">
-          <div>
-            <p className="public-kicker">WHAT HAS BEEN OBSERVED</p>
-            <h2>
-              Evidence has
-              <br />
-              <em>boundaries.</em>
-            </h2>
-          </div>
-          <div>
-            <p className="lede">
-              Commissioning and real delivery are different tests.
-            </p>
-            <p>
-              On 29 December 2026, UIF resumed polling after a controlled
-              restart and left pre-existing work untouched. A new request still
-              needs to complete the full delivery path.
-            </p>
-            <h3>Projects in scope</h3>
-            <p>
-              UIF, ANQR, OffMenu, CircularQuay and CIX retain their own project
-              boundaries. Cloud infrastructure has a separate supporting role.
-            </p>
-            <h3>Example conversation</h3>
-            <p className="example-label">
-              Illustrative conversation
-            </p>
-            <blockquote>
-              <p>
-                <strong>Operator:</strong> What happened to the request?
-              </p>
-              <p>
-                <strong>UIF:</strong> Review the operation and destination
-                evidence. A missing receipt is not a completed delivery.
-              </p>
-            </blockquote>
-          </div>
-        </section>
-        <section className="public-pulse">
-          <div className="pulse-head">
-            <div>
-              <p className="public-kicker">A WINDOW INTO THE WORK</p>
-              <h2>A portfolio in motion.</h2>
-              <p>
-                {replayed
-                  ? "Illustrative replay · not live data"
-                  : "Verified public snapshot"}
-                {data?.at
-                  ? " · " +
-                    new Intl.DateTimeFormat("en-AU", {
-                      dateStyle: "medium",
-                      timeZone: "Australia/Melbourne",
-                    }).format(new Date(data.at))
-                  : ""}
-              </p>
-            </div>
-            <span className="pulse-tag">
-              {replayed ? "REPLAY" : "SNAPSHOT"}
-            </span>
-          </div>
-          {data && (
-            <>
-              <div className="pulse-stats">
-                <div>
-                  <strong>{data.projects}</strong>
-                  <span>Projects</span>
-                </div>
-                <div>
-                  <strong>{data.completed}</strong>
-                  <span>Completed</span>
-                </div>
-                <div>
-                  <strong>{data.active}</strong>
-                  <span>Active</span>
-                </div>
+
+        <section className="public-pulse" id="portfolio" aria-labelledby="pulse-title">
+          <div className="guest-container">
+            <div className="pulse-head">
+              <div>
+                <h2 id="pulse-title">{text("portfolioActivity")}</h2>
+                <p role="status">
+                  {text(replayed ? "replayStatus" : "snapshotStatus")}
+                </p>
               </div>
+              <span className="pulse-tag" data-replay={replayed} dir="ltr">
+                {replayed ? "REPLAY" : "SNAPSHOT"}
+              </span>
+            </div>
+            <div className="pulse-stats">
+              {stats.map(([value, label]) => (
+                <div key={label}>
+                  <strong><bdi>{number.format(value)}</bdi></strong>
+                  <span>{text(label)}</span>
+                </div>
+              ))}
+            </div>
+            <figure className="guest-activity">
+              <figcaption>
+                <h3>{text("dailyActivity")}</h3>
+                <span>
+                  <time dateTime={data.at}><bdi>{date.format(new Date(data.at))}</bdi></time>
+                  {" · "}{text("melbourne")}
+                </span>
+              </figcaption>
               <div
                 className="bar-chart"
                 role="img"
-                aria-label={
-                  (replayed
-                    ? "Illustrative activity values: "
-                    : "Public snapshot activity values: ") +
-                  data.days.join(", ")
-                }
+                aria-label={text(replayed ? "replayChart" : "snapshotChart", {
+                  values: data.days.map((value) => number.format(value)).join(", "),
+                })}
               >
-                {data.days.map((n, i) => (
-                  <div
-                    key={i}
-                    style={{
-                      height: `${Math.max(4, (n / Math.max(...data.days, 1)) * 100)}%`,
-                    }}
-                  />
+                {data.days.map((value, i) => (
+                  <div key={i} style={{ height: `${(value / max) * 100}%` }} />
                 ))}
               </div>
-              <details>
-                <summary>Daily activity values</summary>
-                <table><caption>{replayed ? "Demonstration" : "Signed observation"} • oldest first</caption>
-                <thead><tr><th scope="col">Day</th><th scope="col">Events</th></tr></thead>
-                <tbody>{data.days.map((n,i)=><tr key={i}><th scope="row">{i+1}</th><td>{n.toLocaleString("en-AU")}</td></tr>)}</tbody></table>
-              </details>
-              <div className="chart-labels">
-                <span>ACTIVITY OVER TIME</span>
-                <span>
-                  {replayed ? "ILLUSTRATIVE VALUES" : "PUBLIC PROJECTION"}
-                </span>
-              </div>
-            </>
-          )}
+            </figure>
+            <details className="guest-values">
+              <summary>{text("dailyActivityValues")}</summary>
+              <table>
+                <caption>{text(replayed ? "replayTable" : "snapshotTable")}</caption>
+                <thead>
+                  <tr><th scope="col">{text("day")}</th><th scope="col">{text("events")}</th></tr>
+                </thead>
+                <tbody>
+                  {data.days.map((value, index) => (
+                    <tr key={index}>
+                      <th scope="row"><bdi>{number.format(index + 1)}</bdi></th>
+                      <td><bdi>{number.format(value)}</bdi></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </details>
+          </div>
         </section>
-        <section className="public-end">
-          <p>From request to receipt.</p>
-          <h2>
-            See what
-            <br />
-            <em>changed.</em>
-          </h2>
+
+        <section className="guest-evidence guest-container" aria-labelledby="guest-evidence-title">
+          <div>
+            <h2 id="guest-evidence-title">{text("evidenceTitle")}</h2>
+            <p>
+              {text("evidenceDescription")}
+            </p>
+            <h3>{text("illustrativeConversation")}</h3>
+            <dl className="guest-dialogue">
+              <div>
+                <dt>{text("operator")}</dt>
+                <dd>{text("exampleQuestion")}</dd>
+              </div>
+              <div>
+                <dt>{productNames.uif}</dt>
+                <dd>{text("exampleAnswer")}</dd>
+              </div>
+            </dl>
+          </div>
+          <div>
+            <h3>{text("projectsInScope")}</h3>
+            <ul className="guest-projects" role="list">
+              {projects.map((project) => <li key={project}><bdi>{project}</bdi></li>)}
+            </ul>
+            <p>{text("projectBoundaries")}</p>
+          </div>
         </section>
       </main>
       <footer className="public-footer">
-        <span className="brand-mark">
-          U<span>I</span>F
-        </span>
-        <span>UIF / OPERATIONS</span>
-        <a href="#top">Back to top ↑</a>
+        <div className="guest-container">
+          <span>{text("siteName")}</span>
+          <a href="#top">{text("backToTop")}</a>
+        </div>
       </footer>
     </div>
   );
 }
+
 createRoot(document.getElementById("root")!).render(<Public />);

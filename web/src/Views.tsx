@@ -1,6 +1,8 @@
-import {date, translate, formatNumber} from "./locale"
-import { useEffect, useRef, useState } from "react"
+import { date, translate, formatNumber, retryTime } from "./locale"
+import { useEffect, useId, useRef, useState } from "react"
 import type { FormEvent, ReactNode } from "react"
+import { viewsEnglishAU } from "./messages/views.en-AU"
+import type { ViewMessage } from "./messages/views.en-AU"
 import "./views.css"
 
 type Fields = Record<string, unknown>
@@ -9,6 +11,11 @@ type Row = Record<string, unknown>
 type RequestState = { pending: boolean; data?: unknown; error?: string }
 
 const initialRequest: RequestState = { pending: false }
+
+function viewText(key: ViewMessage, value?: string) {
+  const message = translate(viewsEnglishAU[key])
+  return value === undefined ? message : message.replace("{0}", () => value)
+}
 
 function object(value: unknown): Row {
   return value && typeof value === "object" && !Array.isArray(value) ? value as Row : {}
@@ -23,29 +30,42 @@ function label(value: string) {
   return value.replace(/_/g, " ").replace(/^./, first => first.toUpperCase())
 }
 
-function fieldCell(field: string, value: unknown) {
-  if (typeof value==="string" && /^(at|last_sync|observed_at|created|expires_at|last_verified_at|reset_at)$/.test(field) && Number.isFinite(Date.parse(value))) return <time dateTime={value} title={value}>{date(value)}</time>
-  if (typeof value==="number") return formatNumber.format(value)
-  if ((field === "patch" || field === "content") && typeof value === "string") {
-    return <pre tabIndex={0} className="ops-value ops-code"><code>{value || "Empty"}</code></pre>
-  }
-  if (Array.isArray(value) && value.some(entry => Object.keys(object(entry)).length)) {
-    const items = rows(value)
-    return <RecordTable items={items} columns={[...new Set(items.flatMap(Object.keys))]} />
-  }
-  return cell(value)
+const evidenceLabels: Record<string, ViewMessage | undefined> = {
+  attempt: "attempt", at: "at", bytes: "bytes", count: "count", created: "created", day: "day",
+  enrolled: "enrolled", error: "error", issue: "issue", last_sync: "lastSync", level: "level",
+  name: "name", observed_at: "observedAt", operation: "operation", original_operation: "originalOperation",
+  outcome: "outcome", reading: "reading", reason: "reason", release: "release", repository: "repository",
+  retry_at: "retryAt", samples: "samples", seq: "seq", stage: "stage", state: "state", total: "total", value: "value",
 }
 
-function cell(value: unknown): ReactNode {
+function evidenceLabel(field: string) {
+  const key = Object.hasOwn(evidenceLabels, field) ? evidenceLabels[field] : undefined
+  return key ? viewText(key) : label(field)
+}
+
+function fieldCell(field: string, value: unknown): ReactNode {
+  if (field === "retry_at") value = retryTime(value)
+  if (typeof value === "string" && /^(at|last_sync|observed_at|created|expires_at|last_verified_at|reset_at|retry_at|first_seen|last_seen)$/.test(field) && Number.isFinite(Date.parse(value))) {
+    return <time dir="auto" dateTime={value} title={value}>{date(value)}</time>
+  }
+  if ((field === "patch" || field === "content") && typeof value === "string") {
+    return <pre dir="ltr" tabIndex={0} className="ops-code"><code>{value || viewText("empty")}</code></pre>
+  }
   if (value === undefined || value === null || value === "") return "—"
-  if (typeof value === "boolean") return value ? "Yes" : "No"
-  if (typeof value === "string" || typeof value === "number") return value
-  if (Array.isArray(value) && value.every(item => typeof item === "string")) return value.join(", ") || "—"
-  return <pre className="ops-value">{JSON.stringify(value, null, 2)}</pre>
+  if (typeof value === "boolean") return viewText(value ? "yes" : "no")
+  if (field === "seq" && typeof value === "number") return <bdi>{String(value)}</bdi>
+  if (typeof value === "number") return formatNumber.format(value)
+  if (typeof value === "string") return <bdi>{value}</bdi>
+  if (Array.isArray(value)) {
+    if (!value.length) return "—"
+    if (value.every(entry => typeof entry === "string")) return <bdi>{value.join(", ")}</bdi>
+    return <ul className="ops-value-list">{value.map((entry, index) => <li key={index}>{fieldCell(field, entry)}</li>)}</ul>
+  }
+  return <FieldsList value={value} nested />
 }
 
 function stateText(error: unknown) {
-  return error instanceof Error ? error.message : "The request could not be completed."
+  return error instanceof Error ? error.message : viewText("requestFailed")
 }
 
 function useRequest(call: Call) {
@@ -87,23 +107,24 @@ function useRead(call: Call, name: string, args?: Fields, version = 0) {
 }
 
 function Feedback({ request }: { request: RequestState }) {
-  if (request.pending) return <p className="ops-notice" role="status">Loading evidence…</p>
-  if (request.error) return <p className="ops-error" role="alert">{request.error}</p>
+  if (request.pending) return <p className="ops-notice" role="status">{viewText("loadingEvidence")}</p>
+  if (request.error) return <p className="ops-error" role="alert" dir="auto">{request.error}</p>
   return null
 }
 
-function Panel({ title, action, children }: { title: string; action?: ReactNode; children: ReactNode }) {
-  return <section className="panel ops-panel">
-    <div className="section-head ops-section-head"><h2>{title}</h2>{action}</div>
+function Panel({ title, action, children, inline = false }: { title: ViewMessage; action?: ReactNode; children: ReactNode; inline?: boolean }) {
+  const Heading = inline ? "h4" : "h2"
+  return <section className={inline ? "ops-inline-section" : "ops-panel"}>
+    <div className="ops-section-head"><Heading>{viewText(title)}</Heading>{action}</div>
     {children}
   </section>
 }
 
-function FieldsList({ value }: { value: unknown }) {
+function FieldsList({ value, nested = false }: { value: unknown; nested?: boolean }) {
   const fields = Object.entries(object(value))
-  if (!fields.length) return <p className="ops-notice">No evidence was returned.</p>
-  return <dl className="ops-fields">{fields.map(([key, entry]) =>
-    <div key={key}><dt>{label(key)}</dt><dd>{fieldCell(key, entry)}</dd></div>,
+  if (!fields.length) return nested ? <>—</> : <p className="ops-notice">{viewText("noEvidence")}</p>
+  return <dl className={nested ? "ops-fields ops-fields-nested" : "ops-fields"}>{fields.map(([key, entry]) =>
+    <div key={key}><dt>{evidenceLabel(key)}</dt><dd>{fieldCell(key, entry)}</dd></div>,
   )}</dl>
 }
 
@@ -112,17 +133,29 @@ function RecordTable({ items, columns, rowAction }: {
   columns: string[]
   rowAction?: (row: Row) => ReactNode
 }) {
-  if (!items.length) return <p className="ops-notice">No matching records.</p>
+  const wrap = useRef<HTMLDivElement>(null)
+  const [overflow, setOverflow] = useState(false)
+  useEffect(() => {
+    const node = wrap.current
+    if (!node) return
+    const observer = new ResizeObserver(() => setOverflow(node.scrollWidth > node.clientWidth + 1))
+    observer.observe(node)
+    observer.observe(node.querySelector("table")!)
+    return () => observer.disconnect()
+  }, [items.length])
+  if (!items.length) return <p className="ops-notice">{viewText("noMatchingRecords")}</p>
   const rowKey = (row: Row, index: number) => String(row.seq ?? row.operation ?? row.id ?? row.path ?? row.name ?? "") + ":" + index
-  return <div tabIndex={0} role="region" aria-label="Scrollable evidence table" className="ops-table-wrap">
+  return <>
+    {overflow && <p className="ops-notice">{viewText("scrollHint")}</p>}
+    <div ref={wrap} tabIndex={0} role="region" aria-label={viewText("scrollableEvidenceTable")} className="ops-table-wrap">
     <table className="ops-table">
-      <thead><tr>{columns.map(column => <th scope="col" key={column}>{label(column)}</th>)}{rowAction && <th scope="col">Inspect</th>}</tr></thead>
+      <thead><tr>{columns.map(column => <th scope="col" key={column}>{evidenceLabel(column)}</th>)}{rowAction && <th scope="col">{viewText("inspect")}</th>}</tr></thead>
       <tbody>{items.map((row, index) => <tr key={rowKey(row, index)}>
         {columns.map(column => <td key={column}>{fieldCell(column, row[column])}</td>)}
         {rowAction && <td>{rowAction(row)}</td>}
       </tr>)}</tbody>
     </table>
-  </div>
+  </div></>
 }
 
 function Evidence({ value }: { value: unknown }) {
@@ -140,26 +173,28 @@ function Results({ request }: { request: RequestState }) {
   return <><Feedback request={request} />{request.data !== undefined && <Evidence value={request.data} />}</>
 }
 
-function ReadPanel({ call, name, title }: { call: Call; name: string; title: string }) {
+function ReadPanel({ call, name, title }: { call: Call; name: string; title: ViewMessage }) {
   const [version, refresh] = useState(0)
   const request = useRead(call, name, undefined, version)
-  return <Panel title={title} action={<button className="button" onClick={() => refresh(n => n + 1)}>Refresh</button>}>
+  return <Panel title={title} action={<button className="button" onClick={() => refresh(n => n + 1)}>{viewText("refresh")}</button>}>
     <Results request={request} />
   </Panel>
 }
 
 function Input({ name, title, required, hint, type = "text", min, max, value }: {
-  name: string; title: string; required?: boolean; hint?: string; type?: string; min?: number; max?: number; value?: string | number
+  name: string; title: ViewMessage; required?: boolean; hint?: ViewMessage; type?: string; min?: number; max?: number; value?: string | number
 }) {
-  return <label className="ops-field">
-    <span>{title}</span>
-    <input name={name} type={type} required={required} min={min} max={max} defaultValue={value} />
-    {hint && <small>{hint}</small>}
-  </label>
+  const id = useId()
+  const hintId = hint ? `${id}-hint` : undefined
+  return <div className="ops-field">
+    <label htmlFor={id}>{viewText(title)}</label>
+    <input id={id} name={name} type={type} required={required} min={min} max={max} defaultValue={value} aria-describedby={hintId} />
+    {hint && <small id={hintId}>{viewText(hint)}</small>}
+  </div>
 }
 
-function Textarea({ name, title, required }: { name: string; title: string; required?: boolean }) {
-  return <label className="ops-field"><span>{title}</span><textarea rows={4} name={name} required={required} /></label>
+function Textarea({ name, title, required }: { name: string; title: ViewMessage; required?: boolean }) {
+  return <label className="ops-field"><span>{viewText(title)}</span><textarea rows={4} name={name} required={required} /></label>
 }
 
 function formFields(form: HTMLFormElement, numbers: string[] = [], arrays: string[] = []): Fields {
@@ -172,18 +207,18 @@ function formFields(form: HTMLFormElement, numbers: string[] = [], arrays: strin
   }))
 }
 
-function Lookup({ call, name, title, action, children, numbers }: {
-  call: Call; name: string; title: string; action: string; children: ReactNode; numbers?: string[]
+function Lookup({ call, name, title, action, children, numbers, inline }: {
+  call: Call; name: string; title: ViewMessage; action: ViewMessage; children: ReactNode; numbers?: string[]; inline?: boolean
 }) {
   const request = useRequest(call)
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     void request.run(name, formFields(event.currentTarget, numbers))
   }
-  return <Panel title={title}>
+  return <Panel title={title} inline={inline}>
     <form className="ops-form" onSubmit={submit}>
       <div className="ops-grid">{children}</div>
-      <button className="button" disabled={request.pending}>{action}</button>
+      <button className="button" disabled={request.pending}>{viewText(action)}</button>
     </form>
     <Results request={request} />
   </Panel>
@@ -191,17 +226,17 @@ function Lookup({ call, name, title, action, children, numbers }: {
 
 function ProjectField({ projects }: { projects: RequestState }) {
   const items = rows(projects.data).filter(row => typeof row.id === "string")
-  if (!items.length) return <Input name="project" title="Project identity" required />
-  return <label className="ops-field"><span>Project</span><select name="project" required defaultValue="">
-    <option value="" disabled>Choose a project</option>
+  if (!items.length) return <Input name="project" title="projectIdentity" required />
+  return <label className="ops-field"><span>{viewText("project")}</span><select name="project" required defaultValue="">
+    <option value="" disabled>{viewText("chooseAProject")}</option>
     {items.map(row => <option key={String(row.id)} value={String(row.id)}>
       {String(row.name || row.id)}
     </option>)}
   </select></label>
 }
 
-function Propose({ call, name, confirm, action, children, numbers, arrays, canConfirm }: {
-  call: Call; name: string; confirm: string; action: string; children?: ReactNode;
+function Propose({ call, name, confirm, previewLabel, confirmLabel, children, numbers, arrays, canConfirm }: {
+  call: Call; name: string; confirm: string; previewLabel: ViewMessage; confirmLabel: ViewMessage; children?: ReactNode;
   numbers?: string[]; arrays?: string[]; canConfirm: boolean
 }) {
   const preview = useRequest(call)
@@ -241,26 +276,26 @@ function Propose({ call, name, confirm, action, children, numbers, arrays, canCo
       setAcknowledged(false)
     }}>
       {children && <div className="ops-grid">{children}</div>}
-      <button className="button" disabled={!canConfirm || preview.pending || receipt.pending || Boolean(receipt.error)}>Preview {action}</button>
+      <button className="button" disabled={!canConfirm || preview.pending || receipt.pending || Boolean(receipt.error)}>{viewText(previewLabel)}</button>
     </form>
-    {!canConfirm && <p className="ops-notice">An administrator session is required to prepare and confirm this action.</p>}
+    {!canConfirm && <p className="ops-notice">{viewText("proposalAdminRequired")}</p>}
     <Feedback request={preview} />
-    {preview.data !== undefined && <section className="ops-review" aria-label="Proposal preview">
-      <h3>Review the proposed action</h3>
+    {preview.data !== undefined && <section className="ops-review" aria-label={viewText("proposalPreview")}>
+      <h3>{viewText("reviewTheProposedAction")}</h3>
       {response.preview !== undefined ? <Evidence value={response.preview} /> : <Evidence value={{
         state: response.state, detail: response.detail,
       }} />}
-      {typeof response.expires_at === "string" && <p className="ops-notice">Expires <time dateTime={response.expires_at}>{response.expires_at}</time></p>}
+      {typeof response.expires_at === "string" && <p className="ops-notice">{viewText("expires")} {fieldCell("expires_at", response.expires_at)}</p>}
       {confirmation && <div className="ops-confirm">
         <label><input type="checkbox" checked={acknowledged} disabled={started} onChange={event => setAcknowledged(event.target.checked)} />
-          I reviewed the exact action and its target.</label>
+          {viewText("confirmReviewedTarget")}</label>
         <button className="button ops-primary" disabled={!canConfirm || !acknowledged || started} onClick={() => void execute()}>
-          Confirm {action}
+          {viewText(confirmLabel)}
         </button>
       </div>}
     </section>}
     <Results request={receipt} />
-    {receipt.error && <p className="ops-notice">Check the audit receipts for the original action before preparing another.</p>}
+    {receipt.error && <p className="ops-notice">{viewText("checkOriginalAuditReceipt")}</p>}
   </div>
 }
 
@@ -268,33 +303,33 @@ function Linear({ call, canConfirm }: { call: Call; canConfirm: boolean }) {
   const projects = useRead(call, "list_projects")
   const selected = useRequest(call)
   return <div className="ops-stack">
-    <Panel title="Project inventory">
+    <Panel title="projectInventory">
       <Feedback request={projects} />
       {projects.data !== undefined && <RecordTable items={rows(projects.data)} columns={["name", "state", "enrolled", "repository"]}
         rowAction={row => typeof row.id === "string" && <button className="button" onClick={() => void selected.run("get_project_status", { project: row.id })}>
-          Status
+          {viewText("status")}
         </button>} />}
       <Results request={selected} />
     </Panel>
-    <Lookup call={call} name="get_issue_status" title="Issue evidence" action="Find issue">
-      <Input name="issue" title="Issue identity" required />
+    <Lookup call={call} name="get_issue_status" title="issueEvidence" action="findIssue">
+      <Input name="issue" title="issueIdentity" hint="issueIdentityHelp" required />
     </Lookup>
-    <Panel title="Compose a Linear issue">
-      <Propose call={call} name="prepare_issue" confirm="submit_confirmed_issue" action="issue" canConfirm={canConfirm}
+    <Panel title="composeALinearIssue">
+      <Propose call={call} name="prepare_issue" confirm="submit_confirmed_issue" previewLabel="previewIssue" confirmLabel="confirmIssue" canConfirm={canConfirm}
         numbers={["priority"]} arrays={["dependencies", "labels"]}>
         <ProjectField projects={projects} />
-        <Input name="title" title="Title" required />
-        <Textarea name="description" title="Description" required />
-        <Textarea name="acceptance" title="Acceptance criteria" required />
-        <Input name="priority" title="Priority" hint="1 urgent, 4 low" type="number" min={0} max={4} />
-        <Input name="parent" title="Parent issue" />
-        <Input name="dependencies" title="Dependencies" hint="Separate issue identities with commas." />
-        <Input name="labels" title="Labels" hint="Separate labels with commas." />
-        <label className="ops-field"><span>Delivery destination</span><select name="destination" defaultValue="github">
-          <option value="github">GitHub</option><option value="source">Source</option>
-          <option value="repository">Repository</option><option value="develop">Develop branch</option>
+        <Input name="title" title="title" required />
+        <Textarea name="description" title="description" required />
+        <Textarea name="acceptance" title="acceptanceCriteria" required />
+        <Input name="priority" title="priority" hint="priorityHelp" type="number" min={0} max={4} />
+        <Input name="parent" title="parentIssue" />
+        <Input name="dependencies" title="dependencies" hint="dependenciesHelp" />
+        <Input name="labels" title="labels" hint="labelsHelp" />
+        <label className="ops-field"><span>{viewText("deliveryDestination")}</span><select name="destination" defaultValue="github">
+          <option value="github">{viewText("github")}</option><option value="source">{viewText("source")}</option>
+          <option value="repository">{viewText("repository")}</option><option value="develop">{viewText("developBranch")}</option>
         </select></label>
-        <Input name="qualification" title="Qualification evidence" required />
+        <Input name="qualification" title="qualificationEvidence" required />
       </Propose>
     </Panel>
   </div>
@@ -303,32 +338,36 @@ function Linear({ call, canConfirm }: { call: Call; canConfirm: boolean }) {
 function Source({ call }: { call: Call }) {
   return <div className="ops-stack">
     <div className="ops-split">
-      <Lookup call={call} name="get_pull_request" title="Pull request" action="Find pull request" numbers={["number"]}>
-        <Input name="number" title="Pull request number" type="number" min={1} required />
+      <Lookup call={call} name="get_pull_request" title="pullRequest" action="findPullRequest" numbers={["number"]}>
+        <Input name="number" title="pullRequestNumber" type="number" min={1} required />
       </Lookup>
-      <ReadPanel call={call} name="get_workflow_results" title="Workflow results" />
+      <ReadPanel call={call} name="get_workflow_results" title="workflowResults" />
     </div>
-    <Lookup call={call} name="inspect_diff" title="Compare revisions" action="Inspect diff">
-      <Input name="base" title="Base revision" required /><Input name="head" title="Head revision" required />
+    <Lookup call={call} name="inspect_diff" title="compareRevisions" action="inspectDiff">
+      <Input name="base" title="baseRevision" required /><Input name="head" title="headRevision" required />
     </Lookup>
     <div className="ops-split">
-      <Lookup call={call} name="list_files" title="Source tree" action="List files">
-        <Input name="head" title="Revision" required /><Input name="path" title="Directory" />
+      <Lookup call={call} name="list_files" title="sourceTree" action="listFiles">
+        <Input name="head" title="revision" required /><Input name="path" title="directory" />
       </Lookup>
-      <Lookup call={call} name="read_file" title="Source file" action="Read file">
-        <Input name="head" title="Revision" required /><Input name="path" title="File path" required />
+      <Lookup call={call} name="read_file" title="sourceFile" action="readFile">
+        <Input name="head" title="revision" required /><Input name="path" title="filePath" required />
       </Lookup>
     </div>
-    <Lookup call={call} name="get_file_history" title="File history" action="Show revisions">
-      <Input name="head" title="Head revision" required /><Input name="path" title="File path" required />
+    <Lookup call={call} name="get_file_history" title="fileHistory" action="showRevisions">
+      <Input name="head" title="headRevision" required /><Input name="path" title="filePath" required />
     </Lookup>
-    <ReadPanel call={call} name="get_deployment_evidence" title="Deployment evidence" />
+    <ReadPanel call={call} name="get_deployment_evidence" title="deploymentEvidence" />
   </div>
 }
 
 const eventColumns = ["seq", "at", "operation", "stage", "outcome", "level", "release"]
 type Investigation = { name: string; filters: Fields }
 const investigationKey = "uif-operations-investigations"
+
+export function clearInvestigations() {
+  try { sessionStorage.removeItem(investigationKey) } catch { /* Storage may be disabled. */ }
+}
 
 function readInvestigations(): Investigation[] {
   try {
@@ -343,11 +382,11 @@ function Activity({ call, demo }: { call: Call; demo: boolean }) {
   const [filters, setFilters] = useState<Fields>({ limit: 50 })
   const [version, refresh] = useState(0)
   const [investigation, setInvestigation] = useState("")
-  const [stored, setStored] = useState(readInvestigations)
-  const [storageNotice, setStorageNotice] = useState("")
+  const [stored, setStored] = useState<Investigation[]>(() => demo ? [] : readInvestigations())
+  const [storageUnavailable, setStorageUnavailable] = useState(false)
   const [paused, setPaused] = useState(false)
   const [feed, setFeed] = useState<Row[]>([])
-  const [stream, setStream] = useState("Connecting")
+  const [stream, setStream] = useState<ViewMessage>("connecting")
   const [gap, setGap] = useState("")
   const [streamReady, setStreamReady] = useState(false)
   const [recovering, setRecovering] = useState(false)
@@ -368,9 +407,9 @@ function Activity({ call, demo }: { call: Call; demo: boolean }) {
     if (demo || paused || gap || !streamReady || typeof EventSource === "undefined") return
     const start = cursor.current ?? 0
     const source = new EventSource("/api/v1/events?after=" + encodeURIComponent(start))
-    setStream("Connecting")
-    source.onopen = () => setStream("Connected")
-    source.onerror = () => setStream("Reconnecting")
+    setStream("connecting")
+    source.onopen = () => setStream("connected")
+    source.onerror = () => setStream("reconnecting")
     source.onmessage = event => {
       try {
         const row = object(JSON.parse(event.data))
@@ -379,15 +418,15 @@ function Activity({ call, demo }: { call: Call; demo: boolean }) {
         cursor.current = seq
         setFeed(previous => [{ ...row, seq }, ...previous].slice(0, 50))
       } catch {
-        setStream("An event could not be read")
+        setStream("eventUnreadable")
       }
     }
     source.addEventListener("gap", () => {
       source.close()
-      setStream("Refresh required")
-      setGap("Some activity could not be replayed. Refresh history to inspect the available records.")
+      setStream("refreshRequired")
+      setGap(viewText("activityReplayGap"))
     })
-    source.addEventListener("unavailable", () => setStream("Event source unavailable"))
+    source.addEventListener("unavailable", () => setStream("eventSourceUnavailable"))
     return () => source.close()
   }, [demo, paused, gap, streamReady])
 
@@ -395,22 +434,23 @@ function Activity({ call, demo }: { call: Call; demo: boolean }) {
     setRecovering(true)
     try {
       const result = object(await call("search_logs", { limit: 1 }))
-      if (typeof result.latest !== "number") throw new Error("The history cursor was unavailable.")
+      if (typeof result.latest !== "number") throw new Error(viewText("historyCursorUnavailable"))
       cursor.current = result.latest
       refresh(number => number + 1)
       setGap("")
     } catch (error) {
-      setGap("History refresh failed. " + stateText(error))
+      setGap(viewText("historyRefreshFailed", stateText(error)))
     } finally { setRecovering(false) }
   }
 
   function updateStored(next: Investigation[]) {
     setStored(next)
+    if (demo) return
     try {
       sessionStorage.setItem(investigationKey, JSON.stringify(next))
-      setStorageNotice("")
+      setStorageUnavailable(false)
     } catch {
-      setStorageNotice("Saved filters are available for this visit. Browser storage is unavailable.")
+      setStorageUnavailable(true)
     }
   }
 
@@ -442,29 +482,29 @@ function Activity({ call, demo }: { call: Call; demo: boolean }) {
     return <div className="ops-row-actions">
       {typeof row.operation === "string" && <button className="button" onClick={() => void timeline.run(
         "get_operation_timeline", { operation: row.operation },
-      )}>Timeline</button>}
+      )}>{viewText("timeline")}</button>}
       {typeof row.seq === "number" && (row.level === "error" || row.level === "warning") &&
-        <button className="button" onClick={() => void error.run("inspect_error", { outcome: String(row.seq) })}>Error</button>}
+        <button className="button" onClick={() => void error.run("inspect_error", { outcome: String(row.seq) })}>{viewText("error")}</button>}
     </div>
   }
 
   return <div className="ops-stack">
-    <Panel title="Live activity" action={!demo && <button className="button" onClick={() => setPaused(value => !value)}>
-      {paused ? "Resume live activity" : "Pause live activity"}
+    <Panel title="liveActivity" action={!demo && <button className="button" onClick={() => setPaused(value => !value)}>
+      {viewText(paused ? "resumeLiveActivity" : "pauseLiveActivity")}
     </button>}>
-      <p className="ops-stream" role="status"><span className={stream === "Connected" && !paused && !demo ? "ops-connected" : ""} />
-        {demo ? "Demonstration · live feed disabled" : paused ? "Paused" : stream}
+      <p className="ops-stream" role="status"><span className={stream === "connected" && !paused && !demo ? "ops-connected" : ""} />
+        {viewText(demo ? "demoFeedDisabled" : paused ? "paused" : stream)}
       </p>
       {gap && <div className="ops-error">
         <p role="alert">{gap}</p>
         <button className="button" disabled={recovering} onClick={() => void recover()}>
-          {recovering ? "Refreshing history…" : "Refresh history"}
+          {viewText(recovering ? "refreshingHistory" : "refreshHistory")}
         </button>
       </div>}
       {feed.length ? <RecordTable items={feed} columns={eventColumns} rowAction={inspect} /> :
-        <p className="ops-notice">New observations appear here while the feed is connected.</p>}
+        <p className="ops-notice">{viewText("liveFeedEmpty")}</p>}
     </Panel>
-    <Panel title="Search history" action={<button className="button" disabled={!rows(search.data).length} onClick={()=>{
+    <Panel title="searchHistory" action={<button className="button" disabled={!rows(search.data).length} onClick={()=>{
       const content = rows(search.data).map(row=>JSON.stringify(Object.fromEntries(eventColumns.map(k=>[k,row[k]])))).join("\n")+"\n"
       const url = URL.createObjectURL(new Blob([content],{type:"application/x-ndjson"}))
       const link=document.createElement("a")
@@ -472,47 +512,47 @@ function Activity({ call, demo }: { call: Call; demo: boolean }) {
       link.download="redacted-events.jsonl"
       link.click()
       setTimeout(()=>URL.revokeObjectURL(url),1000)
-    }}>Export redacted page</button>}>
+    }}>{viewText("exportRedactedPage")}</button>}>
       <form className="ops-form" key={JSON.stringify({ ...filters, after: null })} onSubmit={apply}>
         <div className="ops-grid ops-grid-three">
-          <Input name="query" title="Search terms" value={String(filters.query ?? "")} />
-          <label className="ops-field"><span>Level</span><select name="level" defaultValue={String(filters.level ?? "")}>
-            <option value="">All levels</option><option value="debug">Debug</option><option value="info">Info</option><option value="warning">Warning</option><option value="error">Error</option>
+          <Input name="query" title="searchTerms" value={String(filters.query ?? "")} />
+          <label className="ops-field"><span>{viewText("level")}</span><select name="level" defaultValue={String(filters.level ?? "")}>
+            <option value="">{viewText("allLevels")}</option><option value="debug">{viewText("debug")}</option><option value="info">{viewText("info")}</option><option value="warning">{viewText("warning")}</option><option value="error">{viewText("error")}</option>
           </select></label>
-          <Input name="operation" title="Operation identity" value={String(filters.operation ?? "")} />
-          <Input name="stage" title="Stage" value={String(filters.stage ?? "")} />
-          <Input name="outcome" title="Outcome" value={String(filters.outcome ?? "")} />
-          <Input name="limit" title="Page size" type="number" min={1} max={100} value={Number(filters.limit ?? 50)} />
-          <Input name="since" title="From local time" type="datetime-local" value={localInputTime(filters.since)} />
-          <Input name="until" title="Before local time" type="datetime-local" value={localInputTime(filters.until)} />
+          <Input name="operation" title="operationIdentity" hint="operationIdentityHelp" value={String(filters.operation ?? "")} />
+          <Input name="stage" title="stage" value={String(filters.stage ?? "")} />
+          <Input name="outcome" title="outcome" value={String(filters.outcome ?? "")} />
+          <Input name="limit" title="pageSize" type="number" min={1} max={100} value={Number(filters.limit ?? 50)} />
+          <Input name="since" title="fromLocalTime" type="datetime-local" value={localInputTime(filters.since)} />
+          <Input name="until" title="beforeLocalTime" type="datetime-local" value={localInputTime(filters.until)} />
         </div>
-        <button className="button ops-primary" disabled={search.pending}>Search logs</button>
+        <button className="button ops-primary" disabled={search.pending}>{viewText("searchLogs")}</button>
       </form>
       <Feedback request={search} />
       {search.data !== undefined && <>
         <RecordTable items={rows(search.data)} columns={eventColumns} rowAction={inspect} />
-        {typeof next === "number" && <button className="button" onClick={() => setFilters({ ...filters, after: next })}>Next results</button>}
-        {typeof filters.after === "number" && <button className="button" onClick={() => setFilters({ ...filters, after: undefined })}>First results</button>}
+        {typeof next === "number" && <button className="button" onClick={() => setFilters({ ...filters, after: next })}>{viewText("nextResults")}</button>}
+        {typeof filters.after === "number" && <button className="button" onClick={() => setFilters({ ...filters, after: undefined })}>{viewText("firstResults")}</button>}
         {rows(object(search.data).gaps).length > 0 && <details className="ops-details">
-          <summary>Recorded history gaps</summary><Evidence value={object(search.data).gaps} />
+          <summary>{viewText("recordedHistoryGaps")}</summary><Evidence value={object(search.data).gaps} />
         </details>}
       </>}
     </Panel>
-    {(timeline.pending || timeline.data || timeline.error) && <Panel title="Operation timeline"><Results request={timeline} /></Panel>}
-    {(error.pending || error.data || error.error) && <Panel title="Error evidence"><Results request={error} /></Panel>}
-    <Panel title="Saved investigations">
+    {(timeline.pending || timeline.data || timeline.error) && <Panel title="operationTimeline"><Results request={timeline} /></Panel>}
+    {(error.pending || error.data || error.error) && <Panel title="errorEvidence"><Results request={error} /></Panel>}
+    <Panel title="savedInvestigations">
       <form className="ops-form ops-inline" onSubmit={save}>
-        <label className="ops-field"><span>Investigation name</span><input value={investigation} onChange={event =>
+        <label className="ops-field"><span>{viewText("investigationName")}</span><input value={investigation} onChange={event =>
           setInvestigation(event.target.value)} maxLength={80} required /></label>
-        <button className="button">Save applied filters</button>
+        <button className="button">{viewText("saveAppliedFilters")}</button>
       </form>
-      {storageNotice && <p className="ops-notice" role="status">{storageNotice}</p>}
+      {storageUnavailable && <p className="ops-notice" role="status">{viewText("savedFiltersUnavailable")}</p>}
       {stored.length ? <ul className="ops-investigations">{stored.map(item => <li key={item.name}>
         <button className="button" onClick={() => { setFilters(item.filters); refresh(n => n + 1) }}>{item.name}</button>
-        <button className="button" aria-label={"Remove " + item.name} onClick={() => updateStored(stored.filter(entry => entry.name !== item.name))}>
-          Remove
+        <button className="button" aria-label={viewText("removeInvestigation", item.name)} onClick={() => updateStored(stored.filter(entry => entry.name !== item.name))}>
+          {viewText("remove")}
         </button>
-      </li>)}</ul> : <p className="ops-notice">Save reusable filters for this browser tab.</p>}
+      </li>)}</ul> : <p className="ops-notice">{viewText(demo ? "demoFiltersHelp" : "savedFiltersHelp")}</p>}
     </Panel>
   </div>
 }
@@ -528,38 +568,39 @@ function History({ call }: { call: Call }) {
   const operations = useRead(call, "list_operations")
   const timeline = useRequest(call)
   const history = useRead(call, "get_history")
-  const { trends, incidents, archives, gaps, ...summary } = object(history.data)
+  const { trends, incidents, archives, gaps, archive_state, archive_stats, disk, retention_days, ...summary } = object(history.data)
   return <div className="ops-stack">
-    <Panel title="History summary">
+    <Panel title="operations">
+      <Feedback request={operations} />
+      {operations.data !== undefined && <RecordTable items={rows(operations.data)} columns={["operation", "issue", "stage", "attempt", "error", "retry_at"]}
+        rowAction={row => typeof row.operation === "string" && <button className="button" onClick={() => void timeline.run(
+          "get_operation_timeline", { operation: row.operation },
+        )}>{viewText("timeline")}</button>} />}
+    </Panel>
+    {(timeline.pending || timeline.data !== undefined || timeline.error) && <Panel title="operationTimeline"><Results request={timeline} /></Panel>}
+    <div className="ops-split">
+      <Lookup title="findAnOperation" call={call} name="get_operation_timeline" action="findTimeline">
+        <Input name="operation" title="operationIdentity" hint="operationIdentityHelp" required />
+      </Lookup>
+      <Lookup title="inspectAnError" call={call} name="inspect_error" action="findError">
+        <Input name="outcome" title="eventSequenceOrOutcome" hint="errorOutcomeHelp" required />
+      </Lookup>
+    </div>
+    <Panel title="historySummary">
       <Feedback request={history} />
       {history.data !== undefined && <FieldsList value={summary} />}
     </Panel>
     {history.data !== undefined && <>
       <div className="ops-split">
-        <Panel title="Recent incidents"><RecordTable items={rows(incidents)} columns={["stage", "outcome", "total"]} /></Panel>
-        <Panel title="Event totals by day"><RecordTable items={rows(trends)} columns={["day", "level", "total"]} /></Panel>
+        <Panel title="recentIncidents"><RecordTable items={rows(incidents)} columns={["stage", "outcome", "total"]} /></Panel>
+        <Panel title="eventTotalsByDay"><RecordTable items={rows(trends)} columns={["day", "level", "total"]} /></Panel>
       </div>
-      <Panel title="History retention">
-        <details className="ops-details"><summary>Recorded gaps</summary><Evidence value={gaps ?? []} /></details>
-        <details className="ops-details"><summary>Archived segments</summary><Evidence value={archives ?? []} /></details>
+      <Panel title="historyRetention">
+        <FieldsList value={{ retention_days, archive_state, archive_stats, disk }} />
+        <details className="ops-details ops-disclosure"><summary>{viewText("recordedGaps")}</summary><Evidence value={gaps ?? []} /></details>
+        <details className="ops-details ops-disclosure"><summary>{viewText("archivedSegments")}</summary><Evidence value={archives ?? []} /></details>
       </Panel>
     </>}
-    <Panel title="Operations">
-      <Feedback request={operations} />
-      {operations.data !== undefined && <RecordTable items={rows(operations.data)} columns={["operation", "issue", "stage", "attempt", "error", "retry_at"]}
-        rowAction={row => typeof row.operation === "string" && <button className="button" onClick={() => void timeline.run(
-          "get_operation_timeline", { operation: row.operation },
-        )}>Timeline</button>} />}
-      <Results request={timeline} />
-    </Panel>
-    <div className="ops-split">
-      <Lookup title="Find an operation" call={call} name="get_operation_timeline" action="Find timeline">
-        <Input name="operation" title="Operation identity" required />
-      </Lookup>
-      <Lookup title="Inspect an error" call={call} name="inspect_error" action="Find error">
-        <Input name="outcome" title="Event sequence or outcome" required />
-      </Lookup>
-    </div>
   </div>
 }
 
@@ -596,15 +637,15 @@ function Conversation({ call }: { call: Call }) {
     setTurns([])
   }
 
-  return <Panel title="Ask about delivery evidence" action={<button className="button" disabled={request.pending} onClick={reset}>New conversation</button>}>
-    <p className="ops-notice">Each answer includes the source references returned by the selected provider.</p>
+  return <Panel title="askAboutDeliveryEvidence" action={<button className="button" disabled={request.pending} onClick={reset}>{viewText("newConversation")}</button>}>
+    <p className="ops-notice">{viewText("conversationSourcesHelp")}</p>
     {turns.map(({ question: prompt, answer }, index) => {
       const response = object(answer)
       return <article className="ops-turn" key={index}>
-        <h3>{prompt}</h3>
-        <p className="ops-answer">{typeof response.answer === "string" && response.answer ? response.answer : "No answer was returned."}</p>
+        <h3 dir="auto">{prompt}</h3>
+        <p className="ops-answer" dir="auto">{typeof response.answer === "string" && response.answer ? response.answer : viewText("noAnswer")}</p>
         <FieldsList value={Object.fromEntries(Object.entries(response).filter(([key]) => !["answer", "references", "session"].includes(key)))} />
-        <details className="ops-details" open><summary>Source references</summary><ul>{Array.isArray(response.references) && response.references.map((ref, i) => {
+        <details className="ops-details" open><summary>{viewText("sourceReferences")}</summary><ul>{Array.isArray(response.references) && response.references.map((ref, i) => {
           const link = new Map([["get_system_status","overview"],["list_operations","history"],["get_provider_capacity","providers"],["search_logs","activity"]]).get(String(ref))
           return <li key={i}>{link ? <a href={"#"+link}>{label(String(ref))}</a> : label(String(ref))}</li>
         })}</ul></details>
@@ -616,98 +657,162 @@ function Conversation({ call }: { call: Call }) {
     }}>
       <fieldset disabled={request.pending} className="ops-grid ops-fieldset">
         <ProjectField projects={projects} />
-        <label className="ops-field"><span>Question</span>
+        <label className="ops-field"><span>{viewText("question")}</span>
           <textarea rows={4} value={question} onChange={event => setQuestion(event.target.value)} maxLength={4000} required />
         </label>
       </fieldset>
-      <button className="button ops-primary" disabled={request.pending}>Ask</button>
+      <button className="button ops-primary" disabled={request.pending}>{viewText("ask")}</button>
     </form>
     <Feedback request={request} />
   </Panel>
 }
 
-const adminActions = [
-  { name: "prepare_configuration_change", confirm: "apply_confirmed_configuration", title: "Change debug duration", action: "debug duration change" },
-  { name: "prepare_repair", confirm: "execute_confirmed_repair", title: "Repair an operation", action: "repair" },
-  { name: "request_reconciliation", confirm: "confirm_action", title: "Reconcile an operation", action: "reconciliation" },
-  { name: "pause_delivery", confirm: "confirm_action", title: "Pause delivery", action: "pause" },
-  { name: "drain_delivery", confirm: "confirm_action", title: "Drain delivery", action: "drain" },
-  { name: "resume_authorized_delivery", confirm: "confirm_action", title: "Resume authorised delivery", action: "resume" },
-  { name: "restart_uif", confirm: "confirm_action", title: "Restart UIF", action: "restart" },
-  { name: "shutdown_uif", confirm: "confirm_action", title: "Shut down UIF", action: "shutdown" },
+const adminActions: { name: string; confirm: string; title: ViewMessage; previewLabel: ViewMessage; confirmLabel: ViewMessage }[] = [
+  { name: "prepare_configuration_change", confirm: "apply_confirmed_configuration", title: "changeDebugDuration", previewLabel: "previewDebugDurationChange", confirmLabel: "confirmDebugDurationChange" },
+  { name: "prepare_repair", confirm: "execute_confirmed_repair", title: "repairAnOperation", previewLabel: "previewRepair", confirmLabel: "confirmRepair" },
+  { name: "request_reconciliation", confirm: "confirm_action", title: "reconcileAnOperation", previewLabel: "previewReconciliation", confirmLabel: "confirmReconciliation" },
+  { name: "pause_delivery", confirm: "confirm_action", title: "pauseDelivery", previewLabel: "previewPause", confirmLabel: "confirmPause" },
+  { name: "drain_delivery", confirm: "confirm_action", title: "drainDelivery", previewLabel: "previewDrain", confirmLabel: "confirmDrain" },
+  { name: "resume_authorized_delivery", confirm: "confirm_action", title: "resumeAuthorisedDelivery", previewLabel: "previewResume", confirmLabel: "confirmResume" },
+  { name: "restart_uif", confirm: "confirm_action", title: "restartUif", previewLabel: "previewRestart", confirmLabel: "confirmRestart" },
+  { name: "shutdown_uif", confirm: "confirm_action", title: "shutDownUif", previewLabel: "previewShutdown", confirmLabel: "confirmShutdown" },
 ]
+
+function AdminCatalogue({ call }: { call: Call }) {
+  const [version, refresh] = useState(0)
+  const request = useRead(call, "get_admin_catalog", undefined, version)
+  const adapters = rows(request.data)
+  return <Panel title="administrativeAdaptersDisconnected">
+    <details className="ops-details ops-disclosure">
+      <summary>{viewText("adapterDefinitions")}</summary>
+      <button className="button" onClick={() => refresh(n => n + 1)}>{viewText("refresh")}</button>
+      <Feedback request={request} />
+      {request.data !== undefined && !adapters.length && <p className="ops-notice">{viewText("noMatchingRecords")}</p>}
+      {adapters.map(({ capability, owner, ...definition }, index) =>
+        <details className="ops-details ops-disclosure ops-adapter" key={String(capability ?? index)}>
+          <summary>
+            <span>{typeof capability === "string" ? label(capability) : viewText("adapter")}</span>
+            {typeof owner === "string" && <bdi>{owner}</bdi>}
+          </summary>
+          <FieldsList value={{ capability, owner, ...definition }} />
+        </details>,
+      )}
+    </details>
+  </Panel>
+}
 
 function Admin({ call, canConfirm }: { call: Call; canConfirm: boolean }) {
   const [selection, setSelection] = useState(adminActions[0].name)
   const current = adminActions.find(item => item.name === selection)!
   return <div className="ops-stack">
-    {canConfirm && <details className="ops-details"><summary>Administrative adapters · disconnected</summary><ReadPanel name="get_admin_catalog" call={call} title="Adapter definitions" /></details>}
-    {canConfirm && <ReadPanel name="get_configuration_summary" call={call} title="Configuration summary" />}
-    <Panel title="Control proposals">
-      <label className="ops-field ops-control-selection"><span>Action</span>
+    <Panel title="controlProposals">
+      <label className="ops-field ops-control-selection"><span>{viewText("action")}</span>
         <select value={selection} onChange={event => setSelection(event.target.value)} disabled={!canConfirm}>
-          {adminActions.map(item => <option key={item.name} value={item.name}>{item.title}</option>)}
+          {adminActions.map(item => <option key={item.name} value={item.name}>{viewText(item.title)}</option>)}
         </select>
       </label>
       <Propose key={current.name} {...current} call={call} canConfirm={canConfirm} numbers={["debug_minutes"]}>
-        {selection === "prepare_configuration_change" && <Input name="debug_minutes" title="Debug duration in minutes" hint="Use 0 to end debug logging." type="number" min={0} max={60} required />}
-        {(selection === "prepare_repair" || selection === "request_reconciliation") && <Input name="operation" title="Operation identity" required />}
+        {selection === "prepare_configuration_change" && <Input name="debug_minutes" title="debugDurationInMinutes" hint="debugDurationHelp" type="number" min={0} max={60} required />}
+        {(selection === "prepare_repair" || selection === "request_reconciliation") && <Input name="operation" title="operationIdentity" hint="operationIdentityHelp" required />}
       </Propose>
     </Panel>
+    {canConfirm && <ReadPanel name="get_configuration_summary" call={call} title="configurationSummary" />}
+    {canConfirm && <AdminCatalogue call={call} />}
   </div>
 }
 
-function Health({call}:{call:Call}) {
-  const [version,refresh]=useState(0)
-  const selected=location.hash.split("/")[1]
-  const report=useRead(call,"get_health_report",selected?{finding:selected}:{},version)
-  const baseline=object(object(report.data).baseline)
-  const comparison=String(object(report.data).comparison??"")
-  const items=rows(report.data)
-  const routes:Record<string,string>={get_system_status:"overview",get_history:"history",get_operation_timeline:"activity",list_operations:"history",get_health_report:"integrations"}
-  return <Panel title="Service observations" action={<button className="button" onClick={()=>refresh(n=>n+1)}>Check again</button>}>
+const healthComparisons: Record<string, ViewMessage> = {
+  same_condition: "sameConditionObserved",
+  now_current: "nowCurrent",
+  insufficient_evidence: "insufficientEvidence",
+  changed: "conditionOrReleaseChanged",
+  no_sample: "noRetainedSample",
+}
+
+const healthEvidenceRoutes: Record<string, string> = {
+  get_system_status: "overview",
+  get_history: "history",
+  get_operation_timeline: "activity",
+  list_operations: "history",
+  get_health_report: "integrations",
+}
+
+function Health({ call }: { call: Call }) {
+  const [version, refresh] = useState(0)
+  const selected = location.hash.split("/")[1]
+  const report = useRead(call, "get_health_report", selected ? { finding: selected } : {}, version)
+  const { baseline: earlier, comparison } = object(report.data)
+  const baseline = object(earlier)
+  const items = rows(report.data)
+  return <Panel title="serviceObservations" action={<button className="button" onClick={() => refresh(n => n + 1)}>{viewText("checkAgain")}</button>}>
     <Feedback request={report} />
-    {selected && comparison && <div className="ops-turn">
-      <h3>Observation comparison</h3>
-      <p role="status">{({same_condition:"Same condition observed",now_current:"Now current",insufficient_evidence:"Insufficient evidence",changed:"Condition or release changed",no_sample:"No retained sample for this finding"} as Record<string,string>)[comparison]}</p>
-      {baseline.id ? <><p>Earlier sample · {String(baseline.component)} · {String(baseline.reason)}</p>
-        <p>{date(baseline.first_seen)} – {date(baseline.last_seen)} · Samples {String(baseline.samples)}</p>
-        <p>Release <code>{String(baseline.release)}</code></p></>:null}
-      <p>Compare with the corrective issue and destination evidence. A change in health alone cannot establish what caused it.</p>
-      <Lookup call={call} name="get_issue_status" title="Corrective work" action="Check progress">
-        <Input name="issue" title="Linear issue identity" required />
+    {selected && typeof comparison === "string" && <section className="ops-comparison">
+      <h3>{viewText("observationComparison")}</h3>
+      <p role="status"><strong>{viewText(Object.hasOwn(healthComparisons, comparison) ? healthComparisons[comparison] : "comparisonUnavailable")}</strong></p>
+      {typeof baseline.id === "string" && <FieldsList value={{
+        earlier_sample: baseline.component,
+        reason: baseline.reason,
+        first_seen: baseline.first_seen,
+        last_seen: baseline.last_seen,
+        samples: baseline.samples,
+        release: baseline.release,
+      }} />}
+      <p>{viewText("comparisonEvidenceHelp")}</p>
+      <Lookup call={call} name="get_issue_status" title="correctiveWork" action="checkProgress" inline>
+        <Input name="issue" title="linearIssueIdentity" hint="correctiveIssueIdentityHelp" required />
       </Lookup>
-    </div>}
-    {selected && !report.pending && !report.error && !items.some(row=>row.id===selected) && <p role="status">This finding is no longer present in the current observations. Check the release and history before closing it.</p>}
-    {items.map(row=><article className="ops-turn" key={String(row.id)} aria-current={row.id===selected?"true":undefined}>
-      <h3>{String(row.component)} · {String(row.state)}</h3><p>{String(row.reason)}</p>
-      <p>{date(row.observed_at)} · <a href={"#health/"+row.id}>Finding {String(row.id)}</a> · <a href={"#"+routes[String(row.reference)]}>Inspect evidence</a></p>
-      {row.operation ? <p>Original operation {String(row.operation)} · Issue {String(row.issue)}</p>:null}
-      <details><summary>Evidence and corrective work</summary><FieldsList value={row} />
-        <p>Compare this observation with the destination and existing Linear work. A new corrective request needs the original finding, release, acceptance test and expected improvement.</p>
-        <a href="#linear">Review Linear work</a>
-      </details>
-    </article>)}
+    </section>}
+    {selected && report.data !== undefined && !items.some(row => row.id === selected) && <p role="status">
+      {viewText("findingMissing")}
+    </p>}
+    {report.data !== undefined && !items.length && <p className="ops-notice">{viewText("noServiceObservations")}</p>}
+    <div className="ops-findings">
+      {items.map((row, index) => {
+        const { id, component, state, reason, observed_at, reference, operation, issue } = row
+        const route = typeof reference === "string" ? healthEvidenceRoutes[reference] : undefined
+        const tone = state === "attention" || state === "current" ? state : "unknown"
+        const stateLabel = tone === "unknown" && typeof state === "string" && state !== "unknown" ? state : viewText(tone)
+        return <article className="ops-finding" key={String(id ?? index)} aria-current={selected && id === selected ? "true" : undefined}>
+          <header className="ops-finding-head">
+            <h3 dir="auto">{String(component ?? viewText("service"))}</h3>
+            <span className="ops-state" data-state={tone}>{stateLabel}</span>
+          </header>
+          {typeof reason === "string" && <p dir="auto">{reason}</p>}
+          <div className="ops-finding-meta">
+            {typeof observed_at === "string" ? fieldCell("observed_at", observed_at) : date(observed_at)}
+            {typeof id === "string" && <a href={"#health/" + id}>{viewText("finding")} <bdi>{id}</bdi></a>}
+            {route && <a href={"#" + route}>{viewText("inspectEvidence")}</a>}
+          </div>
+          {typeof operation === "string" && <FieldsList value={{ original_operation: operation, issue }} />}
+          <details className="ops-details">
+            <summary>{viewText("evidenceAndCorrectiveWork")}</summary>
+            <FieldsList value={row} />
+            <p>{viewText("findingCorrectiveWorkHelp")}</p>
+            <a href="#linear">{viewText("reviewLinearWork")}</a>
+          </details>
+        </article>
+      })}
+    </div>
   </Panel>
 }
 
-const headings: Record<string, [string, string]> = {
-  health: ["Health checks","Correlate observed conditions with operational evidence."],
-  linear: ["Linear", "Inspect project scope and create reviewable issue proposals."],
-  github: ["GitHub", "Inspect revisions, workflow results and deployment evidence."],
-  activity: ["Activity", "Follow new observations and investigate retained events."],
-  providers: ["Providers", "Review recorded availability, model selection and capacity."],
-  history: ["History", "Trace delivery operations, incidents and gaps in observations."],
-  chat: ["Conversation", "Ask questions about the evidence available to this workspace."],
-  admin: ["Administration", "Review configuration and prepare administrative actions."],
-  acceptance: ["Acceptance", "Inspect qualification against the observed revision, artifact and deployment."],
-  integrations: ["Integrations", "Review which authorized evidence sources are available."],
-  audit: ["Audit", "Inspect administrative proposals and durable receipts."],
+const headings: Record<string, [ViewMessage, ViewMessage]> = {
+  health: ["healthChecks", "healthDescription"],
+  linear: ["linear", "linearDescription"],
+  github: ["github", "githubDescription"],
+  activity: ["activity", "activityDescription"],
+  providers: ["providers", "providersDescription"],
+  history: ["history", "historyDescription"],
+  chat: ["conversation", "conversationDescription"],
+  admin: ["administration", "administrationDescription"],
+  acceptance: ["acceptance", "acceptanceDescription"],
+  integrations: ["integrations", "integrationsDescription"],
+  audit: ["audit", "auditDescription"],
 }
 
 export default function Views({ page, call, role, demo = false }: { page: string; call: Call; role?: string; demo?: boolean }) {
   const canConfirm = role === "admin" && !demo
-  const [title, description] = headings[page] ?? ["Page unavailable", ""]
+  const [title, description] = headings[page] ?? ["pageUnavailable"]
   let content: ReactNode
   switch (page) {
     case "health": content = <Health call={call} />; break
@@ -717,15 +822,15 @@ export default function Views({ page, call, role, demo = false }: { page: string
     case "history": content = <History call={call} />; break
     case "chat": content = <Conversation call={call} />; break
     case "admin": content = <Admin call={call} canConfirm={canConfirm} />; break
-    case "providers": content = <ReadPanel call={call} name="get_provider_capacity" title="Provider capacity" />; break
-    case "acceptance": content = <ReadPanel call={call} name="get_acceptance" title="Acceptance evidence" />; break
-    case "integrations": content = <ReadPanel call={call} name="get_integrations" title="Connected sources" />; break
-    case "audit": content = canConfirm ? <ReadPanel call={call} name="get_audit_history" title="Audit receipts" /> :
-      <Panel title="Audit receipts"><p className="ops-notice">An administrator session is required to view audit receipts.</p></Panel>; break
-    default: content = <a href="#overview">Return to overview</a>
+    case "providers": content = <ReadPanel call={call} name="get_provider_capacity" title="providerCapacity" />; break
+    case "acceptance": content = <ReadPanel call={call} name="get_acceptance" title="acceptanceEvidence" />; break
+    case "integrations": content = <ReadPanel call={call} name="get_integrations" title="connectedSources" />; break
+    case "audit": content = canConfirm ? <ReadPanel call={call} name="get_audit_history" title="auditReceipts" /> :
+      <Panel title="auditReceipts"><p className="ops-notice">{viewText("auditAdminRequired")}</p></Panel>; break
+    default: content = <a href="#overview">{viewText("returnToOverview")}</a>
   }
   return <div className="ops-workbench" key={page}>
-    <header className="page-title"><div><h1 dir="auto">{translate(title)}</h1>{description && <p>{description}</p>}</div></header>
+    <header className="page-title"><div><h1 dir="auto">{viewText(title)}</h1>{description && <p>{viewText(description)}</p>}</div></header>
     {content}
   </div>
 }
