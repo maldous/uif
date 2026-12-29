@@ -403,7 +403,7 @@ export default function Pulse({
                     max={data.length - 1}
                     value={index}
                     aria-valuetext={
-                      date(selected.at) +
+                      date(selected.at).split(",")[0] +
                       " " +
                       time(selected.at) +
                       " " +
@@ -460,8 +460,8 @@ export default function Pulse({
                     {data.map((s, i) => (
                       <tr key={`${s.at}-${i}`}>
                         <th scope="row">
-                          <time dateTime={s.at}>
-                            {date(s.at).split(",")[0]} · {time(s.at)}
+                          <time dateTime={s.at} dir="ltr">
+                            {date(s.at).split(",")[0]} <span>{time(s.at)}</span>
                           </time>
                         </th>
                         {metrics.map((m) => (

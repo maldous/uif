@@ -262,6 +262,7 @@
 .pulse-table-wrap {
   overflow: auto;
   max-height: 280px;
+  container-type: inline-size;
 }
 .pulse-table-wrap table {
   width: 100%;
@@ -281,6 +282,26 @@
   position: sticky;
   top: 0;
   background: var(--surface);
+  z-index: 1;
+}
+.pulse-table-wrap th:first-child {
+  position: sticky;
+  inset-inline-start: 0;
+  background: var(--surface);
+  inline-size: 1%;
+}
+.pulse-table-wrap thead th:first-child {
+  z-index: 2;
+}
+@container (max-width: 760px) {
+  .pulse-table-wrap time span {
+    display: block;
+  }
+  .pulse-table-wrap :is(th, td):not(:first-child) {
+    max-inline-size: min(11rem, 50cqi);
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
 }
 .pulse-sr {
   position: absolute;

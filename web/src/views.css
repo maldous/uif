@@ -537,6 +537,64 @@
   }
 }
 
+.ops-cell-label {
+  display: none;
+}
+
+.ops-gap-markers td:nth-child(2) {
+  font-weight: 600;
+}
+
+@media (max-width: 680px) {
+  .ops-finding-meta a,
+  .ops-notice > a[href="#activity"] {
+    display: inline-block;
+    min-block-size: 2.75rem;
+    align-content: center;
+  }
+  .ops-finding-meta {
+    align-items: center;
+    row-gap: 0;
+    margin-block-end: 0;
+  }
+  .ops-finding-meta time {
+    flex-basis: 100%;
+  }
+  .ops-gap-markers table {
+    table-layout: fixed;
+  }
+  .ops-gap-markers thead {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    clip-path: inset(50%);
+    overflow: hidden;
+  }
+  .ops-gap-markers tbody tr {
+    display: grid;
+    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+    gap: 0.15rem 0.5rem;
+    padding-block: 0.65rem;
+    border-block-end: 1px solid var(--line);
+  }
+  .ops-gap-markers .ops-table td {
+    padding: 0;
+    min-inline-size: 0;
+    max-inline-size: none;
+    border: 0;
+  }
+  .ops-gap-markers td:last-child {
+    grid-column: 1 / -1;
+  }
+  .ops-cell-label {
+    display: inline;
+    color: var(--muted);
+  }
+  .ops-cell-label::before {
+    content: attr(data-label) " ";
+  }
+}
+
 .ops-filter-details {
   inline-size: 100%;
   margin: 0;

@@ -1,5 +1,6 @@
 import { date, translate, formatNumber, retryTime } from "./locale"
-import { useEffect, useId, useRef, useState } from "react"
+import { useEffect, useId, useRef, useState, useSyncExternalStore } from "react"
+import { copy } from "./messages/workbench.en-AU"
 import type { FormEvent, ReactNode } from "react"
 import { viewsEnglishAU } from "./messages/views.en-AU"
 import type { ViewMessage } from "./messages/views.en-AU"
@@ -43,6 +44,16 @@ const evidenceLabels: Record<string, ViewMessage | undefined> = {
 function evidenceLabel(field: string) {
   const key = Object.hasOwn(evidenceLabels, field) ? evidenceLabels[field] : undefined
   return key ? viewText(key) : label(field)
+}
+
+function subscribeZone(update: () => void) {
+  window.addEventListener("uif-zone", update)
+  return () => window.removeEventListener("uif-zone", update)
+}
+
+function zoneLabel() {
+  const zone = localStorage.getItem("uif-zone")
+  return zone === "UTC" ? "UTC" : translate(zone === "local" ? copy.local : copy.melbourne)
 }
 
 function fieldCell(field: string, value: unknown): ReactNode {
@@ -130,10 +141,11 @@ function FieldsList({ value, nested = false }: { value: unknown; nested?: boolea
   )}</dl>
 }
 
-function RecordTable({ items, columns, rowAction }: {
+function RecordTable({ items, columns, rowAction, mobileLabels }: {
   items: Row[]
   columns: string[]
   rowAction?: (row: Row) => ReactNode
+  mobileLabels?: Partial<Record<string, ViewMessage>>
 }) {
   const wrap = useRef<HTMLDivElement>(null)
   const [overflow, setOverflow] = useState(false)
@@ -153,7 +165,13 @@ function RecordTable({ items, columns, rowAction }: {
     <table className="ops-table">
       <thead><tr>{columns.map(column => <th scope="col" key={column}>{evidenceLabel(column)}</th>)}{rowAction && <th scope="col">{viewText("inspect")}</th>}</tr></thead>
       <tbody>{items.map((row, index) => <tr key={rowKey(row, index)}>
-        {columns.map(column => <td key={column}>{fieldCell(column, row[column])}</td>)}
+        {columns.map(column => {
+          const key = mobileLabels?.[column]
+          return <td key={column}>
+            {key && <span className="ops-cell-label" aria-hidden="true" data-label={viewText(key)} />}
+            {fieldCell(column, row[column])}
+          </td>
+        })}
         {rowAction && <td>{rowAction(row)}</td>}
       </tr>)}</tbody>
     </table>
@@ -725,9 +743,10 @@ function GapHistory({ call, initial }: { call: Call; initial: Row }) {
     : "gapPageComplete"
   const totalCount = total === null ? "" : formatNumber.format(total)
 
-  return <details className="ops-details ops-disclosure">
+  return <details className="ops-details ops-disclosure ops-gap-markers">
     <summary>{viewText("recordedGaps")}</summary>
     <p className="ops-notice" role="status">{viewText(status, count).replace("{1}", () => totalCount)}</p>
+    <p>{viewText("gapCoverage")}</p>
     <Feedback request={request} />
     {cursor !== null && <button className="button" type="button" disabled={request.pending}
       onClick={() => void request.run("get_history", { before_gap: cursor })}>{viewText("loadOlderGaps")}</button>}
@@ -736,7 +755,8 @@ function GapHistory({ call, initial }: { call: Call; initial: Row }) {
         : gap.classification === "missing" ? "gapMissing"
         : "gapUnknown"
       return { ...gap, classification: viewText(classification) }
-    })} columns={["seq", "first", "last", "kind", "classification"]} />
+    })} columns={["seq", "classification", "first", "last", "kind"]}
+      mobileLabels={{ seq: "seq", first: "gapFirst", last: "gapLast", kind: "gapKind" }} />
   </details>
 }
 
@@ -958,6 +978,7 @@ const headings: Record<string, [ViewMessage, ViewMessage]> = {
 }
 
 export default function Views({ page, call, role, demo = false }: { page: string; call: Call; role?: string; demo?: boolean }) {
+  const zone = useSyncExternalStore(subscribeZone, zoneLabel)
   const canConfirm = role === "admin" && !demo
   const [title, description] = headings[page] ?? ["pageUnavailable"]
   let content: ReactNode
@@ -976,7 +997,10 @@ export default function Views({ page, call, role, demo = false }: { page: string
     default: content = <a href="#overview">{viewText("returnToOverview")}</a>
   }
   return <div className="ops-workbench" key={page}>
-    <header className="page-title"><div><h1 dir="auto">{viewText(title)}</h1>{description && <p>{viewText(description)}</p>}</div></header>
+    <header className="page-title">
+      <div><h1 dir="auto">{viewText(title)}</h1>{description && <p>{viewText(description)}</p>}</div>
+      {(page === "health" || page === "history") && <p>{translate(copy.timeZone)} · <bdi>{zone}</bdi></p>}
+    </header>
     {content}
   </div>
 }
