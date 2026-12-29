@@ -602,6 +602,12 @@ class Engine:
                 pending["unsent"] = stamp()
             elif pending and not pending.get("observed"):
                 raise Uncertain("canceled during submission")
+            if "rollout" in op:
+                # An interrupted replacement can leave either link changed.
+                # Retain the operation until the actual installation reconciles.
+                result = self.destination.reconcile_stopped(op)
+                require(result in ("original_selected", "successor_verified"))
+                op["stopped_installation"] = result
             # Never infer that a previously submitted publication was canceled.
             if op["effects"]:
                 self.j.event(
@@ -640,7 +646,7 @@ class Engine:
         if stage in _LINEAR_TRANSITIONS:
             role, following = _LINEAR_TRANSITIONS[stage]
             if stage == "done_write":
-                self.verify(op, text)
+                self.verify(op, text, issue)
                 require(t.find_comment(b, uid, op["body"]) == op["comment"])
             self.effect(
                 op,
@@ -766,7 +772,7 @@ class Engine:
                 ),
             )
             return self.advance(op, "destination", merged=asdict(merged))
-        self.verify(op, text)
+        self.verify(op, text, issue)
         if stage == "destination":
             body = (
                 f"Accepted {op['url']}\n\nMerge {op['merged']['merge_sha']}\n\n"
@@ -787,7 +793,7 @@ class Engine:
         require(observed == op["comment"])
         self.advance(op, "done_write")
 
-    def verify(self, op, text):
+    def verify(self, op, text, issue):
         target = Publication(**op["target"])
         observed = self.pub.lookup_merge(target, op["pr"])
         require(
@@ -796,7 +802,18 @@ class Engine:
             and observed.url == op["url"]
         )
         require(observed.merge_sha == op["merged"]["merge_sha"])
-        proof = self.destination(op, text)
+
+        def before_switch():
+            # Preparation can outlive the authority that permitted the merge.
+            require(not self.interrupted() and op["owner"] == self.j.generation)
+            self.tracker.validate(self.b)
+            require(self.tracker.get_issue(self.b, op["id"]) == issue)
+            require(not self.interrupted())
+
+        if op["contract"] == "service":
+            proof = self.destination(op, text, before_switch=before_switch)
+        else:
+            proof = self.destination(op, text)
         require(
             proof
             and proof["tree"] == target.candidate_tree
