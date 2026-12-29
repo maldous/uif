@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+usage() {
+    printf '%s\n' 'Usage: uif-docs REPOSITORY [check|export|brief|search QUERY]' >&2
+    exit 2
+}
+
+[[ $# -ge 1 ]] || usage
+tool_dir=$(dirname -- "$(realpath -e -- "${BASH_SOURCE[0]}")")
+target=$(realpath -e -- "$1")
+[[ -d "$target" ]] || usage
+
+# Foo can supply a Git config count and values after removing every key.
+# Without keys those values cannot represent settings. Keep any named
+# configuration intact and let Git diagnose malformed explicit settings.
+if [[ ${GIT_CONFIG_COUNT-} =~ ^0*[1-9][0-9]*$ ]] &&
+    ! compgen -e -X '!GIT_CONFIG_KEY_*' >/dev/null; then
+    unset GIT_CONFIG_COUNT
+fi
+
+case "${2:-check}" in
+    check)
+        [[ $# -le 2 ]] || usage
+        exec bash "$tool_dir/check.sh" "$target"
+        ;;
+    export|brief)
+        [[ $# -eq 2 ]] || usage
+        exec python3 -B "$tool_dir/catalog.py" "$target" "$2"
+        ;;
+    search)
+        [[ $# -eq 3 ]] || usage
+        exec python3 -B "$tool_dir/search.py" "$target" "$3"
+        ;;
+    *) usage ;;
+esac
