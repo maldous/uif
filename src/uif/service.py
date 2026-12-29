@@ -16,6 +16,8 @@ from threading import Event
 import time
 
 from .build import Build, resources
+from .capacity import SLOTS
+from .parallel import DeliveryPool
 from .observability import configured
 from .rollout import Rollout
 from .engine import Engine, Journal, require, stamp, private
@@ -325,7 +327,7 @@ def run(command):
     credentials = os.environ.get("CREDENTIALS_DIRECTORY")
     if credentials:
         journal.reporter = configured(read, Path(credentials), source["commit"])
-    executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="build")
+    executor = ThreadPoolExecutor(max_workers=SLOTS, thread_name_prefix="build")
     engine = Engine(
         journal,
         settings,
@@ -337,10 +339,11 @@ def run(command):
     )
 
     engine.stopping = tracker.stopping = publisher.stopping = stop
+    pool = DeliveryPool(engine)
 
     def shutdown(*_):
         stop.set()
-        engine.revoke()
+        pool.revoke()
 
     for sig in (signal.SIGTERM, signal.SIGINT):
         signal.signal(sig, shutdown)
@@ -377,7 +380,7 @@ def run(command):
                 if not ready:
                     publisher._repository(write=True)
                     publisher._rules()
-                engine.tick(scanned)
+                pool.tick(scanned)
                 failures = 0
                 journal.event(
                     {},
@@ -390,7 +393,7 @@ def run(command):
                     pid=os.getpid(),
                 )
             except Exception as error:
-                engine.revoke()
+                pool.revoke()
                 failures += 1
                 journal.event(
                     {},
@@ -400,10 +403,13 @@ def run(command):
                 )
             stop.wait(min(600, 25 * 2 ** min(failures, 5)))
     finally:
-        engine.revoke()
+        pool.revoke()
         listener.close()
+        pool.close()
         executor.shutdown(wait=True, cancel_futures=True)
         journal.close()
+        if pool.exit is not None:
+            raise pool.exit
 
 
 def main():
