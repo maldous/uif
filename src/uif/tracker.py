@@ -15,6 +15,9 @@ _PAGE = 50
 _MAX_RESPONSE = 4 * 1024 * 1024
 _PAGE_INFO = "pageInfo { hasNextPage endCursor }"
 _IDENTITY = "organization { id urlKey archivedAt } viewer { id active organization { id } }"
+_TEAMS = """teams(first: 2) {
+    nodes { id key archivedAt organization { id } } pageInfo { hasNextPage }
+}"""
 _ISSUE = """
     id identifier title description url createdAt updatedAt archivedAt
     team { id } project { id } state { id type } parent { id }
@@ -235,14 +238,33 @@ class LinearClient:
         data, _ = self._request(f"query Identity {{ {_IDENTITY} }}", {})
         return self._identity(data)
 
-    def _query(self, operation, declarations, fields, variables, binding):
+    @staticmethod
+    def _single_team(data, workspace_id, team_key, team_id=None):
+        teams = _field(data, "teams")
+        nodes = _field(teams, "nodes")
+        if (not isinstance(nodes, list) or len(nodes) != 1
+                or _field(_field(teams, "pageInfo"), "hasNextPage") is not False):
+            raise LinearConflict("Linear credential must expose exactly one team")
+        team = nodes[0]
+        observed = _id(team)
+        if (_field(team, "key") != team_key or _field(team, "archivedAt") is not None
+                or _related_id(team, "organization") != workspace_id
+                or (team_id is not None and observed != team_id)):
+            raise LinearConflict("Linear credential team differs from enrollment")
+        return observed
+
+    def _query(self, operation, declarations, fields, variables, binding, *, check_team=False):
         args = f"({declarations})" if declarations else ""
+        roster = _TEAMS if check_team else ""
         data, headers = self._request(
-            f"query {operation}{args} {{ {_IDENTITY} {fields} }}", variables,
+            f"query {operation}{args} {{ {_IDENTITY} {roster} {fields} }}", variables,
         )
         identity = self._identity(data)
         if binding is not None and any(binding.get(key) != value for key, value in identity.items()):
             raise LinearConflict("Linear credential differs from enrolled workspace or viewer")
+        if check_team:
+            self._single_team(data, binding["workspace_id"], binding["team_key"],
+                              _uuid(_field(binding, "team_id")))
         return data, headers
 
     @staticmethod
@@ -268,6 +290,11 @@ class LinearClient:
 
     def enroll(self, workspace_key, team_key, project_name, *, viewer_id, state_names, creator_ids):
         """Resolve explicit selectors once, with no issue changes or imported bindings."""
+        return self._resolve_enrollment(workspace_key, team_key, project_name, viewer_id,
+                                        state_names, creator_ids)
+
+    def _resolve_enrollment(self, workspace_key, team_key, project_name, viewer_id, state_names,
+                            creator_ids, *, expected=None):
         workspace_key = _string(workspace_key, "workspace key")
         team_key = _string(team_key, "team key")
         project_name = _string(project_name, "project name")
@@ -282,24 +309,17 @@ class LinearClient:
             raise LinearError("Linear enrollment requires authorized creator UUIDs")
         creators = sorted({_uuid(creator) for creator in creator_ids})
 
-        binding = self.identity()
+        data, _ = self._request(f"query EnrollTeams {{ {_IDENTITY} {_TEAMS} }}", {})
+        binding = self._identity(data)
         if binding["workspace_key"] != workspace_key or binding["viewer_id"] != viewer_id:
             raise LinearConflict("Linear enrollment workspace key or viewer differs")
-
-        def teams(after):
-            data, _ = self._query(
-                "EnrollTeams", "$key: String!, $after: String",
-                f"""teams(first: {_PAGE}, after: $after, filter: {{key: {{eq: $key}}}}) {{
-                    nodes {{ id key archivedAt organization {{ id }} }} {_PAGE_INFO}
-                }}""",
-                {"key": team_key, "after": after}, binding,
-            )
-            return _field(data, "teams")
-
-        team = _match(self._pages(teams), "key", team_key)
-        if _related_id(team, "organization") != binding["workspace_id"]:
-            raise LinearConflict("Linear team belongs to another workspace")
-        binding.update(team_key=team_key, team_id=_id(team), project_name=project_name)
+        expected_team = None
+        if expected is not None:
+            if binding["workspace_id"] != _uuid(_field(expected, "workspace_id")):
+                raise LinearConflict("Linear enrollment workspace UUID differs")
+            expected_team = _uuid(_field(expected, "team_id"))
+        team_id = self._single_team(data, binding["workspace_id"], team_key, expected_team)
+        binding.update(team_key=team_key, team_id=team_id, project_name=project_name)
 
         def team_connection(name, fields):
             def fetch(after):
@@ -346,10 +366,10 @@ class LinearClient:
 
     def validate(self, binding):
         """Recheck the live enrollment without silently accepting changed UUIDs."""
-        observed = self.enroll(
+        observed = self._resolve_enrollment(
             _field(binding, "workspace_key"), _field(binding, "team_key"),
-            _field(binding, "project_name"), viewer_id=_field(binding, "viewer_id"),
-            state_names=_field(binding, "state_names"), creator_ids=_field(binding, "creator_ids"),
+            _field(binding, "project_name"), _field(binding, "viewer_id"),
+            _field(binding, "state_names"), _field(binding, "creator_ids"), expected=binding,
         )
         if any(binding.get(key) != value for key, value in observed.items()):
             raise LinearConflict("Live Linear enrollment no longer matches its stored UUIDs")
@@ -360,10 +380,8 @@ class LinearClient:
         _, headers = self._query("ServerTime", "", "", {}, binding)
         return _iso(_server_date(headers))
 
-    def _issues(self, binding, date_filter, fields, *, team_scoped):
-        filters = {"createdAt": date_filter}
-        if team_scoped:
-            filters["team"] = {"id": {"eq": _uuid(_field(binding, "team_id"))}}
+    def _issues(self, binding, date_filter, fields):
+        filters = {"createdAt": date_filter, "team": {"id": {"eq": _uuid(_field(binding, "team_id"))}}}
 
         def fetch(after):
             data, _ = self._query(
@@ -372,7 +390,7 @@ class LinearClient:
                             includeArchived: true, orderBy: createdAt) {{
                     nodes {{ {fields} }} {_PAGE_INFO}
                 }}""",
-                {"where": filters, "after": after}, binding,
+                {"where": filters, "after": after}, binding, check_team=True,
             )
             return _field(data, "issues")
         return self._pages(fetch)
@@ -389,9 +407,10 @@ class LinearClient:
         if _timestamp(self.server_time(binding)) < cutoff:
             raise LinearError("Linear server time did not reach the activation boundary")
         existing = set()
-        for issue in self._issues(binding, {"lte": through}, "id createdAt", team_scoped=False):
-            if _timestamp(_field(issue, "createdAt")) > cutoff:
-                raise LinearConflict("Linear baseline crossed its creation-time boundary")
+        for issue in self._issues(binding, {"lte": through}, "id team { id } createdAt"):
+            if (_related_id(issue, "team") != binding["team_id"]
+                    or _timestamp(_field(issue, "createdAt")) > cutoff):
+                raise LinearConflict("Linear baseline returned an issue outside its filter")
             existing.add(_id(issue))
         return {"server_time": through, "existing_ids": sorted(existing), "cursor": through}
 
@@ -404,7 +423,7 @@ class LinearClient:
             return []
         observed = {}
         for row in self._issues(binding, {"gt": _iso(start), "lte": _iso(end)},
-                                "id team { id } createdAt", team_scoped=True):
+                                "id team { id } createdAt"):
             if (_related_id(row, "team") != binding["team_id"]
                     or not start < _timestamp(_field(row, "createdAt")) <= end):
                 raise LinearConflict("Linear scan returned an issue outside its filter")
@@ -422,7 +441,7 @@ class LinearClient:
             variables["after"] = after
             declarations += ", $after: String"
         data, _ = self._query("IssueByUuid", declarations, f"issue(id: $id) {{ id {fields} }}",
-                              variables, binding)
+                              variables, binding, check_team=True)
         issue = _field(data, "issue")
         if _id(issue) != issue_id:
             raise LinearConflict("Linear returned a different issue UUID")

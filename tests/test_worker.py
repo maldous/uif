@@ -9,6 +9,7 @@ from unittest.mock import Mock, patch
 
 from uif.worker import (
     CapacityError,
+    InferenceUncertain,
     OpenRouter,
     ProviderPool,
     WorkerError,
@@ -200,6 +201,22 @@ class ProviderTests(unittest.TestCase):
         with self.assertRaisesRegex(CapacityError, "billing"):
             self.ask()
         self.assertEqual(len(self.posts), 1)
+
+    def test_lost_inference_response_records_unknown_and_stops_fallback(self):
+        self.endpoints.append({**self.endpoints[0], "tag": "second"})
+        connection = Mock()
+        connection.getresponse.side_effect = TimeoutError()
+        def lost(path, body=None):
+            if body:
+                return OpenRouter._request(self.router, path, body)
+            return self.request(path, body)
+        self.router._request = lost
+        with patch("http.client.HTTPSConnection", return_value=connection), self.assertRaises(InferenceUncertain):
+            self.ask()
+        self.assertEqual(connection.request.call_count, 1)
+        self.assertEqual(self.events[-1]["outcome"], "inference_uncertain")
+        self.assertEqual(self.events[-1]["free_remaining_before"], 8)
+        self.assertNotIn("private fixture", str(self.events))
 
     def test_one_throttled_endpoint_does_not_disclose_task(self):
         self.endpoints.append({**self.endpoints[0], "tag": "second"})

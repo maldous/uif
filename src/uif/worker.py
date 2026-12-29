@@ -5,6 +5,7 @@ trusted process makes HTTPS requests. Candidate code runs in the caller's
 separate sandbox and must never inherit this process's credentials.
 """
 
+from contextvars import ContextVar
 import hashlib
 import http.client
 import json
@@ -24,8 +25,21 @@ class WorkerError(RuntimeError):
     """No publishable result."""
 
 
+revoked = ContextVar("revoked", default=None)
+
+
+def require_authority():
+    signal = revoked.get()
+    if signal is not None and signal.is_set():
+        raise WorkerError("build authority revoked")
+
+
 class CapacityError(WorkerError):
     """Refresh eligibility later under the same operation."""
+
+
+class InferenceUncertain(WorkerError):
+    """Inference may have consumed allowance. Do not fail over in the same call."""
 
 
 class _Unavailable(Exception):
@@ -148,6 +162,7 @@ class OpenRouter:
     def _request(self, path, payload=None):
         conn = http.client.HTTPSConnection("openrouter.ai", timeout=90)
         try:
+            require_authority()
             conn.request(
                 "POST" if payload else "GET",
                 "/api/v1/" + path,
@@ -257,10 +272,19 @@ class OpenRouter:
         }
         remaining = self._allowance()
         started = time.monotonic()
-        result = self._request("chat/completions", payload)
-        usage = result.get("usage")
-        if not isinstance(usage, dict):
-            raise _Unavailable("missing usage")
+        request_id = secrets.token_hex(16)
+        try:
+            result = self._request("chat/completions", payload)
+            usage = result.get("usage")
+            if not isinstance(usage, dict):
+                raise _Unavailable("missing usage")
+        except _Unavailable as failure:
+            if str(failure) == "throttled":
+                raise
+            self.record({"stage": stage, "outcome": "inference_uncertain",
+                         "model": name, "endpoint": tag, "request_id": request_id,
+                         "free_remaining_before": remaining, "action": "recheck_allowance"})
+            raise InferenceUncertain("provider did not confirm request usage") from None
         if not _zero(usage.get("cost")) or usage.get("is_byok") is not False:
             raise CapacityError("unexpected billing evidence")
         try:
@@ -290,6 +314,7 @@ class OpenRouter:
             {
                 "stage": stage,
                 "outcome": "tool_response",
+                "request_id": request_id,
                 "model": name,
                 "endpoint": tag,
                 "provider": str(result.get("provider", ""))[:100],
@@ -474,6 +499,7 @@ def run_worker(router, root: Path, task: str, paths: list[str], check, *, feedba
     ):
         raise WorkerError("invalid task or path scope")
     if len(paths) > 6:
+        require_authority()
         selected = router.ask(
             "select",
             _RULES + "Choose 1 to 8 relevant files to read and edit.",
@@ -491,6 +517,7 @@ def run_worker(router, root: Path, task: str, paths: list[str], check, *, feedba
     original = {path: _file(root, path) for path in selected}
     current = original
     for attempt in range(3):
+        require_authority()
         proposal = router.ask(
             "implement" if not attempt else "correct",
             _RULES + "Implement the task. Supply ordered exact replacements using unique "
@@ -499,6 +526,7 @@ def run_worker(router, root: Path, task: str, paths: list[str], check, *, feedba
             {"task": task, "files": current, "feedback": feedback},
             _EDIT,
         )
+        require_authority()
         try:
             candidate = _apply(current, proposal)
         except WorkerError as error:
@@ -524,6 +552,7 @@ def run_worker(router, root: Path, task: str, paths: list[str], check, *, feedba
             k: list(unified_diff((original[k] or "").splitlines(True), current[k].splitlines(True)))
             for k in changed
         }
+        require_authority()
         review = router.ask(
             "review",
             _RULES + "Review this tested candidate and its diff against the task. "

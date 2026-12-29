@@ -53,6 +53,9 @@ class LinearFixture:
         }
         self.issues = {}
         self.calls = []
+        self.teams = [{"id": self.team, "key": self.team_key, "archivedAt": None,
+                       "organization": {"id": self.workspace}}]
+        self.team_has_next_page = False
         self.fail_next = None
         self.lose_response = False
 
@@ -107,14 +110,14 @@ class LinearFixture:
             "organization": {"id": self.workspace, "urlKey": self.key, "archivedAt": None},
             "viewer": self.user(self.viewer),
         }
-        if operation in {"Identity", "ServerTime"}:
+        if operation in {"EnrollTeams", "CreatedIssues", "IssueByUuid"}:
+            assert re.search(r"\bteams\(first: 2\)", query)
+            identity["teams"] = {
+                "nodes": self.teams[:2],
+                "pageInfo": {"hasNextPage": self.team_has_next_page or len(self.teams) > 2},
+            }
+        if operation in {"Identity", "ServerTime", "EnrollTeams"}:
             return identity
-        if operation == "EnrollTeams":
-            nodes = []
-            if variables["key"] == self.team_key:
-                nodes = [{"id": self.team, "key": self.team_key, "archivedAt": None,
-                          "organization": {"id": self.workspace}}]
-            return {**identity, "teams": self.connection(nodes, variables)}
         if operation == "EnrollTeamResources":
             assert variables["id"] == self.team
             if "projects(first:" in query:
@@ -132,6 +135,7 @@ class LinearFixture:
             assert "includeArchived: true" in query
             assert "orderBy: createdAt" in query
             where = variables["where"]
+            assert where["team"] == {"id": {"eq": self.team}}
             limits = where["createdAt"]
             rows = [
                 record for record in self.issues.values()
@@ -208,8 +212,9 @@ class TrackerTests(unittest.TestCase):
     def test_cutover_and_created_at_paging_ignore_late_edits_and_display_key_collision(self):
         api = self.api
         old = api.issue(created=api.now - timedelta(days=1))
-        archived = api.issue(created=api.now - timedelta(hours=1), team=uid())
+        archived = api.issue(created=api.now - timedelta(hours=1))
         archived["archivedAt"] = instant(api.now)
+        api.issue(created=api.now - timedelta(hours=2), team=uid())
         issue_during_cutover = api.issue()
         with patch("uif.tracker.sleep", side_effect=lambda seconds: self.advance(seconds)):
             snap = self.client.snapshot(self.binding)
@@ -234,6 +239,54 @@ class TrackerTests(unittest.TestCase):
 
     def advance(self, seconds):
         self.api.now += timedelta(seconds=seconds)
+
+    def test_enrollment_rejects_another_visible_team_or_unfinished_roster_in_one_round_trip(self):
+        api = self.api
+        original = api.teams[0]
+        extra = {**original, "id": uid(), "key": f"T{uid()[:8].upper()}"}
+        for teams, next_page in (
+            ([original, extra], False), ([original], True), ([original], "false"),
+            ([], False), ([extra], False), ([original, original], False),
+        ):
+            with self.subTest(count=len(teams), next_page=next_page):
+                api.teams = teams
+                api.team_has_next_page = next_page
+                api.calls.clear()
+                with self.assertRaises(LinearConflict):
+                    api.enroll(self.client)
+                self.assertEqual(api.calls, [("EnrollTeams", {})])
+
+    def test_validate_rejects_replacement_under_same_team_key_before_reading_resources(self):
+        api = self.api
+        api.teams[0]["id"] = uid()
+        api.calls.clear()
+        with self.assertRaises(LinearConflict):
+            self.client.validate(self.binding)
+        self.assertEqual(api.calls, [("EnrollTeams", {})])
+
+    def test_roster_drift_blocks_intake_and_existing_issue_reads(self):
+        api = self.api
+        row = api.issue()
+        api.teams.append({**api.teams[0], "id": uid(), "key": f"T{uid()[:8].upper()}"})
+        with self.assertRaises(LinearConflict):
+            self.client.list_created(self.binding, instant(api.now - timedelta(seconds=1)), instant(api.now))
+        with self.assertRaises(LinearConflict):
+            self.client.get_issue(self.binding, row["id"])
+
+    def test_roster_drift_during_last_issue_read_blocks_mutation(self):
+        api = self.api
+        row = api.issue()
+        expected = self.client.get_issue(self.binding, row["id"])
+        original_handle = api.handle
+
+        def expand_roster(operation, query, variables):
+            if operation == "IssueByUuid" and "inverseRelations(first:" in query:
+                api.teams.append({**api.teams[0], "id": uid(), "key": f"T{uid()[:8].upper()}"})
+            return original_handle(operation, query, variables)
+
+        with patch.object(api, "handle", side_effect=expand_roster):
+            self.assert_write_blocked(row, expected)
+        self.assertFalse(any(name == "UpdateIssue" for name, _ in api.calls))
 
     def test_fresh_snapshot_has_no_issues(self):
         with patch("uif.tracker.sleep", side_effect=self.advance):

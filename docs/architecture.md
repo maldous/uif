@@ -19,3 +19,9 @@ The publisher binds the head, base, GitHub repository, App, rulesets, check prov
 ## Operating limits
 
 The current adapter covers public text and Python changes with a bounded edit and review loop. The only implemented inference account type is OpenRouter Free. Multiple clients of one account share its allowance. No paid fallback or local inference is enabled. Protected workflow changes require the existing trusted bootstrap path. See the [operating procedure](operating-procedure.md) for outstanding installation and recovery checks.
+
+## Bounded work and restart
+
+One build thread runs at a time inside the owner process. It receives a snapshot of the operation, reads current public source, prepares a candidate and records build evidence. The main loop continues intake, owns progression and alone submits external delivery effects. It rechecks the live issue before consuming a result. A completed build is indexed by operation, attempt and scope in the original journal. Restart reuses that result, subject to the publication checks. An incomplete attempt leaves its checkout in place and the next attempt uses a new directory. A missing inference response records an unknown usage outcome and stops that request. The next attempt must prove a fresh zero-price route and recheck the shared allowance.
+
+The GitHub publisher distinguishes a prepared intent from a possible submission. The final guard records the submission boundary after validating live authority. A crash before that boundary permits the same prepared intent to proceed after new checks. Past that boundary, reconcile the original remote result. Only the same exact-head conditional merge may be retried on its original PR. An uncertain tracker write remains held for readback.
