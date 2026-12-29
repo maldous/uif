@@ -5,23 +5,34 @@ import json
 from pathlib import Path
 import sys
 import unittest
+from uuid import uuid4
+if __package__:
+    from .fixture_identities import BLOCKER_KEY, CROSS_TEAM_KEY, MAIN_KEY, OTHER_KEY, OTHER_REPOSITORY, REPOSITORY
+else:
+    from fixture_identities import BLOCKER_KEY, CROSS_TEAM_KEY, MAIN_KEY, OTHER_KEY, OTHER_REPOSITORY, REPOSITORY
+
+
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT/'tools'/'white_room'))
 from remote_evidence import ProjectScope, Target, ReadFailure, reconstruct, sha
-from check import evaluate
+from check import digest, evaluate
 
 A, B, C = 'a'*40, 'b'*40, 'c'*40
-TEAM = '12345678-1234-1234-1234-123456789abc'
-WORKSPACE_ID = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa'
-PROJECT_ID = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb'
-ISSUE_UUID = 'cccccccc-cccc-cccc-cccc-cccccccccccc'
-OTHER_ISSUE_UUID = 'dddddddd-dddd-dddd-dddd-dddddddddddd'
-OTHER_TEAM = 'eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee'
-OTHER_PROJECT_ID = 'ffffffff-ffff-ffff-ffff-ffffffffffff'
+TEAM = str(uuid4())
+WORKSPACE_ID = str(uuid4())
+PROJECT_ID = str(uuid4())
+ISSUE_UUID = str(uuid4())
+OTHER_ISSUE_UUID = str(uuid4())
+OTHER_TEAM = str(uuid4())
+OTHER_PROJECT_ID = str(uuid4())
 NOW = datetime(2026, 11, 9, 12, tzinfo=timezone.utc)
+SCOPE = ProjectScope(REPOSITORY, 'develop', 'uif', 'cloud', WORKSPACE_ID, TEAM, PROJECT_ID)
+ISSUE_IDS = {MAIN_KEY: ISSUE_UUID, BLOCKER_KEY: str(uuid4()), OTHER_KEY: str(uuid4()),
+             CROSS_TEAM_KEY: str(uuid4())}
 
-def work(key='UIF-247'):
-    return dict(id=key,teamId=TEAM,projectId=None,assigneeId=None,statusType='backlog',
+def work(key=MAIN_KEY):
+    return dict(id=key, uuid=ISSUE_IDS[key], workspaceId=WORKSPACE_ID, teamId=TEAM,
+                projectId=PROJECT_ID, assigneeId=None, statusType='triage',
                 title='Scope',description='Private prose, not output',updatedAt=NOW.isoformat(),
                 relations={'blockedBy':[]},relations_complete=True)
 
@@ -32,7 +43,7 @@ class Fake:
           'github.branch':dict(name='develop',commit={'sha':B}),
           'github.commit':dict(sha=A,tree={'sha':C}),
           'github.pr':dict(number=8,merged=True,state='closed',merge_commit_sha=A,
-             base={'repo':{'full_name':'maldous/uif'},'ref':'develop','sha':C},head={'sha':B}),
+             base={'repo':{'full_name':REPOSITORY},'ref':'develop','sha':C},head={'sha':B}),
           'github.compare':dict(status='ahead',base_commit={'sha':A},merge_base_commit={'sha':A},commits=[{'sha':B}]),
           'linear.issue':work()}
         self.change=None
@@ -45,7 +56,8 @@ class Fake:
 
 class RemoteEvidence(unittest.TestCase):
     def setUp(self):
-        self.target=Target('d'*64,A,'UIF-247',TEAM,None,8)
+        self.target = Target('d' * 64, A, MAIN_KEY, TEAM, PROJECT_ID, 8,
+                             REPOSITORY, 'develop', 'uif', 'cloud', SCOPE, ISSUE_UUID)
         self.reader=Fake()
     def run_adapter(self): return reconstruct(self.target,self.reader,lambda:NOW)
     def inconclusive(self):
@@ -53,44 +65,32 @@ class RemoteEvidence(unittest.TestCase):
     def test_exact_reads_and_no_authority(self):
         result=self.run_adapter();self.assertEqual(result['status'],'observed')
         self.assertEqual([x[0] for x in self.reader.calls],['github.branch','github.commit','github.pr','github.compare','linear.issue','github.branch','github.pr','linear.issue'])
-        self.assertEqual(self.reader.calls[3][1],{'repository':'maldous/uif','base':A,'head':B})
+        self.assertEqual(self.reader.calls[3][1],{'repository':REPOSITORY,'base':A,'head':B})
         self.assertEqual(len(result['receipts']),8)
         for key in ('execution_authorized','runtime_readiness_verified','saved_json_is_authenticated','discovery_complete'):self.assertIs(result[key],False)
         for key in ('ownership','checkpoint','pending_operations'):self.assertEqual(result[key],{'state':'unknown'})
         self.assertNotIn('recovery',result)
-    def explicit_target(self):
-        scope = ProjectScope('maldous/uif', 'develop', 'uif', 'cloud',
-                             WORKSPACE_ID, TEAM, PROJECT_ID, 'UIF')
-        return replace(self.target, linear_project_id=PROJECT_ID,
-                       scope=scope, issue_uuid=ISSUE_UUID)
-
-    def explicit_reader(self):
-        reader = Fake()
-        reader.responses['linear.issue'].update(
-            projectId=PROJECT_ID, workspaceId=WORKSPACE_ID, uuid=ISSUE_UUID)
-        return reader
-
     def test_explicit_scope_mismatch_refused_before_read(self):
-        target = self.explicit_target()
+        target = self.target
         cases = [
-            ('repository', 'maldous/offmenu'), ('ref', 'main'),
-            ('profile', 'foo'), ('project', 'cix'),
+            ('repository', OTHER_REPOSITORY), ('ref', 'main'),
+            ('profile', 'foo'), ('project', 'other'),
             ('linear_team_id', OTHER_TEAM), ('linear_project_id', OTHER_PROJECT_ID),
-            ('linear_project_id', None), ('issue', 'CIX-3'),
+            ('linear_project_id', None), ('issue', 'invalid'),
             ('issue_uuid', None), ('issue_uuid', 'invalid'),
         ]
         for field, value in cases:
             with self.subTest(field=field, value=value):
-                reader = self.explicit_reader()
+                reader = Fake()
                 with self.assertRaises(ValueError):
                     reconstruct(replace(target, **{field: value}), reader, lambda: NOW)
                 self.assertEqual(reader.calls, [])
 
     def test_explicit_scope_valid_binding_uses_stub_readers(self):
-        reader = self.explicit_reader()
-        result = reconstruct(self.explicit_target(), reader, lambda: NOW)
+        reader = Fake()
+        result = reconstruct(self.target, reader, lambda: NOW)
         self.assertEqual(result['status'], 'observed')
-        self.assertEqual(result['repository'], 'maldous/uif')
+        self.assertEqual(result['repository'], REPOSITORY)
         self.assertEqual(result['project'], 'uif')
         self.assertEqual(result['profile'], 'cloud')
         self.assertEqual(result['work']['project_id'], PROJECT_ID)
@@ -99,37 +99,34 @@ class RemoteEvidence(unittest.TestCase):
         self.assertEqual([kind for kind, _ in reader.calls],
                          ['github.branch', 'github.commit', 'github.pr', 'github.compare',
                           'linear.issue', 'github.branch', 'github.pr', 'linear.issue'])
-        self.assertEqual(reader.calls[0][1], {'repository': 'maldous/uif', 'ref': 'develop'})
-        self.assertEqual(reader.calls[4][1], {'id': 'UIF-247'})
+        self.assertEqual(reader.calls[0][1], {'repository': REPOSITORY, 'ref': 'develop'})
+        self.assertEqual(reader.calls[4][1], {'id': MAIN_KEY})
 
     def test_explicit_scope_response_identity_mismatch_is_inconclusive(self):
         for field, value in [('teamId', OTHER_TEAM), ('projectId', OTHER_PROJECT_ID),
-                             ('id', 'UIF-248'), ('uuid', OTHER_ISSUE_UUID),
+                             ('id', BLOCKER_KEY), ('uuid', OTHER_ISSUE_UUID),
                              ('workspaceId', OTHER_TEAM)]:
             with self.subTest(field=field):
-                reader = self.explicit_reader()
+                reader = Fake()
                 reader.responses['linear.issue'][field] = value
-                result = reconstruct(self.explicit_target(), reader, lambda: NOW)
+                result = reconstruct(self.target, reader, lambda: NOW)
                 self.assertEqual(result['status'], 'inconclusive')
                 self.assertEqual(result['observations'], [])
                 self.assertEqual(result['failed_read_kind'], 'linear.issue')
 
     def test_explicit_null_and_empty_description_are_distinct(self):
-        for explicit in (False, True):
-            with self.subTest(explicit=explicit):
-                hashes = {}
-                for description in (None, '', 'Private prose'):
-                    reader = self.explicit_reader() if explicit else Fake()
-                    target = self.explicit_target() if explicit else self.target
-                    reader.responses['linear.issue']['description'] = description
-                    result = reconstruct(target, reader, lambda: NOW)
-                    self.assertEqual(result['status'], 'observed')
-                    hashes[description] = result['work']['scope_sha256']
-                    self.assertEqual(hashes[description],
-                                     sha({'title': 'Scope', 'description': description}))
-                    self.assertFalse(result['execution_authorized'])
-                    self.assertNotIn('description', result['work'])
-                self.assertEqual(len(set(hashes.values())), 3)
+        hashes = {}
+        for description in (None, '', 'Private prose'):
+            reader = Fake()
+            reader.responses['linear.issue']['description'] = description
+            result = reconstruct(self.target, reader, lambda: NOW)
+            self.assertEqual(result['status'], 'observed')
+            hashes[description] = result['work']['scope_sha256']
+            self.assertEqual(hashes[description],
+                             sha({'title': 'Scope', 'description': description}))
+            self.assertFalse(result['execution_authorized'])
+            self.assertNotIn('description', result['work'])
+        self.assertEqual(len(set(hashes.values())), 3)
 
     def test_missing_or_invalid_description_and_title_remain_inconclusive(self):
         for field, invalid in [('description', 0), ('description', False),
@@ -152,7 +149,7 @@ class RemoteEvidence(unittest.TestCase):
             for dependency in (False, True):
                 with self.subTest(initial=initial, later=later, dependency=dependency):
                     self.reader = Fake()
-                    key = 'UIF-248' if dependency else self.target.issue
+                    key = BLOCKER_KEY if dependency else self.target.issue
                     if dependency:
                         self.reader.responses['linear.issue']['relations']['blockedBy'] = [{'id': key}]
                     def change(kind, target, data, calls):
@@ -171,14 +168,14 @@ class RemoteEvidence(unittest.TestCase):
                     self.assertFalse(result['execution_authorized'])
 
     def test_wrong_caller_target_refused_before_read(self):
-        for field,value in [('repository','maldous/offmenu'),('profile','foo'),('project','cix'),('ref','main'),('issue','CIX-3'),('acceptance_pr',True)]:
+        for field,value in [('repository',OTHER_REPOSITORY),('profile','foo'),('project','other'),('ref','main'),('issue','invalid'),('acceptance_pr',True)]:
             target=copy.copy(self.target);object.__setattr__(target,field,value)
             with self.assertRaises(ValueError):reconstruct(target,self.reader,lambda:NOW)
         self.assertEqual(self.reader.calls,[])
     def test_wrong_repo_project_issue_response(self):
         for kind, mutate in [('github.pr',lambda d:d['base']['repo'].update(full_name='wrong/repo')),
                              ('linear.issue',lambda d:d.update(projectId=TEAM)),
-                             ('linear.issue',lambda d:d.update(id='UIF-1'))]:
+                             ('linear.issue',lambda d:d.update(id=OTHER_KEY))]:
             with self.subTest(kind=kind):
                 self.reader=Fake();mutate(self.reader.responses[kind]);self.inconclusive()
     def test_branch_movement(self):
@@ -190,7 +187,7 @@ class RemoteEvidence(unittest.TestCase):
             return d
         self.reader.change=change;self.inconclusive()
     def test_issue_owner_scope_and_dependencies_movement(self):
-        for field,value in [('assigneeId',TEAM),('description','changed'),('relations',{'blockedBy':[{'id':'UIF-2'}]})]:
+        for field,value in [('assigneeId',TEAM),('description','changed'),('relations',{'blockedBy':[{'id':BLOCKER_KEY}]})]:
             with self.subTest(field=field):
                 self.reader=Fake()
                 def change(k,t,d,c):
@@ -198,26 +195,26 @@ class RemoteEvidence(unittest.TestCase):
                     return d
                 self.reader.change=change;self.inconclusive()
     def test_dependencies_read_twice_and_change_detected(self):
-        self.reader.responses['linear.issue']['relations']['blockedBy']=[{'id':'CIX-2'}]
+        self.reader.responses['linear.issue']['relations']['blockedBy']=[{'id':CROSS_TEAM_KEY}]
         def change(k,t,d,c):
-            if k=='linear.issue' and t['id']=='CIX-2':
-                d=work('CIX-2')
+            if k=='linear.issue' and t['id']==CROSS_TEAM_KEY:
+                d=work(CROSS_TEAM_KEY)
                 if len(c)>8:d['statusType']='completed'
             return d
         self.reader.change=change;self.inconclusive()
-        self.assertEqual(sum(t.get('id')=='CIX-2' for k,t in self.reader.calls),2)
+        self.assertEqual(sum(t.get('id')==CROSS_TEAM_KEY for k,t in self.reader.calls),2)
     def test_reopened_blocker_invalidates_snapshot(self):
-        self.reader.responses['linear.issue']['relations']['blockedBy']=[{'id':'CIX-2'}]
+        self.reader.responses['linear.issue']['relations']['blockedBy']=[{'id':CROSS_TEAM_KEY}]
         def change(k,t,d,c):
-            if k=='linear.issue' and t['id']=='CIX-2':
-                d=work('CIX-2')
-                d['relations']['blockedBy']=[{'id':'UIF-247'}]
+            if k=='linear.issue' and t['id']==CROSS_TEAM_KEY:
+                d=work(CROSS_TEAM_KEY)
+                d['relations']['blockedBy']=[{'id':MAIN_KEY}]
                 d['statusType']='started' if len(c)>8 else 'completed'
             return d
         self.reader.change=change
         result=self.inconclusive()
         self.assertFalse(result['execution_authorized'])
-        self.assertEqual(sum(t.get('id')=='CIX-2' for k,t in self.reader.calls),2)
+        self.assertEqual(sum(t.get('id')==CROSS_TEAM_KEY for k,t in self.reader.calls),2)
     def test_denial_timeout_no_retry_or_fallback(self):
         for category in ['denied','timeout','unavailable']:
             self.reader=Fake();self.reader.responses['github.branch']=ReadFailure(category)
@@ -264,8 +261,7 @@ class RemoteEvidence(unittest.TestCase):
         times=iter([NOW,NOW+timedelta(seconds=240),NOW+timedelta(seconds=60)])
         r=reconstruct(self.target,self.reader,lambda:next(times));self.assertEqual(r['status'],'inconclusive')
     def test_issue_citations_without_blocking_relations(self):
-        # Change the stored linear.issue description to include a plain reference to CIX-2
-        self.reader.responses['linear.issue']['description'] = 'Private prose, not output CIX-2'
+        self.reader.responses['linear.issue']['description'] = f'Private prose cites {CROSS_TEAM_KEY}'
         result = self.run_adapter()
         self.assertEqual(result['status'], 'observed')
         self.assertEqual(result['work']['blocked_by'], [])
@@ -278,7 +274,7 @@ class RemoteEvidence(unittest.TestCase):
                 return copy.deepcopy(issues[target['id']])
             return data
         reader.change = read
-        result = reconstruct(replace(self.target, issue=key), reader, lambda: NOW)
+        result = reconstruct(replace(self.target, issue=key, issue_uuid=issues[key]['uuid']), reader, lambda: NOW)
         self.assertEqual(result['status'], 'observed')
         self.assertEqual(result['issue'], key)
         self.assertEqual([t['id'] for k, t in reader.calls if k == 'linear.issue'],
@@ -288,7 +284,8 @@ class RemoteEvidence(unittest.TestCase):
         for expected, view in zip([key, *blockers], views, strict=True):
             item = issues[expected]
             self.assertEqual(view, dict(
-                id=item['id'], team_id=TEAM, project_id=None, assignee_id=item['assigneeId'],
+                id=item['id'], uuid=item['uuid'], workspace_id=WORKSPACE_ID,
+                team_id=TEAM, project_id=PROJECT_ID, assignee_id=item['assigneeId'],
                 status_type=item['statusType'], updated_at=item['updatedAt'],
                 scope_sha256=sha({'title': item['title'], 'description': item['description']}),
                 blocked_by=[edge['id'] for edge in item['relations']['blockedBy']]))
@@ -297,11 +294,11 @@ class RemoteEvidence(unittest.TestCase):
         return result
 
     def test_reopened_reciprocal_blockers_and_independent_target(self):
-        left, right, other = 'UIF-247', 'UIF-248', 'UIF-249'
+        left, right, other = MAIN_KEY, BLOCKER_KEY, OTHER_KEY
         issues = {key: work(key) for key in (left, right, other)}
         issues[left].update(statusType='started', relations={'blockedBy': [{'id': right}]})
         issues[right].update(statusType='completed', relations={'blockedBy': [{'id': left}]},
-                             assigneeId='01234567-1234-1234-1234-123456789abc')
+                             assigneeId=str(uuid4()))
         issues[other]['statusType'] = 'unstarted'
         previous = self.assert_snapshot(issues, left, right)
 
@@ -322,7 +319,13 @@ class RemoteEvidence(unittest.TestCase):
         self.assertEqual(closed['dependencies'][0]['status_type'], 'completed')
 
     def test_stock_contract_stays_blocked(self):
-        contract=json.loads((ROOT/'config/white-room.json').read_text())
-        self.assertFalse(evaluate(contract,self.run_adapter(),'cloud','uif',NOW)['preflight_passed'])
+        contract = json.loads((ROOT / 'config/white-room.json').read_text())
+        evidence = reconstruct(replace(self.target, contract_sha256=digest(contract)),
+                               self.reader, lambda: NOW)
+        self.assertEqual(evidence['status'], 'observed')
+        report = evaluate(contract, evidence, 'cloud', 'uif', NOW)
+        self.assertFalse(report['preflight_passed'])
+        self.assertIn({'id': 'linear-access', 'state': 'unknown',
+                       'reason': 'declaration is not yet qualified'}, report['checks'])
 
 if __name__=='__main__':unittest.main()

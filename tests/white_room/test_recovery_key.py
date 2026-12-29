@@ -1,17 +1,23 @@
 from pathlib import Path
 import sys
 import unittest
-from uuid import UUID
+from uuid import UUID, uuid4
+
+if __package__:
+    from .fixture_identities import MAIN_KEY
+else:
+    from fixture_identities import MAIN_KEY
+
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'src'))
 from uif.handoff_store import Hold
 from uif.quota_handoff import LinearKey, RecoveryContext
 
-WORKSPACE = 'aaaaaaaa-1111-4111-8111-111111111111'
-PROJECT = 'bbbbbbbb-2222-4222-8222-222222222222'
-ISSUE = 'cccccccc-3333-4333-8333-333333333333'
-OTHER = 'dddddddd-4444-4444-8444-444444444444'
+WORKSPACE = str(uuid4())
+PROJECT = str(uuid4())
+ISSUE = str(uuid4())
+OTHER = str(uuid4())
 
 
 def record():
@@ -47,7 +53,7 @@ class RecoveryKey(unittest.TestCase):
 
     def test_malformed_or_non_string_uuid_in_each_field_is_refused(self):
         for field in record():
-            for value in ('', 'not-a-uuid', 'UIF-1515', 'g' * 32,
+            for value in ('', 'not-a-uuid', MAIN_KEY, 'g' * 32,
                           WORKSPACE[:-1], None, True, 1, [], {}, UUID(WORKSPACE)):
                 with self.subTest(field=field, value=value), self.assertRaisesRegex(
                         Hold, '^linear_uuid_required$'):

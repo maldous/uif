@@ -1,56 +1,45 @@
 # UIF project instructions
 
-For scoped documentation and current decisions, use the
-[instruction index](docs/agents/index.md) and applicable nested instructions.
+Use the [instruction index](docs/agents/index.md) and applicable nested
+instructions. At startup read the selected installed policy, verify its
+reviewed source, manifest, version and policy digest, and compare with the
+[source policy](docs/agents/uif-worker-policy.md),
+[manifest](docs/agents/uif-worker-policy.json) and
+[environment profiles](docs/agents/environment-profiles.json). Read the
+[white-room checks](docs/white-room/startup-and-recovery.md) and apply the
+[environment alignment skill](.agents/skills/uif-environment-alignment/SKILL.md)
+before dependent work. Operate Git and project tools as the checkout owner.
 
-Native Linear supplies issue scope, owners, dependencies and acceptance. Use
-[UIF-1348](https://linear.app/maldous/issue/UIF-1348) for commissioning. The
-appointed Foo-local coordinator holds rollout authority. No chat session
-is a production dependency. Keep project grants, explicit stops, original
-receipts and uncertain outcomes intact. Never dispatch from a
-historical inventory. Leave the separate proof programme and Lean hold untouched.
+Native Linear supplies live scope, dependencies, owners and acceptance.
+The UIF coordinator only admits genuinely new issues under the active verified
+enrollment. Use immutable runtime identities and the current authorized project
+binding. For this reconstruction, archived inventories, historical issue
+references and manual admission gates are superseded. Preserve the original
+records and unresolved effects in their existing custody. Restore an interrupted
+operation only under its original identity and current authority.
 
-At startup compare the installed policy to its own verified manifest. Read the
-[source policy](docs/agents/uif-worker-policy.md), [manifest](docs/agents/uif-worker-policy.json),
-[profile](docs/agents/environment-profiles.json), selected project instructions,
-[continuation guide](docs/agents/delivery-continuation.md) and
-[recovery guide](docs/white-room/startup-and-recovery.md). Use
-[environment alignment](.agents/skills/uif-environment-alignment/SKILL.md)
-for the selected work. Select currently available, authorized capabilities
-for each operation. No named client, provider or model is required.
-Windmill is retired from this rollout. Preserve its historical receipts.
-Operate as the verified checkout owner. Keep restricted data in its project.
+Use the [architecture](docs/architecture.md),
+[product qualification](docs/stock-products.md) and
+[operating procedure](docs/operating-procedure.md) for the single nonprivileged
+Foo coordinator. Verify the selected capabilities and permissions before acting.
+Use existing authorized capacity, with zero additional spend. Record actual
+providers, models and effort where observable. Preserve unrelated sessions,
+the observed CIX control state, the separate proof programme and Lean hold,
+and all project-specific stops, access and publication boundaries. The five
+project roles and the separate Cloud infrastructure role retain their assigned
+source and custody. This reconstruction covers UIF and its integrations.
 
-Prefer unmodified products and native settings. For a demonstrated gap, use
-only the smallest scoped, tested integration needed. Keep scheduling and
-recovery with the product wherever possible. Check the [qualification record](docs/stock-products.md)
-before enabling any route. No purchases, paid fallback or purchased credits,
-including during outages. Keep unavailable or uncertain routes closed.
+## Source and delivery
 
-For model-driven work use the [shared pool](docs/operations/client-capabilities.md).
-Refresh availability at pickup and before each independent request. Record the
-actual model and effort where observable. Keep unrelated sessions intact.
-Use one shared ceiling of 64 concurrent issues across all six projects.
-Respect actual host headroom, provider capacity and ownership of each effect.
-On 26 December 2026 the owner superseded the sibling commissioning restriction
-in UIF-1348 for qualified ANQR, Cloud, CircularQuay and OffMenu source work.
-Verify each project's current grant, route and publication authority before
-execution. No project inherits another project's permission to dispatch.
-Preserve the observed CIX control state, production holds and all narrower
-project holds. See the [delivery acceptance checks](docs/operations/business-as-usual.md).
-Use the [operating procedure](docs/operating-procedure.md) and report only
-effects verified at their destination.
+Use isolated current source and preserve existing owners, dirty work and Git
+history. Use a feature branch from current develop for ordinary integration.
+Keep existing stacked changes on their intended bases. Check current main and
+develop ancestry and reconcile it under the repository's promotion procedure.
 
-## Integration and release evidence
-
-Use a feature branch from current develop for ordinary changes. Keep existing
-stacked pull requests on their intended bases. Merge changes from main into
-develop before promotion. Preserve both histories. Check
-the latest candidate and base again after any push. Current owner directions
-make review advisory even where an earlier policy requires independent review.
-Self-review is sufficient. Record who reviewed the change.
-Never wait for a reply, approval, GitHub approval count or reviewer model.
-Assess actual findings, correct defects and verify resolved threads, trusted
-checks and publisher permissions under the [procedure](docs/operating-procedure.md).
-Verify publication and any required deployment separately before Linear settlement.
-A merge alone grants no release, activation or change to project holds.
+Review the exact candidate and current base. Apply binding repository controls,
+assess actual findings and verify corrections, review-thread disposition,
+trusted checks and publisher authority before publication. Advisory feedback
+alone requires no human approval count. Recheck the candidate and base after
+changes. Verify each requested destination before settling the original Linear
+issue. Use the [continuation guide](docs/agents/delivery-continuation.md) for
+partial or uncertain outcomes.

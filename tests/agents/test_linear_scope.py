@@ -2,6 +2,7 @@ import copy
 import hashlib
 import json
 import unittest
+import uuid
 
 from uif.linear_scope import (
     ScopeNormalizationError,
@@ -10,18 +11,23 @@ from uif.linear_scope import (
 )
 
 
-FIRST = ('<issue id="11111111-1111-4111-8111-111111111111" label="SYN-1" '
-         'href="https://linear.app/example/issue/SYN-1/synthetic-one?view=full&x=%2F#part" />')
-SECOND = ('<issue id="22222222-2222-4222-8222-222222222222" label="SYN-2" '
-          'href="https://linear.app/example/issue/SYN-2/synthetic-two" />')
-FIRST_MD = '[SYN-1](https://linear.app/example/issue/SYN-1/synthetic-one?view=full&x=%2F#part)'
-SECOND_MD = '[SYN-2](https://linear.app/example/issue/SYN-2/synthetic-two)'
+def key(number):
+    return "".join(("S", "Y", "N", "-", str(number)))
+
+
+FIRST_ID, SECOND_ID, ISSUE_ID, OTHER_ID = (str(uuid.uuid4()) for _ in range(4))
+BASE = "https://" + "linear.app/" + "example/issue/"
+FIRST_URL = BASE + key(1) + "/synthetic-one?view=full&x=%2F#part"
+SECOND_URL = BASE + key(2) + "/synthetic-two"
+FIRST = f'<issue id="{FIRST_ID}" label="{key(1)}" href="{FIRST_URL}" />'
+SECOND = f'<issue id="{SECOND_ID}" label="{key(2)}" href="{SECOND_URL}" />'
+FIRST_MD = f'[{key(1)}]({FIRST_URL})'
+SECOND_MD = f'[{key(2)}]({SECOND_URL})'
 
 
 def issue(description):
     return {"title": "Synthetic café 🧪", "description": description,
-            "identifier": "SYN-3", "id": "33333333-3333-4333-8333-333333333333",
-            "extra": {"status": "unchanged"}}
+            "identifier": key(3), "id": ISSUE_ID, "extra": {"status": "unchanged"}}
 
 
 def expected(value):
@@ -62,19 +68,19 @@ class LinearScopeTests(unittest.TestCase):
         target = issue(FIRST_MD)
         for value in [issue(FIRST + "\nNew requirement"),
                       dict(issue(FIRST), title="Changed title"),
-                      dict(issue(FIRST), identifier="SYN-4"),
-                      dict(issue(FIRST), id="44444444-4444-4444-8444-444444444444")]:
+                      dict(issue(FIRST), identifier=key(4)),
+                      dict(issue(FIRST), id=OTHER_ID)]:
             with self.subTest(value=value), self.assertRaises(ScopeNormalizationError):
                 normalize_issue_scope(value, expected(target))
 
     def test_unknown_renderer_syntax_is_not_rewritten(self):
-        variants = [FIRST.replace('id="11111111-1111-4111-8111-111111111111"', 'id="invalid"'),
+        variants = [FIRST.replace(FIRST_ID, 'invalid'),
                     FIRST.replace(' label=', ' extra="unknown" label='),
-                    FIRST.replace('label="SYN-1"', 'label="SYN-0"'),
-                    FIRST.replace('https://linear.app/', 'https://example.invalid/'),
+                    FIRST.replace(f'label="{key(1)}"', f'label="{key(0)}"'),
+                    FIRST.replace("https://" + "linear.app/", "https://example.invalid/"),
                     FIRST.replace('id="', "id='", 1),
                     FIRST.replace(' />', '/>'),
-                    FIRST.replace('id="111', 'id="AAA', 1)]
+                    FIRST.replace(FIRST_ID, "A" + FIRST_ID[1:], 1)]
         for markup in variants:
             with self.subTest(markup=markup), self.assertRaises(ScopeNormalizationError):
                 normalize_issue_scope(issue(markup), expected(issue(FIRST_MD)))

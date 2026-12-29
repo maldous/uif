@@ -5,22 +5,33 @@ from types import SimpleNamespace
 import sys
 from dataclasses import replace
 import unittest
+from uuid import uuid4
+
+if __package__:
+    from .fixture_identities import CROSS_TEAM_KEY, MAIN_KEY, OTHER_KEY, OTHER_REPOSITORY, REPOSITORY
+else:
+    from fixture_identities import CROSS_TEAM_KEY, MAIN_KEY, OTHER_KEY, OTHER_REPOSITORY, REPOSITORY
+
+if __package__:
+    from . import test_check as comparison_fixture
+    from . import test_remote_evidence as remote_fixture
+else:
+    import test_check as comparison_fixture
+    import test_remote_evidence as remote_fixture
+
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'src'))
 sys.path.insert(0, str(ROOT))
-sys.path.insert(0, str(ROOT / 'tests' / 'white_room'))
-import test_check as comparison_fixture
-import test_remote_evidence as remote_fixture
 from tools.white_room.check import digest
 from tools.white_room.remote_evidence import ProjectScope, Target
 from tools.white_room.transition import CheckpointRead, RecoveryHold, RecoveryInputs, WhiteRoomVerifier
 from uif.handoff_store import Hold
 from uif.quota_handoff import LinearKey, RecoveryContext
 
-WORKSPACE = '11111111-1111-4111-8111-111111111111'
-PROJECT = '22222222-2222-4222-8222-222222222222'
-ISSUE = '33333333-3333-4333-8333-333333333333'
+WORKSPACE = str(uuid4())
+PROJECT = str(uuid4())
+ISSUE = str(uuid4())
 NOW = comparison_fixture.NOW
 
 
@@ -39,24 +50,25 @@ class Transition(unittest.TestCase):
         fixture = comparison_fixture.Recovery()
         fixture.setUp()
         self.contract, self.evidence = fixture.contract, fixture.evidence
-        self.contract['requirements'][0].update(id='github-access', expected={'repository':'maldous/uif', 'read':True})
+        self.contract['requirements'][0].update(id='github-access', expected={'repository':REPOSITORY, 'read':True})
         self.contract['requirements'].append(dict(id='linear-access', profiles=['cloud','foo'], projects=['uif'],
-            expected={'issue':'UIF-247', 'team_id':remote_fixture.TEAM, 'project_id':PROJECT, 'read':True}, max_age_seconds=300))
+            expected={'issue':MAIN_KEY, 'team_id':remote_fixture.TEAM, 'project_id':PROJECT, 'read':True}, max_age_seconds=300))
         self.evidence['observations'][0]['id'] = 'github-access'
         self.evidence['contract_sha256'] = digest(self.contract)
-        self.source = dict(repository='maldous/uif', branch='feature/current',
+        self.source = dict(repository=REPOSITORY, branch='feature/current',
                            base='a' * 40, head='b' * 40, tree='c' * 40)
         self.context = RecoveryContext(LinearKey(WORKSPACE, PROJECT, ISSUE), self.source,
                                        2, 'cloud', 'cloud-b', 'private-current-evidence')
         self.evidence['recovery'].update(branch=self.source['branch'], candidate_head=self.source['head'],
             candidate_tree=self.source['tree'], linear_workspace_id=WORKSPACE,
             linear_project_id=PROJECT, linear_issue_id=ISSUE)
-        scope = ProjectScope('maldous/uif', 'develop', 'uif', 'cloud', WORKSPACE,
-                             remote_fixture.TEAM, PROJECT, 'UIF')
-        self.target = Target(digest(self.contract), 'a' * 40, 'UIF-247',
-                             remote_fixture.TEAM, PROJECT, 8, scope=scope, issue_uuid=ISSUE)
+        scope = ProjectScope(REPOSITORY, 'develop', 'uif', 'cloud', WORKSPACE,
+                             remote_fixture.TEAM, PROJECT)
+        self.target = Target(digest(self.contract), 'a' * 40, MAIN_KEY,
+                             remote_fixture.TEAM, PROJECT, 8, REPOSITORY, 'develop', 'uif', 'cloud', scope, ISSUE)
         self.reader = remote_fixture.Fake()
-        self.reader.responses['linear.issue'].update(projectId=PROJECT, uuid=ISSUE, workspaceId=WORKSPACE)
+        self.reader.responses['linear.issue'].update(projectId=PROJECT, uuid=ISSUE, workspaceId=WORKSPACE,
+                                                     statusType='started')
         self.saver = Saver()
         self.checkpoint = CheckpointRead(self.saver, 'registered-thread', '')
 
@@ -78,8 +90,7 @@ class Transition(unittest.TestCase):
 
     def test_fresh_model_quota_does_not_waive_white_room(self):
         self.contract['projects']['uif']['discovery_complete']['cloud'] = False
-        self.target = Target(digest(self.contract), 'a' * 40, 'UIF-247', remote_fixture.TEAM,
-                             PROJECT, 8, scope=self.target.scope, issue_uuid=ISSUE)
+        self.target = replace(self.target, contract_sha256=digest(self.contract))
         self.evidence['contract_sha256'] = digest(self.contract)
         with self.assertRaisesRegex(RecoveryHold, 'white_room_prerequisite_failed'):
             self.verifier()(self.context)
@@ -183,12 +194,12 @@ class Transition(unittest.TestCase):
 
     def test_latest_checkpoint_and_exact_graph_metadata_required(self):
         metadata = dict(linear_workspace_id=WORKSPACE, linear_project_id=PROJECT,
-            linear_issue_id=ISSUE, owner='cloud-b', generation=2, repository='maldous/uif',
+            linear_issue_id=ISSUE, owner='cloud-b', generation=2, repository=REPOSITORY,
             source_base='a'*40, source_head='b'*40, source_tree='c'*40,
             graph_sha256='d'*64, schema_sha256='e'*64, code_sha256='f'*64,
             receipt_sha256='a'*64, completed=['coding'], pending=['review'], original_operations=['original'])
         self.evidence['recovery']['checkpoint'] = dict(disposition='resume', commit='a'*40,
-            issue='UIF-247', owner='cloud-b', epoch=2, compatibility_verified=True,
+            issue=MAIN_KEY, owner='cloud-b', epoch=2, compatibility_verified=True,
             receipt_source='private-original-receipt')
         record = SimpleNamespace(config={'configurable': {'thread_id':'registered-thread', 'checkpoint_ns':'', 'checkpoint_id':'latest'}},
                                  checkpoint={'id':'latest', 'v':1}, metadata={'uif_recovery':metadata}, pending_writes=[])
@@ -200,18 +211,18 @@ class Transition(unittest.TestCase):
             self.verifier()(self.context)
 
     def test_other_project_requires_explicit_matching_scope(self):
-        scope = ProjectScope('maldous/anqr-v3', 'develop', 'anqr', 'cloud', WORKSPACE,
-                             remote_fixture.TEAM, PROJECT, 'ANQR')
-        target = Target('d'*64, 'a'*40, 'ANQR-1', remote_fixture.TEAM, PROJECT, 8,
-                        repository=scope.repository, project='anqr', scope=scope, issue_uuid=ISSUE)
+        scope = ProjectScope(OTHER_REPOSITORY, 'develop', 'other', 'cloud', WORKSPACE,
+                             remote_fixture.TEAM, PROJECT)
+        target = Target('d'*64, 'a'*40, CROSS_TEAM_KEY, remote_fixture.TEAM, PROJECT, 8,
+                        scope.repository, 'develop', 'other', 'cloud', scope, ISSUE)
         target.validate()
         with self.assertRaises(ValueError):
-            Target('d'*64, 'a'*40, 'UIF-1', remote_fixture.TEAM, PROJECT, 8,
-                   repository='maldous/uif', scope=scope, issue_uuid=ISSUE).validate()
+            Target('d'*64, 'a'*40, OTHER_KEY, remote_fixture.TEAM, PROJECT, 8,
+                   REPOSITORY, 'develop', 'uif', 'cloud', scope, ISSUE).validate()
 
     def test_predecessor_checkpoint_transfers_without_rewriting_original(self):
         original = dict(linear_workspace_id=WORKSPACE, linear_project_id=PROJECT,
-            linear_issue_id=ISSUE, owner='foo-worker', generation=1, repository='maldous/uif',
+            linear_issue_id=ISSUE, owner='foo-worker', generation=1, repository=REPOSITORY,
             source_base='a'*40, source_head='b'*40, source_tree='c'*40,
             graph_sha256='d'*64, schema_sha256='e'*64, code_sha256='f'*64,
             receipt_sha256='a'*64, completed=['coding', 'validation'],

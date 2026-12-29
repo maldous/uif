@@ -1,0 +1,643 @@
+"""Offline delivery lifecycle tests using isolated journals and synthetic remotes."""
+
+import contextlib
+from collections import Counter
+from copy import deepcopy
+from datetime import UTC, datetime, timedelta
+import hashlib
+import io
+import json
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+from urllib.parse import urlunsplit
+from uuid import uuid4
+
+from uif.engine import Engine, Hold, Journal
+from uif.publisher import MergeReceipt, PublicationPending, PullRequest
+from uif.tracker import LinearConflict, LinearRateLimited
+
+
+EXPECTED_MUTATIONS = {"associate": 1, "started": 1, "review": 1, "push": 1,
+                      "pr": 1, "merge": 1, "evidence": 1, "done": 1}
+
+
+def uid():
+    return str(uuid4())
+
+
+def git_id():
+    return hashlib.sha1(uuid4().bytes, usedforsecurity=False).hexdigest()
+
+
+class Crash(BaseException):
+    """Exit the simulated process without the regular error/retry path."""
+
+
+class DeliveryFixtures:
+    def __init__(self):
+        self.now = datetime.now(UTC).replace(microsecond=0)
+        self.config = {
+            "binding": {
+                "workspace_id": uid(), "viewer_id": uid(), "team_id": uid(), "project_id": uid(),
+                "creator_ids": [uid()],
+                "states": {role: uid() for role in
+                           ("triage", "backlog", "todo", "started", "review", "done",
+                            "canceled", "duplicate")},
+            },
+            "hold_labels": ["hold delivery"],
+            "scope_terms": ["foundation scope"],
+            "other_scopes": ["sibling scope"],
+            "publisher": {"repository": "synthetic-owner/delivery"},
+        }
+        self.binding = self.config["binding"]
+        self.workspace_key = f"synthetic-{uuid4().hex}"
+        self.team_key = f"S{uuid4().hex[:7].upper()}"
+        self.tracker_unavailable = False
+        self.wrong_identity = False
+        self.providers_unavailable = False
+        self.destination_unavailable = False
+        self.checks_pending = False
+        self.issues = {}
+        self.integration_tip = git_id()
+        self.branches = {}
+        self.prs = {}
+        self.merges = {}
+        self.comments = {}
+        self.mutations = Counter()
+        self.merge_lookups = []
+        self.merge_targets = []
+        self.builds = Counter()
+        self.preflights = Counter()
+        self.destination_checks = Counter()
+        self.crash = None
+        self.late = set()
+        self.return_stale_rows = False
+
+    def add_issue(self, *, project=True, title="Improve foundation scope checks", number=1):
+        issue_id = uid()
+        key = f"{self.team_key}-{number}"
+        issue = {
+            "id": issue_id, "title": title, "description": "Verify reliable completion.",
+            "identifier": key,
+            "url": urlunsplit(("https", "linear.app", f"/{self.workspace_key}/issue/{key}", "", "")),
+            "archived": False, "native_creation": True, "parent_id": None,
+            "team_id": self.binding["team_id"],
+            "project_id": self.binding["project_id"] if project else None,
+            "creator_id": self.binding["creator_ids"][0],
+            "assignee_id": None, "delegate_id": None, "labels": [], "blocked_by": [],
+            "created_at": self.now.isoformat(), "state_id": self.binding["states"]["todo"],
+        }
+        self.issues[issue_id] = issue
+        return issue_id
+
+    def snapshot(self):
+        return {"server_time": self.now.isoformat(), "cursor": self.now.isoformat(),
+                "existing_ids": list(self.issues)}
+
+    def validate(self, binding):
+        if binding != self.binding or self.wrong_identity:
+            raise LinearConflict("fixture credentials do not match")
+        if self.tracker_unavailable:
+            raise LinearRateLimited("fixture throttle")
+
+    def server_time(self, binding):
+        self.validate(binding)
+        return self.now.isoformat()
+
+    def list_created(self, binding, after, through):
+        self.validate(binding)
+        selected = [
+            issue for uid_, issue in self.issues.items()
+            if uid_ not in self.late and (
+                self.return_stale_rows or datetime.fromisoformat(after)
+                < datetime.fromisoformat(issue["created_at"]) <= datetime.fromisoformat(through)
+            )
+        ]
+        return [
+            {key: issue[key] for key in ("id", "team_id", "created_at")}
+            for issue in selected
+        ]
+
+    def get_issue(self, binding, issue_id):
+        self.validate(binding)
+        return deepcopy(self.issues[issue_id])
+
+    def write(self, name, effect):
+        self.mutations[name] += 1
+        if self.crash == (name, "before"):
+            self.crash = None
+            raise Crash(name)
+        result = effect()
+        if self.crash == (name, "after"):
+            self.crash = None
+            raise Crash(name)
+        return result
+
+    def require_current(self, binding, issue_id, expected):
+        if self.get_issue(binding, issue_id) != expected:
+            raise LinearConflict("fixture issue changed before mutation")
+
+    def set_project(self, binding, issue_id, *, expected):
+        self.require_current(binding, issue_id, expected)
+        self.write("associate", lambda: self.issues[issue_id].update(project_id=binding["project_id"]))
+
+    def set_state(self, binding, issue_id, role, *, expected):
+        self.require_current(binding, issue_id, expected)
+
+        def apply():
+            self.issues[issue_id]["state_id"] = binding["states"][role]
+        self.write(role, apply)
+
+    def add_comment(self, binding, issue_id, body, *, expected, comment_id):
+        self.require_current(binding, issue_id, expected)
+        self.write("evidence", lambda: self.comments.setdefault(issue_id, {}).update({body: comment_id}))
+
+    def find_comment(self, binding, issue_id, body):
+        self.validate(binding)
+        return self.comments.get(issue_id, {}).get(body)
+
+    def build(self, op, text):
+        self.builds[op["id"]] += 1
+        if self.providers_unavailable:
+            raise RuntimeError("no eligible fixture provider")
+        return {
+            "target": {
+                "repository": self.config["publisher"]["repository"],
+                "base_branch": "develop", "branch": f"feature/delivery-{op['op']}",
+                "base_sha": self.integration_tip, "candidate_sha": git_id(), "candidate_tree": git_id(),
+                "operation_id": op["op"],
+            },
+            "checkout": "/fixture-only",
+            "reviewer": "fixture-reviewer",
+            "contract": "fixture-installation",
+        }
+
+    def lookup_branch(self, target):
+        return self.branches.get(target.branch)
+
+    def base_tip(self, repository, branch):
+        return self.integration_tip
+
+    def push_branch(self, target, checkout):
+        self.write("push", lambda: self.branches.update({target.branch: target.candidate_sha}))
+
+    def lookup_pr(self, target):
+        return self.prs.get(target.operation_id)
+
+    def create_pr(self, target, title, body):
+        number = len(self.prs) + 1
+        url = f"https://github.com/{target.repository}/pull/{number}"
+        self.write("pr", lambda: self.prs.update({target.operation_id: PullRequest(number, url, False)}))
+
+    def preflight(self, target, number, review):
+        self.preflights[target.operation_id] += 1
+        if self.checks_pending:
+            raise PublicationPending("fixture required checks pending")
+        if review.candidate_sha != target.candidate_sha or review.base_sha != target.base_sha:
+            raise AssertionError("review evidence mismatch")
+        return {"fixture-checks": "success"}
+
+    def lookup_merge(self, target, number):
+        self.merge_lookups.append((target.operation_id, number))
+        return self.merges.get((target.operation_id, number))
+
+    def merge_pr(self, target, number, review):
+        key = (target.operation_id, number)
+        self.merge_targets.append((target, number, review))
+        if key in self.merges:
+            raise AssertionError("already merged fixture pull request")
+        pull_request = self.prs[target.operation_id]
+        merged = git_id()
+        receipt = MergeReceipt(number, pull_request.url, merged, target.candidate_tree, merged)
+        self.write("merge", lambda: self.merges.update({key: receipt}))
+
+    def destination(self, op, text):
+        self.destination_checks[op["id"]] += 1
+        if self.destination_unavailable:
+            return None
+        return {"tree": op["target"]["candidate_tree"], "commit": op["merged"]["merge_sha"],
+                "kind": op["contract"], "observation": "fixture destination responded"}
+
+
+class EngineTests(unittest.TestCase):
+    def setUp(self):
+        fixture_dir = tempfile.TemporaryDirectory()
+        self.addCleanup(fixture_dir.cleanup)
+        self.root = Path(fixture_dir.name)
+        self.log = io.StringIO()
+        self.fixture = DeliveryFixtures()
+        self.journal = None
+        self.addCleanup(self.close_journal)
+
+    def close_journal(self):
+        if self.journal is not None:
+            self.journal.close()
+            self.journal = None
+
+    def boot(self, *, bootstrap=False):
+        self.close_journal()
+        fx = self.fixture
+        self.journal = Journal(self.root, fx.config, bootstrap=bootstrap)
+        if bootstrap:
+            self.journal.activate(fx.snapshot())
+        self.engine = Engine(self.journal, fx.config, fx, fx, fx.build, fx.destination)
+
+    def tick(self):
+        # Advance the fake monotonic scheduling clock past backoff windows.
+        self.fixture.now += timedelta(seconds=1)
+        self.scheduler_clock = getattr(self, "scheduler_clock", 10_000) + 1_000
+        with patch("uif.engine.time.time", return_value=self.scheduler_clock):
+            with contextlib.redirect_stdout(self.log):
+                self.engine.tick()
+
+    def operation(self, issue_id):
+        row = self.journal.db.execute("select body from operations where id=?", (issue_id,)).fetchone()
+        return json.loads(row[0]) if row else None
+
+    def finish(self, issue_id):
+        for _ in range(6):
+            if (op := self.operation(issue_id)) is not None and op["stage"] == "done":
+                return op
+            self.tick()
+        self.fail(f"delivery did not settle: {self.operation(issue_id)}")
+
+    def test_historical_exclusion_and_fresh_intake_with_display_key_collision(self):
+        fx = self.fixture
+        historical = fx.add_issue()
+        self.boot(bootstrap=True)
+        self.tick()
+        self.assertIsNone(self.operation(historical))
+        self.assertFalse(fx.mutations)
+        fresh = fx.add_issue(project=False)
+        # Return an old identity with apparently new creation metadata; the activation ID set wins.
+        fx.issues[historical]["created_at"] = fx.issues[fresh]["created_at"]
+        fx.return_stale_rows = True
+        self.assertEqual(fx.issues[fresh]["identifier"], fx.issues[historical]["identifier"])
+        op = self.finish(fresh)
+        self.tick()
+        self.assertIsNone(self.operation(historical))
+        self.assertEqual(self.operation(fresh)["op"], op["op"])
+        self.assertEqual(fx.mutations, EXPECTED_MUTATIONS)
+        self.assertEqual(fx.builds[fresh], 1)
+        self.assertEqual(fx.comments[fresh][op["body"]], op["comment"])
+
+    def test_fresh_issue_arrives_during_downtime_and_another_after_settlement(self):
+        fx = self.fixture
+        self.boot(bootstrap=True)
+        self.tick()
+        self.close_journal()
+        first = fx.add_issue(number=1)
+        self.boot()
+        first_op = self.finish(first)
+        second = fx.add_issue(number=2)
+        second_op = self.finish(second)
+        self.assertNotEqual(first_op["op"], second_op["op"])
+        self.assertNotEqual(first_op["target"]["branch"], second_op["target"]["branch"])
+        self.assertEqual(self.operation(first), first_op)
+        self.assertEqual(fx.mutations, {k: v * 2 for k, v in EXPECTED_MUTATIONS.items() if k != "associate"})
+
+    def test_full_rescan_discovers_an_old_delayed_event_inside_cutover(self):
+        fx = self.fixture
+        self.boot(bootstrap=True)
+        self.tick()
+        late = fx.add_issue()
+        fx.late.add(late)
+        self.tick()
+        fx.now += timedelta(seconds=100)
+        for _ in range(3):
+            self.tick()
+        fx.late.clear()
+        self.tick()
+        self.assertIsNone(self.operation(late))
+        for _ in range(31):
+            self.tick()
+            if self.operation(late):
+                break
+        self.finish(late)
+
+    def test_uncertain_recovery_does_not_repeat_any_committed_remote_effect(self):
+        for remote, stage in (
+            ("associate", "associate"), ("started", "started"), ("review", "review"),
+            ("push", "push"), ("pr", "pr"), ("merge", "merge"), ("evidence", "evidence"),
+            ("done", "done_write"),
+        ):
+            with self.subTest(remote=remote):
+                self.close_journal()
+                with tempfile.TemporaryDirectory() as directory:
+                    self.root = Path(directory)
+                    fx = self.fixture = DeliveryFixtures()
+                    self.boot(bootstrap=True)
+                    generation = self.journal.generation
+                    self.tick()
+                    issue = fx.add_issue(project=False)
+                    fx.crash = (remote, "after")
+                    with self.assertRaises(Crash):
+                        for _ in range(4):
+                            self.tick()
+                    prior = self.operation(issue)
+                    self.assertEqual(prior["stage"], stage)
+                    self.assertEqual(fx.mutations[remote], 1)
+                    self.assertIn("intent", prior["effects"][stage])
+                    self.assertNotIn("observed", prior["effects"][stage])
+                    self.boot()
+                    self.assertEqual(self.journal.generation, generation)
+                    result = self.finish(issue)
+                    self.assertEqual(result["op"], prior["op"])
+                    self.assertEqual(result["effects"][stage]["id"], prior["effects"][stage]["id"])
+                    self.assertIn("observed", result["effects"][stage])
+                    self.assertEqual(fx.mutations, EXPECTED_MUTATIONS)
+                    self.assertEqual(fx.builds[issue], 1)
+                    self.close_journal()
+
+    def test_premerge_interruption_rechecks_and_retries_the_same_conditional_merge(self):
+        fx = self.fixture
+        self.boot(bootstrap=True)
+        self.tick()
+        interrupted = fx.add_issue(number=1)
+        fx.crash = ("merge", "before")
+        self.tick()
+        with self.assertRaises(Crash):
+            self.tick()
+        prior = self.operation(interrupted)
+        self.assertEqual(prior["stage"], "merge")
+        self.assertFalse(fx.merges)
+        checks_before_restart = fx.preflights[prior["op"]]
+        self.boot()
+        fx.checks_pending = True
+        self.tick()
+        held = self.operation(interrupted)
+        self.assertEqual(held["stage"], "merge")
+        self.assertEqual(held["effects"]["merge"]["id"], prior["effects"]["merge"]["id"])
+        self.assertGreater(fx.preflights[prior["op"]], checks_before_restart)
+        self.assertFalse(fx.merges)
+        self.assertEqual(fx.mutations["merge"], 1)
+        fx.checks_pending = False
+        settled = self.finish(interrupted)
+        self.assertEqual(prior["op"], settled["op"])
+        self.assertEqual(prior["target"], settled["target"])
+        self.assertEqual(prior["pr"], settled["pr"])
+        self.assertEqual(prior["effects"]["merge"]["id"], settled["effects"]["merge"]["id"])
+        self.assertEqual(fx.merge_targets[0], fx.merge_targets[1])
+        self.assertEqual(len(fx.merges), 1)
+        self.assertEqual(fx.mutations["merge"], 2)
+        self.assertEqual(fx.builds[interrupted], 1)
+
+    def test_presubmission_crash_on_nonconditional_write_stays_unknown_and_refills(self):
+        fx = self.fixture
+        self.boot(bootstrap=True)
+        self.tick()
+        uncertain = fx.add_issue(number=1)
+        fx.crash = ("pr", "before")
+        self.tick()
+        with self.assertRaises(Crash):
+            self.tick()
+        prior = self.operation(uncertain)
+        self.assertEqual(prior["stage"], "pr")
+        self.assertFalse(fx.prs)
+        self.boot()
+        next_issue = fx.add_issue(number=2)
+        self.finish(next_issue)
+        after = self.operation(uncertain)
+        self.assertEqual(after["stage"], "pr")
+        self.assertEqual(after["effects"]["pr"], prior["effects"]["pr"])
+        self.assertEqual(fx.mutations["pr"], 2)
+        self.assertEqual(len(fx.prs), 1)
+        self.assertNotIn(prior["op"], fx.prs)
+
+    def test_wrong_authority_wrong_project_ambiguous_scope_and_dependencies(self):
+        fx = self.fixture
+        self.boot(bootstrap=True)
+        self.tick()
+        denied = {}
+        for name, updates in (
+            ("unauthorized creator", {"creator_id": uid()}),
+            ("foreign team", {"team_id": uid()}),
+            ("wrong project", {"project_id": uid()}),
+            ("externally sourced", {"native_creation": False}),
+            ("existing owner", {"assignee_id": uid()}),
+            ("delegated", {"delegate_id": uid()}),
+            ("parent scope", {"parent_id": uid()}),
+            ("issue on hold", {"labels": ["Hold Delivery"]}),
+            ("ambiguous project", {"project_id": None, "title": "Improve automatic checks"}),
+            ("sibling scope", {"title": "Improve sibling scope checks"}),
+            ("wrong repository", {"description": "repository: some-other/source"}),
+        ):
+            issue = fx.add_issue()
+            fx.issues[issue].update(updates)
+            denied[name] = issue
+        blocked = fx.add_issue()
+        fx.issues[blocked]["blocked_by"] = [uid()]
+        self.tick()
+        self.assertFalse(fx.mutations)
+        self.assertEqual(self.operation(denied["wrong project"])["stage"], "excluded")
+        self.assertIsNone(self.operation(denied["foreign team"]))
+        self.assertEqual(self.operation(blocked)["stage"], "new")
+        fx.issues[blocked]["blocked_by"] = []
+        self.finish(blocked)
+        self.assertEqual(set(fx.builds), {blocked})
+        for name, issue in denied.items():
+            self.assertNotIn(issue, fx.comments, name)
+
+    def test_cancellation_during_work_honors_existing_effects_and_allows_next_issue(self):
+        fx = self.fixture
+        self.boot(bootstrap=True)
+        self.tick()
+        canceled = fx.add_issue(number=1)
+        self.tick()
+        self.assertEqual(self.operation(canceled)["stage"], "review")
+        fx.issues[canceled]["state_id"] = fx.binding["states"]["canceled"]
+        next_issue = fx.add_issue(number=2)
+        self.finish(next_issue)
+        stopped = self.operation(canceled)
+        self.assertEqual(stopped["stage"], "canceled")
+        self.assertIn("started", stopped["effects"])
+        self.assertNotIn(stopped["op"], fx.prs)
+        self.assertNotIn(canceled, fx.comments)
+
+    def test_canceled_after_lost_merge_response_reconciles_exact_original_without_writes(self):
+        fx = self.fixture
+        self.boot(bootstrap=True)
+        self.tick()
+        canceled = fx.add_issue()
+        fx.crash = ("merge", "after")
+        self.tick()
+        with self.assertRaises(Crash):
+            self.tick()
+        prior = self.operation(canceled)
+        pr_key = (prior["op"], prior["pr"])
+        receipt = fx.merges[pr_key]
+        before = fx.mutations.copy()
+        fx.issues[canceled]["state_id"] = fx.binding["states"]["canceled"]
+        self.boot()
+        fx.merge_lookups.clear()
+        self.tick()
+        stopped = self.operation(canceled)
+        self.assertEqual(stopped["stage"], "canceled")
+        self.assertIn(pr_key, fx.merge_lookups)
+        self.assertEqual(stopped["merged"]["merge_sha"], receipt.merge_sha)
+        self.assertEqual(stopped["merged"]["url"], receipt.url)
+        self.assertEqual(stopped["effects"]["merge"]["id"], prior["effects"]["merge"]["id"])
+        self.assertIn("observed", stopped["effects"]["merge"])
+        self.assertEqual(fx.mutations, before)
+        self.assertNotIn(canceled, fx.comments)
+        self.assertEqual(fx.issues[canceled]["state_id"], fx.binding["states"]["canceled"])
+
+    def test_vague_project_bound_issue_pauses_until_original_scope_is_clarified(self):
+        fx = self.fixture
+        self.boot(bootstrap=True)
+        self.tick()
+        issue = fx.add_issue(title="Please fix this")
+        fx.issues[issue]["description"] = None
+        self.tick()
+        waiting = self.operation(issue)
+        self.assertEqual(waiting["stage"], "new")
+        self.assertFalse(waiting["effects"])
+        self.assertFalse(fx.builds)
+        self.assertFalse(fx.mutations)
+        self.assertEqual(fx.issues[issue]["state_id"], fx.binding["states"]["todo"])
+        fx.issues[issue]["title"] = "Reject partial completion receipts during recovery"
+        fx.issues[issue]["description"] = "Verify that a receipt missing its artifact digest stays pending."
+        completed = self.finish(issue)
+        self.assertEqual(waiting["op"], completed["op"])
+
+    def test_existing_owner_or_postbuild_scope_change_holds_publication(self):
+        fx = self.fixture
+        self.boot(bootstrap=True)
+        self.tick()
+        reassigned = fx.add_issue(number=1)
+        altered = fx.add_issue(number=2)
+        self.tick()
+        fx.issues[reassigned]["assignee_id"] = uid()
+        fx.issues[altered]["description"] = "Replace accepted scope with another change."
+        self.tick()
+        self.assertFalse(fx.prs)
+        self.assertEqual(self.operation(reassigned)["stage"], "review")
+        self.assertEqual(self.operation(altered)["stage"], "review")
+
+    def test_race_discovered_before_mutation_preserves_owner_and_releases_unsent_intent(self):
+        fx = self.fixture
+        self.boot(bootstrap=True)
+        self.tick()
+        issue = fx.add_issue()
+        original = fx.set_state
+        owner = uid()
+
+        def assign_before_write(binding, issue_id, role, *, expected):
+            fx.issues[issue_id]["assignee_id"] = owner
+            original(binding, issue_id, role, expected=expected)
+
+        with patch.object(fx, "set_state", side_effect=assign_before_write):
+            self.tick()
+        observed = self.operation(issue)
+        self.assertEqual(observed["stage"], "started")
+        self.assertNotIn("started", observed["effects"])
+        self.assertEqual(fx.issues[issue]["assignee_id"], owner)
+        self.assertFalse(fx.mutations)
+        fx.issues[issue]["assignee_id"] = None
+        self.finish(issue)
+        self.assertEqual(fx.mutations["started"], 1)
+
+    def test_throttling_in_prewrite_tracker_read_releases_definitely_unsent_intent(self):
+        fx = self.fixture
+        self.boot(bootstrap=True)
+        self.tick()
+        issue = fx.add_issue()
+
+        def throttle_before_mutation(binding, issue_id, expected):
+            raise LinearRateLimited("fixture throttled during pre-write issue verification")
+
+        with patch.object(fx, "require_current", side_effect=throttle_before_mutation):
+            with self.assertRaises(LinearRateLimited):
+                self.tick()
+        unsent = self.operation(issue)
+        self.assertEqual(unsent["stage"], "started")
+        self.assertNotIn("started", unsent["effects"])
+        self.assertFalse(fx.mutations)
+        self.boot()
+        settled = self.finish(issue)
+        self.assertEqual(unsent["op"], settled["op"])
+        self.assertEqual(fx.mutations["started"], 1)
+
+    def test_existing_branch_at_wrong_head_blocks_publication(self):
+        fx = self.fixture
+        self.boot(bootstrap=True)
+        self.tick()
+        issue = fx.add_issue()
+        self.tick()
+        target = self.operation(issue)["target"]
+        other_head = git_id()
+        fx.branches[target["branch"]] = other_head
+        self.tick()
+        self.assertEqual(fx.branches[target["branch"]], other_head)
+        self.assertEqual(self.operation(issue)["stage"], "push")
+        self.assertFalse(fx.prs)
+        self.assertEqual(fx.mutations["push"], 0)
+
+    def test_base_change_before_push_rebuilds_same_operation_on_current_base(self):
+        fx = self.fixture
+        self.boot(bootstrap=True)
+        self.tick()
+        issue = fx.add_issue()
+        self.tick()
+        built = self.operation(issue)
+        fx.integration_tip = git_id()
+        completed = self.finish(issue)
+        self.assertEqual(built["op"], completed["op"])
+        self.assertIn(built["target"], completed["superseded"])
+        self.assertEqual(completed["target"]["base_sha"], fx.integration_tip)
+        self.assertNotEqual(completed["target"]["candidate_sha"], built["target"]["candidate_sha"])
+        self.assertEqual(fx.builds[issue], 2)
+        self.assertEqual(fx.mutations["push"], 1)
+        self.assertNotIn(built["target"]["candidate_sha"], fx.branches.values())
+
+    def test_provider_throttle_pending_checks_and_failed_destination_recover(self):
+        fx = self.fixture
+        self.boot(bootstrap=True)
+        fx.tracker_unavailable = True
+        with self.assertRaises(LinearRateLimited):
+            self.tick()
+        fx.tracker_unavailable = False
+        fx.wrong_identity = True
+        with self.assertRaises(LinearConflict):
+            self.tick()
+        fx.wrong_identity = False
+        fx.providers_unavailable = True
+        issue = fx.add_issue()
+        self.tick()
+        self.assertEqual(self.operation(issue)["stage"], "build")
+        self.assertFalse(fx.branches)
+        fx.providers_unavailable = False
+        fx.checks_pending = True
+        self.tick()
+        self.tick()
+        self.assertEqual(self.operation(issue)["stage"], "merge")
+        self.assertFalse(fx.merges)
+        fx.checks_pending = False
+        fx.destination_unavailable = True
+        self.tick()
+        self.assertEqual(self.operation(issue)["stage"], "destination")
+        self.assertEqual(fx.issues[issue]["state_id"], fx.binding["states"]["review"])
+        self.assertEqual(len(fx.merges), 1)
+        self.assertFalse(fx.comments)
+        fx.destination_unavailable = False
+        self.finish(issue)
+        self.assertEqual(fx.mutations["merge"], 1)
+        self.assertEqual(fx.mutations["done"], 1)
+        self.assertEqual(fx.builds[issue], 2)
+
+    def test_second_service_cannot_open_same_journal_and_binding_cannot_be_replaced(self):
+        self.boot(bootstrap=True)
+        with self.assertRaises(BlockingIOError):
+            Journal(self.root, self.fixture.config)
+        self.close_journal()
+        wrong = deepcopy(self.fixture.config)
+        wrong["binding"]["workspace_id"] = uid()
+        with self.assertRaises(Hold):
+            Journal(self.root, wrong)
+        self.boot()
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -53,7 +53,7 @@
         "anqr"
       ],
       "expected": null,
-      "declaration_source": "https://github.com/maldous/uif/blob/e09a66585c2091fbb86b353c5bd630a62450aff8/AGENTS.md",
+      "declaration_source": "docs/white-room/startup-and-recovery.md",
       "max_age_seconds": 300
     },
     {
@@ -70,7 +70,7 @@
         "anqr"
       ],
       "expected": null,
-      "declaration_source": "https://github.com/maldous/uif/blob/e09a66585c2091fbb86b353c5bd630a62450aff8/AGENTS.md",
+      "declaration_source": "docs/white-room/startup-and-recovery.md",
       "max_age_seconds": 300
     },
     {
@@ -87,7 +87,7 @@
         "anqr"
       ],
       "expected": null,
-      "declaration_source": "https://github.com/maldous/uif/blob/e09a66585c2091fbb86b353c5bd630a62450aff8/AGENTS.md",
+      "declaration_source": "docs/white-room/startup-and-recovery.md",
       "max_age_seconds": 300
     },
     {
@@ -104,7 +104,7 @@
         "anqr"
       ],
       "expected": null,
-      "declaration_source": "https://github.com/maldous/uif/blob/e09a66585c2091fbb86b353c5bd630a62450aff8/AGENTS.md",
+      "declaration_source": "docs/white-room/startup-and-recovery.md",
       "max_age_seconds": 300
     },
     {
@@ -121,7 +121,7 @@
         "anqr"
       ],
       "expected": null,
-      "declaration_source": "https://github.com/maldous/uif/blob/e09a66585c2091fbb86b353c5bd630a62450aff8/AGENTS.md",
+      "declaration_source": "docs/white-room/startup-and-recovery.md",
       "max_age_seconds": 300
     },
     {
@@ -138,7 +138,7 @@
         "anqr"
       ],
       "expected": null,
-      "declaration_source": "https://github.com/maldous/uif/blob/e09a66585c2091fbb86b353c5bd630a62450aff8/AGENTS.md",
+      "declaration_source": "docs/white-room/startup-and-recovery.md",
       "max_age_seconds": 300
     },
     {
@@ -155,7 +155,7 @@
         "anqr"
       ],
       "expected": null,
-      "declaration_source": "https://github.com/maldous/uif/blob/e09a66585c2091fbb86b353c5bd630a62450aff8/AGENTS.md",
+      "declaration_source": "docs/white-room/startup-and-recovery.md",
       "max_age_seconds": 300
     },
     {
@@ -171,7 +171,7 @@
         "anqr"
       ],
       "expected": null,
-      "declaration_source": "https://github.com/maldous/uif/blob/e09a66585c2091fbb86b353c5bd630a62450aff8/AGENTS.md",
+      "declaration_source": "docs/white-room/startup-and-recovery.md",
       "max_age_seconds": 300
     },
     {
@@ -187,7 +187,7 @@
         "anqr"
       ],
       "expected": null,
-      "declaration_source": "https://github.com/maldous/uif/blob/e09a66585c2091fbb86b353c5bd630a62450aff8/AGENTS.md",
+      "declaration_source": "docs/white-room/startup-and-recovery.md",
       "max_age_seconds": 300
     },
     {
@@ -203,7 +203,7 @@
         "anqr"
       ],
       "expected": null,
-      "declaration_source": "https://github.com/maldous/uif/blob/e09a66585c2091fbb86b353c5bd630a62450aff8/AGENTS.md",
+      "declaration_source": "docs/white-room/startup-and-recovery.md",
       "max_age_seconds": 300
     },
     {
@@ -219,7 +219,7 @@
         "anqr"
       ],
       "expected": null,
-      "declaration_source": "https://github.com/maldous/uif/blob/e09a66585c2091fbb86b353c5bd630a62450aff8/AGENTS.md",
+      "declaration_source": "docs/white-room/startup-and-recovery.md",
       "max_age_seconds": 300
     },
     {
@@ -235,58 +235,13 @@
         "anqr"
       ],
       "expected": null,
-      "declaration_source": "https://github.com/maldous/uif/blob/e09a66585c2091fbb86b353c5bd630a62450aff8/AGENTS.md",
-      "max_age_seconds": 300
-    },
-    {
-      "id": "windmill-root-interface",
-      "profiles": [
-        "foo"
-      ],
-      "projects": [
-        "uif",
-        "offmenu",
-        "circularquay",
-        "cix",
-        "anqr"
-      ],
-      "expected": null,
-      "declaration_source": "Generic Foo Workspace exposes foo and its root identity probe verified host foo; operation-specific production grant and installed runner remain unqualified",
-      "max_age_seconds": 300
-    },
-    {
-      "id": "windmill-worker-health",
-      "profiles": [
-        "foo"
-      ],
-      "projects": [
-        "uif",
-        "offmenu",
-        "circularquay",
-        "cix",
-        "anqr"
-      ],
-      "expected": null,
-      "declaration_source": "Windmill workspace foo: declare task-specific worker tags and capacity before admission",
-      "max_age_seconds": 300
-    },
-    {
-      "id": "windmill-bridge",
-      "profiles": [
-        "foo"
-      ],
-      "projects": [
-        "offmenu"
-      ],
-      "expected": null,
-      "declaration_source": "Product-specific bridge in workspace foo requires explicit qualification; prior bridge is historical",
+      "declaration_source": "docs/white-room/startup-and-recovery.md",
       "max_age_seconds": 300
     }
   ],
   "unqualified": [
     "Canonical repository identities are declared; selected task source, CIX private operations profile and complete project dependencies still require actual owner qualification.",
     "Null expectations cannot pass; select reviewed project-specific contracts before use.",
-    "Windmill MCP aliases are environment-specific: changes require explicit review, not fuzzy matching.",
     "Foo-only dependencies must be added to a cloud task contract if that task actually needs them."
   ]
 }

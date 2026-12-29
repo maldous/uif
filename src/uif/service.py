@@ -1,0 +1,331 @@
+"""Entrypoint for the installed zip application. No implicit activation."""
+
+import argparse
+from hashlib import sha256
+import json
+import os
+from pathlib import Path
+import signal
+import socket
+import sqlite3
+import subprocess
+import sys
+from threading import Event
+import time
+
+from .build import Build, resources
+from .rollout import Rollout
+from .engine import Engine, Journal, require, stamp, private
+from .publisher import GitHubPublisher, PublisherPolicy, TrustedCheck
+from .tracker import LinearClient
+from .worker import OpenRouter, ProviderPool
+
+
+HOME = Path.home()
+ROOT = HOME / ".local/state/uif"
+CONFIG = HOME / ".config/uif"
+STATES = dict(
+    triage="Triage",
+    backlog="Backlog",
+    todo="Todo",
+    started="In Progress",
+    review="In Review",
+    done="Done",
+    canceled="Canceled",
+    duplicate="Duplicate",
+)
+
+
+def read(path):
+    private(path)
+    require(
+        path.is_file() and path.stat().st_nlink == 1 and 0 < path.stat().st_size < 65536
+    )
+    return path.read_text().strip()
+
+
+def credential(name):
+    if "CREDENTIALS_DIRECTORY" in os.environ:
+        return read(Path(os.environ["CREDENTIALS_DIRECTORY"]) / name)
+    if name == "openrouter":
+        return read(HOME / ".local/state/uif-openrouter/openrouter.key")
+    return read(CONFIG / name)
+
+
+def status(root):
+    path = root / "state.db"
+    private(root)
+    private(path)
+    db = sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)
+    try:
+        activation = db.execute(
+            "select generation,cutoff,cursor,last_sync,scans from activation"
+        ).fetchone()
+        active = [
+            json.loads(row[0])
+            for row in db.execute(
+                "select body from operations where state not in ('done','excluded','canceled')"
+            )
+        ]
+        latest = [
+            json.loads(row[0])
+            for row in db.execute("select data from events order by seq desc limit 100")
+        ]
+        return dict(
+            activation=activation,
+            active=[
+                {key: op.get(key) for key in ("op", "id", "stage", "error", "retry_at")}
+                for op in active
+            ],
+            provider=next((e for e in latest if e.get("model")), None),
+            errors=[e for e in latest if "action" in e][:5],
+            last_event=latest[0] if latest else None,
+        )
+    finally:
+        db.close()
+
+
+def release():
+    from .revision import SOURCE
+
+    app = Path(sys.argv[0]).resolve(strict=True)
+    meta = json.loads((app.parent / "release.json").read_text())
+    require(all(meta[k] == v for k, v in SOURCE.items()))
+    for name in ("uif.pyz", "uif.service"):
+        require(sha256((app.parent / name).read_bytes()).hexdigest() == meta[name])
+    require(app.parent.name == meta["commit"] and app.name == "uif.pyz")
+    return meta
+
+
+def exclusive():
+    result = subprocess.check_output(
+        [
+            "/usr/bin/systemctl",
+            "--user",
+            "list-units",
+            "--no-legend",
+            "--plain",
+            "--state=active,activating,deactivating,reloading",
+            "uif*",
+            "itervox*",
+        ],
+        text=True,
+        timeout=15,
+    )
+    require(
+        all(
+            line.split()[0] == "uif.service"
+            for line in result.splitlines()
+            if line.strip()
+        )
+    )
+
+
+def configuration():
+    private(CONFIG)
+    settings = json.loads(read(CONFIG / "delivery.json"))
+    require(settings["hosted_public_scope"] is True)
+    for name in ("hold_labels", "scope_terms", "other_scopes", "deferred"):
+        items = settings[name]
+        require(
+            isinstance(items, list)
+            and bool(items)
+            and all(isinstance(x, str) and bool(x.strip()) for x in items)
+        )
+    policy = settings["publisher"].copy()
+    policy["checks"] = tuple(TrustedCheck(**v) for v in policy["checks"])
+    from .publisher import RulesetWitness
+
+    policy["ruleset_witnesses"] = tuple(
+        RulesetWitness(**v) for v in policy.get("ruleset_witnesses", ())
+    )
+    policy = PublisherPolicy(**policy)
+    require(policy.repository == "maldous/uif" and policy.base_branch == "develop")
+    require(
+        any(
+            c.context == "engineering-qualification" and c.workflow_id
+            for c in policy.checks
+        )
+    )
+    require(
+        any(
+            c.context == "GitGuardian Security Checks" and not c.workflow_id
+            for c in policy.checks
+        )
+    )
+    return settings, policy
+
+
+def notify(message=b"READY=1\nSTATUS=Initial authenticated intake complete"):
+    address = os.environ["NOTIFY_SOCKET"]
+    with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as sock:
+        sock.connect("\0" + address[1:] if address.startswith("@") else address)
+        sock.sendall(message)
+
+
+def run(command):
+    os.umask(0o077)
+    require(sys.version_info[:2] == (3, 12) and os.getuid() != 0)
+    source = release()
+    if command == "version":
+        return source
+    if command == "status":
+        return status(ROOT)
+    if command == "probe":
+        OpenRouter(
+            credential("openrouter"),
+            lambda e: print(json.dumps(e)),
+            deferred=json.loads(read(CONFIG / "delivery.json"))["deferred"],
+        ).probe()
+        return dict(provider="verified public tool response")
+    settings, policy = configuration()
+    if command in ("github", "check", "activate", "serve"):
+        from .github_app import GitHubApp
+
+        app = GitHubApp(
+            json.loads(read(CONFIG / "github-app.json")),
+            credential("github").encode(),
+            policy,
+        )
+        publisher = GitHubPublisher(
+            policy, gh="/usr/bin/gh", git="/usr/bin/git", token=app
+        )
+        if command == "github":
+            publisher._repository(write=True)
+            return dict(
+                repository=policy.repository,
+                tip=publisher.base_tip(policy.repository, policy.base_branch),
+            )
+    tracker = LinearClient(credential("linear"))
+    if command == "enroll":
+        binding = tracker.enroll(state_names=STATES, **settings["selectors"])
+        with (CONFIG / "binding.json").open("x") as out:
+            json.dump(binding, out)
+            out.flush()
+            os.fsync(out.fileno())
+        return dict(enrolled=True)
+    binding = json.loads(read(CONFIG / "binding.json"))
+    require(all(binding[k] == v for k, v in settings["selectors"].items()))
+    settings["binding"] = binding
+
+    def provider(record):
+        return ProviderPool(
+            [
+                OpenRouter(
+                    credential("openrouter"), record, deferred=settings["deferred"]
+                )
+            ],
+            record,
+        )
+
+    if command in ("check", "activate"):
+        tracker.validate(binding)
+        publisher._repository(write=True)
+        publisher._rules()
+        tip = publisher.base_tip(policy.repository, policy.base_branch)
+        require(tip == source["commit"])
+        provider(lambda e: print(json.dumps(e))).probe()
+        if command == "check":
+            return dict(verified_reads=True, source=source)
+    require(settings["exclusive_custody"] is True)
+    exclusive()
+    if command == "activate":
+        resources(ROOT.parent)
+        snapshot = tracker.snapshot(binding)
+        journal = Journal(ROOT, settings, bootstrap=True)
+        try:
+            journal.activate(snapshot)
+            journal.event({}, stage="activation", outcome="baseline", source=source)
+            return dict(
+                generation=journal.generation, excluded=len(snapshot["existing_ids"])
+            )
+        finally:
+            journal.close()
+    stop = Event()
+    for sig in (signal.SIGTERM, signal.SIGINT):
+        signal.signal(sig, lambda *_: stop.set())
+    journal = Journal(ROOT, settings)
+    engine = Engine(
+        journal,
+        settings,
+        tracker,
+        publisher,
+        Build(journal, publisher, provider),
+        Rollout(journal, source, publisher, settings.get("service_release")),
+    )
+    try:
+        journal.event(
+            {}, stage="startup", outcome="running", source=source, pid=os.getpid()
+        )
+        ready = False
+        failures = 0
+
+        def scanned():
+            nonlocal ready
+            if not ready:
+                notify()
+                ready = True
+
+        while not stop.is_set():
+            start = time.monotonic()
+            try:
+                if not ready:
+                    notify(
+                        b"EXTEND_TIMEOUT_USEC=900000000\nSTATUS=Verifying enrollment"
+                    )
+                exclusive()
+                require(
+                    configuration()[0]
+                    == {k: v for k, v in settings.items() if k != "binding"}
+                )
+                require(json.loads(read(CONFIG / "binding.json")) == binding)
+                if not ready:
+                    publisher._repository(write=True)
+                    publisher._rules()
+                engine.tick(scanned)
+                failures = 0
+                journal.event(
+                    {},
+                    stage="poll",
+                    outcome="success",
+                    seconds=round(time.monotonic() - start, 3),
+                    source=source,
+                    pid=os.getpid(),
+                )
+            except Exception as error:
+                failures += 1
+                journal.event(
+                    {},
+                    stage="poll",
+                    outcome=type(error).__name__,
+                    action="bounded_backoff",
+                )
+            stop.wait(min(600, 25 * 2 ** min(failures, 5)))
+    finally:
+        journal.close()
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "command",
+        choices=(
+            "version",
+            "status",
+            "probe",
+            "github",
+            "enroll",
+            "check",
+            "activate",
+            "serve",
+        ),
+    )
+    args = parser.parse_args()
+    try:
+        print(json.dumps(run(args.command)))
+    except Exception as exc:
+        print(
+            json.dumps(dict(at=stamp(), stage=args.command, error=type(exc).__name__)),
+            file=sys.stderr,
+        )
+        sys.exit(1)

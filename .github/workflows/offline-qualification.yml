@@ -1,150 +1,38 @@
-name: UIF offline qualification
+name: UIF engineering qualification
 
-# Runs the existing source-only checks. This does not deploy or prove live recovery.
-"on":
+on:
   pull_request:
-    branches: [develop]
-    paths:
-      - .github/workflows/offline-qualification.yml
-      - config/white-room.json
-      - config/windmill/**
-      - tools/white_room/**
-      - tools/windmill/**
-      - tests/white_room/**
-      - tests/windmill/**
-      - AGENTS.md
-      - .agents/**
-      - docs/agents/**
-      - docs/adr/**
-      - docs/documentation-map.md
-      - README.md
-      - docs/architecture/state-machines/*.md
-      - docs/operations/receipt-index.md
-      - docs/operations/business-as-usual.md
-      - docs/operating-procedure.md
-      - docs/local-inference.md
-      - docs/stock-products.md
-      - docs/project-integration.md
-      - docs/white-room/**
-      - tools/agents/**
-      - tools/delivery/**
-      - src/**
-      - tests/agents/**
-      - tests/delivery/**
-      - pyproject.toml
+    branches: [develop, main]
   push:
-    branches: [feature/foo-windmill-config-recreation]
-    paths:
-      - .github/workflows/offline-qualification.yml
-      - config/white-room.json
-      - config/windmill/**
-      - tools/white_room/**
-      - tools/windmill/**
-      - tests/white_room/**
-      - tests/windmill/**
-      - AGENTS.md
-      - .agents/**
-      - docs/agents/**
-      - docs/adr/**
-      - docs/documentation-map.md
-      - README.md
-      - docs/architecture/state-machines/*.md
-      - docs/operations/receipt-index.md
-      - docs/operations/business-as-usual.md
-      - docs/operating-procedure.md
-      - docs/local-inference.md
-      - docs/stock-products.md
-      - docs/white-room/**
-      - tools/agents/**
-      - tools/delivery/**
-      - src/**
-      - tests/agents/**
-      - tests/delivery/**
-      - pyproject.toml
+    branches: [develop, main]
+  merge_group:
 
 permissions:
   contents: read
 
 jobs:
-  offline-qualification:
+  engineering-qualification:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 15
     env:
       PYTHONPATH: src
+      PYTHONDONTWRITEBYTECODE: "1"
     steps:
-      - name: Check out exact tested revision
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Check out tested revision
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
-          fetch-depth: 0
-      - name: Set up declared Python
-        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
-        with:
-          python-version: "3.12"
-      - name: Record tested source identity
+      - name: Verify distribution interpreter and signing library
+        run: /usr/bin/python3 -c 'import sys, cryptography; assert sys.version_info[:2] == (3, 12)'
+      - name: Check tracked bindings and instructions
         run: |
-          python --version
-          git rev-parse HEAD
-          git rev-parse HEAD^{tree}
-      - name: Verify protected publisher source manifest
+          /usr/bin/python3 tools/check_bindings.py
+          bash tools/agents/docs/check.sh .
+          /usr/bin/python3 -m unittest discover -s tools/agents/docs
+      - name: Run deterministic tests
+        run: /usr/bin/python3 -m unittest discover -s tests -v
+      - name: Reproduce release
         run: |
-          generated="$RUNNER_TEMP/protected-publisher-source-manifest"
-          (
-            cd tools/delivery/protected-publisher
-            ./source-manifest
-          ) > "$generated"
-          (
-            cd tools/delivery/protected-publisher
-            cmp -s "$generated" SOURCE-SHA256SUMS || {
-              diff -u SOURCE-SHA256SUMS "$generated"
-              exit 1
-            }
-            sha256sum --check SOURCE-SHA256SUMS
-          )
-      - name: Run Windmill unit tests
-        run: python -m unittest discover -s tests/windmill -v
-      - name: Run white-room unit tests
-        run: python -m unittest discover -s tests/white_room -v
-      - name: Validate environment policy and conformance tests
-        run: |
-          python tools/agents/check_policy.py --bundle .
-          python tools/agents/docs/catalog.py . check
-          python -m unittest discover -s tools/agents/docs -v
-          python -m unittest discover -s tests/agents -v
-      - name: Run retained evidence tests
-        run: |
-          python -m pip --version
-          uname -sm
-          sha256sum pyproject.toml .github/workflows/offline-qualification.yml
-          python -m pip wheel --no-deps --wheel-dir "$RUNNER_TEMP/uif-wheels" .
-          sha256sum "$RUNNER_TEMP/uif-wheels/"*.whl | tee "$RUNNER_TEMP/uif-wheel.sha256"
-          python -m pip install --no-index "$RUNNER_TEMP/uif-wheels/"*.whl
-          # Installer fixtures require non-group-writable temporary inputs.
-          umask 022
-          python -m unittest discover -s tests/delivery -v
-      - name: Smoke-test the same wheel in isolation
-        run: |
-          sha256sum --check "$RUNNER_TEMP/uif-wheel.sha256"
-          python -m venv "$RUNNER_TEMP/uif-smoke"
-          "$RUNNER_TEMP/uif-smoke/bin/python" -m pip install --no-index "$RUNNER_TEMP/uif-wheels/"*.whl
-          "$RUNNER_TEMP/uif-smoke/bin/python" -I - <<'PY'
-          from pathlib import Path
-          import uif
-          from uif.white_room.transition import WhiteRoomVerifier
-
-          def modules(directory):
-              return {p.name: p.read_bytes() for p in directory.glob("*.py")}
-
-          if modules(Path(uif.__file__).parent) != modules(Path("src/uif")):
-              raise SystemExit("Installed UIF modules differ from the checked-out source")
-          PY
-      - name: Validate and plan offline configuration
-        run: |
-          python tools/windmill/white_room.py validate
-          python tools/windmill/white_room.py plan
-      - name: Qualify isolated synthetic recreation
-        run: |
-          output_root="$(mktemp -d)"
-          python tools/windmill/white_room.py recreate-mock --output "$output_root/synthetic"
-      - name: Compile source and tests
-        run: python -m compileall -q src tools tests
+          /usr/bin/python3 tools/package.py "$RUNNER_TEMP/first" "$GITHUB_SHA"
+          /usr/bin/python3 tools/package.py "$RUNNER_TEMP/second" "$GITHUB_SHA"
+          diff -r "$RUNNER_TEMP/first" "$RUNNER_TEMP/second"

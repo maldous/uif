@@ -133,6 +133,24 @@ class Tests(unittest.TestCase):
         result=h.bind_receipt(x,self.receipt_for(x,outcome))
         self.assertEqual(result['state'],'reported_'+outcome)
         self.assertFalse(result['independently_verified'])
+  def test_changed_publisher_invalidates_original_receipt_binding(self):
+    receipt=self.receipt()
+    changed=copy.deepcopy(self.x)
+    changed['publisher_ref']='synthetic:other-authority'
+    with self.assertRaises(ValueError):h.bind_receipt(changed,receipt)
+
+  def test_changed_review_reference_invalidates_original_receipt_binding(self):
+    receipt=self.receipt()
+    changed=copy.deepcopy(self.x)
+    changed['evidence_refs'][0]='review:different-candidate'
+    with self.assertRaises(ValueError):h.bind_receipt(changed,receipt)
+
+  def test_changed_reviewed_source_invalidates_original_receipt_binding(self):
+    receipt=self.receipt()
+    changed=copy.deepcopy(self.x)
+    changed['source']['tree']='e'*64
+    with self.assertRaises(ValueError):h.bind_receipt(changed,receipt)
+
   def test_immutable_copy(self):
     r=h.normalize(self.x);r['handoff']['artifact']['size_bytes']=2;self.assertEqual(self.x['artifact']['size_bytes'],123)
 

@@ -1,4 +1,4 @@
-"""Bounded read-only UIF/cloud reconstruction through trusted injected connectors.
+"""Bounded read-only project reconstruction through trusted injected connectors.
 
 No network client, tokens, arbitrary URLs, shell, writes or admission controls.
 The integrating authenticated owner implements Reader; saved JSON is not proof.
@@ -61,7 +61,7 @@ class ProjectScope:
     """Reviewed project/executor binding supplied by the integrating owner.
 
     This is configuration, not an assertion accepted from a tool response or a
-    task payload. The default Target deliberately retains its UIF/cloud scope.
+    task payload. Display keys are descriptive; stable identities bind the issue.
     """
     repository: str
     ref: str
@@ -70,7 +70,6 @@ class ProjectScope:
     workspace_id: str
     team_id: str
     project_id: str
-    issue_prefix: str
 
     def validate(self):
         identifier(self.repository, r'[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+')
@@ -82,7 +81,6 @@ class ProjectScope:
             raise ValueError('invalid executor profile')
         for value in (self.workspace_id, self.team_id, self.project_id):
             uuid(value)
-        identifier(self.issue_prefix, r'[A-Z][A-Z0-9]*')
 
 @dataclass(frozen=True)
 class Target:
@@ -92,46 +90,39 @@ class Target:
     linear_team_id: str
     linear_project_id: str | None
     acceptance_pr: int
-    repository: str = 'maldous/uif'
-    ref: str = 'develop'
-    project: str = 'uif'
-    profile: str = 'cloud'
+    repository: str
+    ref: str
+    project: str
+    profile: str
     scope: ProjectScope | None = None
     issue_uuid: str | None = None
 
     def validate(self):
-        if self.scope is None:
-            if (self.repository, self.ref, self.project, self.profile) != ('maldous/uif', 'develop', 'uif', 'cloud'):
-                raise ValueError('unsupported target')
-            prefix = 'UIF'
-        else:
-            self.scope.validate()
-            if (self.repository, self.ref, self.project, self.profile,
-                    self.linear_team_id, self.linear_project_id) != (
-                    self.scope.repository, self.scope.ref, self.scope.project,
-                    self.scope.profile, self.scope.team_id, self.scope.project_id):
-                raise ValueError('target differs from reviewed scope')
-            uuid(self.issue_uuid)
-            prefix = self.scope.issue_prefix
+        if not isinstance(self.scope, ProjectScope):
+            raise ValueError('reviewed scope required')
+        self.scope.validate()
+        if (self.repository, self.ref, self.project, self.profile,
+                self.linear_team_id, self.linear_project_id) != (
+                self.scope.repository, self.scope.ref, self.scope.project,
+                self.scope.profile, self.scope.team_id, self.scope.project_id):
+            raise ValueError('target differs from reviewed scope')
+        uuid(self.issue_uuid)
         identifier(self.contract_sha256, r'[a-f0-9]{64}')
         commit(self.selected_commit)
-        identifier(self.issue, re.escape(prefix) + r'-[1-9][0-9]*')
-        identifier(self.linear_team_id, r'[a-f0-9-]{36}')
-        if self.linear_project_id is not None:
-            identifier(self.linear_project_id, r'[a-f0-9-]{36}')
+        identifier(self.issue, r'[A-Z][A-Z0-9]*-[1-9][0-9]*')
         if type(self.acceptance_pr) is not int or not 1 <= self.acceptance_pr <= 10000000:
             raise ValueError('invalid PR')
 
 def issue_view(data, expected_id):
     if data['id'] != expected_id:
         raise ValueError('wrong issue')
-    identifier(data['teamId'], r'[a-f0-9-]{36}')
+    uuid(data['teamId'])
     project_id = data['projectId']
     if project_id is not None:
-        identifier(project_id, r'[a-f0-9-]{36}')
+        uuid(project_id)
     assignee_id = data['assigneeId']
     if assignee_id is not None:
-        identifier(assignee_id, r'[a-f0-9-]{36}')
+        uuid(assignee_id)
     # Explicit null is part of the scope contract; a missing key is not.
     description = data['description']
     if (description is not None and not isinstance(description, str)) or not isinstance(data['title'], str):
@@ -206,15 +197,13 @@ def reconstruct(target, reader, clock=lambda: datetime.now(timezone.utc)):
                 'head': commit(d['head']['sha']), 'base': commit(d['base']['sha'])}
     def issue(key):
         data = read('linear.issue', id=key)
-        if target.scope is not None:
-            if uuid(data.get('workspaceId')) != target.scope.workspace_id:
-                raise ValueError('wrong Linear workspace')
-            actual_uuid = uuid(data.get('uuid'))
-            if key == target.issue and actual_uuid != target.issue_uuid:
-                raise ValueError('wrong Linear issue UUID')
+        if uuid(data.get('workspaceId')) != target.scope.workspace_id:
+            raise ValueError('wrong Linear workspace')
+        actual_uuid = uuid(data.get('uuid'))
+        if key == target.issue and actual_uuid != target.issue_uuid:
+            raise ValueError('wrong Linear issue UUID')
         view = issue_view(data, key)
-        if target.scope is not None:
-            view.update(uuid=actual_uuid, workspace_id=target.scope.workspace_id)
+        view.update(uuid=actual_uuid, workspace_id=target.scope.workspace_id)
         return view
     try:
         head = branch()

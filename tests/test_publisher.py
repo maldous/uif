@@ -1,0 +1,503 @@
+"""Offline publication qualification with an isolated GitHub and Git boundary."""
+
+from copy import deepcopy
+from dataclasses import replace
+import json
+from pathlib import Path
+import subprocess
+from tempfile import TemporaryDirectory
+import unittest
+from unittest.mock import patch
+from urllib.parse import parse_qs, urlsplit
+from uuid import uuid4
+
+from uif.publisher import (
+    GitHubPublisher,
+    Publication,
+    PublicationBlocked,
+    PublicationPending,
+    PublicationUnavailable,
+    PublicationUncertain,
+    PublisherPolicy,
+    ReviewEvidence,
+    RulesetWitness,
+    TrustedCheck,
+)
+
+
+def oid():
+    return uuid4().hex + uuid4().hex[:8]
+
+
+class GitHubFixture(GitHubPublisher):
+    def __init__(self):
+        self.destination = f"owner-{uuid4().hex}/project-{uuid4().hex}"
+        self.actor = f"publisher-{uuid4().hex}"
+        self.base = oid()
+        self.candidate = oid()
+        self.tree = oid()
+        self.test_merge = oid()
+        self.merge = oid()
+        self.ref = f"feature/delivery-{uuid4()}"
+        self.target = Publication(self.destination, self.ref, "develop", self.base, self.candidate, self.tree,
+                                  self.ref.removeprefix("feature/delivery-"))
+        self.review = ReviewEvidence(self.candidate, self.base, self.actor, ())
+        self.security = TrustedCheck("Static security check", 321)
+        self.engineering = TrustedCheck("Engineering check", 654, 28, ".github/workflows/check.yml", oid())
+        policy = PublisherPolicy(self.destination, 42, "develop", self.actor,
+                                 (self.security, self.engineering))
+        super().__init__(policy, gh="/bin/true", git="git", token="qualification-token")
+        self.repository = {"full_name": self.destination, "id": policy.repository_id}
+        self.metadata = {**self.repository, "allow_merge_commit": True, "archived": False, "disabled": False,
+                         "permissions": {"push": True}}
+        self.number = 42
+        self.url = f"https://github.com/{self.destination}/pull/{self.number}"
+        self.present = True
+        self.duplicates = False
+        self.pr = {
+            "number": self.number, "html_url": self.url, "state": "open", "draft": False, "merged": False,
+            "base": {"ref": "develop", "repo": self.repository, "sha": self.base},
+            "head": {"ref": self.ref, "repo": self.repository, "sha": self.candidate},
+            "user": {"login": self.actor}, "body": self._marker(self.target),
+            "mergeable": True, "mergeable_state": "clean", "merge_commit_sha": self.test_merge,
+        }
+        self.tip = self.base
+        self.feature = [{"ref": f"refs/heads/{self.ref}", "object": {"type": "commit", "sha": self.candidate}}]
+        self.global_rules = [
+            {"type": "deletion"},
+            {"type": "non_fast_forward"},
+            {"type": "pull_request", "parameters": {
+                "required_approving_review_count": 0, "require_code_owner_review": False,
+                "require_last_push_approval": False, "required_review_thread_resolution": True,
+                "allowed_merge_methods": ["merge"],
+            }},
+            {"type": "required_status_checks", "parameters": {
+                "strict_required_status_checks_policy": True, "do_not_enforce_on_create": False,
+                "required_status_checks": [{"context": binding.context, "integration_id": binding.app_id}
+                                            for binding in policy.checks],
+            }},
+        ]
+        self.ruleset = {"id": self.number, "source": self.destination, "source_type": "Repository",
+                        "target": "branch", "enforcement": "active", "bypass_actors": [],
+                        "current_user_can_bypass": "never", "rules": deepcopy(self.global_rules)}
+        self.checks = {
+            self.candidate: [self.check(self.security, self.candidate, 73)],
+            self.test_merge: [self.check(self.engineering, self.test_merge, 74)],
+        }
+        self.statuses = []
+        self.run = {"id": 45, "workflow_id": self.engineering.workflow_id, "check_suite_id": 50,
+                    "event": "pull_request", "head_branch": self.ref, "head_sha": self.candidate,
+                    "path": f"{self.engineering.workflow_path}@refs/pull/{self.number}/merge",
+                    "repository": self.repository, "head_repository": self.repository,
+                    "status": "completed", "conclusion": "success"}
+        self.blobs = {sha: self.engineering.workflow_blob_sha for sha in (self.candidate, self.base)}
+        self.thread_pages = [([], False, None)]
+        self.reviews = []
+        self.review_decision = None
+        self.viewer = self.actor
+        self.calls = []
+        self.mutations = []
+        self.commits = {
+            self.candidate: self.commit(self.candidate, [self.base]),
+            self.test_merge: self.commit(self.test_merge, [self.base, self.candidate]),
+            self.merge: self.commit(self.merge, [self.base, self.candidate]),
+        }
+        self.lost_response = False
+        self.destination_contains_merge = True
+
+    def commit(self, sha, parents):
+        return {"sha": sha, "parents": [{"sha": parent} for parent in parents], "tree": {"sha": self.tree}}
+
+    @staticmethod
+    def check(binding, sha, check_id):
+        return {"name": binding.context, "app": {"id": binding.app_id}, "id": check_id,
+                "head_sha": sha, "status": "completed", "conclusion": "success", "check_suite": {"id": 50}}
+
+    def _api(self, endpoint, *, method="GET", payload=None, paginate=False):
+        self.calls.append((method, endpoint, payload))
+        if endpoint == "user":
+            return {"login": self.viewer}
+        if endpoint == "graphql":
+            cursor = payload["variables"]["cursor"]
+            index = 0 if cursor is None else int(cursor)
+            nodes, more, next_cursor = self.thread_pages[index]
+            authenticate_user = payload["variables"]["userAuth"]
+            viewer = {"viewer": {"login": self.viewer}} if authenticate_user else {}
+            permission = {"viewerPermission": "WRITE"} if authenticate_user else {}
+            return {"data": {**viewer, "repository": {
+                "nameWithOwner": self.destination, **permission, "pullRequest": {
+                    "number": self.number, "url": self.url, "state": "OPEN", "isDraft": False,
+                    "headRefOid": self.candidate, "baseRefOid": self.base, "reviewDecision": self.review_decision,
+                    "reviewThreads": {"nodes": nodes, "pageInfo": {"hasNextPage": more, "endCursor": next_cursor}},
+                },
+            }}}
+        self.assert_scope(endpoint)
+        request = urlsplit(endpoint.removeprefix(self._repo_path))
+        path = request.path
+        params = parse_qs(request.query)
+        if path == "":
+            return deepcopy(self.metadata)
+        if path == "/branches/develop":
+            return {"name": "develop", "protected": True, "commit": {"sha": self.tip}}
+        if path == f"/git/matching-refs/heads/{self.ref}":
+            return [deepcopy(self.feature)]
+        if path.startswith("/git/commits/"):
+            return deepcopy(self.commits[path.rsplit("/", 1)[1]])
+        if path == "/pulls" and method == "GET":
+            expected_owner = self.destination.partition("/")[0]
+            assert params["state"] == ["all"] and params["head"] == [f"{expected_owner}:{self.ref}"]
+            if self.duplicates:
+                return [[{"number": self.number}], [{"number": self.number + 1}]]
+            return [[{"number": self.number}] if self.present else []]
+        if path == f"/pulls/{self.number}":
+            return deepcopy(self.pr)
+        if path == "/pulls" and method == "POST":
+            self.mutations.append((method, path, payload))
+            self.pr["body"] = payload["body"]
+            self.present = True
+            if self.lost_response:
+                raise PublicationUncertain("Original PR response lost")
+            return deepcopy(self.pr)
+        if path == f"/pulls/{self.number}/merge" and method == "PUT":
+            self.mutations.append((method, path, payload))
+            self.record_merge()
+            if self.lost_response:
+                raise PublicationUncertain("Original merge response lost")
+            return {"merged": True}
+        if path == f"/pulls/{self.number}/reviews":
+            return [deepcopy(self.reviews)]
+        if path == "/rules/branches/develop":
+            return [[{**row, "ruleset_id": self.number, "ruleset_source_type": "Repository",
+                      "ruleset_source": self.destination} for row in deepcopy(self.global_rules)]]
+        if path == f"/rulesets/{self.number}":
+            return deepcopy(self.ruleset)
+        if path.endswith("/statuses"):
+            return [deepcopy(self.statuses)]
+        if path.endswith("/check-runs"):
+            sha = path.split("/")[2]
+            rows = deepcopy(self.checks[sha])
+            return [{"check_runs": rows, "total_count": len(rows)}]
+        if path == f"/contents/{self.engineering.workflow_path}":
+            return {"path": self.engineering.workflow_path, "type": "file", "sha": self.blobs[params["ref"][0]]}
+        if path == "/actions/runs":
+            assert params["check_suite_id"] == ["50"]
+            return [{"workflow_runs": [deepcopy(self.run)], "total_count": 1}]
+        if path == f"/compare/{self.merge}...{self.tip}":
+            return {"status": "ahead", "behind_by": 0, "base_commit": {"sha": self.merge},
+                    "merge_base_commit": {"sha": self.merge if self.destination_contains_merge else self.base}}
+        raise AssertionError(f"Unexpected fixture request {method} {endpoint}")
+
+    def assert_scope(self, endpoint):
+        assert endpoint == self._repo_path or endpoint.startswith(self._repo_path + "/"), endpoint
+
+    def record_merge(self):
+        self.pr.update({"merged": True, "state": "closed", "merged_by": {"login": self.actor},
+                        "merged_at": "2026-01-01T00:00:00Z", "merge_commit_sha": self.merge})
+        self.tip = self.merge
+
+
+class PublisherTest(unittest.TestCase):
+    def setUp(self):
+        self.github = GitHubFixture()
+
+    def assertRefused(self, expected=PublicationBlocked):
+        github = self.github
+        with self.assertRaises(expected):
+            github.merge_pr(github.target, github.number, github.review)
+        self.assertEqual(github.mutations, [])
+
+    def test_protected_preflight_and_original_merge_recovery(self):
+        github = self.github
+        self.assertEqual(github.lookup_branch(github.target), github.candidate)
+        self.assertEqual(github.lookup_pr(github.target).number, github.number)
+        self.assertIsNone(github.lookup_merge(github.target, github.number))
+        evidence = github.preflight(github.target, github.number, github.review)
+        self.assertEqual([row["sha"] for row in evidence["checks"]], [github.candidate, github.test_merge])
+        self.assertEqual(evidence["checks"][1]["workflow_run_id"], github.run["id"])
+        github.lost_response = True
+        with self.assertRaises(PublicationUncertain):
+            github.merge_pr(github.target, github.number, github.review)
+        self.assertEqual(github.mutations, [(
+            "PUT", f"/pulls/{github.number}/merge", {"sha": github.candidate, "merge_method": "merge"},
+        )])
+        github.feature = []  # Merge readback is independent of the feature branch's lifetime.
+        github.tip = oid()
+        receipt = github.lookup_merge(github.target, github.number)
+        self.assertEqual((receipt.number, receipt.url, receipt.merge_sha, receipt.tree, receipt.base_tip),
+                         (github.number, github.url, github.merge, github.tree, github.tip))
+        self.assertEqual(len(github.mutations), 1)
+
+    def test_create_recovery_finds_only_original_marker(self):
+        github = self.github
+        github.present = False
+        self.assertIsNone(github.lookup_pr(github.target))
+        github.lost_response = True
+        with self.assertRaises(PublicationUncertain):
+            github.create_pr(github.target, "Delivery", "Reviewed qualification changes.")
+        record = github.lookup_pr(github.target)
+        self.assertEqual(record.url, github.url)
+        self.assertEqual(github.mutations[0][2]["base"], "develop")
+        with self.assertRaises(PublicationBlocked):
+            github.create_pr(github.target, "Delivery", "Attempted duplicate")
+        github.pr["body"] = "An unrelated operation"
+        with self.assertRaises(PublicationBlocked):
+            github.lookup_pr(github.target)
+        self.assertEqual(len(github.mutations), 1)
+
+    def test_base_and_feature_sha_drift_block_merge(self):
+        self.github.tip = oid()
+        self.assertRefused()
+        self.github.tip = self.github.base
+        self.github.feature[0]["object"]["sha"] = oid()
+        self.assertRefused()
+
+    def test_check_revalidation_catches_changed_base_at_last_read(self):
+        github = self.github
+        with patch.object(github, "_base_tip", side_effect=[github.base, oid()]):
+            self.assertRefused()
+
+    def test_candidate_test_merge_must_have_exact_parents_and_tree(self):
+        for part in ("candidate", "test_merge"):
+            with self.subTest(part=part):
+                self.github = GitHubFixture()
+                self.github.commits[getattr(self.github, part)]["tree"]["sha"] = oid()
+                self.assertRefused()
+        github = self.github = GitHubFixture()
+        github.commits[github.test_merge]["parents"].reverse()
+        self.assertRefused()
+
+    def test_operation_branch_namespace_and_duplicate_pr(self):
+        github = self.github
+        with self.assertRaises(PublicationBlocked):
+            replace(github.target, branch=f"feature/unrelated-{uuid4()}")
+        github.feature.append({"ref": f"refs/heads/{github.ref}-similar", "object": {}})
+        with self.assertRaises(PublicationBlocked):
+            github.lookup_branch(github.target)
+        github.feature.pop()
+        github.duplicates = True
+        with self.assertRaises(PublicationBlocked):
+            github.lookup_pr(github.target)
+
+    def test_readback_rejects_fork_other_pr_or_other_publisher(self):
+        github = self.github
+        github.pr["head"]["repo"] = {**github.repository, "id": 81}
+        self.assertRefused()
+        github.pr["head"]["repo"] = github.repository
+        github.pr["user"]["login"] = "another-publisher"
+        self.assertRefused()
+        github.pr["user"]["login"] = github.actor
+        github.viewer = "another-publisher"
+        self.assertRefused()
+        github.viewer = github.actor
+        github.metadata["permissions"]["push"] = False
+        self.assertRefused()
+
+    def test_rules_must_bind_source_strict_checks_merge_method_and_conversations(self):
+        changes = (
+            ("strict_required_status_checks_policy", False, 3),
+            ("required_status_checks", [{"context": "Static security check", "integration_id": 321}], 3),
+            ("allowed_merge_methods", ["squash"], 2),
+            ("required_review_thread_resolution", False, 2),
+            ("required_approving_review_count", 1, 2),
+        )
+        for field, value, index in changes:
+            with self.subTest(field=field):
+                github = self.github = GitHubFixture()
+                github.global_rules[index]["parameters"][field] = value
+                github.ruleset["rules"] = deepcopy(github.global_rules)
+                self.assertRefused()
+        for field, value in (("current_user_can_bypass", "always"), ("bypass_actors", [{"actor_id": 10}]),
+                             ("source", "other/repository")):
+            with self.subTest(field=field):
+                github = self.github = GitHubFixture()
+                github.ruleset[field] = value
+                self.assertRefused()
+
+    def test_app_route_requires_exact_witness_when_github_omits_bypass_actors(self):
+        github = self.github
+        github._app_auth = True
+        github.actor = github.actor + "[bot]"
+        github.pr["user"] = {"login": github.actor, "type": "Bot"}
+        github.policy = replace(github.policy, actor=github.actor)
+        del github.metadata["permissions"]
+        del github.ruleset["bypass_actors"]
+        github.ruleset["updated_at"] = "2026-01-01T00:00:00.123Z"
+        self.assertRefused()
+        witness = RulesetWitness(ruleset_id=github.number, updated_at=github.ruleset["updated_at"], bypass_actors=[])
+        github.policy = replace(github.policy, ruleset_witnesses=(witness,))
+        proof = github.preflight(github.target, github.number, github.review)
+        self.assertEqual(proof["ruleset_ids"], [github.number])
+        self.assertTrue(all(endpoint != "user" for _, endpoint, _ in github.calls))
+        self.assertTrue(all(not body["variables"]["userAuth"] for _, path, body in github.calls if path == "graphql"))
+
+        github.ruleset["current_user_can_bypass"] = "always"
+        self.assertRefused()
+        github.ruleset["current_user_can_bypass"] = "never"
+        github.ruleset["bypass_actors"] = [{"actor_id": 42}]
+        self.assertRefused()
+        github.ruleset["bypass_actors"] = []
+        github.ruleset["updated_at"] = "2026-01-01T00:00:00.124Z"
+        self.assertRefused()
+
+    def test_ruleset_witness_requires_explicit_empty_list_and_cannot_replace_user_permission(self):
+        github = self.github
+        updated = "2026-01-01T00:00:00Z"
+        with self.assertRaises(PublicationBlocked):
+            RulesetWitness(ruleset_id=github.number, updated_at=updated, bypass_actors=None)
+        github.policy = replace(github.policy, ruleset_witnesses=(RulesetWitness(github.number, updated, []),))
+        github.ruleset["updated_at"] = updated
+        del github.ruleset["bypass_actors"]
+        self.assertRefused()
+
+    def test_missing_in_progress_or_contested_check_blocks_submission(self):
+        github = self.github
+        good = deepcopy(github.checks[github.candidate][0])
+        for variant, error in (([], PublicationPending), ([{**good, "status": "queued"}], PublicationPending),
+                               ([{**good, "conclusion": "neutral"}], PublicationBlocked),
+                               ([{**good, "app": {"id": 1}}], PublicationBlocked),
+                               ([good, {**good, "id": 63}], PublicationBlocked),
+                               ([{**good, "head_sha": oid()}], PublicationBlocked)):
+            with self.subTest(variant=variant):
+                github.checks[github.candidate] = variant
+                self.assertRefused(error)
+        github.checks[github.candidate] = [good]
+        github.statuses = [{"context": github.security.context}]
+        self.assertRefused()
+
+    def test_merge_commit_check_failure_cannot_fall_back_to_successful_head(self):
+        github = self.github
+        github.checks[github.test_merge].append({
+            **github.check(github.security, github.test_merge, 90), "conclusion": "failure",
+        })
+        self.assertRefused()
+
+    def test_provenance_checks_workflow_id_path_content_and_run_source(self):
+        for key, value in (("workflow_id", 999), ("head_sha", oid()), ("event", "push"),
+                           ("head_branch", "unreviewed"), ("path", ".github/workflows/other.yml"),
+                           ("head_repository", {"id": 99, "full_name": "different/fork"}),
+                           ("conclusion", "cancelled")):
+            with self.subTest(key=key):
+                self.github = GitHubFixture()
+                self.github.run[key] = value
+                self.assertRefused()
+        self.github = GitHubFixture()
+        self.github.blobs[self.github.candidate] = oid()
+        self.assertRefused()
+
+    def test_latest_review_and_every_conversation_page_are_checked(self):
+        github = self.github
+        github.thread_pages = [([{"isResolved": True}], True, "1"), ([{"isResolved": False}], False, None)]
+        self.assertRefused()
+        github.thread_pages = [([], False, None)]
+        github.reviews = [{"user": {"login": "reviewer"}, "state": "CHANGES_REQUESTED"},
+                          {"user": {"login": "reviewer"}, "state": "COMMENTED"}]
+        self.assertRefused()
+        github.reviews.append({"user": {"login": "reviewer"}, "state": "APPROVED"})
+        self.assertEqual(github.preflight(github.target, github.number, github.review)["number"], github.number)
+        github.review = replace(github.review, open_findings=("Review defect",))
+        self.assertRefused()
+
+    def test_destination_readback_requires_real_ancestry_and_actual_merge_tree(self):
+        github = self.github
+        github.record_merge()
+        github.tip = oid()
+        github.destination_contains_merge = False
+        with self.assertRaises(PublicationBlocked):
+            github.lookup_merge(github.target, github.number)
+        github.tip = github.merge
+        github.commits[github.merge]["parents"].reverse()
+        with self.assertRaises(PublicationBlocked):
+            github.lookup_merge(github.target, github.number)
+        github.commits[github.merge] = github.commit(github.merge, [github.base, github.candidate])
+        github.pr["merged_by"]["login"] = "another-publisher"
+        with self.assertRaises(PublicationBlocked):
+            github.lookup_merge(github.target, github.number)
+
+    def test_push_uses_clean_local_object_store_exact_ref_creation_lease_and_isolated_token(self):
+        github = self.github
+        github.feature = []
+        real_run = github._run
+        git_env = github._environment(authenticated=False)
+        with TemporaryDirectory() as temporary:
+            repo = Path(temporary)
+
+            def git(*args):
+                return subprocess.run([github._git, "-C", str(repo), *args], check=True,
+                                      env=git_env, capture_output=True, text=True).stdout.strip()
+
+            git("init", "--quiet")
+            workflow = repo / github.engineering.workflow_path
+            workflow.parent.mkdir(parents=True)
+            workflow.write_text("name: trusted", encoding="utf-8")
+            git("add", github.engineering.workflow_path)
+            git("-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-qm", "base")
+            binding = replace(github.engineering, workflow_blob_sha=git("hash-object", str(workflow)))
+            github.policy = replace(github.policy, checks=(github.security, binding))
+            (repo / "change.txt").write_text("synthetic candidate", encoding="utf-8")
+            git("add", "change.txt")
+            git("-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-qm", "candidate")
+            github.tip = github.base = git("rev-parse", "HEAD^1")
+            github.candidate = git("rev-parse", "HEAD")
+            github.tree = git("rev-parse", "HEAD^{tree}")
+            target = replace(github.target, base_sha=github.base, candidate_sha=github.candidate, candidate_tree=github.tree)
+            pushed = []
+
+            def run(command, **options):
+                if not options.get("remote_mutation"):
+                    self.assertNotIn("GH_TOKEN", github._environment(authenticated=False))
+                    return real_run(command, **options)
+                self.assertNotEqual(Path(command[2]), repo)
+                self.assertTrue(options.get("authenticated"))
+                self.assertEqual(github._environment(authenticated=True)["GH_TOKEN"], "qualification-token")
+                self.assertIn(f"--force-with-lease=refs/heads/{github.ref}:", command)
+                self.assertIn("http.followRedirects=false", command)
+                self.assertIn(f"https://github.com/{github.destination}.git", command)
+                self.assertNotIn("qualification-token", " ".join(command))
+                self.assertEqual(command[-1], f"{github.candidate}:refs/heads/{github.ref}")
+                staged_tree = github._git_local(Path(command[2]), "rev-parse", f"{github.candidate}^{{tree}}")
+                self.assertEqual(staged_tree.strip(), github.tree)
+                pushed.append(command)
+                github.feature = [{"ref": f"refs/heads/{github.ref}", "object": {
+                    "sha": github.candidate, "type": "commit",
+                }}]
+                raise PublicationUncertain("GitHub accepted the branch, response lost")
+
+            with patch.object(github, "_run", side_effect=run):
+                with self.assertRaises(PublicationUncertain):
+                    github.push_branch(target, repo)
+                self.assertEqual(github.lookup_branch(target), github.candidate)
+                with self.assertRaises(PublicationBlocked):
+                    github.push_branch(target, repo)
+                self.assertEqual(len(pushed), 1)
+                github.feature = []
+                github.policy = replace(github.policy, checks=(github.security, github.engineering))
+                with self.assertRaisesRegex(PublicationBlocked, "reviewed engineering workflow"):
+                    github.push_branch(target, repo)
+                github.policy = replace(github.policy, checks=(github.security, binding))
+                (workflow.parent / "unreviewed.yml").write_text("name: unreviewed", encoding="utf-8")
+                git("add", str(workflow.parent))
+                git("-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "--amend", "--no-edit", "-q")
+                changed = replace(target, candidate_sha=git("rev-parse", "HEAD"),
+                                  candidate_tree=git("rev-parse", "HEAD^{tree}"))
+                with self.assertRaisesRegex(PublicationBlocked, "workflow"):
+                    github.push_branch(changed, repo)
+                self.assertEqual(len(pushed), 1)
+
+    def test_real_cli_transport_differentiates_unavailable_reads_from_uncertain_submission(self):
+        github = self.github
+        client = GitHubPublisher(github.policy, gh="/bin/true")
+        error = subprocess.CompletedProcess([], 1, "", "gh: confidential error (HTTP 403)")
+        with patch("uif.publisher.subprocess.run", return_value=error) as command:
+            with self.assertRaisesRegex(PublicationUnavailable, "HTTP 403") as read:
+                client._api("user")
+            self.assertNotIn("confidential", str(read.exception))
+            with self.assertRaises(PublicationUncertain):
+                client._api(f"repos/{github.destination}/pulls", method="POST", payload={"body": "synthetic"})
+            args, kwargs = command.call_args
+            self.assertIn("github.com", args[0])
+            self.assertEqual(kwargs["cwd"], "/")
+            self.assertEqual(json.loads(kwargs["input"]), {"body": "synthetic"})
+
+
+if __name__ == "__main__":
+    unittest.main()

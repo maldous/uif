@@ -12,8 +12,9 @@ This skill grants no access, ownership, installation or publication rights.
 
 ## Select the consuming operation
 
-Identify the existing Linear issue, responsible role, actual executor and next
-operation, such as preparation, checks, integration, publication or recovery. Read [the evidence matrix](references/evidence.md)
+Identify the responsible role, actual executor and next operation. Bind live
+delivery to its existing Linear issue and bind source-only reconstruction to
+its authorized assignment. Read [the evidence matrix](references/evidence.md)
 for required facts and operation-specific limits. Use the project's existing
 report schema; do not create another intake queue, status ledger or release gate.
 
