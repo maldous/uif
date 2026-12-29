@@ -10,6 +10,7 @@ from uuid import uuid4
 
 from uif.build import Build, _scope, contract, destination, git, request_hold, resources
 from uif.engine import Hold
+from uif.worker import CapacityError
 from uif.release import package
 from uif.rollout import replace_link
 from uif.service import read
@@ -88,7 +89,8 @@ class BuildTest(unittest.TestCase):
         ):
             with self.subTest(task=task):
                 self.assertFalse(request_hold(task))
-                self.assertEqual(contract(task, ["README.md"]), "source")
+                expected = "docs/intro.md" if "docs/intro.md" in task else "README.md"
+                self.assertEqual(contract(task, [expected]), "source")
 
     def test_pressure_stops_build(self):
         with self.assertRaises(Hold):
@@ -180,6 +182,89 @@ class BuildTest(unittest.TestCase):
         self.assertEqual((work / "README.md").read_text(), "revised\n")
         self.assertEqual((work / "new.txt").read_text(), "accepted base")
         self.assertEqual(git(work, "status", "--porcelain"), "")
+
+    def test_exhausted_review_holds_before_repeat_clone_or_model_call(self):
+        from uif.build import ReviewCheckpoint, ReviewExhausted
+        op = dict(op=str(uuid4()), attempt=2)
+        directory = self.root / op["op"]
+        directory.mkdir(mode=0o700)
+        pub = Mock()
+        pub.policy.repository = "synthetic-owner/fixture"
+        pub.policy.base_branch = "develop"
+        pub.base_tip.return_value = self.base
+        text = "Update README.md only"
+        receipt = ReviewCheckpoint(directory, op, pub.policy.repository, self.base, text)
+        receipt.save(dict(stage="correct", attempt=3, findings=["open"]), self.base)
+        provider = Mock()
+        with patch("uif.build.git") as prepare, patch("uif.build.resources"):
+            with self.assertRaises(ReviewExhausted):
+                Build(Mock(root=self.root), pub, provider)(op, text)
+            prepare.assert_not_called()
+        provider.assert_not_called()
+        self.assertFalse((directory / "2").exists())
+        self.assertEqual(receipt.restore()["findings"], ["open"])
+
+    def test_clear_review_survives_interruption_before_commit_without_new_quota(self):
+        def local(root, *args):
+            if args[0] == "clone":
+                return git(root, "clone", "--no-local", "--", str(self.source), ".")
+            if args[0] == "commit" and op["attempt"] == 1:
+                raise InterruptedError()
+            return git(root, *args)
+        pub, provider = Mock(), Mock()
+        pub.policy.repository = "synthetic-owner/fixture"
+        pub.policy.base_branch = "develop"
+        pub.base_tip.return_value = self.base
+        op = dict(op=str(uuid4()), attempt=1)
+        provider.return_value.ask.side_effect = [
+            {"edits": [{"path": "README.md", "old": "original", "new": "corrected"}]},
+            {"findings": []}]
+        build = Build(Mock(root=self.root), pub, provider)
+        with (patch("uif.build.git", side_effect=local),
+              patch("uif.build.resources"), patch("uif.build.qualify", return_value=None) as check):
+            with self.assertRaises(InterruptedError):
+                build(op, "Correct README.md text")
+            op["attempt"] = 2
+            provider.side_effect = AssertionError("no provider should be needed")
+            result = build(op, "Correct README.md text")
+            self.assertEqual(check.call_count, 2)
+            self.assertEqual(provider.call_count, 1)
+            self.assertEqual(result["target"]["candidate_tree"],
+                             git(self.root / op["op"] / "1", "write-tree"))
+
+    def test_restore_after_review_outage_rechecks_identical_tree(self):
+        def clone_local(root, *args):
+            if args[0] == "clone":
+                return git(root, "clone", "--no-local", "--", str(self.source), ".")
+            return git(root, *args)
+        journal, pub, provider = Mock(root=self.root), Mock(), Mock()
+        pub.policy.repository = "synthetic-owner/fixture"
+        pub.policy.base_branch = "develop"
+        pub.base_tip.return_value = self.base
+        op = dict(op=str(uuid4()), attempt=1)
+        provider.return_value.ask.side_effect = [
+            {"edits": [{"path": "README.md", "old": "original", "new": "corrected"}]},
+            CapacityError("review unavailable"), {"findings": []},
+        ]
+        build = Build(journal, pub, provider)
+        with (patch("uif.build.git", side_effect=clone_local),
+              patch("uif.build.resources"), patch("uif.build.qualify", return_value=None) as check):
+            with self.assertRaises(CapacityError):
+                build(op, "Correct README.md text")
+            storage = self.root / op["op"]
+            checkpoint, = storage.glob("review-*.json")
+            self.assertEqual(checkpoint.stat().st_mode & 0o777, 0o600)
+            op["attempt"] += 1
+            result = build(op, "Correct README.md text")
+            self.assertEqual(check.call_count, 2)
+            self.assertEqual([c.args[0] for c in provider.return_value.ask.call_args_list],
+                             ["implement", "review", "review"])
+            self.assertEqual(result["target"]["candidate_tree"], git(storage / "1", "write-tree"))
+            checkpoint.write_text(checkpoint.read_text().replace("corrected", "tampered"))
+            op["attempt"] += 1
+            with self.assertRaises(Hold):
+                build(op, "Correct README.md text")
+            self.assertEqual(provider.return_value.ask.call_count, 3)
 
     def test_git_candidate_requires_actual_reviewed_diff(self):
         def clone_local(root, *args):

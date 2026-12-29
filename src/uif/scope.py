@@ -1,0 +1,364 @@
+"""Conservative scope and acceptance parsing for the supported source lane."""
+
+import re
+
+from .engine import Hold, require
+from .worker import safe_path
+
+_DENIED = re.compile(
+    r"\b(?:on hold|hold off|paused?|defer(?:red)?|embargo|blocked until|"
+    r"(?:draft|prepare|write|make|propose|outline) (?:a |an |the )?(?:plan|proposal)\b|"
+    r"without (?:making (?:any )?(?:changes?|edits?)|modifying|changing|implementing|editing)|"
+    r"not (?:yet )?(?:authori[sz]ed|approved|permitted|ready) (?:to|for)|"
+    r"(?:implementation|execution|coding|delivery) (?:authority|permission):? (?:none|no|denied|withheld)|"
+    r"wait (?:for|until)|pending approval|awaiting (?:approval|permission)|"
+    r"(?:do not|don't|must not|never) (?:yet )?(?:start|proceed|implement|execute|"
+    r"change|edit|modify|publish|push|merge|commit|ship|write|work on|"
+    r"make (?:any )?(?:changes|edits)|take (?:any )?action)|"
+    r"(?:no|without) (?:push(?:es|ing)?|pr[s]?|pull requests?|merg(?:e|es|ing)|publication|commits?|publishing)|"
+    r"(?:local|offline|draft|proposal|advisory|evaluation)[ -]only|"
+    r"no (?:implementation|automation|coding|changes?|edits?|writes?|code changes?|permission|authority)|"
+    r"(?:implementation|execution|changes?|edits?|publication) (?:is |are )?(?:not (?:permitted|authori[sz]ed|approved)|forbidden)|"
+    r"(?:analysis|planning|plan|triage|discussion|report|research|investigation|review|read)[ -]only|"
+    r"only (?:analyse|analyze|investigate|discuss|review|plan|report))\b|"
+    r"^(?:please )?(?:hold|stop|holds?: (?!none\b))\b|\b(?:hold|stop) (?:this|all|work|implementation|delivery|until)\b",
+    re.IGNORECASE | re.MULTILINE,
+)
+_EXTERNAL = re.compile(
+    r"\b(?:deploy|install|restart|activate|go live|roll ?out|upgrade|provision|"
+    r"upload|announce|post to|publish (?:to|on) (?!github\b)|"
+    r"release (?:a |the |this |to |on |v?\d)|running service|live site|website|"
+    r"(?:installation|deployment|activation|rollout) (?:on|in|at|of|to|required|target|must)|"
+    r"(?:required?|requires|verify|verified|confirm) (?:the )?(?:installation|deployment|activation|rollout)|"
+    r"(?:installed|running|deployed) (?:to|at|in|on)|publish (?:a |the )?(?:package|release|site|artifact)|"
+    r"(?:and|then|please|also) (?:send|e-?mail|notify|message|post)|"
+    r"send (?:a |an |the )?(?:e-?mail|message|report|notification)|"
+    r"(?:via|by|over|to|through|on|in|into) (?:e-?mail|slack|teams|discord|telegram)|"
+    r"notify (?:the |our )?(?:team|owner|customer|users?|me)|"
+    r"e-?mail (?:the|a|an|this|it|me|us|our|to|results?|summary|report))\b|"
+    r"\S+@\S+\.\w+|^(?:please )?e-?mail\b|"
+    r"^(?:deployment|delivery|publication)? ?destination:\s*(?!github\b|source\b|repository\b|develop\b)\S",
+    re.IGNORECASE | re.MULTILINE,
+)
+
+
+# Keep acceptance and edit scope orthogonal. A delivery restriction must never
+# disappear when a scoped prohibition on editing other files is interpreted.
+_OTHER_FILES = re.compile(
+    r"\b(?:"
+    r"(?:do not|don't|must not|never|without) (?:edit\w*|modif\w*|chang\w*|touch\w*) "
+    r"(?:any )?(?:other files|other paths|anything else)|"
+    r"(?:make )?no (?:other (?:changes|edits)|(?:changes|edits) (?:to|outside) "
+    r"(?:any )?(?:other files|other paths|anything else))"
+    r")\b",
+    re.IGNORECASE,
+)
+_NEGATIVE_EXTERNAL = re.compile(
+    r"no (?:installation|deployment|activation|rollout) "
+    r"(?:(?:is|will be) )?(?:required|needed|necessary|requested)",
+    re.IGNORECASE,
+)
+_REFERENCE = re.compile(
+    r"\b(?:as (?:an? )?(?:example|reference|guide|context|details)|for (?:reference|context|details)|"
+    r"reference(?:d)? (?:only|files?)|read[ -]only|refer to|consult|based on|"
+    r"(?:see|leave|read|exclude|ignore|consult|compare|preserve|keep)(?=\s)|unchanged|unmodified|untouched|"
+    r"except|excluding|but not|other than|"
+    r"(?:do not|don\x27t|must not|never|without) (?:edit\w*|modif\w*|chang\w*|touch\w*))\b",
+    re.IGNORECASE,
+)
+_AUTHORITY = re.compile(
+    r"\b(?:approv\w*|confirm\w*|authori[sz]\w*|consent|permission|sign[ -]?off|"
+    r"go[ -]?ahead|green light|(?:human|manual|legal|owner|external) review)\b",
+    re.IGNORECASE,
+)
+_CONDITION = re.compile(
+    r"\b(?:once|after|when|until|unless|if|pending|subject to|before|await\w*|"
+    r"requir\w*|mandator\w*|must|only)\b",
+    re.IGNORECASE,
+)
+_EXCLUSIVE_CONDITION = re.compile(
+    r"\bonly (?:(?:proceed|start|continue|merge|publish|implement|deliver) )?"
+    r"(?:after|before|if|once|when|unless|subject to)\b",
+    re.IGNORECASE,
+)
+_ROUTINE_CHECK = re.compile(
+    r"(?:after|if|once|when) (?:the )?(?:trusted |required |all )?"
+    r"(?:ci|checks?|tests?) (?:pass(?:es)?|succeeds?|(?:is|are) green)\s*$",
+    re.IGNORECASE,
+)
+_DELIVERY_RESTRICTION = re.compile(
+    r"\b(?:"
+    r"(?:do not|don't|must not|never) auto[ -]?merge|"
+    r"(?:do not|don't|must not|never) (?:open|create|submit|raise|file) "
+    r"(?:(?:a|an|the|any) )?(?:draft )?(?:pr|pull request)s?|"
+    r"(?:no|without) (?:remote (?:changes|writes|effects)|merg\w*)|"
+    r"(?:branch|pr|pull request|commit|patch)[ -]only|draft (?:pr|pull request)"
+    r")\b",
+    re.IGNORECASE,
+)
+_EXTERNAL_REQUIREMENT = re.compile(
+    r"\b(?:installation|deployment|activation|rollout)\b(?:\s+\w+){0,8}\s+"
+    r"(?:requir\w*|mandator\w*|necessar\w*)\b",
+    re.IGNORECASE,
+)
+_DELIVERY_TARGET = re.compile(
+    r"\b(?:merge|push|integrate|promote)\b[^.;!?]*?\b(?:to|into|onto)\s+"
+    r"(?:(?:the )?branch )?(?P<target>[\w./-]+)",
+    re.IGNORECASE,
+)
+_DESTINATION = re.compile(
+    r"^(?:(?:deployment|delivery|publication) )?destination:\s*(.*)$", re.IGNORECASE
+)
+_SOURCE_DESTINATION = re.compile(
+    r"(?:github|source|repository|develop)(?:\s+(?:source|repository|develop))?",
+    re.IGNORECASE,
+)
+_PATH_DECLARATION = re.compile(
+    r"^(?:(?:requested|allowed|target|tracked|new)\s+)*(?:files?|paths?)\s*:",
+    re.IGNORECASE,
+)
+_EXCLUSIVE_EDIT = re.compile(
+    r"\b(?:only (?:edit|modify|change|touch|create|update|fix|write)|"
+    r"(?:edit|modify|change|touch|create|update|fix|write) only)\b|"
+    r"\bonly\s*,?$", re.IGNORECASE
+)
+_CREATION = re.compile(r"\b(?:create|add|new|introduce|write)\b", re.IGNORECASE)
+_SCOPE_JOIN = re.compile(
+    r"(?:,\s*|\s+(?:and|then)\s+)(?=(?:optionally|optional|if (?:needed|necessary))\b)|"
+    r"(?<=\bonly),\s*|"
+    r"(?:,\s*|\s+(?:and|then)\s+)(?=(?:only\s+)?(?:create|add|introduce|write|"
+    r"edit|update|modify|change|fix|see|leave|keep|preserve|do not)\b)",
+    re.IGNORECASE,
+)
+_CLAUSE_SPLIT = re.compile(
+    r"[.!?](?=\s|$)|;|\n[ \t]*\n|"
+    r"\n(?=[ \t]*(?:[-#>*]+[ \t]+|[A-Za-z][\w -]{0,40}:))"
+)
+_REPOSITORY = re.compile(
+    r"(?i)\brepository:\s*[\w.-]+/[\w.-]+|"
+    r"https?://github\.com/[\w.-]+/[\w.-]+(?=\s|$)|"
+    r"(?<![\w./-])maldous/uif(?![\w./-])"
+)
+
+
+def _clauses(text):
+    cleaned = text.replace("’", "'").replace("**", "").replace("`", "")
+    cleaned = re.sub(r"(?im)^\s*holds?:[ \t]*(?:none|no|n/a)\.?[ \t]*$", "", cleaned)
+    cleaned = re.sub(r"\b(optionally|if needed|if necessary),\s+", r"\1 ", cleaned, flags=re.I)
+    for clause in _CLAUSE_SPLIT.split(cleaned):
+        flattened = " ".join(clause.split()).lstrip("-#>* ").strip()
+        if flattened:
+            yield flattened
+
+
+def _path_tokens(clause):
+    clause = _REPOSITORY.sub("", clause)
+    for token in re.findall(r"""[^\s,;:"'`()<>\[\]]+""", clause):
+        token = token.rstrip(".!?")
+        if token.casefold() in {"readme", "readme.md"}:
+            yield "README.md"
+            continue
+        if token in {"and/or", "I/O", "CI/CD", "e.g", "i.e", "n/a", "N/A"}:
+            continue
+        if (
+            "/" in token
+            or "\\" in token
+            or token in {"Makefile", "Dockerfile", "LICENSE", "CHANGELOG"}
+            or re.search(r"\.[a-zA-Z][\w-]*$", token)
+        ):
+            yield token
+
+
+def _named_paths(clauses):
+    named = set()
+    creatable = set()
+    narrow = False
+    limits = []
+    for clause in clauses:
+        if _OTHER_FILES.search(clause):
+            narrow = True
+        for part in _SCOPE_JOIN.split(_OTHER_FILES.sub("", clause)):
+            paths = set(_path_tokens(part))
+            if _EXCLUSIVE_EDIT.search(part):
+                limits.append(paths)
+                narrow = True
+            require(paths or not _PATH_DECLARATION.match(part))
+            if paths:
+                # Names in references and exclusions are never editable. Hold
+                # the request rather than silently dropping ambiguous intent.
+                require(not _REFERENCE.search(part))
+                require(all(safe_path(path) for path in paths))
+                named.update(paths)
+                if _CREATION.search(part):
+                    creatable.update(paths)
+    require(named or not narrow)
+    require(all(named <= allowed for allowed in limits))
+    return named, creatable
+
+
+def _scope(work, files, text):
+    named, creatable = _named_paths(_clauses(text))
+    if not named:
+        return {path for path in files if safe_path(path)}
+    for path in named - set(files):
+        require(path in creatable)
+        require((work / path).parent.is_dir() and not (work / path).exists())
+    return named
+
+
+# Classify authority and destination independently. A request for a change
+# with an extra deliverable cannot be settled with only a repository receipt.
+_REMOTE_STOP = re.compile(
+    r"\b(?:local(?:ly)? (?:changes |edits |work )?only|"
+    r"(?:keep|remain|stay)\b.{0,60}\blocal|no remote\b|"
+    r"(?:publication|merg\w*|push\w*|delivery|execution|implementation|"
+    r"changes?|edits?|pull requests?) (?:is |are )?(?:prohibited|forbidden|"
+    r"denied|restricted|pending|not allowed)|(?:release|change) freeze)\b",
+    re.I,
+)
+_BRANCH = re.compile(
+    r"\b(?:(?:target |integration |base )?branch\s*[:=]|"
+    r"(?:land|deliver|integrate|merge|push|publish|promote)\s+(?:on|to|onto|into)\b|"
+    r"(?:on|to|onto|into) (?:the )?(?=[\w./-]+ branch\b))\s*"
+    r"(?:the )?(?:branch )?([\w./-]+)",
+    re.I,
+)
+_TRANSFER = re.compile(
+    r"\b(?:copy|move|transfer|export|deliver|forward|mirror|sync|share|send|post|"
+    r"notify|message|announce|upload|distribute|e-?mail)\b",
+    re.I,
+)
+_ARTIFACT = re.compile(
+    r"\b(?:create|publish|cut|build|make|ship|generate|attach|tag|deliver|issue|"
+    r"provide|produce|distribute)\b.{0,80}\b(?:release|tarball|package|artifact|binary|"
+    r"installer|container image|archive|tag|attachment)\b",
+    re.I,
+)
+_LIVE = re.compile(
+    r"\b(?:live (?:on|in|site|service)|github (?:pages|releases?)|"
+    r"(?:public|production|live) (?:homepage|website|dashboard)|"
+    r"(?:must|ensure|verify|confirm|require\w*|needs?)\b.{0,100}\b"
+    r"(?:deployed|installed|visible|running|runs|active|live|available)|"
+    r"(?:installation|deployment|activation|rollout)(?: is)? (?:needed|necessary|mandatory))\b",
+    re.I,
+)
+_DOCUMENT = re.compile(
+    r"^(?:explain|describe|document|outline|clarify) (?:how to |the )?"
+    r"(?:install\w*|deploy\w*|releas\w*|upgrad\w*)\b",
+    re.I,
+)
+_WAIVER = re.compile(
+    r"no (?:approval|manual review|human approval) (?:is )?(?:required|needed|necessary)",
+    re.I,
+)
+
+
+def _external(clause):
+    clause = ", ".join(
+        part.strip()
+        for part in clause.split(",")
+        if not _NEGATIVE_EXTERNAL.fullmatch(part.strip())
+    )
+    if not clause:
+        return False
+    if _DOCUMENT.match(clause) and not re.search(
+        r"\b(?:and|then|also|afterwards)\b", clause, re.I
+    ):
+        return False
+    if re.search(
+        r"\b(?:pr|pull request) (?:to|against|targeting) (?!develop\b)|"
+        r"\b(?:merge|push|promote|deliver)\b.*\bmain\b",
+        clause,
+        re.I,
+    ):
+        return True
+    if _LIVE.search(clause) or _ARTIFACT.search(clause):
+        return True
+    for branch in _BRANCH.finditer(clause):
+        name = branch[1].lower().rstrip(".")
+        if name == "github" and branch[0].lower().startswith("publish "):
+            continue
+        if name != "develop":
+            return True
+    if _TRANSFER.search(clause) and re.search(
+        r"^(?:please )?(?:share|send|notify|copy|deliver|export|forward|message|post|upload)\b|"
+        r"\b(?:and|then|also) (?:copy|move|transfer|export|deliver|forward|mirror|sync|share|"
+        r"send|post|notify|message|announce|upload|distribute|e-?mail)\b|"
+        r"\b(?:to|via|with|into) (?:the team|me|our|google|a channel|customers?|users?)\b",
+        clause,
+        re.I,
+    ):
+        return True
+    declared = _DESTINATION.fullmatch(clause)
+    if declared:
+        return not _SOURCE_DESTINATION.fullmatch(declared.group(1))
+    targets = _DELIVERY_TARGET.finditer(clause)
+    return bool(
+        _EXTERNAL.search(clause) or _EXTERNAL_REQUIREMENT.search(clause)
+    ) or any(match["target"].rstrip(".").lower() != "develop" for match in targets)
+
+
+def request_hold(text):
+    """Block unsafe edit scopes and delivery beyond the authority of this lane."""
+    clauses = tuple(_clauses(text))
+    for clause in clauses:
+        if _WAIVER.fullmatch(clause):
+            continue
+        instruction = _OTHER_FILES.sub("", clause)
+        if _REMOTE_STOP.search(instruction):
+            return True
+        if re.fullmatch(
+            r"confirm (?:that )?(?:all )?(?:tests|checks|ci) pass(?:es)?(?: before merging)?",
+            instruction,
+            re.I,
+        ):
+            continue
+        if (
+            _DENIED.search(instruction)
+            or (_AUTHORITY.search(instruction) and _CONDITION.search(instruction))
+            or (
+                _EXCLUSIVE_CONDITION.search(instruction)
+                and not _ROUTINE_CHECK.search(instruction)
+            )
+            or _DELIVERY_RESTRICTION.search(instruction)
+            or _external(instruction)
+        ):
+            return True
+    try:
+        named, _ = _named_paths(clauses)
+    except Hold:
+        return True
+    return contract("", named) == "mixed"
+
+
+def required_paths(text):
+    """Treat named edits as required unless their clause is explicitly optional."""
+    required = set()
+    for clause in _clauses(text):
+        for part in _SCOPE_JOIN.split(clause):
+            if not re.search(
+                r"\b(?:optionally|optional|if (?:needed|necessary))\b", part, re.I
+            ):
+                required.update(_path_tokens(part))
+    return required
+
+
+def contract(text, changed):
+    if not required_paths(text) <= set(changed):
+        return "incomplete"
+    if any(_external(clause) for clause in _clauses(text)):
+        return "external"
+    service = False
+    instructions = False
+    for path in changed:
+        service |= path.startswith("src/uif/")
+        instructions |= path == "AGENTS.md" or path.startswith(
+            ("docs/agents/", ".agents/")
+        )
+    if service and instructions:
+        return "mixed"
+    if service:
+        return "service"
+    if instructions:
+        return "instructions"
+    return "source"
