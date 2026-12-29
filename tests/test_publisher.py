@@ -168,6 +168,9 @@ class GitHubFixture(GitHubPublisher):
                 return [[{"number": self.number}], [{"number": self.number + 1}]]
             return [[{"number": self.number}] if self.present else []]
         if path == f"/pulls/{self.number}":
+            if method == "PATCH":
+                self.mutations.append((method, path, payload))
+                self.pr["base"]["sha"] = self.tip
             return deepcopy(self.pr)
         if path == "/pulls" and method == "POST":
             self.mutations.append((method, path, payload))
@@ -399,6 +402,48 @@ class PublisherTest(unittest.TestCase):
         github.merge_pr(progress, github.number, review, before_submit=allow_submission)
         self.assertEqual(github.lookup_merge(progress, github.number).merge_sha, github.merge)
         self.assertEqual(github.mutations[0][2]["sha"], github.candidate)
+
+    def test_same_branch_refresh_preserves_all_merge_guards(self):
+        github = self.github
+        prior = github.target
+        github.base = github.tip = oid()
+        github.candidate = oid()
+        github.feature[0]["object"]["sha"] = github.pr["head"]["sha"] = github.candidate
+        revised = replace(prior, base_sha=github.base, candidate_sha=github.candidate,
+                          previous_sha=prior.candidate_sha)
+        github.commits[github.candidate] = github.commit(github.candidate, revised.parents())
+        github.commits[github.test_merge] = github.commit(github.test_merge, [github.base, github.candidate])
+
+        def refresh(check=allow_submission, history=None):
+            github.refresh_base(revised, github.number, history or [prior], before_submit=check,
+                                before_transport=allow_submission)
+
+        with self.assertRaises(PublicationBlocked):
+            refresh(lambda: github.pr["base"].update(ref="other"))
+        github.pr["base"]["ref"] = "develop"
+        with self.assertRaises(PublicationBlocked):
+            refresh(lambda: setattr(github, "tip", oid()))
+        github.tip = github.base
+        with patch.object(github, "_base_tip", return_value=oid()), self.assertRaises(PublicationBlocked):
+            refresh()
+        with patch.dict(github.pr["base"], ref="other"), self.assertRaises(PublicationBlocked):
+            refresh()
+        with patch.dict(github.pr["base"], sha=oid()), self.assertRaises(PublicationBlocked):
+            refresh()
+        with patch.dict(github.pr["head"], sha=oid()), self.assertRaises(PublicationBlocked):
+            refresh()
+        self.assertFalse(github.mutations)
+        # Two pushes can precede the first refresh. The snapshot is still A.
+        middle = replace(prior, candidate_sha=oid(), base_sha=oid(), previous_sha=prior.candidate_sha)
+        revised = replace(revised, previous_sha=middle.candidate_sha)
+        github.commits[github.candidate] = github.commit(github.candidate, revised.parents())
+        with self.assertRaises(PublicationBlocked):
+            refresh(history=[prior, replace(middle, previous_sha=oid())])
+        refresh(history=[prior, middle])
+        self.assertEqual(github.pr_base(revised, github.number), github.base)
+        with self.assertRaises(PublicationBlocked):
+            refresh()
+        self.assertEqual(github.mutations, [("PATCH", f"/pulls/{github.number}", {"base": "develop"})])
 
     def test_base_and_feature_sha_drift_block_merge(self):
         self.github.tip = oid()

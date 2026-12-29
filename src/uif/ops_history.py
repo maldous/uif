@@ -41,6 +41,7 @@ _STAGES = frozenset(
         "review",
         "push",
         "pr",
+        "refresh_base",
         "merge",
         "destination",
         "evidence",
