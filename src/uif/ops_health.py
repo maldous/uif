@@ -42,7 +42,9 @@ def report(status, history, operations, *, signals=(), now=None):
             return None
 
     age = age_seconds(status)
-    if age is None or age < 0:
+    if status.get("state") == "standby":
+        state, reason = "unknown", "Intake intentionally disabled in standby"
+    elif age is None or age < 0:
         state, reason = "unknown", "No valid scan time"
     elif age > 60:
         state, reason = "attention", "Last authenticated scan is over one minute old"

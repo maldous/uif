@@ -33,8 +33,7 @@ verify receiving acknowledgment. Keep explicit stops and custody boundaries.
 Distinguish exhausted entitlement, authentication failure, transient rate limit,
 unreachable dependencies, resource pressure and task failures. A predicted
 quota reset establishes no capacity. Preserve checkpoints and resume affected
-stages after verifying fresh admission and compatible inputs. Keep the observed
-CIX control state and the separate proof programme and Lean hold in force.
+stages after verifying fresh admission and compatible inputs. Keep existing owner-controlled holds and original operations in force across all projects.
 
 Verify installation, idle runtime readiness, real delivery and interrupted
 recovery as separate observations. Use the [operating procedure](../operating-procedure.md)

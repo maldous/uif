@@ -1,6 +1,6 @@
 # Instruction and decision index
 
-Scope **maldous/uif** · uif · UIF 2.1.1 when selected.
+Scope **maldous/uif** · uif · UIF 2.1.2 when selected.
 
 This index supplements AGENTS.md. Follow its startup instructions to verify the policy manifest and environment profile. Installation, acknowledgement and execution require separate evidence.
 

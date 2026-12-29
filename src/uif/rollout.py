@@ -85,7 +85,7 @@ class Rollout:
         return "original_selected"
 
     def __call__(self, op, text, *, before_switch=None):
-        requested = contract(text, op["paths"])
+        requested = contract(text, op["paths"], repository=op.get("target", {}).get("repository"))
         require(requested == op["contract"])
         if requested != "service":
             return destination(op, text)

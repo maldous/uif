@@ -119,15 +119,22 @@ class Journal:
             value = json.loads(json.dumps(config))
             value.pop("service_release", None)
             value.pop("debug", None)
+            value.pop("intake_enabled", None)
             value["publisher"].pop("ruleset_witnesses", None)
             return value
 
         require(self.key == digest(previous))
-        require(invariant(previous) == invariant(current))
+        old, new_invariants = invariant(previous), invariant(current)
+        if current.get("intake_enabled") is not True:
+            # Retire obsolete routing lists without altering identities.
+            for key in ("scope_terms", "other_scopes"):
+                if key not in current:
+                    old.pop(key, None)
+        require(old == new_invariants)
         require(
             all(
                 type(current.get(k, False)) is bool
-                for k in ("debug", "service_release")
+                for k in ("debug", "service_release", "intake_enabled")
             )
         )
         new = digest(current)
@@ -274,51 +281,58 @@ class Journal:
         ]
 
 
-def projectless_scope(text, config):
-    """Hold conflicting or unresolved routing until the request is clarified."""
-    binding = config["binding"]
-    team = binding.get("team_key", "").casefold()
-    project = binding.get("project_name", "").casefold()
+def routing_text(text):
+    """Strip balanced Markdown emphasis while preserving identifier characters."""
+    return re.sub(r"(?<!\w)(\*{1,3}|_{1,3}|`{1,2})(?=\S)(.+?)(?<=\S)\1(?!\w)",
+                  r"\2", text)
+
+
+def routing(text, config):
+    """Resolve explicit routing against one enrolled project and repository."""
+    project = config["binding"].get("project_name", "").casefold()
     repo = config["publisher"]["repository"].casefold()
-    normalized = re.sub(
-        r"[ \t]+", " ", text.casefold().replace("`", "").replace("*", "")
-    )
-    # A team key, issue reference or bare project name cannot select the project.
-    if not any(
-        term.strip().casefold() not in {"", team, project}
-        and re.search(
-            r"(?<!\w)" + re.escape(term.strip().casefold()) + r"(?!\w)", normalized
+    declared = False
+    fence = None
+    for line in text.splitlines():
+        plain = line.lstrip()
+        quoted = line.startswith(("    ", "\t"))
+        while plain:
+            marker = re.match(r"^(?:>[ \t]*|(?:[-+*]|\d+[.)]|#{1,6})[ \t]+)", plain)
+            if not marker:
+                break
+            quoted |= marker[0].startswith(">")
+            plain = plain[marker.end():].lstrip()
+        delimiter = re.match(r"^(`{3,}|~{3,})", plain)
+        if delimiter and not quoted:
+            mark = delimiter[0]
+            if fence is None:
+                fence = mark
+            elif mark[0] == fence[0] and len(mark) >= len(fence):
+                fence = None
+            continue
+        plain = routing_text(plain).strip()
+        if plain.startswith("~~") and plain.endswith("~~"):
+            continue
+        match = re.fullmatch(
+            r"(project|target project|repository|repo|target)[ \t]*[:=][ \t]*(.*)",
+            plain.strip(), re.I,
         )
-        for term in config["scope_terms"]
-    ):
-        return False
-    if any(
-        re.search(r"(?<!\w)" + re.escape(term.casefold()) + r"(?!\w)", normalized)
-        for term in config["other_scopes"]
-    ):
-        return False
-    if re.search(
-        r"\b(?:which (?:\w+ )?(?:project|repo|team)|whether|undecided|unclear|"
-        r"unsure|unconfirmed|tbd|maybe|possibly|if (?:this|it) belongs|"
-        r"(?:another|other|different|multiple) projects?|instead of|rather than|"
-        r"(?:do not|don['’]t|never) (?:target|use|assign|route|associate|update|change)|"
-        r"not (?:for|in|the|target)|(?:project|repository|repo|target) (?:unknown|pending))\b"
-        r"|\b(?:project|repo|repository|target) *\?",
-        normalized,
-    ):
-        return False
-    # Reject conflicting explicit destinations even if a valid scope term also occurs.
-    for kind, target in re.findall(
-        r"\b(project|target project|repo|repository|target) *[:=] *([^\n]*)", normalized
-    ):
-        allowed = (
-            {project} if "project" in kind else {repo, "https://github.com/" + repo}
-        )
-        if kind == "target":
+        if not match:
+            continue
+        key, value = match.groups()
+        value = value.strip().casefold().removesuffix(".")
+        if value.startswith("~~") and value.endswith("~~"):
+            continue
+        allowed = {project} if "project" in key.casefold() else {
+            repo, "https://github.com/" + repo,
+        }
+        if key.casefold() == "target":
             allowed.add(project)
-        if target.strip().rstrip(".") not in allowed - {""}:
-            return False
-    return True
+        require(value in allowed - {""})
+        if fence is None and not quoted:
+            declared = True
+    return declared
+
 
 
 def classify(issue, config):
@@ -333,7 +347,7 @@ def classify(issue, config):
     text = issue["title"] + "\n\n" + (issue["description"] or "")
     from .build import request_hold
 
-    require(not request_hold(text))
+    require(not request_hold(text, repository=config["publisher"]["repository"]))
     require(len(text.split()) >= 3 and len(text.encode()) <= 16384)
     require(
         not re.fullmatch(
@@ -352,21 +366,23 @@ def classify(issue, config):
         not re.search(
             r"\b(on hold|do not (?:start|publish|execute)|paused|embargo|"
             r"private|confidential|credentials?|secrets?|production|"
-            r"do not merge|no automation|lean|proof programme)\b",
+            r"do not merge|no automation)\b",
             text,
             re.I,
         )
     )
 
-    def matches(terms):
-        return any(
-            re.search(r"(?<!\w)" + re.escape(t) + r"(?!\w)", text, re.I) for t in terms
-        )
-
-    require(not matches(config["other_scopes"]))
+    explicit_project = routing(text, config)
+    routing_prose = routing_text(text)
     require(
         issue["project_id"] == binding["project_id"]
-        or (issue["project_id"] is None and projectless_scope(text, config))
+        or (issue["project_id"] is None and explicit_project and not re.search(
+            r"\b(?:which|whether|unclear|unknown|unsure|maybe|possibly|undecided|"
+            r"instead of|other project|another project|if this belongs|"
+            r"(?:do not|don['’]t|never|must not)\s+(?:target|assign|associate|route|use)|"
+            r"not\s+(?:for|in))\b",
+            routing_prose, re.I,
+        ))
     )
     for repo in re.findall(
         r"(?:github\.com/|repository:\s*)([\w.-]+/[\w.-]+)", text, re.I

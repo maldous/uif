@@ -1,6 +1,6 @@
 # UIF shared worker policy
 
-Policy ID: uif-worker-policy. Version: 2.1.1.
+Policy ID: uif-worker-policy. Version: 2.1.2.
 Maintenance source: maldous/uif, docs/agents/uif-worker-policy.md.
 
 ## Authority and distribution
@@ -29,12 +29,12 @@ Reconcile pending product changes with the existing owner.
 
 Retain UIF, ANQR, OffMenu, CircularQuay and CIX as the five project roles.
 Use each role's assigned repository, isolated checkout, storage and resource
-allocation. Portfolio source repositories are public. The CIX role has two
-separate public repositories, `cix-project/cix` for the product and
-`cix-project/cix-operations` for operations. Keep each repository's files,
-approvals and publication controls separate. Keep credentials, customer data
-and restricted operational inputs out of both. Preserve the observed CIX
-control state. This policy authorizes no pause, restart, activation or production change.
+allocation. Portfolio source repositories are public. The reviewed role profiles
+list the repositories assigned to each role. Apply the same custody, permission,
+publication and disclosure checks to every repository, including when a role
+owns more than one. Keep credentials, customer data and restricted operational
+inputs out of public source. Changing a role profile grants no authority to
+pause, restart, activate or deploy a service.
 
 The separate Cloud infrastructure role owns the assigned
 `maldous/aldous-info-platform` repository on `main` and the infrastructure

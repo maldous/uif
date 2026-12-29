@@ -136,8 +136,7 @@ _CLAUSE_SPLIT = re.compile(
 )
 _REPOSITORY = re.compile(
     r"(?i)\brepository:\s*[\w.-]+/[\w.-]+|"
-    r"https?://github\.com/[\w.-]+/[\w.-]+(?=\s|$)|"
-    r"(?<![\w./-])maldous/uif(?![\w./-])"
+    r"https?://github\.com/[\w.-]+/[\w.-]+(?=\s|$)"
 )
 
 
@@ -151,8 +150,11 @@ def _clauses(text):
             yield flattened
 
 
-def _path_tokens(clause):
+def _path_tokens(clause, repository=None):
     clause = _REPOSITORY.sub("", clause)
+    if isinstance(repository, str) and repository:
+        clause = re.sub(r"(?<![\w./-])" + re.escape(repository) + r"(?![\w./-])",
+                        "", clause, flags=re.I)
     for token in re.findall(r"""[^\s,;:"'`()<>\[\]]+""", clause):
         token = token.rstrip(".!?")
         if token.casefold() in {"readme", "readme.md"}:
@@ -169,7 +171,7 @@ def _path_tokens(clause):
             yield token
 
 
-def _named_paths(clauses):
+def _named_paths(clauses, repository=None):
     named = set()
     creatable = set()
     narrow = False
@@ -178,7 +180,7 @@ def _named_paths(clauses):
         if _OTHER_FILES.search(clause):
             narrow = True
         for part in _SCOPE_JOIN.split(_OTHER_FILES.sub("", clause)):
-            paths = set(_path_tokens(part))
+            paths = set(_path_tokens(part, repository))
             if _EXCLUSIVE_EDIT.search(part):
                 limits.append(paths)
                 narrow = True
@@ -196,8 +198,8 @@ def _named_paths(clauses):
     return named, creatable
 
 
-def _scope(work, files, text):
-    named, creatable = _named_paths(_clauses(text))
+def _scope(work, files, text, *, repository=None):
+    named, creatable = _named_paths(_clauses(text), repository)
     if not named:
         return {path for path in files if safe_path(path)}
     for path in named - set(files):
@@ -306,7 +308,7 @@ def _external(clause):
     ) or any(match["target"].rstrip(".").lower() != "develop" for match in targets)
 
 
-def request_hold(text):
+def request_hold(text, *, repository=None):
     """Block unsafe edit scopes and delivery beyond the authority of this lane."""
     clauses = tuple(_clauses(text))
     for clause in clauses:
@@ -333,13 +335,13 @@ def request_hold(text):
         ):
             return True
     try:
-        named, _ = _named_paths(clauses)
+        named, _ = _named_paths(clauses, repository)
     except Hold:
         return True
     return contract("", named) == "mixed"
 
 
-def required_paths(text):
+def required_paths(text, *, repository=None):
     """Treat named edits as required unless their clause is explicitly optional."""
     required = set()
     for clause in _clauses(text):
@@ -347,12 +349,12 @@ def required_paths(text):
             if not re.search(
                 r"\b(?:optionally|optional|if (?:needed|necessary))\b", part, re.I
             ):
-                required.update(_path_tokens(part))
+                required.update(_path_tokens(part, repository))
     return required
 
 
-def contract(text, changed):
-    if not required_paths(text) <= set(changed):
+def contract(text, changed, *, repository=None):
+    if not required_paths(text, repository=repository) <= set(changed):
         return "incomplete"
     if any(_external(clause) for clause in _clauses(text)):
         return "external"

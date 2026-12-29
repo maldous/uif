@@ -101,14 +101,14 @@ def _pointer(bundle, source_commit, policy_digest):
         f'Use policy {VERSION}, SHA-256 {policy_digest}, reviewed source {source_commit}.\n'
         f'Load {bundle}/docs/agents/environment-profiles.json and the applicable project overlay;\n'
         'retain the five project roles and the assigned Cloud infrastructure role. Native Linear is the sole live intake.\n'
-        'Preserve original operations, uncertain outcomes, current owners and all project-specific holds.\n'
+        'Preserve original operations, uncertain outcomes, current owners and all applicable holds.\n'
         'Apply the selected environment and project white-room checks before dependent work.\n'
-        'Preserve the current observed CIX control state; these instructions authorize no pause, restart or activation.\n'
+        'Runtime pauses, restarts and activation require separate authority.\n'
         'This pointer installs instructions only; it does not start services or prove runtime readiness.\n\n'
         '## Retained earlier routing and holds\n\n'
-        'The UIF bundle pointers above supersede historical UIF/OffMenu shared-bootstrap pointers below.\n'
-        'Historical control-state assertions below are dated evidence, not instructions to pause or resume active CIX work.\n'
-        'Current user directions, narrower applicable holds and unrelated USF routing retain their authority.\n\n'
+        'The current reviewed bundle supersedes earlier generated startup pointers.\n'
+        'Dated control-state statements below require current owner confirmation before action.\n'
+        'Current user directions and applicable holds retain their authority.\n\n'
     )
 
 

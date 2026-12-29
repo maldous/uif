@@ -1,10 +1,10 @@
 {
   "schema": "uif-worker-policy-manifest-v2",
   "policy_id": "uif-worker-policy",
-  "version": "2.1.1",
+  "version": "2.1.2",
   "repository": "maldous/uif",
   "policy_path": "docs/agents/uif-worker-policy.md",
-  "sha256": "13de3123d11285dce7784d34d8f12c9da3f9e07cfe1df4a6044ca71254b8de66",
+  "sha256": "c23abc740e04ce875667fdb30d72d9e78a46ab66a6478126bc4e491787d079cb",
   "maintenance_repository": "maldous/uif",
   "maintenance_path": "docs/agents/uif-worker-policy.md",
   "distribution": "environment-owned",

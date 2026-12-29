@@ -43,14 +43,13 @@ class DeliveryFixtures:
         self.config = {
             "binding": {
                 "workspace_id": uid(), "viewer_id": uid(), "team_id": uid(), "project_id": uid(),
+                "project_name": "foundation",
                 "creator_ids": [uid()],
                 "states": {role: uid() for role in
                            ("triage", "backlog", "todo", "started", "review", "done",
                             "canceled", "duplicate")},
             },
             "hold_labels": ["hold delivery"],
-            "scope_terms": ["foundation scope"],
-            "other_scopes": ["sibling scope"],
             "publisher": {"repository": "synthetic-owner/delivery"},
         }
         self.binding = self.config["binding"]
@@ -81,7 +80,9 @@ class DeliveryFixtures:
         issue_id = uid()
         key = f"{self.team_key}-{number}"
         issue = {
-            "id": issue_id, "title": title, "description": "Verify reliable completion.",
+            "id": issue_id, "title": title,
+            "description": ("Verify reliable completion." if project else
+                            f"Verify reliable completion.\nProject: {self.binding['project_name']}"),
             "identifier": key,
             "url": urlunsplit(("https", "linear.app", f"/{self.workspace_key}/issue/{key}", "", "")),
             "archived": False, "native_creation": True, "parent_id": None,
@@ -891,8 +892,6 @@ class EngineTests(unittest.TestCase):
         fx = self.fixture
         team = fx.team_key
         fx.binding.update(team_key=team, project_name=team.lower())
-        fx.config["scope_terms"] = [team, f"{team} project", f"{team} docs", "synthetic-owner/delivery"]
-        fx.config["other_scopes"] = ["sibling scope", "xyz"]
         self.boot(bootstrap=True)
         self.tick()
         held = []
@@ -906,6 +905,23 @@ class EngineTests(unittest.TestCase):
             (f"Improve the {team} project", "Target: XYZ"),
             (f"Improve {team} docs", "Also update the XyZ dashboard"),
             (f"Improve {team} docs", "Repository: some-other/source"),
+            (f"Improve {team} docs", f"Project: {team}\nDo not associate this issue with {team}."),
+            (f"Improve {team} docs", f"Project: {team}\nDo not assign to this project."),
+            (f"Improve {team} docs", f"Project: {team}\nDo not route to {team}."),
+            (f"Improve {team} docs", f"Project: {team}\nNot for this project."),
+            (f"Improve {team} docs", f"Project: {team}\n- Project: elsewhere"),
+            (f"Improve {team} docs", f"Project: {team}\n**Project:** elsewhere"),
+            (f"Improve {team} docs", f"> Project: {team}"),
+            (f"Improve {team} docs", f"- > Project: {team}"),
+            (f"Improve {team} docs", f"Project: {team}\nDo **not** associate this issue with {team}."),
+            (f"Improve {team} docs", f"Project: {team}\nNot for {team}."),
+            (f"Improve {team} docs", f"Project: {team}\nDo not use the {team} project."),
+            (f"Improve {team} docs", f"Project: {team}\n*Project:* elsewhere"),
+            (f"Improve {team} docs", f"Project: {team}\n# Project: elsewhere"),
+            (f"Improve {team} docs", f"Project: {team}_"),
+            (f"Improve {team} docs", f"~~Project: {team}~~"),
+            (f"Improve {team} docs", f"Project: ~~{team}~~"),
+            (f"Improve {team} docs", f"```\nProject: {team}\n```"),
         ):
             uid = fx.add_issue(project=False, title=title)
             fx.issues[uid]["description"] = detail
@@ -920,9 +936,24 @@ class EngineTests(unittest.TestCase):
             self.assertEqual(self.operation(uid)["stage"], "new")
             self.assertFalse(self.operation(uid)["effects"])
         fx.issues[held[0]]["title"] = f"Improve {team} docs"
+        fx.issues[held[0]]["description"] = f"~~Project: elsewhere~~\n- **Project:** {team}"
         self.finish(held[0])
         self.assertEqual(fx.mutations["associate"], 1)
         self.assertEqual(set(fx.builds), {held[0]})
+
+    def test_project_binding_takes_precedence_over_legacy_text_aliases(self):
+        fx = self.fixture
+        fx.config["scope_terms"] = ["old project hint"]
+        fx.config["other_scopes"] = ["another product"]
+        self.boot(bootstrap=True)
+        self.tick()
+        bound = fx.add_issue(title="Document Lean terminology and another product")
+        self.finish(bound)
+        unbound = fx.add_issue(project=False, title="Improve old project hint")
+        fx.issues[unbound]["description"] = "Verify reliable completion."
+        self.tick()
+        self.assertEqual(self.operation(unbound)["stage"], "new")
+        self.assertFalse(self.operation(unbound)["effects"])
 
     def test_wrong_authority_wrong_project_ambiguous_scope_and_dependencies(self):
         fx = self.fixture
@@ -939,7 +970,7 @@ class EngineTests(unittest.TestCase):
             ("parent scope", {"parent_id": uid()}),
             ("issue on hold", {"labels": ["Hold Delivery"]}),
             ("ambiguous project", {"project_id": None, "title": "Improve automatic checks"}),
-            ("sibling scope", {"title": "Improve sibling scope checks"}),
+            ("conflicting project", {"description": "Project: sibling"}),
             ("wrong repository", {"description": "repository: some-other/source"}),
         ):
             issue = fx.add_issue()
@@ -1162,7 +1193,7 @@ class EngineTests(unittest.TestCase):
         current = deepcopy(fx.config)
         current.update(service_release=True, debug=True)
         current["publisher"]["ruleset_witnesses"] = []
-        for field in ("binding", "scope_terms", "hold_labels", "publisher"):
+        for field in ("binding", "hold_labels", "publisher"):
             bad = deepcopy(current)
             bad[field] = {"repository": "another/repository"} if field == "publisher" else None
             with self.assertRaises(Hold):

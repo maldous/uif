@@ -10,7 +10,8 @@ reviewed source, manifest, version and policy digest, and compare with the
 [environment alignment skill](.agents/skills/uif-environment-alignment/SKILL.md)
 before dependent work. Operate Git and project tools as the checkout owner.
 
-Native Linear supplies live scope, dependencies, owners and acceptance.
+Native Linear supplies live scope, dependencies, owners and acceptance after
+explicit intake authorization. During pre-go-live keep the service in standby.
 The UIF coordinator only admits genuinely new issues under the active verified
 enrollment. Use immutable runtime identities and the current authorized project
 binding. For this reconstruction, archived inventories, historical issue
@@ -24,8 +25,8 @@ Use the [architecture](docs/architecture.md),
 Foo coordinator. Verify the selected capabilities and permissions before acting.
 Use existing authorized capacity, with zero additional spend. Record actual
 providers, models and effort where observable. Preserve unrelated sessions,
-the observed CIX control state, the separate proof programme and Lean hold,
-and all project-specific stops, access and publication boundaries. The five
+original operations, authorized holds, and access and publication boundaries
+for every project. The five
 project roles and the separate Cloud infrastructure role retain their assigned
 source and custody. This reconstruction covers UIF and its integrations.
 

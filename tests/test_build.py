@@ -78,7 +78,7 @@ class BuildTest(unittest.TestCase):
     def test_ordinary_source_requests_remain_eligible(self):
         for task in (
             "Improve email address validation",
-            "Update the README.md in maldous/uif",
+            "Update the README.md in example/project",
             "Add regression coverage for missing artifact digests during recovery.",
             "Fix the deployment receipt parser and test it.",
             "New file: docs/intro.md\nHold: none\nDestination: GitHub",
@@ -88,9 +88,9 @@ class BuildTest(unittest.TestCase):
             "Update README.md and publish to GitHub.",
         ):
             with self.subTest(task=task):
-                self.assertFalse(request_hold(task))
+                self.assertFalse(request_hold(task, repository="example/project"))
                 expected = "docs/intro.md" if "docs/intro.md" in task else "README.md"
-                self.assertEqual(contract(task, [expected]), "source")
+                self.assertEqual(contract(task, [expected], repository="example/project"), "source")
 
     def test_pressure_stops_build(self):
         with self.assertRaises(Hold):

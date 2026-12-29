@@ -128,14 +128,12 @@ def configuration():
     private(CONFIG)
     settings = json.loads(read(CONFIG / "delivery.json"))
     require(settings["hosted_public_scope"] is True)
-    for name in ("hold_labels", "scope_terms", "other_scopes", "deferred"):
+    for name in ("hold_labels", "deferred"):
         items = settings[name]
-        require(
-            isinstance(items, list)
-            and bool(items)
-            and all(isinstance(x, str) and bool(x.strip()) for x in items)
-        )
-    for flag in ("debug", "exclusive_custody", "service_release"):
+        require(isinstance(items, list) and all(
+            isinstance(item, str) and bool(item.strip()) for item in items
+        ))
+    for flag in ("debug", "exclusive_custody", "service_release", "intake_enabled"):
         require(type(settings.get(flag, False)) is bool)
     policy = settings["publisher"].copy()
     policy["checks"] = tuple(TrustedCheck(**v) for v in policy["checks"])
@@ -145,7 +143,7 @@ def configuration():
         RulesetWitness(**v) for v in policy.get("ruleset_witnesses", ())
     )
     policy = PublisherPolicy(**policy)
-    require(policy.repository == "maldous/uif" and policy.base_branch == "develop")
+    require(policy.base_branch == "develop")
     require(
         any(
             c.context == "engineering-qualification" and c.workflow_id
@@ -168,6 +166,58 @@ def notify(message=b"READY=1\nSTATUS=Initial authenticated intake complete"):
         sock.sendall(message)
 
 
+def enrollment(settings):
+    binding = json.loads(read(CONFIG / "binding.json"))
+    require(all(binding[k] == v for k, v in settings["selectors"].items()))
+    settings["binding"] = binding
+    return binding
+
+
+def serve_standby(settings, policy, source):
+    """Keep the owner lock and observer endpoints with delivery disconnected."""
+    from .ops_runtime import Listener
+
+    require(settings["exclusive_custody"] is True)
+    exclusive()
+    binding = enrollment(settings)
+    journal = Journal(ROOT, settings)
+    listener = Listener()
+    stop = Event()
+
+    def shutdown(*_):
+        stop.set()
+
+    try:
+        for sig in (signal.SIGTERM, signal.SIGINT):
+            signal.signal(sig, shutdown)
+        journal.event(
+            {}, stage="startup", outcome="standby", source=source, pid=os.getpid()
+        )
+        listener.start(
+            CONFIG / "operations.json", ROOT, source["commit"], binding,
+            policy.repository, standby=True,
+        )
+        notify(b"READY=1\nSTATUS=Standby, Linear intake and delivery disabled")
+        stop.wait()
+    finally:
+        listener.close()
+        journal.close()
+
+
+def reconfigure(settings):
+    require(settings["exclusive_custody"] is True)
+    exclusive()
+    binding = enrollment(settings)
+    previous = json.loads(read(CONFIG / "delivery.previous.json"))
+    previous["binding"] = binding
+    journal = Journal(ROOT, previous)
+    try:
+        journal.reconfigure(previous, settings)
+        return dict(generation=journal.generation, configuration=journal.key)
+    finally:
+        journal.close()
+
+
 def run(command):
     os.umask(0o077)
     require(sys.version_info[:2] == (3, 12) and os.getuid() != 0)
@@ -184,6 +234,24 @@ def run(command):
         ).probe()
         return dict(provider="verified public tool response")
     settings, policy = configuration()
+    intake_enabled = settings.get("intake_enabled", False)
+    if command == "reconfigure" and not intake_enabled:
+        return reconfigure(settings)
+    if not intake_enabled:
+        if command == "serve":
+            return serve_standby(settings, policy, source)
+        if command == "check":
+            require(settings["exclusive_custody"] is True)
+            exclusive()
+            enrollment(settings)
+            journal = Journal(ROOT, settings)
+            try:
+                return dict(mode="standby", generation=journal.generation, source=source)
+            finally:
+                journal.close()
+        # Enrollment and activation can reach the tracker. Require explicit
+        # authorization even when called independently of the service.
+        require(command == "github")
     if command in ("github", "check", "activate", "serve", "reconfigure"):
         from .github_app import GitHubApp
 
@@ -209,9 +277,7 @@ def run(command):
             out.flush()
             os.fsync(out.fileno())
         return dict(enrolled=True)
-    binding = json.loads(read(CONFIG / "binding.json"))
-    require(all(binding[k] == v for k, v in settings["selectors"].items()))
-    settings["binding"] = binding
+    binding = enrollment(settings)
 
     def provider(record):
         return ProviderPool(
@@ -224,19 +290,10 @@ def run(command):
         )
 
     if command == "reconfigure":
-        require(settings["exclusive_custody"] is True)
-        exclusive()
-        previous = json.loads(read(CONFIG / "delivery.previous.json"))
-        previous["binding"] = binding
         tracker.validate(binding)
         publisher._repository(write=True)
         publisher._rules()
-        journal = Journal(ROOT, previous)
-        try:
-            journal.reconfigure(previous, settings)
-            return dict(generation=journal.generation, configuration=journal.key)
-        finally:
-            journal.close()
+        return reconfigure(settings)
     if command in ("check", "activate"):
         tracker.validate(binding)
         publisher._repository(write=True)

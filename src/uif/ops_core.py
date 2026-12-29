@@ -149,11 +149,13 @@ class Core:
         chat,
         *,
         capacity=None,
+        standby=False,
     ):
         self.journal, self.revision = journal, revision
         self.project, self.history = project, history
         self.controls, self.sources, self.chat = controls, sources, chat
         self.capacity = capacity
+        self.standby = standby
         self.effects = False
         self.history_error = None
         self._status_lock = Lock()
@@ -201,7 +203,8 @@ class Core:
             with self._status_lock:
                 cached = self._last_status
                 if cached and time.monotonic() - cached[0] <= 2:
-                    return dict(cached[1], state="stale", observation="journal_busy")
+                    return dict(cached[1], state="standby" if self.standby else "stale",
+                                observation="journal_busy")
             raise
         with self._status_lock:
             if epoch != self._status_epoch:
@@ -234,6 +237,7 @@ class Core:
             if sync
             else None
         )
+        state = "current" if age is not None and 0 <= age <= 60 else "stale"
         return dict(
             release=self.revision,
             pid=os.getpid(),
@@ -241,7 +245,7 @@ class Core:
             last_sync=sync,
             excluded=excluded,
             active=active,
-            state="current" if age is not None and 0 <= age <= 60 else "stale",
+            state="standby" if self.standby else state,
             cpu_seconds=round(time.process_time(), 3),
             memory_kib=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss,
             disk_free=shutil.disk_usage(self.journal.parent).free,

@@ -218,10 +218,10 @@ class Build:
         self.provider = provider
 
     def __call__(self, op, text):
-        require(not request_hold(text))
-        resources(self.j.root)
         policy = self.pub.policy
         repo, base = policy.repository, policy.base_branch
+        require(not request_hold(text, repository=repo))
+        resources(self.j.root)
         sha = self.pub.base_tip(repo, base)
         work = self.j.root / op["op"] / str(op["attempt"])
         work.parent.mkdir(exist_ok=True, mode=0o700)
@@ -254,7 +254,7 @@ class Build:
         require(
             all(not (work / f).is_symlink() and (work / f).is_file() for f in files)
         )
-        paths = _scope(work, files, text)
+        paths = _scope(work, files, text, repository=repo)
         require(paths)
         router = None
         if not saved or saved["stage"] != "clear":
@@ -359,14 +359,14 @@ class Build:
             checkout=str(work),
             target=asdict(target),
             reviewer="bounded-tool-review",
-            contract=contract(text, changed),
+            contract=contract(text, changed, repository=repo),
             paths=changed,
         )
 
 
 def destination(op, text):
     """Only the Git source contract is satisfied by a verified merge alone."""
-    expected = contract(text, op["paths"])
+    expected = contract(text, op["paths"], repository=op.get("target", {}).get("repository"))
     require(op["contract"] == expected)
     if expected != "source":
         raise Hold("separate installation or deployment readback required")
