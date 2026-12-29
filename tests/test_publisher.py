@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 import subprocess
 from tempfile import TemporaryDirectory
+from threading import Event
 import unittest
 from unittest.mock import patch
 from urllib.parse import parse_qs, urlsplit
@@ -93,7 +94,9 @@ class GitHubFixture(GitHubPublisher):
                     "event": "pull_request", "head_branch": self.ref, "head_sha": self.candidate,
                     "path": f"{self.engineering.workflow_path}@refs/pull/{self.number}/merge",
                     "repository": self.repository, "head_repository": self.repository,
-                    "status": "completed", "conclusion": "success"}
+                    "status": "completed", "conclusion": "success", "pull_requests": []}
+        self.suite = {"id": 50, "app": {"id": self.engineering.app_id}, "head_branch": self.ref,
+                      "head_sha": self.candidate, "repository": self.repository, "pull_requests": []}
         self.blobs = {sha: self.engineering.workflow_blob_sha for sha in (self.candidate, self.base)}
         self.thread_pages = [([], False, None)]
         self.reviews = []
@@ -111,6 +114,13 @@ class GitHubFixture(GitHubPublisher):
 
     def commit(self, sha, parents):
         return {"sha": sha, "parents": [{"sha": parent} for parent in parents], "tree": {"sha": self.tree}}
+
+    def check_pull_request(self):
+        repo = {"id": self.repository["id"], "name": self.destination.split("/", 1)[1],
+                "url": f"https://api.github.com/repos/{self.destination}"}
+        return {"number": self.number, "id": 183, "url": f"https://api.github.com/repos/{self.destination}/pulls/{self.number}",
+                "head": {"ref": self.ref, "sha": self.candidate, "repo": repo},
+                "base": {"ref": "develop", "sha": self.base, "repo": repo}}
 
     @staticmethod
     def check(binding, sha, check_id):
@@ -190,6 +200,8 @@ class GitHubFixture(GitHubPublisher):
         if path == "/actions/runs":
             assert params["check_suite_id"] == ["50"]
             return [{"workflow_runs": [deepcopy(self.run)], "total_count": 1}]
+        if path == "/check-suites/50":
+            return deepcopy(self.suite)
         if path == f"/compare/{self.merge}...{self.tip}":
             return {"status": "ahead", "behind_by": 0, "base_commit": {"sha": self.merge},
                     "merge_base_commit": {"sha": self.merge if self.destination_contains_merge else self.base}}
@@ -265,12 +277,55 @@ class PublisherTest(unittest.TestCase):
         with self.assertRaises(OSError) as denied:
             github.merge_pr(github.target, github.number, github.review, before_submit=deny)
         self.assertIs(denied.exception, fault)
-        self.assertEqual(checks_at_guard, [("GET", f"{github._repo_path}/branches/develop", None)])
+        self.assertEqual(checks_at_guard, [("GET", f"{github._repo_path}/pulls/{github.number}", None)])
         self.assertEqual(github.mutations, [])
         github.tip = oid()
         with self.assertRaises(PublicationBlocked):
             github.merge_pr(github.target, github.number, github.review, before_submit=deny)
         self.assertEqual(len(checks_at_guard), 1)
+
+    def test_final_tracker_revocation_after_destination_read_prevents_submission(self):
+        github = self.github
+        steps = []
+        def initial():
+            steps.append(len(github.calls))
+        def stop():
+            self.assertGreater(len(github.calls), steps[0])
+            self.assertEqual(github.calls[-1][1], f"{github._repo_path}/pulls/{github.number}")
+            raise PublicationBlocked("revoked")
+        with self.assertRaisesRegex(PublicationBlocked, "revoked"):
+            github.merge_pr(github.target, github.number, github.review, before_submit=initial,
+                            before_transport=stop)
+        self.assertFalse(github.mutations)
+
+    def test_retarget_during_linear_guard_is_blocked_before_merge_put(self):
+        github = self.github
+
+        def retarget():
+            github.pr["base"]["ref"] = "other-protected-branch"
+
+        with self.assertRaisesRegex(PublicationBlocked, "base repository/branch changed"):
+            github.merge_pr(github.target, github.number, github.review, before_submit=retarget)
+        self.assertEqual(github.mutations, [])
+
+    def test_merge_evidence_callback_precedes_tracker_guard_and_cannot_replace_test_merge_pin(self):
+        github = self.github
+        observed = []
+
+        def verified(evidence):
+            observed.append("checks")
+            self.assertEqual([row["check_id"] for row in evidence["checks"]], [73, 74])
+            evidence["test_merge_sha"] = oid()
+
+        def tracker():
+            self.assertEqual(observed, ["checks"])
+            observed.append("tracker")
+
+        github.merge_pr(github.target, github.number, github.review, before_submit=tracker, on_verified=verified)
+        self.assertEqual(observed, ["checks", "tracker"])
+        self.assertEqual(github.mutations, [
+            ("PUT", f"/pulls/{github.number}/merge", {"sha": github.candidate, "merge_method": "merge"}),
+        ])
 
     def test_pull_request_guard_observes_preflight_before_submission(self):
         github = self.github
@@ -485,6 +540,66 @@ class PublisherTest(unittest.TestCase):
         self.github.blobs[self.github.candidate] = oid()
         self.assertRefused()
 
+    def test_workflow_ref_and_explicit_associations_cannot_claim_another_pull_request(self):
+        github = self.github
+        github.run["path"] = f"{github.engineering.workflow_path}@refs/pull/99/merge"
+        self.assertRefused()
+        github.run["path"] = github.engineering.workflow_path
+        association = github.check_pull_request()
+        variants = ({**association, "number": 99},
+                    {**association, "base": {**association["base"], "ref": "main"}},
+                    {**association, "base": {**association["base"], "sha": oid()}},
+                    {**association, "head": {**association["head"], "sha": oid()}},
+                    {**association, "head": {**association["head"], "ref": "feature/other"}},
+                    {**association, "base": {**association["base"], "repo": {"id": 999}}})
+        for variant in variants:
+            with self.subTest(variant=variant):
+                github.run["pull_requests"] = [variant]
+                self.assertRefused()
+        github.run["pull_requests"] = [association]
+        github.checks[github.test_merge][0]["pull_requests"] = [variants[0]]
+        self.assertRefused()
+
+    def test_conflicting_security_check_cannot_borrow_engineering_provenance(self):
+        github = self.github
+        association = github.check_pull_request()
+        github.run["pull_requests"] = [association]
+        check = github.checks[github.candidate][0]
+        check["pull_requests"] = [{**association, "number": 99}]
+        self.assertRefused()
+        check["pull_requests"] = [association]
+        self.assertEqual(github.preflight(github.target, github.number, github.review)["number"],
+                         github.number)
+
+    def test_bare_workflow_metadata_without_pr_association_is_corroborated_by_test_merge(self):
+        github = self.github
+        github.run["path"] = github.engineering.workflow_path
+        github.checks[github.test_merge][0]["pull_requests"] = []
+        evidence = github.preflight(github.target, github.number, github.review)
+        self.assertEqual(evidence["checks"][1]["sha"], github.test_merge)
+        self.assertEqual(evidence["checks"][1]["workflow_run_id"], github.run["id"])
+
+    def test_candidate_only_check_needs_exact_pull_request_association(self):
+        github = self.github
+        github.run["path"] = github.engineering.workflow_path
+        github.checks[github.test_merge] = []
+        check = github.check(github.engineering, github.candidate, 74)
+        github.checks[github.candidate].append(check)
+        self.assertRefused(PublicationPending)
+        association = github.check_pull_request()
+        github.suite["pull_requests"] = [association]
+        proof = github.preflight(github.target, github.number, github.review)
+        self.assertEqual(proof["checks"][1]["workflow_run_id"], github.run["id"])
+        self.assertEqual(proof["checks"][1]["sha"], github.candidate)
+        github.suite["pull_requests"] = [{**association, "base": {**association["base"], "ref": "wrong-base"}}]
+        self.assertRefused()
+        check["pull_requests"] = [association]
+        github.suite["pull_requests"] = []
+        proof = github.preflight(github.target, github.number, github.review)
+        self.assertEqual(proof["checks"][1]["sha"], github.candidate)
+        github.run["pull_requests"] = [{**association, "number": 99}]
+        self.assertRefused()
+
     def test_latest_review_and_every_conversation_page_are_checked(self):
         github = self.github
         github.thread_pages = [([{"isResolved": True}], True, "1"), ([{"isResolved": False}], False, None)]
@@ -669,6 +784,19 @@ class PublisherTest(unittest.TestCase):
                         payload={"sha": github.candidate}, before_submit=lambda: ordered.append("authority guard"))
             cli.assert_called_once()
             self.assertEqual(ordered, ["prepare environment", "authority guard", "invoke transport"])
+
+    def test_shutdown_signaled_during_guard_blocks_mutation_but_allows_readback(self):
+        github = self.github
+        client = GitHubPublisher(github.policy, gh="/bin/true")
+        client.stopping = Event()
+        response = subprocess.CompletedProcess([], 0, '{"merged": true}', "")
+        with patch("uif.publisher.subprocess.run", return_value=response) as cli:
+            with self.assertRaisesRegex(PublicationUnavailable, "stopping before remote submission"):
+                client._api(f"{github._repo_path}/pulls/{github.number}/merge", method="PUT",
+                            payload={"sha": github.candidate}, before_submit=client.stopping.set)
+            cli.assert_not_called()
+            self.assertEqual(client._api(f"{github._repo_path}/pulls/{github.number}"), {"merged": True})
+            cli.assert_called_once()
 
     def test_real_cli_transport_differentiates_unavailable_reads_from_uncertain_submission(self):
         github = self.github

@@ -109,6 +109,8 @@ class Rollout:
         op["rollout"] = dict(previous=self.source, desired=artifact)
         self.j.save(op)
         self.j.event(op, stage="rollout", outcome="prepared", release=artifact)
+        stopping = getattr(self.pub, "stopping", None)
+        require(stopping is None or not stopping.is_set())
         replace_link(root, "previous", self.source["commit"])
         replace_link(root, "current", revision)
         # The user manager launches exactly one successor. The original

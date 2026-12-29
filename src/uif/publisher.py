@@ -269,6 +269,9 @@ class GitHubPublisher:
         # A guard failure proves this invocation never submitted the remote write.
         if before_submit is not None:
             before_submit()
+        stopping = getattr(self, "stopping", None)
+        if remote_mutation and stopping is not None and stopping.is_set():
+            raise PublicationUnavailable("Publisher is stopping before remote submission")
         try:
             result = subprocess.run(
                 command, input=request_body,
@@ -663,7 +666,36 @@ class GitHubPublisher:
                      and content.get("sha") == binding.workflow_blob_sha,
                      "Engineering workflow does not match the independently reviewed Git blob")
 
-    def _workflow(self, target: Publication, binding: TrustedCheck, check: dict) -> int:
+    def _workflow_association(self, observed: dict, target: Publication, pr_number: int) -> bool:
+        if "pull_requests" not in observed:
+            return False
+        associations = _objects(observed["pull_requests"])
+        if not associations:
+            return False
+        _require(len(associations) == 1, "Engineering check has ambiguous pull request associations")
+        association = associations[0]
+        repo_url = f"https://api.github.com/{self._repo_path}"
+        pull_url = f"{repo_url}/pulls/{pr_number}"
+        _require(association.get("number") == pr_number
+                 and association.get("url", pull_url) == pull_url,
+                 "Engineering check is associated with a different pull request")
+        owner, name = target.repository.split("/", 1)
+        for side, ref, sha in (("head", target.branch, target.candidate_sha),
+                               ("base", target.base_branch, target.base_sha)):
+            row = _object(association.get(side))
+            repo = _object(row.get("repo"))
+            _require(row.get("ref") == ref and row.get("sha") == sha
+                     and repo.get("id") == self.policy.repository_id
+                     and repo.get("name", name) == name and repo.get("full_name", target.repository) == target.repository
+                     and repo.get("url", repo_url) == repo_url,
+                     "Engineering check pull request head or base provenance differs")
+            if "owner" in repo:
+                _require(_object(repo["owner"]).get("login") == owner,
+                         "Engineering check pull request repository owner differs")
+        return True
+
+    def _workflow(self, target: Publication, pr_number: int, test_merge: str,
+                  binding: TrustedCheck, check: dict) -> int:
         self._workflow_source(target, binding)
         suite_id = _object(check.get("check_suite")).get("id")
         _require(_positive_int(suite_id), "Engineering check has no GitHub Actions suite identity")
@@ -674,21 +706,34 @@ class GitHubPublisher:
         _require(len(runs) == 1, "Engineering check does not have a unique GitHub Actions workflow run")
         run = runs[0]
         run_id = run.get("id")
-        run_path = run.get("path")
+        paths = (binding.workflow_path, f"{binding.workflow_path}@refs/pull/{pr_number}/merge")
         _require(_positive_int(run_id) and run.get("workflow_id") == binding.workflow_id
                  and run.get("check_suite_id") == suite_id and run.get("event") == "pull_request"
                  and run.get("head_branch") == target.branch
-                 and run.get("head_sha") in {target.candidate_sha, check.get("head_sha")}
-                 and isinstance(run_path, str) and run_path.partition("@")[0] == binding.workflow_path
+                 and run.get("head_sha") in (target.candidate_sha, test_merge)
+                 and run.get("path") in paths
                  and self._same_repo(run.get("repository")) and self._same_repo(run.get("head_repository")),
                  "Engineering check did not come from the trusted pull request workflow")
+        run_matches = self._workflow_association(run, target, pr_number)
+        check_matches = self._workflow_association(check, target, pr_number)
+        tested_merge = test_merge in (run.get("head_sha"), check.get("head_sha"))
+        if not (run_matches or check_matches or tested_merge):
+            suite = _object(self._api(f"{self._repo_path}/check-suites/{suite_id}"))
+            _require(suite.get("id") == suite_id and _object(suite.get("app")).get("id") == binding.app_id
+                     and suite.get("head_branch") == target.branch
+                     and suite.get("head_sha") in (target.candidate_sha, test_merge)
+                     and self._same_repo(suite.get("repository")),
+                     "Engineering check suite does not match the trusted workflow source")
+            suite_matches = self._workflow_association(suite, target, pr_number)
+            if not suite_matches and suite.get("head_sha") != test_merge:
+                raise PublicationPending("GitHub has not corroborated the engineering run's pull request and base")
         if run.get("status") in {"queued", "in_progress", "pending", "requested", "waiting"}:
             raise PublicationPending("Engineering workflow run is in progress")
         _require(run.get("status") == "completed" and run.get("conclusion") == "success",
                  "Engineering workflow run did not succeed")
         return run_id
 
-    def _checks(self, target: Publication, test_merge: str) -> list[dict]:
+    def _checks(self, target: Publication, pr_number: int, test_merge: str) -> list[dict]:
         observations = []
         for sha in dict.fromkeys((test_merge, target.candidate_sha)):
             root = f"{self._repo_path}/commits/{sha}"
@@ -706,6 +751,7 @@ class GitHubPublisher:
             if not matching:
                 raise PublicationPending(f"Required GitHub check is missing: {binding.context}")
             for sha, check in matching:
+                self._workflow_association(check, target, pr_number)
                 app = check.get("app")
                 _require(check.get("name") == binding.context and check.get("head_sha") == sha
                          and isinstance(app, dict) and app.get("id") == binding.app_id
@@ -722,9 +768,21 @@ class GitHubPublisher:
             observed = {"context": binding.context, "app_id": binding.app_id, "check_id": check["id"],
                         "sha": selected_sha, "conclusion": "success"}
             if binding.workflow_id is not None:
-                observed["workflow_run_id"] = self._workflow(target, binding, check)
+                observed["workflow_run_id"] = self._workflow(target, pr_number, test_merge, binding, check)
             evidence.append(observed)
         return evidence
+
+    def _confirm_merge_target(self, target: Publication, pr_number: int, test_merge: str) -> None:
+        _require(self._base_tip() == target.base_sha, "Integration base changed during merge verification")
+        latest = _object(self._api(f"{self._repo_path}/pulls/{pr_number}"))
+        pr = self._pull(target, latest)
+        _require(pr.number == pr_number and not pr.merged and latest.get("merge_commit_sha") == test_merge
+                 and _object(latest.get("base")).get("sha") == target.base_sha,
+                 "Pull request candidate, test merge or integration base changed during verification")
+        if latest.get("mergeable_state") in {"unknown", "blocked"}:
+            raise PublicationPending("GitHub has not opened the protected merge gate")
+        _require(latest.get("mergeable") is True and latest.get("mergeable_state") == "clean",
+                 "GitHub did not report a clean protected merge")
 
     def preflight(self, target: Publication, pr_number: int, review: ReviewEvidence) -> dict:
         self._target(target)
@@ -745,31 +803,36 @@ class GitHubPublisher:
         _require(raw.get("mergeable") is True, "GitHub found conflicts in the exact pull request")
         test_merge = _sha(raw.get("merge_commit_sha"))
         self._commit(test_merge, target.candidate_tree, [target.base_sha, target.candidate_sha])
-        checks = self._checks(target, test_merge)
+        checks = self._checks(target, pr.number, test_merge)
         self._conversations(target, pr, target.base_sha)
         _require(self._rules() == rulesets, "Effective rulesets changed during verification")
-        latest = _object(self._api(f"{self._repo_path}/pulls/{pr.number}"))
-        _require(self._pull(target, latest) == pr and latest.get("merge_commit_sha") == test_merge
-                 and _object(latest.get("base")).get("sha") == target.base_sha
-                 and self._base_tip() == target.base_sha,
-                 "Pull request candidate, test merge or integration base changed during verification")
-        if latest.get("mergeable_state") in {"unknown", "blocked"}:
-            raise PublicationPending("GitHub has not opened the protected merge gate")
-        _require(latest.get("mergeable") is True and latest.get("mergeable_state") == "clean",
-                 "GitHub did not report a clean protected merge")
+        self._confirm_merge_target(target, pr.number, test_merge)
         return {"number": pr.number, "url": pr.url, "candidate_sha": target.candidate_sha,
                 "base_sha": target.base_sha, "test_merge_sha": test_merge, "ruleset_ids": rulesets,
                 "checks": checks, "reviewer": review.reviewer}
 
     def merge_pr(self, target: Publication, pr_number: int, review: ReviewEvidence, *,
-                 before_submit: Callable[[], None]) -> None:
+                 before_submit: Callable[[], None], on_verified: Callable[[dict], None] | None = None,
+                 before_transport: Callable[[], None] | None = None) -> None:
         _require(callable(before_submit), "GitHub merge requires a final authority guard")
-        self.preflight(target, pr_number, review)
-        # Strict, non-bypassable checks and the verified candidate parents bind the base.
-        # The merge endpoint atomically checks the independently pinned head.
+        _require(on_verified is None or callable(on_verified), "GitHub merge evidence sink must be callable")
+        evidence = self.preflight(target, pr_number, review)
+        test_merge = evidence["test_merge_sha"]
+
+        def confirm_before_submit() -> None:
+            if on_verified is not None:
+                on_verified(evidence)
+            before_submit()
+            self._confirm_merge_target(target, pr_number, test_merge)
+            if before_transport is not None:
+                before_transport()
+
+        # GitHub's merge API compares only the head atomically. The final read
+        # narrows the PR retargeting window; GitHub's strict branch rules and
+        # the independently verified merge readback provide separate controls.
         result = self._api(f"{self._repo_path}/pulls/{pr_number}/merge", method="PUT", payload={
             "sha": target.candidate_sha, "merge_method": "merge",
-        }, before_submit=before_submit)
+        }, before_submit=confirm_before_submit)
         if not isinstance(result, dict) or result.get("merged") is not True:
             raise PublicationUncertain("GitHub merge mutation requires original pull request readback")
 

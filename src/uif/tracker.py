@@ -168,6 +168,7 @@ class LinearClient:
         if not token.isascii() or any(c.isspace() for c in token):
             raise LinearError("Invalid Linear credential")
         self._authorization = f"Bearer {token}" if oauth else token
+        self.stopping = None
         self._timeout = timeout
         self._opener = opener if opener is not None else build_opener(_NoRedirect())
 
@@ -183,6 +184,8 @@ class LinearClient:
             },
             method="POST",
         )
+        if write and self.stopping is not None and self.stopping.is_set():
+            raise LinearConflict("Service stopping before tracker submission")
         error = LinearUncertain if write else LinearError
         try:
             with self._opener.open(request, timeout=self._timeout) as response:

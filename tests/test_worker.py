@@ -3,6 +3,7 @@
 import json
 import os
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
@@ -13,6 +14,7 @@ from uif.worker import (
     OpenRouter,
     ProviderPool,
     WorkerError,
+    revoked,
     run_worker,
     safe_path,
 )
@@ -206,12 +208,17 @@ class ProviderTests(unittest.TestCase):
         self.endpoints.append({**self.endpoints[0], "tag": "second"})
         connection = Mock()
         connection.getresponse.side_effect = TimeoutError()
+
         def lost(path, body=None):
             if body:
                 return OpenRouter._request(self.router, path, body)
             return self.request(path, body)
+
         self.router._request = lost
-        with patch("http.client.HTTPSConnection", return_value=connection), self.assertRaises(InferenceUncertain):
+        with (
+            patch("http.client.HTTPSConnection", return_value=connection),
+            self.assertRaises(InferenceUncertain),
+        ):
             self.ask()
         self.assertEqual(connection.request.call_count, 1)
         self.assertEqual(self.events[-1]["outcome"], "inference_uncertain")
@@ -351,3 +358,169 @@ class WorkerTests(unittest.TestCase):
             self.work(edit("original", "one"), edit("one", "two"), edit("two", "three"))
         self.assertEqual(self.check.call_count, 3)
         self.router.record.assert_not_called()
+
+    def interrupted(self, findings=None):
+        self.saved = []
+        self.paths = ["source.md", *[f"extra{i}.md" for i in range(8)]]
+        answers = [{"paths": ["source.md"]}, edit("original", "candidate")]
+        if findings:
+            answers.append({"findings": findings})
+        self.router.ask.side_effect = [*answers, CapacityError("outage")]
+        with self.assertRaises(CapacityError):
+            run_worker(
+                self.router,
+                self.root,
+                "task",
+                self.paths,
+                self.check,
+                operation="operation",
+                checkpoint=self.saved.append,
+            )
+        self.router.reset_mock()
+        self.check.reset_mock()
+        self.source.write_text("original\n")
+        return json.loads(json.dumps(self.saved[-1]))
+
+    def resume(self, state, *, task="task", paths=None, operation="operation"):
+        return run_worker(
+            self.router,
+            self.root,
+            task,
+            self.paths if paths is None else paths,
+            self.check,
+            operation=operation,
+            restore=state,
+            checkpoint=self.saved.append,
+        )
+
+    def test_resume_review_does_not_reselect_or_reimplement(self):
+        state = self.interrupted()
+        self.assertEqual(state["stage"], "review")
+        self.assertEqual(state["attempt"], 1)
+        self.router.ask.side_effect = [{"findings": []}]
+        self.assertEqual(self.resume(state), ["source.md"])
+        self.assertEqual(self.source.read_text(), "candidate\n")
+        self.check.assert_called_once()
+        self.router.ask.assert_called_once()
+        self.assertEqual(self.router.ask.call_args.args[0], "review")
+
+    def test_restored_correction_uses_private_findings_and_checks_twice(self):
+        state = self.interrupted(["replace\tthis\nword"])
+        self.assertEqual([s["stage"] for s in self.saved], ["review", "correct"])
+        self.assertEqual(state["findings"], ["replace this word"])
+        self.router.ask.side_effect = [edit("candidate", "final"), {"findings": []}]
+        self.assertEqual(self.resume(state), ["source.md"])
+        self.assertEqual(self.check.call_count, 2)
+        self.assertEqual([c.args[0] for c in self.router.ask.call_args_list], ["correct", "review"])
+        self.assertIn("replace this word", self.router.ask.call_args_list[0].args[2]["feedback"])
+        self.assertNotIn("replace this word", str(self.router.record.call_args_list))
+        self.assertEqual(self.saved[-1]["attempt"], 2)
+
+    def test_checkpoint_tampering_stale_scope_and_changed_source(self):
+        state = self.interrupted()
+        for kwargs in ({"task": "changed"}, {"operation": "other"}, {"paths": ["source.md"]}):
+            with self.subTest(kwargs=kwargs), self.assertRaises(WorkerError):
+                self.resume(state, **kwargs)
+        for changes in (
+            {"sha256": "broken"},
+            {"attempt": 0},
+            {"stage": "clear"},
+            {"current": {"source.md": "swapped"}},
+            {"original": {"../outside.md": None}},
+        ):
+            with self.subTest(changes=changes), self.assertRaises(WorkerError):
+                self.resume({**state, **changes})
+        self.assertEqual(self.source.read_text(), "original\n")
+        self.source.write_text("new base")
+        with self.assertRaisesRegex(WorkerError, "source changed"):
+            self.resume(state)
+        self.assertEqual(self.source.read_text(), "new base")
+        self.check.assert_not_called()
+        self.router.ask.assert_not_called()
+
+    def test_restored_check_failure_or_revocation_holds_review(self):
+        state = self.interrupted()
+        self.check.return_value = "failed"
+        with self.assertRaisesRegex(WorkerError, "restored checks failed"):
+            self.resume(state)
+        self.source.write_text("original\n")
+        signal = threading.Event()
+        token = revoked.set(signal)
+        self.addCleanup(revoked.reset, token)
+        self.check.side_effect = signal.set
+        with self.assertRaisesRegex(WorkerError, "revoked"):
+            self.resume(state)
+        self.router.ask.assert_not_called()
+
+    def test_checkpoint_failure_never_enters_review(self):
+        self.router.ask.side_effect = [edit("original", "candidate")]
+        save = Mock(side_effect=OSError("disk unavailable"))
+        with self.assertRaises(OSError):
+            run_worker(
+                self.router,
+                self.root,
+                "task",
+                ["source.md"],
+                self.check,
+                operation="operation",
+                checkpoint=save,
+            )
+        self.check.assert_called_once()
+        save.assert_called_once()
+        self.router.ask.assert_called_once()
+
+    def test_reviewer_sees_exact_byte_and_newline_facts_without_dismissing_findings(self):
+        self.work(
+            edit("original\n", "é\r\n\r\n"),
+            {"findings": ["adjust ending"]},
+            edit("é\r\n\r\n", "é\n"),
+            {"findings": []},
+        )
+        reviews = [c.args for c in self.router.ask.call_args_list if c.args[0] == "review"]
+        self.assertEqual(len(reviews), 2)
+        for review, size, endings, crlf in ((reviews[0], 6, 2, 2), (reviews[1], 3, 1, 0)):
+            facts = review[2]["candidate_facts"]["source.md"]
+            self.assertIn("candidate_facts", review[1])
+            self.assertTrue(facts["ends_with_lf"])
+            self.assertEqual(facts["utf8_bytes"], size)
+            self.assertEqual(facts["trailing_newlines"], endings)
+            self.assertEqual(facts["crlf_count"], crlf)
+
+    def test_resumed_correction_preserves_attempt_limit(self):
+        state = self.interrupted(["correct wording"])
+        self.router.ask.side_effect = [
+            edit("candidate", "second"),
+            {"findings": ["still wrong"]},
+            edit("second", "third"),
+            {"findings": ["not resolved"]},
+        ]
+        with self.assertRaisesRegex(WorkerError, "corrections exhausted"):
+            self.resume(state)
+        self.assertEqual(self.saved[-1]["attempt"], 3)
+        self.assertEqual(self.saved[-1]["findings"], ["not resolved"])
+        self.assertEqual(self.router.ask.call_count, 4)
+
+    def test_restore_created_file_rejects_later_collision(self):
+        self.saved = []
+        self.router.ask.side_effect = [edit("", "body", "new.md"), CapacityError("outage")]
+        with self.assertRaises(CapacityError):
+            run_worker(
+                self.router,
+                self.root,
+                "task",
+                ["new.md"],
+                self.check,
+                operation="operation",
+                checkpoint=self.saved.append,
+            )
+        state = self.saved[-1]
+        self.assertEqual(state["original"], {"new.md": None})
+        path = self.root / "new.md"
+        path.write_text("other owner")
+        with self.assertRaisesRegex(WorkerError, "source changed"):
+            self.resume(state, paths=["new.md"])
+        self.assertEqual(path.read_text(), "other owner")
+        path.unlink()
+        self.router.ask.side_effect = [{"findings": []}]
+        self.assertEqual(self.resume(state, paths=["new.md"]), ["new.md"])
+        self.assertEqual(path.read_text(), "body")
