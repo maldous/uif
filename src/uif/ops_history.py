@@ -6,6 +6,7 @@ import os
 import re
 import shutil
 import sqlite3
+import time
 from contextlib import closing, contextmanager
 from datetime import UTC, datetime, timedelta
 from hashlib import sha256
@@ -661,6 +662,63 @@ class History:
             if result:
                 return {"outcome": outcome, "items": result}
         raise LookupError("history outcome unavailable")
+
+    def compare_releases(self, baseline_release, candidate_release):
+        """Compare exact release observations in one active-index snapshot."""
+        if (
+            not _release(baseline_release)
+            or not _release(candidate_release)
+            or baseline_release == candidate_release
+        ):
+            raise ValueError("Two distinct recorded release revisions are required")
+
+        sql = """
+            select e.level,e.stage,e.outcome,count(*) as total,
+                   min(e.at) as first_seen,max(e.at) as last_seen
+            from event_search join event e on e.seq=event_search.rowid
+            where event_search match ? and e.release=?
+            group by e.level,e.stage,e.outcome
+            order by total desc,e.stage,e.outcome,e.level
+        """
+        deadline = time.monotonic() + 0.35
+        try:
+            with closing(self._connect()) as conn:
+                conn.set_progress_handler(
+                    lambda: int(time.monotonic() > deadline), 1000
+                )
+                conn.execute("pragma query_only=on")
+                conn.execute("begin")
+                sides = {}
+                for side, revision in (
+                    ("baseline", baseline_release),
+                    ("candidate", candidate_release),
+                ):
+                    groups = self._rows(conn, sql, (f'release:"{revision}"', revision))
+                    counts = dict.fromkeys(("debug", "info", "warning", "error"), 0)
+                    for group in groups:
+                        counts[group["level"]] += group["total"]
+                    sides[side] = {
+                        "release": revision,
+                        "first_seen": min(
+                            (row["first_seen"] for row in groups), default=None
+                        ),
+                        "last_seen": max(
+                            (row["last_seen"] for row in groups), default=None
+                        ),
+                        "total": sum(counts.values()) if groups else None,
+                        "levels": counts if groups else None,
+                        "incidents": [
+                            {
+                                key: group[key]
+                                for key in ("level", "stage", "outcome", "total")
+                            }
+                            for group in groups
+                            if group["level"] in ("warning", "error")
+                        ][:8],
+                    }
+        except sqlite3.Error:
+            raise RuntimeError("Release comparison unavailable") from None
+        return sides
 
     def archive_old(self):
         """Atomically seal one bounded segment and remove its indexed rows."""

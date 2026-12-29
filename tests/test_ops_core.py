@@ -161,6 +161,30 @@ class SharedContract(unittest.TestCase):
         self.assertEqual(len(items), 29)
         self.assertTrue(all(not i["connected"] and not i["authorized"] for i in items))
 
+    def test_history_summary_scope_does_not_grant_release_comparison(self):
+        name = "compare_history_releases"
+        args = dict(baseline_release="a" * 40, candidate_release="b" * 40)
+        self.core.history.summary.return_value = {"state": "observed"}
+        self.core.history.compare_releases.return_value = {
+            "baseline": {},
+            "candidate": {},
+        }
+        summary_reader = dict(self.actor, human=False, scopes=["get_history"])
+        self.assertEqual(
+            self.core.call(summary_reader, "get_history", {}), {"state": "observed"}
+        )
+        with self.assertRaises(PermissionError):
+            self.core.call(summary_reader, name, args)
+        self.core.history.compare_releases.assert_not_called()
+        self.assertEqual(
+            self.core.call(self.actor, name, args), {"baseline": {}, "candidate": {}}
+        )
+        self.core.history.compare_releases.assert_called_once_with(**args)
+        local_reader = dict(self.actor, human=False, scopes=[name])
+        self.assertEqual(
+            self.core.call(local_reader, name, args), {"baseline": {}, "candidate": {}}
+        )
+
     def test_exact_permissions(self):
         for name in (
             "restart_uif",

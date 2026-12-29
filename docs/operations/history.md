@@ -34,6 +34,25 @@ messages, and other raw fields in its existing custody.
   distinguishes missing journal ranges from unavailable records and replay refreshes.
 - `History.export(**filters)` returns one JSONL page and its continuation cursor.
 
+## Compare recorded releases
+
+In the signed-in workbench, open History and enter two distinct, full release
+revisions. The Activity search results show the release recorded on each event.
+The comparison uses one active-index snapshot and reports the first and last
+attributed observation, total events, counts by level and up to eight warning
+or error groups for each requested revision.
+
+Events without a recorded release and archived events are outside the comparison.
+If either revision has no attributed events in the active index, its counts and
+dates are unavailable. Check the history gaps, archive coverage and observation
+windows before interpreting differences. These counts describe retained events and
+cannot establish release reliability or causation.
+
+`compare_history_releases` accepts `baseline_release` and `candidate_release`
+from a signed-in browser session or an explicitly scoped local machine caller.
+`get_history` continues to return the existing summary. Morgan's remote MCP
+projection retains its existing history capabilities.
+
 ## Retention and archives
 
 The active index retains 90 days by default. The observer can set

@@ -8,7 +8,7 @@ authority.
 | Reader | Owner-supplied inputs | Returned evidence |
 | --- | --- | --- |
 | Git | Checkout root, permitted full commit IDs, permitted exact files or directory prefixes ending in `/` | Committed text, files, path history and diffs for the authorized source |
-| GitHub | Repository, selected full commit ID lookup, read-scoped credential or GET transport, optional deployment link hosts | Pull request metadata, workflow runs, check runs and latest status for each displayed deployment |
+| GitHub | Repository, selected full commit ID lookup, read-scoped credential or GET transport, optional deployment link hosts | Pull requests, reviews, comment groups, workflow attempts, jobs, checks, deployment statuses and published releases |
 | Linear | Native read client, workspace and viewer UUIDs, current per-project read grants | Permitted native project inventory and issue metadata, assigned owner, parent, dependencies and existing holds |
 | Acceptance | Current target lookup, existing verified receipt lookup, required criteria and optional evidence link hosts | Acceptance and individual receipt dispositions for the selected repository, branch, commit, artifact digest and deployment |
 | Integrations | Optional named health checks returning an observed state and timestamp | Bounded health metadata. Sentry is disabled. |
@@ -23,13 +23,40 @@ at 200 files and diffs stop at 40 changed paths or the patch budget. Truncation
 and withheld content are visible in the response. Use narrow, reviewed grants
 because credential detection covers known patterns.
 
-GitHub requests use a fixed repository and the repository's current selected
-revision where applicable. Pull request numbers resolve in that repository. The
-response includes full base and head commit IDs. Workflow runs and check runs are
-limited to the first 50 of each. Deployments are limited to eight and each has
-an independent status read. Missing status is unknown. Deployment success is a
-GitHub observation. UAT evidence remains separate. Links use HTTPS and a
-per-reader hostname allowlist and omit credential-bearing URL components.
+GitHub uses the same repository-scoped GET transport and read credential for
+all evidence. Each supplemental collection reports an observed page with
+`truncated`, or an explicit `denied`, `unavailable` or `not_sampled` result.
+A full list page with no count is treated as potentially truncated. The
+primary and supplemental requests share a deadline of four seconds per pull
+request lookup, eight seconds per workflow lookup and 36 seconds per deployment
+lookup. Each response is limited to 2 MiB. The socket timeout applies to
+individual operations. A call can return later, but a response that took four
+seconds or exhausted the shared budget is unavailable. The reader checks
+supplied parent IDs and API links and never follows upstream URLs.
+
+- Pull request numbers resolve in that repository. The reader rechecks the
+  base and head before attaching up to 50 reviews and 50 review comments.
+  [Comment replies](https://docs.github.com/en/rest/pulls/comments) are grouped
+  by root comment ID. Missing roots make the sample incomplete. Resolution
+  stays unknown. Review revisions may precede the current head. No reviewer
+  identities, bodies, paths or diff fragments are returned.
+- The first 50 workflows and 50 checks must match the selected commit. The
+  reader samples up to ten [jobs per run attempt](https://docs.github.com/en/rest/actions/workflow-jobs)
+  for the first three workflows. IDs link workflows, suites, apps, jobs and
+  checks where available. A job's check link requires an observed check with
+  the same suite. Conflicting or duplicate job associations invalidate the
+  affected job pages. The reader reports runner assignment and elapsed
+  seconds between valid start and completion times. Billing, runner identity,
+  trusted-check qualification and job logs are outside this projection.
+- Deployments are limited to eight with an independent status read for each.
+  Missing status is unknown. When two of the nine request slots remain, the
+  reader compares up to eight [releases](https://docs.github.com/en/rest/releases/releases)
+  with up to 50 [repository tags](https://docs.github.com/en/rest/repos/repos#list-repository-tags).
+  It reports only published release IDs whose tags currently point to the
+  selected commit. A branch name cannot prove that association. No artifact
+  integrity, deployment, rollback readiness or UAT verdict follows from it.
+  Links use HTTPS and a per-reader hostname allowlist and omit credential-bearing
+  URL components.
 
 Linear rechecks native workspace and viewer identity on each query. Project
 grants use UUIDs and include enrollment state, repository linkage and owner-owned

@@ -280,6 +280,11 @@ class RemoteTests(unittest.IsolatedAsyncioTestCase):
                 )
                 for name in self.core.specs.keys() - TOOLS:
                     self.assertTrue((await session.call_tool(name, {})).isError, name)
+                comparison = await session.call_tool(
+                    "compare_history_releases",
+                    {"baseline_release": "a" * 40, "candidate_release": "b" * 40},
+                )
+                self.assertTrue(comparison.isError)
                 invalid = await session.call_tool("search_logs", {"limit": True})
                 self.assertTrue(invalid.isError)
                 error = await session.call_tool("search_logs", {"query": PRIVATE})

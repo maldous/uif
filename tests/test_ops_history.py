@@ -30,7 +30,15 @@ def source(path, generation=GENERATION):
             conn.execute("insert into activation values(?)", (generation,))
 
 
-def event(seq, *, at=NOW, stage="build", outcome="WorkerError", operation=OPERATION):
+def event(
+    seq,
+    *,
+    at=NOW,
+    stage="build",
+    outcome="WorkerError",
+    operation=OPERATION,
+    release=RELEASE,
+):
     return (
         seq,
         at.isoformat(),
@@ -41,7 +49,7 @@ def event(seq, *, at=NOW, stage="build", outcome="WorkerError", operation=OPERAT
                 "stage": stage,
                 "outcome": outcome,
                 "attempt": 1,
-                "source": {"commit": RELEASE, "other": SECRET},
+                "source": {"commit": release, "other": SECRET},
                 "action": "recheck_original",
                 "token": SECRET,
                 "operation": operation,
@@ -128,6 +136,60 @@ class HistoryTests(unittest.TestCase):
             [r["release"] for r in self.history.search(stage="build")["items"]],
             [None, RELEASE],
         )
+
+    def test_compares_exact_active_release_observations(self):
+        candidate = "b" * 40
+        archived = "c" * 40
+        append(
+            self.journal,
+            event(1, at=NOW - timedelta(days=100), stage="startup", release=archived),
+            event(2, at=NOW - timedelta(days=2), stage="startup", outcome="running"),
+            event(3, at=NOW - timedelta(days=1)),
+            event(4, at=NOW - timedelta(days=1)),
+            event(6),  # A missing source row removes attribution until the next poll.
+            event(7, stage="poll", outcome="checking", release=candidate),
+            event(8, outcome="stopped_reconcile_original"),
+        )
+        self.assertEqual(self.history.sync(self.journal), "observed")
+        report = self.history.compare_releases(RELEASE, candidate)
+        self.assertEqual(
+            report["baseline"]["levels"], dict(debug=0, info=1, warning=0, error=2)
+        )
+        self.assertEqual(report["baseline"]["total"], 3)
+        self.assertEqual(
+            report["baseline"]["first_seen"],
+            (NOW - timedelta(days=2)).isoformat(timespec="microseconds"),
+        )
+        self.assertEqual(
+            report["baseline"]["last_seen"],
+            (NOW - timedelta(days=1)).isoformat(timespec="microseconds"),
+        )
+        self.assertEqual(
+            report["baseline"]["incidents"],
+            [dict(level="error", stage="build", outcome="WorkerError", total=2)],
+        )
+        self.assertEqual(
+            report["candidate"]["levels"], dict(debug=1, info=0, warning=1, error=0)
+        )
+        self.assertEqual(report["candidate"]["total"], 2)
+        self.assertNotIn(SECRET, json.dumps(report))
+
+        self.assertTrue(self.history.summary()["archives"])
+        missing = self.history.compare_releases(archived, candidate)["baseline"]
+        self.assertEqual(
+            missing,
+            dict(
+                release=archived,
+                first_seen=None,
+                last_seen=None,
+                total=None,
+                levels=None,
+                incidents=[],
+            ),
+        )
+        for pair in (("a" * 39, candidate), (RELEASE, RELEASE), (None, candidate)):
+            with self.subTest(pair=pair), self.assertRaises(ValueError):
+                self.history.compare_releases(*pair)
 
     def test_bounded_pages_and_replacement_survive_restart(self):
         append(self.journal, *(event(seq) for seq in range(1, 503)))
