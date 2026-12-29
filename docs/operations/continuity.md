@@ -4,6 +4,8 @@ The coordinator owns the SQLite journal. Operations opens a separate read-only c
 
 Only the system status snapshot can retry a busy read. It opens at most two read-only connections with at most 250 ms of SQLite busy waiting per attempt and a shared 350 ms deadline. SQLite's busy handler, progress callbacks and thread scheduling make this a cooperative limit. Other errors and requests receive no retry. After busy exhaustion only the display capability may return its last observation for up to two seconds from the original read start. It marks the result stale, preserves the original timestamp and adds the local journal_busy indicator. The remote projection retains its existing fields including state and timestamp. Health decisions and internal calls still require a fresh read. A missing, expired or failed non-busy observation cannot use this fallback. This path never replays a coordinator operation, publication, provider call or command. No journal mode, writer timeout, transaction or custody setting changes.
 
+For reference, `read_p95_ms` measures concurrent status response latency and `stream_resume_ms` measures event stream resumption. Neither value reflects the time elapsed from Linear issue creation to coordinator pickup; such timing is captured by other diagnostics and is outside the scope of these continuity measurements.
+
 ## Reproduce in isolation
 
 Run the [packaging checks](packaging.md) first and use an isolated environment with the optional dependencies. The continuity tool creates its own temporary database and credentials and starts a disposable loopback listener.
