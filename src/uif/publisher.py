@@ -527,6 +527,54 @@ class GitHubPublisher:
                  "Original pull request is missing or replaced")
         return item
 
+    def pr_base(self, target: Publication, number: int) -> str:
+        """Read the original open PR's base snapshot for this exact revised head."""
+        self._target(target)
+        _require(target.previous_sha is not None, "Expected a revised publication")
+        self._repository()
+        pr, raw = self._original_pr(target, number)
+        _require(not pr.merged, "Original pull request is already merged")
+        return _sha(_object(raw.get("base")).get("sha"))
+
+    def refresh_base(self, target: Publication, number: int, history: list[Publication], *,
+                     before_submit: Callable[[], None], before_transport: Callable[[], None]) -> None:
+        """Reassert only the enrolled branch after a verified same-PR rebuild."""
+        self._target(target)
+        _require(history and callable(before_submit) and callable(before_transport),
+                 "Missing revision or submission guard")
+        successor = target
+        for previous in reversed(history):
+            self._target(previous)
+            _require(previous.operation_id == target.operation_id and previous.branch == target.branch
+                     and previous.candidate_sha == successor.previous_sha
+                     and previous.base_sha != successor.base_sha, "Original revision binding changed")
+            successor = previous
+        self._repository(write=True)
+        self._commit(target.candidate_sha, target.candidate_tree, target.parents())
+        pr, raw = self._original_pr(target, number)
+        snapshot = _sha(_object(raw.get("base")).get("sha"))
+        _require(not pr.merged and snapshot != target.base_sha
+                 and snapshot in {item.base_sha for item in history},
+                 "Unrecognized pull request base snapshot")
+        self._conversations(target, pr, None)
+        self._rules()
+        test_merge = _sha(raw.get("merge_commit_sha"))
+        self._commit(test_merge, target.candidate_tree, [target.base_sha, target.candidate_sha])
+
+        def guard() -> None:
+            before_submit()
+            _require(self._base_tip() == target.base_sha and self._branch(target) == target.candidate_sha,
+                     "Publication changed before base refresh")
+            latest = _object(self._api(f"{self._repo_path}/pulls/{number}"))
+            _require(self._pull(target, latest) == pr and latest.get("merge_commit_sha") == test_merge
+                     and _object(latest.get("base")).get("sha") == snapshot,
+                     "Pull request changed before refresh")
+            before_transport()
+
+
+        self._api(f"{self._repo_path}/pulls/{number}", method="PATCH",
+                  payload={"base": target.base_branch}, before_submit=guard)
+
     def check_revision(self, original: Publication, number: int | None) -> None:
         self._target(original)
         self._repository(write=True)

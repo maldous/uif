@@ -207,6 +207,15 @@ class DeliveryFixtures:
         url = f"https://github.com/{target.repository}/pull/{number}"
         self.write("pr", lambda: self.prs.update({target.operation_id: PullRequest(number, url, False)}))
 
+    def pr_base(self, target, number):
+        return getattr(self, "pr_snapshot", target.base_sha)
+
+    def refresh_base(self, target, number, history, *, before_submit, before_transport):
+        assert self.pr_snapshot in {x.base_sha for x in history}
+        before_submit()
+        before_transport()
+        self.write("refresh_base", lambda: setattr(self, "pr_snapshot", target.base_sha))
+
     def preflight(self, target, number, review):
         self.preflights[target.operation_id] += 1
         if self.checks_pending:
@@ -546,6 +555,82 @@ class EngineTests(unittest.TestCase):
         self.assertEqual(fx.mutations["pr"], 1)
         self.assertEqual(fx.mutations["merge"], 1)
         self.assertEqual(fx.mutations["push"], 2)
+
+    def test_revised_pr_refresh_reconciles_lost_response_once(self):
+        fx = self.fixture
+        self.boot(bootstrap=True)
+        self.tick()
+        issue = fx.add_issue()
+        fx.checks_pending = True
+        self.tick()
+        self.tick()
+        old = self.operation(issue)
+        fx.pr_snapshot = fx.integration_tip
+        fx.integration_tip = git_id()
+        fx.checks_pending = False
+        self.tick()
+        fx.crash = ("refresh_base", "after")
+        with self.assertRaises(Crash):
+            self.tick()
+        pending = self.operation(issue)
+        self.assertIn("submission_boundary", pending["effects"]["refresh_base"])
+        self.boot()
+        current = self.finish(issue)
+        self.assertEqual(current["op"], old["op"])
+        self.assertEqual(current["pr"], old["pr"])
+        self.assertTrue(current["effects"]["refresh_base"]["observed"])
+        self.assertEqual(fx.mutations["refresh_base"], 1)
+        self.assertEqual(fx.mutations["merge"], 1)
+
+    def test_two_advances_keep_separate_base_refresh_receipts(self):
+        fx = self.fixture
+        self.boot(bootstrap=True)
+        self.tick()
+        issue = fx.add_issue()
+        fx.checks_pending = True
+        self.tick()
+        self.tick()
+        old = self.operation(issue)
+        fx.pr_snapshot = fx.integration_tip
+        fx.integration_tip = git_id()
+        self.tick()
+        self.tick()
+        first = self.operation(issue)["effects"]["refresh_base"]
+        self.assertTrue(first["observed"])
+        fx.integration_tip = git_id()
+        fx.checks_pending = False
+        result = self.finish(issue)
+        self.assertEqual(first, result["revisions"][-1]["refresh"])
+        self.assertNotEqual(first["id"], result["effects"]["refresh_base"]["id"])
+        self.assertEqual(result["pr"], old["pr"])
+        self.assertEqual(fx.mutations["refresh_base"], 2)
+        self.assertEqual(fx.mutations["merge"], 1)
+
+    def test_unconfirmed_refresh_survives_another_base_change(self):
+        fx = self.fixture
+        self.boot(bootstrap=True)
+        self.tick()
+        issue = fx.add_issue()
+        fx.checks_pending = True
+        self.tick()
+        self.tick()
+        fx.pr_snapshot = fx.integration_tip
+        fx.integration_tip = git_id()
+        self.tick()
+        fx.crash = ("refresh_base", "before")
+        with self.assertRaises(Crash):
+            self.tick()
+        pending = self.operation(issue)
+        self.boot()
+        fx.integration_tip = git_id()
+        fx.checks_pending = False
+        self.tick()
+        self.tick()
+        current = self.operation(issue)
+        self.assertEqual(current["stage"], "refresh_base")
+        self.assertEqual(current["effects"], pending["effects"])
+        self.assertEqual(fx.mutations["refresh_base"], 1)
+        self.assertEqual(fx.mutations["merge"], 0)
 
     def test_historical_exclusion_and_fresh_intake_with_display_key_collision(self):
         fx = self.fixture

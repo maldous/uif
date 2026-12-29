@@ -568,7 +568,7 @@ class Engine:
             # An earlier submission can settle after authority has changed.
             # Read only the original GitHub effect, independent of new work.
             pending = op["effects"].get(stage)
-            if stage not in ("merge", "pr", "push") or not pending:
+            if stage not in ("merge", "pr", "push", "refresh_base") or not pending:
                 return
             if pending.get("prepared") or pending.get("observed"):
                 return
@@ -577,6 +577,8 @@ class Engine:
                 observed = p.lookup_merge(target, op["pr"])
                 if observed:
                     op["merged"] = asdict(observed)
+            elif stage == "refresh_base":
+                observed = p.pr_base(target, op["pr"]) == target.base_sha
             elif stage == "pr":
                 observed = p.lookup_pr(target)
                 if observed:
@@ -694,7 +696,7 @@ class Engine:
         target = Publication(**op["target"])
         intent = op["effects"].get(stage)
         unsent = intent is not None and intent.get("prepared") is True
-        if stage in ("pr", "merge") and (not intent or unsent):
+        if stage in ("pr", "merge", "refresh_base") and (not intent or unsent):
             if p.base_tip(target.repository, target.base_branch) != target.base_sha:
                 # No unresolved request can be superseded. Retain the same branch,
                 # original PR, publication receipts and issue ownership.
@@ -709,6 +711,7 @@ class Engine:
                     dict(
                         target=op["target"],
                         push=op["effects"].pop("push"),
+                        refresh=op["effects"].pop("refresh_base", None),
                         checks=op.pop("checks", None),
                         checkout=op["checkout"],
                     )
@@ -757,7 +760,30 @@ class Engine:
 
             self.effect(op, stage, branch, push)
             op.pop("prior", None)
-            return self.advance(op, "merge" if "pr" in op else "pr")
+            return self.advance(op, "refresh_base" if "pr" in op else "pr")
+        if stage == "refresh_base":
+            # GitHub can keep the old base SHA on a revised PR and its check
+            # associations. Never retarget, relax merge checks or replay a PATCH.
+            def current():
+                return p.pr_base(target, op["pr"]) == target.base_sha
+
+            if current():
+                if unsent:
+                    intent.pop("prepared")
+                    intent["unsent"] = stamp()
+                if intent and not intent.get("observed"):
+                    intent["observed"] = stamp()
+            else:
+                history = [Publication(**entry["target"]) for entry in op["revisions"]]
+                self.effect(
+                    op, stage, current,
+                    lambda: p.refresh_base(
+                        target, op["pr"], history,
+                        before_submit=lambda: authorized(transport=False),
+                        before_transport=before_linear_transport,
+                    ),
+                )
+            return self.advance(op, "merge")
         if stage == "pr":
             body = "Part of " + issue["url"]
             pr = self.effect(

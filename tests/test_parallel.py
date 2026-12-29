@@ -87,6 +87,36 @@ class ParallelTests(unittest.TestCase):
             sum(op["stage"] == "review" for op in self.j.active()), WIDTH - 1
         )
 
+    def test_revised_pr_base_stage_at_capacity(self):
+        ids = {self.fx.add_issue(number=i + 1) for i in range(WIDTH)}
+        self.fx.checks_pending = True
+        gate = Barrier(WIDTH, timeout=25)
+        entered = set()
+        step = Engine.step
+
+        def synchronized(lane, op):
+            if op["stage"] == "refresh_base":
+                entered.add(op["id"])
+                gate.wait()
+            return step(lane, op)
+
+        with patch.object(Engine, "step", synchronized):
+            for cycle in range(2):
+                for _ in range(3):
+                    self.pool.tick()
+                    self.settle()
+                    for lane in self.pool.lanes.values():
+                        if lane.running:
+                            lane.running[1].result(timeout=25)
+                for op in self.j.active():
+                    self.assertEqual(op["stage"], "merge")
+                    op["retry_at"] = 0
+                    self.j.save(op)
+                if not cycle:
+                    self.fx.integration_tip = "b" * 40
+        self.assertEqual(entered, ids)
+        self.assertEqual(len(self.fx.prs), WIDTH)
+
     def test_every_stage_at_capacity_with_recovery_and_no_duplicate_submission(self):
         ids = [self.fx.add_issue(number=i + 1, project=False) for i in range(WIDTH)]
         # Synchronize actual stage entries, even the final common-base preflight.
