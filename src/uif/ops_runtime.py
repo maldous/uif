@@ -2,6 +2,7 @@
 
 from datetime import UTC, datetime
 import json
+import os
 from pathlib import Path
 import re
 import site
@@ -57,7 +58,17 @@ def _remote(core, path, local_port, stop):
         from .ops_http import serve
 
         port, options = remote_options(path, core.revision, local_port)
-        app = create_remote(core, options)
+        pin = path.with_name("mcp-connector.json")
+        try:
+            pin.lstat()
+        except FileNotFoundError:
+            # Once installed, loss of the pin must not select the legacy route.
+            require(not os.path.lexists(Path.home() / ".local/lib/uif-mcp"))
+            app = create_remote(core, options)
+        else:
+            from .ops_connector import create
+
+            app = create(core, options, path.parent)
         if not stop.is_set():
             serve(app, port, stop)
     except (Exception, SystemExit) as exc:

@@ -143,3 +143,28 @@ dashboard and confirm the protected hostname rejects an unapproved identity
 and unauthenticated access. Verify the Tunnel resolves to this listener through
 the authorized Cloud infrastructure readback. Record the outcome without
 credentials or assertion contents.
+
+## Independent Morgan connector
+
+The [UIF connector repository](https://github.com/maldous/uif-mcp) belongs to
+UIF and uses its existing owner and intake. It releases the authenticated
+Morgan transport independently. The host retains request validation, journal
+access, private receipts and all approval decisions. The port is in process,
+so review connector code as trusted release code. Interface v1 supplies only
+the enrolled project metadata, permitted read schemas, scoped reads, and
+allowlisted draft and correspondence functions.
+
+For a reviewed installation, the release owner installs the exact connector
+source under the owner-only directory ~/.local/lib/uif-mcp/<digest>/connector.py
+and pins api, revision, sha256 and dependencies in the owner-only
+~/.config/uif/mcp-connector.json. The dependencies field covers the canonical
+site-packages entries in the independently verified Operations manifest.
+A mismatched dependency set, missing artifact or invalid pin disables remote
+startup. Only installations without either the connector root or a pin use
+the built-in listener. Keep both files together through release changes.
+
+Verify the startup digest, fresh observer, authenticated tools and existing
+receipts at the destination. Keep previous grants and release pairs for an
+owner-coordinated rollback. A restart requires a new destination observation.
+Reuse component evidence only after reviewing compatibility. A successful
+connector check supplies no formal release verdict.
