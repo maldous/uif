@@ -63,7 +63,28 @@ class Rollout:
         self.pub = publisher
         self.enabled = enabled
 
-    def __call__(self, op, text):
+    def reconcile_stopped(self, op):
+        """Observe, never switch, after cancellation of a staged release."""
+        root = Path.home() / ".local/lib/uif"
+        private(root)
+        intent = op["rollout"]
+        require(op["contract"] == "service")
+        require(intent["desired"]["commit"] == op["merged"]["merge_sha"])
+        require(intent["desired"]["tree"] == op["merged"]["tree"])
+        if self.source == intent["desired"]:
+            # A real successor must prove a healthy launch. A symlink alone
+            # cannot establish whether the transition actually completed.
+            sync_install(root)
+            verify_service(op, self.source, self.j.root)
+            return "successor_verified"
+        require(self.source == intent["previous"])
+        verify_artifacts(root, self.source)
+        require(release_pointer(root, "current") == self.source["commit"])
+        require("previous_before" in intent)
+        require(release_pointer(root, "previous") == intent["previous_before"])
+        return "original_selected"
+
+    def __call__(self, op, text, *, before_switch=None):
         requested = contract(text, op["paths"])
         require(requested == op["contract"])
         if requested != "service":
@@ -113,21 +134,28 @@ class Rollout:
             op["rollout"] = intent
             self.j.save(op)
             self.j.event(op, stage="rollout", outcome="prepared", release=artifact)
-        stopping = getattr(self.pub, "stopping", None)
-        require(stopping is None or not stopping.is_set())
-        require(release_pointer(root, "current") == current)
-        require(release_pointer(root, "previous") == previous)
+
+        def authorize(expected_current, expected_previous):
+            require(callable(before_switch))
+            stopping = getattr(self.pub, "stopping", None)
+            require(stopping is None or not stopping.is_set())
+            require(self.pub.base_tip(target["repository"], target["base_branch"]) == revision)
+            before_switch()
+            require(release_pointer(root, "current") == expected_current)
+            require(release_pointer(root, "previous") == expected_previous)
+            require(stopping is None or not stopping.is_set())
+
         if current == original:
             if previous != original:
+                authorize(original, previous)
                 replace_link(root, "previous", original)
             else:
                 sync_install(root)
-            require(release_pointer(root, "current") == original)
-            require(release_pointer(root, "previous") == original)
-            require(stopping is None or not stopping.is_set())
+            authorize(original, original)
             replace_link(root, "current", revision)
         else:
             sync_install(root)
+            authorize(revision, original)
         require(release_pointer(root, "current") == revision)
         require(release_pointer(root, "previous") == original)
         # The user manager launches exactly one successor. The original
