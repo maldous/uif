@@ -28,6 +28,10 @@ class CapacityError(WorkerError):
     """Refresh eligibility later under the same operation."""
 
 
+class InferenceUncertain(WorkerError):
+    """Inference may have consumed allowance. Do not fail over in the same call."""
+
+
 class _Unavailable(Exception):
     """Try another endpoint after fresh discovery."""
 
@@ -257,10 +261,19 @@ class OpenRouter:
         }
         remaining = self._allowance()
         started = time.monotonic()
-        result = self._request("chat/completions", payload)
-        usage = result.get("usage")
-        if not isinstance(usage, dict):
-            raise _Unavailable("missing usage")
+        request_id = secrets.token_hex(16)
+        try:
+            result = self._request("chat/completions", payload)
+            usage = result.get("usage")
+            if not isinstance(usage, dict):
+                raise _Unavailable("missing usage")
+        except _Unavailable as failure:
+            if str(failure) == "throttled":
+                raise
+            self.record({"stage": stage, "outcome": "inference_uncertain",
+                         "model": name, "endpoint": tag, "request_id": request_id,
+                         "free_remaining_before": remaining, "action": "recheck_allowance"})
+            raise InferenceUncertain("provider did not confirm request usage") from None
         if not _zero(usage.get("cost")) or usage.get("is_byok") is not False:
             raise CapacityError("unexpected billing evidence")
         try:
@@ -290,6 +303,7 @@ class OpenRouter:
             {
                 "stage": stage,
                 "outcome": "tool_response",
+                "request_id": request_id,
                 "model": name,
                 "endpoint": tag,
                 "provider": str(result.get("provider", ""))[:100],

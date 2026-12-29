@@ -29,6 +29,10 @@ def oid():
     return uuid4().hex + uuid4().hex[:8]
 
 
+def allow_submission():
+    pass
+
+
 class GitHubFixture(GitHubPublisher):
     def __init__(self):
         self.destination = f"owner-{uuid4().hex}/project-{uuid4().hex}"
@@ -113,7 +117,9 @@ class GitHubFixture(GitHubPublisher):
         return {"name": binding.context, "app": {"id": binding.app_id}, "id": check_id,
                 "head_sha": sha, "status": "completed", "conclusion": "success", "check_suite": {"id": 50}}
 
-    def _api(self, endpoint, *, method="GET", payload=None, paginate=False):
+    def _api(self, endpoint, *, method="GET", payload=None, paginate=False, before_submit=None):
+        if before_submit is not None:
+            before_submit()
         self.calls.append((method, endpoint, payload))
         if endpoint == "user":
             return {"login": self.viewer}
@@ -127,7 +133,9 @@ class GitHubFixture(GitHubPublisher):
             return {"data": {**viewer, "repository": {
                 "nameWithOwner": self.destination, **permission, "pullRequest": {
                     "number": self.number, "url": self.url, "state": "OPEN", "isDraft": False,
-                    "headRefOid": self.candidate, "baseRefOid": self.base, "reviewDecision": self.review_decision,
+                    "headRefName": self.pr["head"]["ref"], "headRefOid": self.pr["head"]["sha"],
+                    "baseRefName": self.pr["base"]["ref"], "baseRefOid": self.pr["base"]["sha"],
+                    "reviewDecision": self.review_decision,
                     "reviewThreads": {"nodes": nodes, "pageInfo": {"hasNextPage": more, "endCursor": next_cursor}},
                 },
             }}}
@@ -203,7 +211,7 @@ class PublisherTest(unittest.TestCase):
     def assertRefused(self, expected=PublicationBlocked):
         github = self.github
         with self.assertRaises(expected):
-            github.merge_pr(github.target, github.number, github.review)
+            github.merge_pr(github.target, github.number, github.review, before_submit=allow_submission)
         self.assertEqual(github.mutations, [])
 
     def test_protected_preflight_and_original_merge_recovery(self):
@@ -216,7 +224,7 @@ class PublisherTest(unittest.TestCase):
         self.assertEqual(evidence["checks"][1]["workflow_run_id"], github.run["id"])
         github.lost_response = True
         with self.assertRaises(PublicationUncertain):
-            github.merge_pr(github.target, github.number, github.review)
+            github.merge_pr(github.target, github.number, github.review, before_submit=allow_submission)
         self.assertEqual(github.mutations, [(
             "PUT", f"/pulls/{github.number}/merge", {"sha": github.candidate, "merge_method": "merge"},
         )])
@@ -233,16 +241,109 @@ class PublisherTest(unittest.TestCase):
         self.assertIsNone(github.lookup_pr(github.target))
         github.lost_response = True
         with self.assertRaises(PublicationUncertain):
-            github.create_pr(github.target, "Delivery", "Reviewed qualification changes.")
+            github.create_pr(github.target, "Delivery", "Reviewed qualification changes.",
+                             before_submit=allow_submission)
         record = github.lookup_pr(github.target)
         self.assertEqual(record.url, github.url)
         self.assertEqual(github.mutations[0][2]["base"], "develop")
         with self.assertRaises(PublicationBlocked):
-            github.create_pr(github.target, "Delivery", "Attempted duplicate")
+            github.create_pr(github.target, "Delivery", "Attempted duplicate", before_submit=allow_submission)
         github.pr["body"] = "An unrelated operation"
         with self.assertRaises(PublicationBlocked):
             github.lookup_pr(github.target)
         self.assertEqual(len(github.mutations), 1)
+
+    def test_merge_guard_runs_once_after_preflight_and_proves_non_submission_on_denial(self):
+        github = self.github
+        fault = OSError("Final tracker read was unavailable")
+        checks_at_guard = []
+
+        def deny():
+            checks_at_guard.append(github.calls[-1])
+            raise fault
+
+        with self.assertRaises(OSError) as denied:
+            github.merge_pr(github.target, github.number, github.review, before_submit=deny)
+        self.assertIs(denied.exception, fault)
+        self.assertEqual(checks_at_guard, [("GET", f"{github._repo_path}/branches/develop", None)])
+        self.assertEqual(github.mutations, [])
+        github.tip = oid()
+        with self.assertRaises(PublicationBlocked):
+            github.merge_pr(github.target, github.number, github.review, before_submit=deny)
+        self.assertEqual(len(checks_at_guard), 1)
+
+    def test_pull_request_guard_observes_preflight_before_submission(self):
+        github = self.github
+        github.present = False
+
+        def deny():
+            self.assertIn("/pulls?", github.calls[-1][1])
+            raise PublicationBlocked("Tracker authority changed")
+
+        with self.assertRaisesRegex(PublicationBlocked, "Tracker authority changed"):
+            github.create_pr(github.target, "Delivery", "Proposed changes.", before_submit=deny)
+        self.assertFalse(github.present)
+        self.assertEqual(github.mutations, [])
+
+    def test_revision_keeps_original_pr_and_checks_findings_on_live_base(self):
+        github = self.github
+        fresh = oid()
+        github.tip = fresh
+        revised = replace(github.target, base_sha=fresh, candidate_sha=oid(), candidate_tree=oid(),
+                          previous_sha=github.candidate)
+        self.assertEqual(revised.parents(), [fresh, github.candidate])
+        self.assertEqual(github.revision_branch(revised), github.candidate)
+        github.check_revision(github.target, github.number)
+        self.assertEqual(github.lookup_pr(github.target).number, github.number)
+        with self.assertRaisesRegex(PublicationBlocked, "already has a pull request"):
+            github.check_revision(github.target, None)
+        github.thread_pages = [([{"isResolved": False}], False, None)]
+        with self.assertRaisesRegex(PublicationBlocked, "unresolved review threads"):
+            github.check_revision(github.target, github.number)
+        github.thread_pages = [([], False, None)]
+        github.reviews = [{"user": {"login": "reviewer"}, "state": "CHANGES_REQUESTED"}]
+        with self.assertRaisesRegex(PublicationBlocked, "outstanding requested changes"):
+            github.check_revision(github.target, github.number)
+        github.reviews = []
+        github.pr["user"]["login"] = "another-publisher"
+        with self.assertRaisesRegex(PublicationBlocked, "original publication intent and owner"):
+            github.check_revision(github.target, github.number)
+        github.present = False
+        github.check_revision(github.target, None)
+        self.assertEqual(github.mutations, [])
+
+    def test_revision_readback_never_adopts_a_missing_or_unrelated_ref(self):
+        github = self.github
+        revised = replace(github.target, base_sha=oid(), candidate_sha=oid(), previous_sha=github.candidate)
+        self.assertEqual(github.revision_branch(revised), github.candidate)
+        github.feature[0]["object"]["sha"] = revised.candidate_sha
+        self.assertEqual(github.revision_branch(revised), revised.candidate_sha)
+        github.feature[0]["object"]["sha"] = oid()
+        with self.assertRaisesRegex(PublicationBlocked, "unrelated candidate"):
+            github.revision_branch(revised)
+        github.feature = []
+        with self.assertRaisesRegex(PublicationBlocked, "absent"):
+            github.revision_branch(revised)
+
+    def test_revised_merge_checks_exact_new_base_old_parent_and_original_pull_request(self):
+        github = self.github
+        old = github.candidate
+        github.base = github.tip = oid()
+        github.candidate = oid()
+        github.feature[0]["object"]["sha"] = github.candidate
+        github.pr["head"]["sha"] = github.candidate
+        github.pr["base"]["sha"] = github.base
+        progress = replace(github.target, base_sha=github.base, candidate_sha=github.candidate, previous_sha=old)
+        review = replace(github.review, base_sha=github.base, candidate_sha=github.candidate)
+        github.commits[github.candidate] = github.commit(github.candidate, [github.base, old])
+        github.commits[github.test_merge] = github.commit(github.test_merge, [github.base, github.candidate])
+        github.commits[github.merge] = github.commit(github.merge, [github.base, github.candidate])
+        github.run["head_sha"] = github.candidate
+        github.checks[github.candidate] = [github.check(github.security, github.candidate, 99)]
+        github.blobs[github.base] = github.blobs[github.candidate] = github.engineering.workflow_blob_sha
+        github.merge_pr(progress, github.number, review, before_submit=allow_submission)
+        self.assertEqual(github.lookup_merge(progress, github.number).merge_sha, github.merge)
+        self.assertEqual(github.mutations[0][2]["sha"], github.candidate)
 
     def test_base_and_feature_sha_drift_block_merge(self):
         self.github.tip = oid()
@@ -446,6 +547,7 @@ class PublisherTest(unittest.TestCase):
                 if not options.get("remote_mutation"):
                     self.assertNotIn("GH_TOKEN", github._environment(authenticated=False))
                     return real_run(command, **options)
+                options["before_submit"]()
                 self.assertNotEqual(Path(command[2]), repo)
                 self.assertTrue(options.get("authenticated"))
                 self.assertEqual(github._environment(authenticated=True)["GH_TOKEN"], "qualification-token")
@@ -464,15 +566,15 @@ class PublisherTest(unittest.TestCase):
 
             with patch.object(github, "_run", side_effect=run):
                 with self.assertRaises(PublicationUncertain):
-                    github.push_branch(target, repo)
+                    github.push_branch(target, repo, before_submit=allow_submission)
                 self.assertEqual(github.lookup_branch(target), github.candidate)
                 with self.assertRaises(PublicationBlocked):
-                    github.push_branch(target, repo)
+                    github.push_branch(target, repo, before_submit=allow_submission)
                 self.assertEqual(len(pushed), 1)
                 github.feature = []
                 github.policy = replace(github.policy, checks=(github.security, github.engineering))
                 with self.assertRaisesRegex(PublicationBlocked, "reviewed engineering workflow"):
-                    github.push_branch(target, repo)
+                    github.push_branch(target, repo, before_submit=allow_submission)
                 github.policy = replace(github.policy, checks=(github.security, binding))
                 (workflow.parent / "unreviewed.yml").write_text("name: unreviewed", encoding="utf-8")
                 git("add", str(workflow.parent))
@@ -480,8 +582,93 @@ class PublisherTest(unittest.TestCase):
                 changed = replace(target, candidate_sha=git("rev-parse", "HEAD"),
                                   candidate_tree=git("rev-parse", "HEAD^{tree}"))
                 with self.assertRaisesRegex(PublicationBlocked, "workflow"):
-                    github.push_branch(changed, repo)
+                    github.push_branch(changed, repo, before_submit=allow_submission)
                 self.assertEqual(len(pushed), 1)
+
+            # Refresh on new base while retaining the published candidate as a parent.
+            git("switch", "--detach", target.base_sha)
+            (repo / "upstream.txt").write_text("new integration base", encoding="utf-8")
+            git("add", "upstream.txt")
+            git("-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-qm", "new base")
+            fresh = git("rev-parse", "HEAD")
+            (repo / "change.txt").write_text("qualified against current base", encoding="utf-8")
+            git("add", "change.txt")
+            tree = git("write-tree")
+            refreshed = git("-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit-tree", tree,
+                            "-p", fresh, "-p", target.candidate_sha, "-m", "refresh original candidate")
+            revision = replace(target, base_sha=fresh, candidate_sha=refreshed, candidate_tree=tree,
+                               previous_sha=target.candidate_sha)
+            github.tip = fresh
+            github.feature = [{"ref": f"refs/heads/{github.ref}", "object": {
+                "type": "commit", "sha": target.candidate_sha,
+            }}]
+            observed = []
+
+            def deny_refresh():
+                raise PublicationBlocked("Tracker authority changed before push")
+
+            def refresh(command, **options):
+                if not options.get("remote_mutation"):
+                    return real_run(command, **options)
+                options["before_submit"]()
+                self.assertIn(f"--force-with-lease=refs/heads/{github.ref}:{target.candidate_sha}", command)
+                self.assertEqual(command[-1], f"{refreshed}:refs/heads/{github.ref}")
+                observed.append(command)
+                github.feature[0]["object"]["sha"] = refreshed
+                raise PublicationUncertain("GitHub accepted the revision, response lost")
+
+            with patch.object(github, "_run", side_effect=refresh):
+                with self.assertRaisesRegex(PublicationBlocked, "Tracker authority changed"):
+                    github.push_branch(revision, repo, before_submit=deny_refresh)
+                self.assertEqual(github.revision_branch(revision), target.candidate_sha)
+                wrong_parents = replace(revision, candidate_sha=git(
+                    "-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit-tree", tree,
+                    "-p", fresh, "-m", "candidate missing previous commit",
+                ))
+                with self.assertRaisesRegex(PublicationBlocked, "parent did not match"):
+                    github.push_branch(wrong_parents, repo, before_submit=allow_submission)
+                self.assertEqual(observed, [])
+                with self.assertRaises(PublicationUncertain):
+                    github.push_branch(revision, repo, before_submit=allow_submission)
+                self.assertEqual(github.revision_branch(revision), refreshed)
+                with self.assertRaisesRegex(PublicationBlocked, "Original feature branch changed"):
+                    github.push_branch(revision, repo, before_submit=allow_submission)
+                self.assertEqual(len(observed), 1)
+
+    def test_transport_prepares_credentials_then_calls_authority_guard_before_invoking_cli(self):
+        github = self.github
+        client = GitHubPublisher(github.policy, gh="/bin/true")
+        ordered = []
+        guard_failure = OSError("Authority unavailable")
+
+        def environment(*, authenticated):
+            self.assertTrue(authenticated)
+            ordered.append("prepare environment")
+            return {}
+
+        def guard():
+            ordered.append("authority guard")
+            raise guard_failure
+
+        def submit(*args, **kwargs):
+            ordered.append("invoke transport")
+            self.assertEqual(json.loads(kwargs["input"]), {"sha": github.candidate})
+            return subprocess.CompletedProcess([], 0, '{"merged": true}', "")
+
+        with patch.object(client, "_environment", side_effect=environment), patch(
+            "uif.publisher.subprocess.run", side_effect=submit,
+        ) as cli:
+            with self.assertRaises(OSError) as denied:
+                client._api(f"{github._repo_path}/pulls/{github.number}/merge", method="PUT",
+                            payload={"sha": github.candidate}, before_submit=guard)
+            self.assertIs(denied.exception, guard_failure)
+            cli.assert_not_called()
+            self.assertEqual(ordered, ["prepare environment", "authority guard"])
+            ordered.clear()
+            client._api(f"{github._repo_path}/pulls/{github.number}/merge", method="PUT",
+                        payload={"sha": github.candidate}, before_submit=lambda: ordered.append("authority guard"))
+            cli.assert_called_once()
+            self.assertEqual(ordered, ["prepare environment", "authority guard", "invoke transport"])
 
     def test_real_cli_transport_differentiates_unavailable_reads_from_uncertain_submission(self):
         github = self.github

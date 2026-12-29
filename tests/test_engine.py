@@ -2,6 +2,8 @@
 
 import contextlib
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
+from threading import Event
 from copy import deepcopy
 from datetime import UTC, datetime, timedelta
 import hashlib
@@ -167,7 +169,7 @@ class DeliveryFixtures:
                 "repository": self.config["publisher"]["repository"],
                 "base_branch": "develop", "branch": f"feature/delivery-{op['op']}",
                 "base_sha": self.integration_tip, "candidate_sha": git_id(), "candidate_tree": git_id(),
-                "operation_id": op["op"],
+                "operation_id": op["op"], "previous_sha": op.get("prior", {}).get("candidate_sha"),
             },
             "checkout": "/fixture-only",
             "reviewer": "fixture-reviewer",
@@ -180,13 +182,23 @@ class DeliveryFixtures:
     def base_tip(self, repository, branch):
         return self.integration_tip
 
-    def push_branch(self, target, checkout):
+    def check_revision(self, target, number):
+        assert self.lookup_branch(target) == target.candidate_sha
+        pr = self.lookup_pr(target)
+        assert (pr.number if pr else None) == number
+
+    def revision_branch(self, target):
+        return self.lookup_branch(target)
+
+    def push_branch(self, target, checkout, *, before_submit):
+        before_submit()
         self.write("push", lambda: self.branches.update({target.branch: target.candidate_sha}))
 
     def lookup_pr(self, target):
         return self.prs.get(target.operation_id)
 
-    def create_pr(self, target, title, body):
+    def create_pr(self, target, title, body, *, before_submit):
+        before_submit()
         number = len(self.prs) + 1
         url = f"https://github.com/{target.repository}/pull/{number}"
         self.write("pr", lambda: self.prs.update({target.operation_id: PullRequest(number, url, False)}))
@@ -203,7 +215,8 @@ class DeliveryFixtures:
         self.merge_lookups.append((target.operation_id, number))
         return self.merges.get((target.operation_id, number))
 
-    def merge_pr(self, target, number, review):
+    def merge_pr(self, target, number, review, *, before_submit):
+        before_submit()
         key = (target.operation_id, number)
         self.merge_targets.append((target, number, review))
         if key in self.merges:
@@ -262,6 +275,111 @@ class EngineTests(unittest.TestCase):
                 return op
             self.tick()
         self.fail(f"delivery did not settle: {self.operation(issue_id)}")
+
+    def test_hold_and_missing_destination_never_acquire_a_claim(self):
+        fx = self.fixture
+        self.boot(bootstrap=True)
+        self.tick()
+        for title in ("Hold off on changing README.md until I confirm",
+                      "Do not implement this change", "Request for discussion only, no changes allowed",
+                      "Update README.md and email me the summary"):
+            issue = fx.add_issue(title=title)
+            fx.issues[issue]["description"] = None
+        self.tick()
+        self.assertFalse(fx.mutations)
+        self.assertFalse(fx.builds)
+
+    def test_cancellation_at_each_publication_transport_stops_before_submission(self):
+        fx = self.fixture
+        self.boot(bootstrap=True)
+        self.tick()
+        for name, method in (("push", "push_branch"), ("pr", "create_pr"), ("merge", "merge_pr")):
+            issue = fx.add_issue()
+            submit = getattr(fx, method)
+            def cancel_then_submit(*args, **kwargs):
+                fx.issues[issue]["state_id"] = fx.binding["states"]["canceled"]
+                return submit(*args, **kwargs)
+            count = fx.mutations[name]
+            with patch.object(fx, method, side_effect=cancel_then_submit):
+                self.tick()
+                self.tick()
+            self.assertEqual(fx.mutations[name], count)
+            self.assertNotIn(name, self.operation(issue)["effects"])
+            self.tick()
+            self.assertEqual(self.operation(issue)["stage"], "canceled")
+
+    def test_polling_continues_during_build_and_resume_consumes_original_result(self):
+        fx = self.fixture
+        self.boot(bootstrap=True)
+        self.tick()
+        first = fx.add_issue()
+        started, resume = Event(), Event()
+        def slow_build(op, text):
+            self.journal.event(op, stage="fixture", outcome="running")
+            started.set()
+            self.assertTrue(resume.wait(8))
+            return fx.build(op, text)
+        with ThreadPoolExecutor(max_workers=1) as executor:
+            self.engine.executor = executor
+            self.engine.build = slow_build
+            try:
+                self.tick()
+                self.assertTrue(started.wait(5))
+                original = self.operation(first)
+                second = fx.add_issue(number=2)
+                self.tick()
+                self.assertEqual(self.operation(second)["stage"], "build")
+                self.assertEqual(self.operation(second)["attempt"], 0)
+                self.assertEqual(fx.mutations["started"], 2)
+                self.assertFalse(fx.branches)
+            finally:
+                resume.set()
+        self.boot()
+        self.assertEqual(self.finish(first)["op"], original["op"])
+        self.finish(second)
+        self.assertEqual(fx.builds, {first: 1, second: 1})
+
+    def test_rejected_candidate_cannot_reuse_an_earlier_attempt_on_rebuild(self):
+        fx = self.fixture
+        self.boot(bootstrap=True)
+        self.tick()
+        issue = fx.add_issue()
+        self.tick()
+        fx.integration_tip = git_id()
+        fx.providers_unavailable = True
+        self.tick()
+        self.assertEqual(self.operation(issue)["stage"], "build")
+        fx.providers_unavailable = False
+        self.boot()
+        self.assertEqual(self.finish(issue)["target"]["base_sha"], fx.integration_tip)
+        self.assertEqual(fx.builds[issue], 3)
+
+    def test_open_pr_drift_rebuilds_and_reconciles_lost_revision_push(self):
+        fx = self.fixture
+        self.boot(bootstrap=True)
+        self.tick()
+        issue = fx.add_issue()
+        fx.checks_pending = True
+        self.tick()
+        self.tick()
+        old = self.operation(issue)
+        self.assertEqual(old["stage"], "merge")
+        fx.integration_tip = git_id()
+        fx.checks_pending = False
+        self.tick()
+        fx.crash = ("push", "after")
+        with self.assertRaises(Crash):
+            self.tick()
+        self.boot()
+        current = self.finish(issue)
+        self.assertEqual(old["pr"], current["pr"])
+        self.assertEqual(old["op"], current["op"])
+        self.assertEqual(old["effects"]["push"], current["revisions"][0]["push"])
+        self.assertEqual(old["target"]["candidate_sha"], current["target"]["previous_sha"])
+        self.assertEqual(fx.integration_tip, current["target"]["base_sha"])
+        self.assertEqual(fx.mutations["pr"], 1)
+        self.assertEqual(fx.mutations["merge"], 1)
+        self.assertEqual(fx.mutations["push"], 2)
 
     def test_historical_exclusion_and_fresh_intake_with_display_key_collision(self):
         fx = self.fixture
@@ -383,6 +501,23 @@ class EngineTests(unittest.TestCase):
         self.assertEqual(len(fx.merges), 1)
         self.assertEqual(fx.mutations["merge"], 2)
         self.assertEqual(fx.builds[interrupted], 1)
+
+    def test_crash_before_transport_guard_reuses_definitely_unsent_intent(self):
+        fx = self.fixture
+        self.boot(bootstrap=True)
+        self.tick()
+        issue = fx.add_issue()
+        self.tick()
+        with patch.object(fx, "create_pr", side_effect=Crash), self.assertRaises(Crash):
+            self.tick()
+        intent = self.operation(issue)["effects"]["pr"]
+        self.assertTrue(intent["prepared"])
+        self.assertEqual(fx.mutations["pr"], 0)
+        self.boot()
+        done = self.finish(issue)
+        self.assertEqual(done["effects"]["pr"]["id"], intent["id"])
+        self.assertIn("submission_boundary", done["effects"]["pr"])
+        self.assertEqual(fx.mutations["pr"], 1)
 
     def test_presubmission_crash_on_nonconditional_write_stays_unknown_and_refills(self):
         fx = self.fixture
@@ -626,6 +761,39 @@ class EngineTests(unittest.TestCase):
         self.assertEqual(fx.mutations["merge"], 1)
         self.assertEqual(fx.mutations["done"], 1)
         self.assertEqual(fx.builds[issue], 2)
+
+    def test_offline_settings_migration_retains_identity_cursor_and_pending_intents(self):
+        fx = self.fixture
+        self.boot(bootstrap=True)
+        self.tick()
+        issue = fx.add_issue()
+        fx.crash = ("push", "after")
+        self.tick()
+        with self.assertRaises(Crash):
+            self.tick()
+        original = self.operation(issue)
+        activation = "select generation,cutoff,cursor,last_sync,scans from activation"
+        before = self.journal.db.execute(activation).fetchone()
+        current = deepcopy(fx.config)
+        current.update(service_release=True, debug=True)
+        current["publisher"]["ruleset_witnesses"] = []
+        for field in ("binding", "scope_terms", "hold_labels", "publisher"):
+            bad = deepcopy(current)
+            bad[field] = {"repository": "another/repository"} if field == "publisher" else None
+            with self.assertRaises(Hold):
+                self.journal.reconfigure(fx.config, bad)
+        with contextlib.redirect_stdout(self.log):
+            self.journal.reconfigure(fx.config, current)
+        self.close_journal()
+        with self.assertRaises(Hold):
+            Journal(self.root, fx.config)
+        fx.config = current
+        self.boot()
+        self.assertEqual(self.journal.db.execute(activation).fetchone(), before)
+        self.assertEqual(self.operation(issue), original)
+        self.assertEqual(self.finish(issue)["op"], original["op"])
+        self.assertEqual(fx.mutations["push"], 1)
+        self.assertIn('"outcome": "checking"', self.log.getvalue())
 
     def test_second_service_cannot_open_same_journal_and_binding_cannot_be_replaced(self):
         self.boot(bootstrap=True)

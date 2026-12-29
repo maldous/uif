@@ -2,6 +2,8 @@
 
 from dataclasses import asdict
 from datetime import datetime, UTC
+from contextlib import closing
+from copy import deepcopy
 import fcntl
 import hashlib
 import json
@@ -10,6 +12,7 @@ from pathlib import Path
 import re
 import sqlite3
 import time
+import threading
 from uuid import UUID, uuid4
 
 from .publisher import (
@@ -70,9 +73,12 @@ class Journal:
             if bootstrap:
                 db.touch(mode=0o600, exist_ok=False)
             private(db)
-            self.db = sqlite3.connect(db.as_uri() + "?mode=rw", uri=True)
+            self.uri = db.as_uri() + "?mode=rw"
+            self.db = sqlite3.connect(self.uri, uri=True)
+            self.thread = threading.get_ident()
             self.db.execute("pragma synchronous=FULL")
             self.key = digest(config)
+            self.debug = config.get("debug") is True
             if bootstrap:
                 self.db.executescript("""
                     create table activation(key text primary key, generation text, cutoff text,
@@ -80,6 +86,8 @@ class Journal:
                     create table excluded(id text primary key);
                     create table operations(id text primary key, state text, body text);
                     create table events(seq integer primary key, at text, op text, data text);
+                    create table builds(operation text, attempt integer, scope text, body text,
+                       primary key(operation, attempt));
                 """)
             else:
                 a = self.db.execute("select key,generation from activation").fetchall()
@@ -93,6 +101,41 @@ class Journal:
         if hasattr(self, "db"):
             self.db.close()
         self.lock.close()
+
+    def reconfigure(self, previous, current):
+        """Explicit offline migration of operational settings, never identity."""
+
+        def invariant(config):
+            value = json.loads(json.dumps(config))
+            value.pop("service_release", None)
+            value.pop("debug", None)
+            value["publisher"].pop("ruleset_witnesses", None)
+            return value
+
+        require(self.key == digest(previous))
+        require(invariant(previous) == invariant(current))
+        require(
+            all(
+                type(current.get(k, False)) is bool
+                for k in ("debug", "service_release")
+            )
+        )
+        new = digest(current)
+        require(new != self.key)
+        with self.db:
+            changed = self.db.execute(
+                "update activation set key=? where key=?", (new, self.key)
+            )
+            require(changed.rowcount == 1)
+            self.event(
+                {},
+                stage="configuration",
+                outcome="verified",
+                previous=self.key,
+                current=new,
+            )
+        self.key = new
+        self.debug = current.get("debug") is True
 
     def activate(self, snapshot):
         cutoff = snapshot["server_time"]
@@ -116,15 +159,41 @@ class Journal:
             attempt=op.get("attempt"),
             **fields,
         )
-        with self.db:
-            self.db.execute(
-                "insert into events(at,op,data) values(?,?,?)",
-                (event["at"], event["operation"], json.dumps(event)),
-            )
-            self.db.execute(
-                "delete from events where seq <= (select max(seq)-10000 from events)"
-            )
+
+        def append(db):
+            with db:
+                db.execute(
+                    "insert into events(at,op,data) values(?,?,?)",
+                    (event["at"], event["operation"], json.dumps(event)),
+                )
+                db.execute(
+                    "delete from events where seq <= (select max(seq)-10000 from events)"
+                )
+
+        if threading.get_ident() == self.thread:
+            append(self.db)
+        else:
+            with closing(sqlite3.connect(self.uri, uri=True)) as db:
+                append(db)
         print(json.dumps(event), flush=True)
+
+    def record_build(self, op, result):
+        # The build thread records evidence only. The owner advances the operation.
+        with closing(sqlite3.connect(self.uri, uri=True)) as db, db:
+            db.execute("pragma synchronous=FULL")
+            db.execute(
+                "insert into builds values(?,?,?,?)",
+                (op["op"], op["attempt"], op["scope"], json.dumps(result)),
+            )
+
+    def completed_build(self, op):
+        row = self.db.execute(
+            "select scope,body from builds where operation=? and attempt=?",
+            (op["op"], op["attempt"]),
+        ).fetchone()
+        if row:
+            require(row[0] == op["scope"])
+            return json.loads(row[1])
 
     def save(self, op):
         with self.db:
@@ -199,6 +268,9 @@ def classify(issue, config):
     require(issue["assignee_id"] is None and issue["delegate_id"] is None)
     require(not issue["parent_id"] and not issue["blocked_by"])
     text = issue["title"] + "\n" + (issue["description"] or "")
+    from .build import request_hold
+
+    require(not request_hold(text))
     require(len(text.split()) >= 3 and len(text.encode()) <= 16384)
     require(
         not re.fullmatch(
@@ -241,7 +313,9 @@ def classify(issue, config):
 
 
 class Engine:
-    def __init__(self, journal, config, tracker, publisher, build, destination):
+    def __init__(
+        self, journal, config, tracker, publisher, build, destination, *, executor=None
+    ):
         self.j = journal
         require(journal.key == digest(config))
         self.config = config
@@ -250,20 +324,68 @@ class Engine:
         self.pub = publisher
         self.build = build
         self.destination = destination
+        self.executor = executor
+        self.running = None
+
+    def _build(self, op, text):
+        result = self.build(op, text)
+        self.j.record_build(op, result)
+        return result
+
+    def _candidate(self, op, text):
+        if self.running:
+            owner, future = self.running
+            if owner == op["op"]:
+                if not future.done():
+                    return None
+                self.running = None
+                future.result()
+        if op.get("building"):
+            result = self.j.completed_build(op)
+            if result:
+                op.pop("building")
+                return result
+        if self.running:
+            return None
+        op["attempt"] += 1
+        op["building"] = True
+        self.j.save(op)
+        if self.executor:
+            self.running = (
+                op["op"],
+                self.executor.submit(self._build, deepcopy(op), text),
+            )
+            return None
+        result = self._build(op, text)
+        op.pop("building")
+        return result
 
     def advance(self, op, stage, **updates):
         op.update(stage=stage, failures=0, retry_at=0, **updates)
         op.pop("error", None)
         self.j.save(op)
-        self.j.event(op, stage=stage, outcome="confirmed", candidate=op.get("target"))
+        self.j.event(
+            op,
+            stage=stage,
+            outcome="confirmed",
+            candidate=op.get("target"),
+            pr=op.get("pr"),
+            checks=op.get("checks"),
+            destination=op.get("proof"),
+        )
 
     def effect(self, op, name, read, write):
         """Reconcile first. Only the same atomic GitHub merge is replayable."""
         existing = op["effects"].get(name)
-        if not existing:
+        resumed_submission = existing is not None and not existing.get("prepared")
+        if not resumed_submission:
             require(not read())
-            op["effects"][name] = {"id": str(uuid4()), "intent": stamp()}
-            self.j.save(op)
+            if not existing:
+                effect = {"id": str(uuid4()), "intent": stamp()}
+                if name in ("push", "pr", "merge"):
+                    effect["prepared"] = True
+                op["effects"][name] = effect
+                self.j.save(op)
             try:
                 write()
             except LinearUncertain:
@@ -279,7 +401,7 @@ class Engine:
                 self.j.save(op)
                 raise
         receipt = read()
-        if existing and name == "merge" and not receipt:
+        if resumed_submission and name == "merge" and not receipt:
             # Conditional PUT targets one original PR and SHA. The same PR
             # cannot merge twice. No replacement PR, head or intent is created.
             write()
@@ -296,6 +418,23 @@ class Engine:
         def read():
             return t.get_issue(b, uid)
 
+        def authorized():
+            if stage == "push" and op.get("prior"):
+                p.check_revision(Publication(**op["prior"]), op.get("pr"))
+            if read() != issue:
+                raise PublicationBlocked("Issue changed before submission")
+            intent = op["effects"][stage]
+            if intent.pop("prepared", False):
+                intent["submission_boundary"] = stamp()
+                self.j.save(op)
+
+        if self.j.debug:
+            self.j.event(
+                op,
+                stage=stage,
+                outcome="checking",
+                recorded_effects=sorted(op["effects"]),
+            )
         issue = read()
         require(issue["id"] == uid and issue["created_at"] == op["created"])
         states = b["states"]
@@ -303,7 +442,9 @@ class Engine:
         if state in ("canceled", "duplicate") or issue["archived"] or op.get("stopped"):
             op["stopped"] = True
             self.j.save(op)
-            if stage in op["effects"] and not op["effects"][stage].get("observed"):
+            if op["effects"].get(stage, {}).get("prepared") is True:
+                op["effects"][stage]["unsent"] = stamp()
+            elif stage in op["effects"] and not op["effects"][stage].get("observed"):
                 if stage == "merge":
                     receipt = p.lookup_merge(Publication(**op["target"]), op["pr"])
                     if receipt:
@@ -379,14 +520,28 @@ class Engine:
             return self.advance(op, following)
         if stage == "build":
             require(state == ("review" if op.get("rebuild") else "started"))
-            op["attempt"] += 1
-            self.j.save(op)
-            result = self.build(op, text)
+            result = self._candidate(op, text)
+            if result is None:
+                return
             return self.advance(
                 op, "push" if op.pop("rebuild", False) else "review", **result
             )
         require(state == "review")
         target = Publication(**op["target"])
+        if stage in ("pr", "merge") and stage not in op["effects"]:
+            if p.base_tip(target.repository, target.base_branch) != target.base_sha:
+                # No unresolved request can be superseded. Retain the same branch,
+                # original PR, publication receipts and issue ownership.
+                p.check_revision(target, op.get("pr"))
+                op.setdefault("revisions", []).append(
+                    dict(
+                        target=op["target"],
+                        push=op["effects"].pop("push"),
+                        checks=op.pop("checks", None),
+                        checkout=op["checkout"],
+                    )
+                )
+                return self.advance(op, "build", rebuild=True, prior=op["target"])
         if stage == "push":
             if "paths" in op:
                 require(
@@ -398,28 +553,43 @@ class Engine:
                 )
             if stage not in op["effects"] and hasattr(p, "base_tip"):
                 if p.base_tip(target.repository, target.base_branch) != target.base_sha:
-                    require(p.lookup_branch(target) is None)
+                    if op.get("prior"):
+                        p.check_revision(Publication(**op["prior"]), op.get("pr"))
+                    else:
+                        require(p.lookup_branch(target) is None)
                     op.setdefault("superseded", []).append(op["target"])
                     return self.advance(op, "build", rebuild=True)
 
             def branch():
+                if op.get("prior"):
+                    require(target.previous_sha == op["prior"]["candidate_sha"])
+                    sha = p.revision_branch(target)
+                    if sha == target.previous_sha:
+                        return None
+                    require(sha == target.candidate_sha)
+                    return sha
                 sha = p.lookup_branch(target)
                 require(sha is None or sha == target.candidate_sha)
                 return sha
 
-            self.effect(
-                op, stage, branch, lambda: p.push_branch(target, Path(op["checkout"]))
-            )
-            return self.advance(op, "pr")
+            def push():
+                p.push_branch(target, Path(op["checkout"]), before_submit=authorized)
+
+            self.effect(op, stage, branch, push)
+            op.pop("prior", None)
+            return self.advance(op, "merge" if "pr" in op else "pr")
         if stage == "pr":
-            body = (
-                "Part of " + issue["url"] + "\n\nTested tree " + target.candidate_tree
-            )
+            body = "Part of " + issue["url"]
             pr = self.effect(
                 op,
                 stage,
                 lambda: p.lookup_pr(target),
-                lambda: p.create_pr(target, "Implement " + issue["identifier"], body),
+                lambda: p.create_pr(
+                    target,
+                    "Implement " + issue["identifier"],
+                    body,
+                    before_submit=authorized,
+                ),
             )
             return self.advance(op, "merge", pr=pr.number, url=pr.url)
         if stage == "merge":
@@ -433,7 +603,7 @@ class Engine:
                 op,
                 stage,
                 lambda: p.lookup_merge(target, op["pr"]),
-                lambda: p.merge_pr(target, op["pr"], review),
+                lambda: p.merge_pr(target, op["pr"], review, before_submit=authorized),
             )
             return self.advance(op, "destination", merged=asdict(merged))
         self.verify(op, text)
@@ -481,7 +651,19 @@ class Engine:
         self.j.scan(self.tracker, self.b)
         if after_scan:
             after_scan()
-        for op in self.j.active():
+        active = self.j.active()
+        if self.running and self.running[1].done():
+            # A held or canceled operation must not retain the single build slot.
+            # Completion remains bound to its own receipt, even after restart.
+            key, future = self.running
+            self.running = None
+            failure = future.exception()
+            if failure:
+                for op in active:
+                    if op["op"] == key:
+                        self.defer(op, failure)
+                        break
+        for op in active:
             if op.get("retry_at", 0) > time.time():
                 continue
             try:
@@ -499,16 +681,17 @@ class Engine:
             except LinearRateLimited:
                 raise
             except Exception as exc:
-                op["failures"] = op.get("failures", 0) + 1
-                op["error"] = type(exc).__name__
-                op["retry_at"] = time.time() + min(
-                    900, 15 * 2 ** min(op["failures"], 6)
-                )
-                self.j.save(op)
-                self.j.event(
-                    op,
-                    stage=op["stage"],
-                    outcome=op["error"],
-                    retry_at=op["retry_at"],
-                    action="recheck_original",
-                )
+                self.defer(op, exc)
+
+    def defer(self, op, exc):
+        op["failures"] = op.get("failures", 0) + 1
+        op["error"] = type(exc).__name__
+        op["retry_at"] = time.time() + min(900, 15 * 2 ** min(op["failures"], 6))
+        self.j.save(op)
+        self.j.event(
+            op,
+            stage=op["stage"],
+            outcome=op["error"],
+            retry_at=op["retry_at"],
+            action="recheck_original",
+        )

@@ -150,15 +150,115 @@ def qualify(root):
     return None
 
 
+# Scope must be fixed before asking an untrusted worker to select any files.
+# Repository metadata is checked separately against the enrolled repository.
+def _named_paths(text):
+    text = re.sub(r"(?i)(?<![\w./-])maldous/uif(?![\w./-])", "UIF", text)
+    text = re.sub(
+        r"(?i)\brepository:\s*[\w.-]+/[\w.-]+|https?://github\.com/[\w.-]+/[\w.-]+(?=\s|$)",
+        "",
+        text,
+    )
+    text = text.replace("**", "")
+    named = set()
+    for token in re.findall(r"""[^\s,;:"'`()<>\[\]]+""", text):
+        token = token.rstrip(".!?")
+        if token == "README":
+            named.add("README.md")
+            continue
+        if not (
+            "/" in token
+            or "\\" in token
+            or token in {"Makefile", "Dockerfile", "LICENSE", "CHANGELOG"}
+            or re.search(r"\.[a-zA-Z][\w-]*$", token)
+        ):
+            continue
+        if token in {"and/or", "I/O", "CI/CD", "e.g", "i.e", "n/a", "N/A"}:
+            continue
+        require(safe_path(token))
+        named.add(token)
+    require(
+        not re.search(
+            r"(?i)\b(?:except|excluding|do not touch|but not|other than)\s+[`*]*[\w./-]+\.\w+",
+            text,
+        )
+    )
+    require(
+        named
+        or not re.search(
+            r"(?im)^\s*(?:requested (?:tracked )?|allowed |target )?(?:files?|paths?)\s*:",
+            text,
+        )
+    )
+    return named
+
+
+def _scope(work, files, text):
+    named = _named_paths(text)
+    if not named:
+        return {f for f in files if safe_path(f)}
+    for path in named - set(files):
+        require((work / path).parent.is_dir() and not (work / path).exists())
+        require(re.search(r"\b(?:create|add|new|introduce|write)\b", text, re.I))
+    return named
+
+
+_DENIED = re.compile(
+    r"\b(?:on hold|hold off|paused?|defer(?:red)?|embargo|blocked until|"
+    r"not (?:yet )?(?:authori[sz]ed|approved|permitted|ready) (?:to|for)|"
+    r"(?:implementation|execution|coding|delivery) (?:authority|permission):? (?:none|no|denied|withheld)|"
+    r"wait (?:for|until)|pending approval|awaiting (?:approval|permission)|"
+    r"(?:do not|don't|must not|never) (?:yet )?(?:start|proceed|implement|execute|"
+    r"change|edit|modify|publish|push|merge|commit|ship|write|work on|"
+    r"make (?:any )?(?:changes|edits)|take (?:any )?action)|"
+    r"no (?:implementation|automation|coding|changes?|edits?|writes?|code changes?|permission|authority)|"
+    r"(?:implementation|execution|changes?|edits?|publication) (?:is |are )?(?:not (?:permitted|authori[sz]ed|approved)|forbidden)|"
+    r"(?:analysis|planning|plan|triage|discussion|report|research|investigation|review|read)[ -]only|"
+    r"only (?:analyse|analyze|investigate|discuss|review|plan|report))\b|"
+    r"^(?:please )?(?:hold|stop|holds?: (?!none\b))\b|\b(?:hold|stop) (?:this|all|work|implementation|delivery|until)\b",
+    re.I | re.M,
+)
+_EXTERNAL = re.compile(
+    r"\b(?:deploy|install|restart|activate|go live|roll ?out|upgrade|provision|"
+    r"upload|announce|post to|publish (?:to|on) (?!github\b)|"
+    r"release (?:a |the |this |to |on |v?\d)|running service|live site|website|"
+    r"deployment (?:to|required|target)|publish (?:a |the )?(?:package|release|site|artifact)|"
+    r"(?:and|then|please|also) (?:send|e-?mail|notify|message|post)|"
+    r"send (?:a |an |the )?(?:e-?mail|message|report|notification)|"
+    r"(?:via|by|over|to|through|on) (?:e-?mail|slack|teams|discord|telegram)|"
+    r"notify (?:the |our )?(?:team|owner|customer|users?|me)|"
+    r"e-?mail (?:the|a|an|this|it|me|us|our|to|results?|summary|report))\b|"
+    r"\S+@\S+\.\w+|^(?:please )?e-?mail\b|"
+    r"^(?:deployment|delivery|publication)? ?destination:\s*(?!github\b|source\b|repository\b|develop\b)\S",
+    re.I | re.M,
+)
+
+
+def request_hold(text):
+    """Screen explicit stops, unavailable destinations and unsafe path declarations."""
+    normalized = re.sub(
+        r"[ \t]+", " ", text.replace("’", "'").replace("**", "").replace("`", "")
+    )
+    normalized = re.sub(r"(?im)^\s*holds?:\s*(?:none|no|n/a)\.?\s*$", "", normalized)
+    normalized = re.sub(
+        r"(?i)\b(?:do not (?:edit|modify|change|touch)|no (?:changes|edits) (?:to|outside)) "
+        r"(?:any )?(?:other files|anything else|other paths)\b",
+        "",
+        normalized,
+    )
+    normalized = re.sub(r"(?m)^\s*(?:[-#>*]+ +)?", "", normalized)
+    if _DENIED.search(normalized) or _EXTERNAL.search(normalized):
+        return True
+    try:
+        _named_paths(text)
+    except Hold:
+        return True
+    return False
+
+
 def contract(text, changed):
     # Never reduce an external destination to a source-only success.
-    if re.search(
-        r"\b(deploy\w*|install\w*|running service|restart\w*|activate|live|"
-        r"roll ?out|upgrade|provision\w*|release\w*|package\w*|artifact\w*|"
-        r"site|upload|rollout|announce|post to|website|publish (?:to|on) (?!github))\b",
-        text,
-        re.I,
-    ):
+    if _EXTERNAL.search(text):
         return "external"
     if any(p.startswith("src/uif/") for p in changed):
         return "service"
@@ -176,12 +276,11 @@ class Build:
         self.provider = provider
 
     def __call__(self, op, text):
+        require(not request_hold(text))
         resources(self.j.root)
         policy = self.pub.policy
         repo, base = policy.repository, policy.base_branch
         sha = self.pub.base_tip(repo, base)
-        router = self.provider(lambda event: self.j.event(op, **event))
-        router.probe()
         work = self.j.root / op["op"] / str(op["attempt"])
         work.parent.mkdir(exist_ok=True, mode=0o700)
         work.mkdir(mode=0o700)
@@ -208,21 +307,10 @@ class Build:
         require(
             all(not (work / f).is_symlink() and (work / f).is_file() for f in files)
         )
-        paths = {f for f in files if safe_path(f)}
-        # Honor explicit paths. Inference may narrow implied scope, never
-        # expand an explicit list of files to unrelated source.
-        named = {
-            f
-            for f in paths
-            if re.search(r"(?<![\w./-])" + re.escape(f) + r"(?![\w/-])", text)
-        }
-        if named:
-            paths = named
-        for f in re.findall(
-            r"(?<![\w./])[\w./-]+\.(?:py|md|json|toml|txt|rst)\b", text
-        ):
-            if safe_path(f) and (work / f).parent.is_dir() and not (work / f).exists():
-                paths.add(f)
+        paths = _scope(work, files, text)
+        require(paths)
+        router = self.provider(lambda event: self.j.event(op, **event))
+        router.probe()
         self.j.event(op, stage="checkout", outcome="clean", base=sha)
         checks = []
 
@@ -256,7 +344,34 @@ class Build:
         require(sorted(staged.rstrip("\0").split("\0")) == sorted(changed))
         require(git(work, "write-tree") == checks[-1][0])
         git(work, "diff", "--cached", "--check")
-        git(work, "commit", "-m", "Implement verified delivery " + op["op"])
+        message = "Implement verified delivery " + op["op"]
+        previous = None
+        if op.get("prior"):
+            prior = Publication(**op["prior"])
+            require(prior.repository == repo and prior.base_branch == base)
+            require(prior.operation_id == op["op"] and prior.branch == branch)
+            previous = prior.candidate_sha
+            git(work, "fetch", "--no-tags", "origin", "refs/heads/" + branch)
+            require(git(work, "rev-parse", "FETCH_HEAD") == previous)
+            # Use the reviewed tree on the new base. Preserve published ancestry
+            # as the second parent without applying an unreviewed merge result.
+            revision = git(
+                work,
+                "commit-tree",
+                checks[-1][0],
+                "-p",
+                sha,
+                "-p",
+                previous,
+                "-m",
+                message,
+            )
+            git(work, "update-ref", "HEAD", revision, sha)
+            require(
+                git(work, "show", "-s", "--format=%P", "HEAD") == f"{sha} {previous}"
+            )
+        else:
+            git(work, "commit", "-m", message)
         require(git(work, "rev-parse", "HEAD^{tree}") == checks[-1][0])
         target = Publication(
             repo,
@@ -266,6 +381,7 @@ class Build:
             git(work, "rev-parse", "HEAD"),
             checks[-1][0],
             op["op"],
+            previous_sha=previous,
         )
         return dict(
             checkout=str(work),
