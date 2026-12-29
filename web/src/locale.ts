@@ -11,17 +11,18 @@ export const countLabel = (n: number, one: string, other: string) =>
   formatNumber.format(n) +
   " " +
   translate(new Intl.PluralRules("en-AU").select(n) === "one" ? one : other);
-export function date(v: unknown) {
+export function date(v: unknown, label?: string) {
   if (typeof v !== "string" || !Number.isFinite(Date.parse(v)))
     return translate("Not observed");
   const saved = localStorage.getItem("uif-zone");
   const zone =
     saved === "local" || saved === "UTC" ? saved : "Australia/Melbourne";
-  return new Intl.DateTimeFormat("en-AU", {
+  const formatted = new Intl.DateTimeFormat("en-AU", {
     dateStyle: "medium",
     timeStyle: "short",
     ...(zone === "local" ? {} : { timeZone: zone }),
   }).format(new Date(v));
+  return label ? `${translate(label)} ${formatted}` : formatted;
 }
 
 // Journal retries are epoch seconds. Provider observations may carry ISO strings.

@@ -647,7 +647,7 @@ function Overview({
                 {" · "}
               </>
             )}
-            {translate(copy.observed)} {date(status?.observed_at)}
+            {date(status?.observed_at, copy.observed)}
           </p>
         </div>
         <button className="quiet-button" onClick={refresh} disabled={loading}>

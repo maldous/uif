@@ -711,6 +711,16 @@ thead th {
 .provider {
   padding-block: 9px;
   font-size: 0.875rem;
+  flex-wrap: wrap;
+  row-gap: 4px;
+  overflow-wrap: anywhere;
+}
+.provider > :first-child {
+  flex: 1 1 10rem;
+}
+.provider > .status {
+  flex-shrink: 0;
+  max-inline-size: 100%;
 }
 .event-plot select {
   padding: 4px 7px;
