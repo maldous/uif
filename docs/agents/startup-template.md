@@ -74,3 +74,5 @@ product receipt. Mark unreported settings unverified. Do not start a session
 solely to prove a preference. Verify the exact result before integration and
 assess actual findings. Apply binding repository controls and verify trusted
 checks, review-thread disposition and publication rights.
+
+The installer replaces repeated, byte-identical generated startup sections for the same bundle parent and policy. It retains locally edited text, other policy versions and unrelated instructions. The complete prior file remains in the preimage backup. Check the resulting instructions and retained holds after adoption.

@@ -8,7 +8,8 @@ from copy import deepcopy
 from datetime import UTC, datetime, timedelta
 from email.message import Message
 from email.utils import format_datetime
-from unittest.mock import patch
+from threading import Event
+from unittest.mock import Mock, patch
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlunsplit
 from uuid import uuid4
@@ -384,6 +385,58 @@ class TrackerTests(unittest.TestCase):
         with self.assertRaises(LinearConflict):
             self.client.set_state(self.binding, issue_id, "started", expected=prior)
         self.assertEqual(sum(name == "UpdateIssue" for name, _ in api.calls), 1)
+
+    def test_mutation_transport_guard_runs_after_enrollment_and_issue_validation(self):
+        api = self.api
+        projectless = api.issue()
+        assigned_project = api.issue(project=api.project)
+        review = api.issue(project=api.project, role="review")
+        for row, mutation, operation in (
+            (projectless, lambda **kw: self.client.set_project(self.binding, projectless["id"], **kw),
+             "UpdateIssue"),
+            (assigned_project, lambda **kw: self.client.set_state(
+                self.binding, assigned_project["id"], "started", **kw), "UpdateIssue"),
+            (review, lambda **kw: self.client.add_comment(
+                self.binding, review["id"], "Accepted delivery evidence", comment_id=uid(), **kw),
+             "AddEvidence"),
+        ):
+            with self.subTest(operation=operation, issue=row["id"]):
+                expected = self.client.get_issue(self.binding, row["id"])
+                api.calls.clear()
+
+                def assert_guard_order():
+                    self.assertEqual(api.calls[0][0], "EnrollTeams")
+                    self.assertEqual(api.calls[-1][0], "IssueByUuid")
+                    self.assertFalse(any(name in ("UpdateIssue", "AddEvidence") for name, _ in api.calls))
+
+                guard = Mock(side_effect=assert_guard_order)
+                mutation(expected=expected, before_transport=guard)
+                guard.assert_called_once_with()
+                self.assertEqual(api.calls[-1][0], operation)
+
+    def test_preflight_and_shutdown_refuse_to_cross_mutation_guard(self):
+        api = self.api
+        row = api.issue()
+        expected = self.client.get_issue(self.binding, row["id"])
+        self.client.stopping = Event()
+        self.client.stopping.set()
+
+        def unintended_guard():
+            self.fail("Unsent request crossed the submission boundary")
+
+        with self.assertRaises(LinearConflict):
+            self.client.set_project(self.binding, row["id"], expected=expected,
+                                    before_transport=unintended_guard)
+        self.client.stopping.clear()
+        with self.assertRaises(LinearConflict):
+            self.client.set_project(self.binding, row["id"], expected=expected,
+                                    before_transport=self.client.stopping.set)
+        self.client.stopping.clear()
+        row["assignee"] = {"id": uid()}
+        with self.assertRaises(LinearConflict):
+            self.client.set_project(self.binding, row["id"], expected=expected,
+                                    before_transport=unintended_guard)
+        self.assertFalse(any(name == "UpdateIssue" for name, _ in api.calls))
 
     def test_authentication_throttling_and_partial_fail_closed(self):
         api = self.api

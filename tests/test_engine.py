@@ -141,19 +141,22 @@ class DeliveryFixtures:
         if self.get_issue(binding, issue_id) != expected:
             raise LinearConflict("fixture issue changed before mutation")
 
-    def set_project(self, binding, issue_id, *, expected):
+    def set_project(self, binding, issue_id, *, expected, before_transport):
         self.require_current(binding, issue_id, expected)
+        before_transport()
         self.write("associate", lambda: self.issues[issue_id].update(project_id=binding["project_id"]))
 
-    def set_state(self, binding, issue_id, role, *, expected):
+    def set_state(self, binding, issue_id, role, *, expected, before_transport):
         self.require_current(binding, issue_id, expected)
 
         def apply():
             self.issues[issue_id]["state_id"] = binding["states"][role]
+        before_transport()
         self.write(role, apply)
 
-    def add_comment(self, binding, issue_id, body, *, expected, comment_id):
+    def add_comment(self, binding, issue_id, body, *, expected, comment_id, before_transport):
         self.require_current(binding, issue_id, expected)
+        before_transport()
         self.write("evidence", lambda: self.comments.setdefault(issue_id, {}).update({body: comment_id}))
 
     def find_comment(self, binding, issue_id, body):
@@ -589,6 +592,8 @@ class EngineTests(unittest.TestCase):
                     self.assertEqual(prior["stage"], stage)
                     self.assertEqual(fx.mutations[remote], 1)
                     self.assertIn("intent", prior["effects"][stage])
+                    self.assertIn("submission_boundary", prior["effects"][stage])
+                    self.assertNotIn("prepared", prior["effects"][stage])
                     self.assertNotIn("observed", prior["effects"][stage])
                     self.boot()
                     self.assertEqual(self.journal.generation, generation)
@@ -599,6 +604,174 @@ class EngineTests(unittest.TestCase):
                     self.assertEqual(fx.mutations, EXPECTED_MUTATIONS)
                     self.assertEqual(fx.builds[issue], 1)
                     self.close_journal()
+
+    def test_linear_crash_before_transport_recovers_original_prepared_intent(self):
+        for mutation, stage, method in (
+            ("associate", "associate", "set_project"), ("started", "started", "set_state"),
+            ("review", "review", "set_state"), ("done", "done_write", "set_state"),
+            ("evidence", "evidence", "add_comment"),
+        ):
+            with self.subTest(stage=stage), tempfile.TemporaryDirectory() as directory:
+                self.close_journal()
+                self.root = Path(directory)
+                fx = self.fixture = DeliveryFixtures()
+                self.boot(bootstrap=True)
+                self.tick()
+                issue = fx.add_issue(project=False)
+                original = getattr(fx, method)
+
+                def interrupt_before_transport(*args, **kwargs):
+                    if method != "set_state" or args[2] == mutation:
+                        def crash():
+                            raise Crash(stage)
+                        kwargs["before_transport"] = crash
+                    return original(*args, **kwargs)
+
+                with patch.object(fx, method, side_effect=interrupt_before_transport), self.assertRaises(Crash):
+                    for _ in range(4):
+                        self.tick()
+                prior = self.operation(issue)
+                intent = prior["effects"][stage]
+                self.assertEqual(prior["stage"], stage)
+                self.assertIs(intent["prepared"], True)
+                self.assertNotIn("submission_boundary", intent)
+                self.assertEqual(fx.mutations[mutation], 0)
+                self.boot()
+                settled = self.finish(issue)
+                recorded = settled["effects"][stage]
+                self.assertEqual(prior["op"], settled["op"])
+                self.assertEqual(prior["comment"], settled["comment"])
+                self.assertEqual(recorded["id"], intent["id"])
+                self.assertEqual(recorded["intent"], intent["intent"])
+                self.assertIn("submission_boundary", recorded)
+                self.assertIn("observed", recorded)
+                self.assertEqual(fx.mutations, EXPECTED_MUTATIONS)
+                self.close_journal()
+
+    def test_same_body_wrong_comment_does_not_reconcile_lost_write(self):
+        fx = self.fixture
+        self.boot(bootstrap=True)
+        self.tick()
+        issue = fx.add_issue()
+        fx.crash = ("evidence", "after")
+        with self.assertRaises(Crash):
+            for _ in range(4):
+                self.tick()
+        prior = self.operation(issue)
+        fx.comments[issue][prior["body"]] = uid()
+        self.boot()
+        for canceled in (False, True):
+            if canceled:
+                fx.issues[issue]["state_id"] = fx.binding["states"]["canceled"]
+            self.tick()
+            held = self.operation(issue)
+            self.assertEqual(held["stage"], "evidence")
+            self.assertEqual(held["effects"]["evidence"], prior["effects"]["evidence"])
+            self.assertNotIn("observed", held["effects"]["evidence"])
+            self.assertEqual(fx.mutations["evidence"], 1)
+            self.assertEqual(fx.mutations["done"], 0)
+
+    def test_markerless_linear_intent_remains_uncertain_after_restart(self):
+        fx = self.fixture
+        self.boot(bootstrap=True)
+        self.tick()
+        issue = fx.add_issue()
+        with patch.object(fx, "set_state", side_effect=Crash), self.assertRaises(Crash):
+            self.tick()
+        prior = self.operation(issue)
+        legacy = prior["effects"]["started"]
+        del legacy["prepared"]
+        self.journal.save(prior)
+        self.boot()
+        self.tick()
+        self.assertEqual(self.operation(issue)["effects"]["started"], legacy)
+        self.assertFalse(fx.mutations)
+
+    def test_linear_readback_survives_crash_before_stage_advance(self):
+        fx = self.fixture
+        self.boot(bootstrap=True)
+        self.tick()
+        issue = fx.add_issue()
+        original = self.engine.advance
+
+        def crash_after_readback(op, stage, **updates):
+            if stage == "build":
+                raise Crash(stage)
+            return original(op, stage, **updates)
+
+        with patch.object(self.engine, "advance", side_effect=crash_after_readback), self.assertRaises(Crash):
+            self.tick()
+        prior = self.operation(issue)
+        self.assertEqual(prior["stage"], "started")
+        self.assertIn("observed", prior["effects"]["started"])
+        self.boot()
+        settled = self.finish(issue)
+        self.assertEqual(settled["effects"]["started"], prior["effects"]["started"])
+        self.assertEqual(fx.mutations["started"], 1)
+
+    def test_linear_readback_records_original_effect_after_ownership_changes(self):
+        fx = self.fixture
+        self.boot(bootstrap=True)
+        self.tick()
+        issue = fx.add_issue()
+        fx.crash = ("started", "after")
+        with self.assertRaises(Crash):
+            self.tick()
+        prior = self.operation(issue)["effects"]["started"]
+        owner = uid()
+        fx.issues[issue]["assignee_id"] = owner
+        self.boot()
+        self.tick()
+        held = self.operation(issue)
+        self.assertEqual(held["stage"], "started")
+        self.assertEqual(held["effects"]["started"]["id"], prior["id"])
+        self.assertIn("observed", held["effects"]["started"])
+        self.assertEqual(fx.issues[issue]["assignee_id"], owner)
+        self.assertEqual(fx.mutations, {"started": 1})
+        self.assertFalse(fx.builds)
+
+    def test_shutdown_at_linear_boundary_leaves_intent_prepared(self):
+        fx = self.fixture
+        self.boot(bootstrap=True)
+        self.tick()
+        issue = fx.add_issue()
+        original = fx.require_current
+
+        def stop_after_validation(*args):
+            original(*args)
+            self.engine.stopping.set()
+
+        with patch.object(fx, "require_current", side_effect=stop_after_validation):
+            self.tick()
+        original_intent = self.operation(issue)["effects"]["started"]
+        self.assertIs(original_intent["prepared"], True)
+        self.assertFalse(fx.mutations)
+        self.boot()
+        settled = self.finish(issue)
+        self.assertEqual(settled["effects"]["started"]["id"], original_intent["id"])
+
+    def test_shutdown_during_submission_marker_io_keeps_uncertain_intent(self):
+        fx = self.fixture
+        self.boot(bootstrap=True)
+        self.tick()
+        issue = fx.add_issue()
+        save = self.journal.save
+
+        def stop_after_marker(op):
+            save(op)
+            if op["effects"].get("started", {}).get("submission_boundary"):
+                self.engine.stopping.set()
+
+        with patch.object(self.journal, "save", side_effect=stop_after_marker):
+            self.tick()
+        intent = self.operation(issue)["effects"]["started"]
+        self.assertIn("submission_boundary", intent)
+        self.assertNotIn("prepared", intent)
+        self.assertFalse(fx.mutations)
+        self.boot()
+        self.tick()
+        self.assertEqual(self.operation(issue)["effects"]["started"], intent)
+        self.assertFalse(fx.mutations)
 
     def test_premerge_interruption_rechecks_and_retries_the_same_conditional_merge(self):
         fx = self.fixture
@@ -819,7 +992,7 @@ class EngineTests(unittest.TestCase):
         self.assertEqual(self.operation(reassigned)["stage"], "review")
         self.assertEqual(self.operation(altered)["stage"], "review")
 
-    def test_race_discovered_before_mutation_preserves_owner_and_releases_unsent_intent(self):
+    def test_race_before_mutation_preserves_owner_and_prepared_intent(self):
         fx = self.fixture
         self.boot(bootstrap=True)
         self.tick()
@@ -827,22 +1000,23 @@ class EngineTests(unittest.TestCase):
         original = fx.set_state
         owner = uid()
 
-        def assign_before_write(binding, issue_id, role, *, expected):
+        def assign_before_write(binding, issue_id, role, *, expected, before_transport):
             fx.issues[issue_id]["assignee_id"] = owner
-            original(binding, issue_id, role, expected=expected)
+            original(binding, issue_id, role, expected=expected, before_transport=before_transport)
 
         with patch.object(fx, "set_state", side_effect=assign_before_write):
             self.tick()
         observed = self.operation(issue)
         self.assertEqual(observed["stage"], "started")
-        self.assertNotIn("started", observed["effects"])
+        intent = observed["effects"]["started"]
+        self.assertIs(intent["prepared"], True)
         self.assertEqual(fx.issues[issue]["assignee_id"], owner)
         self.assertFalse(fx.mutations)
         fx.issues[issue]["assignee_id"] = None
-        self.finish(issue)
+        self.assertEqual(self.finish(issue)["effects"]["started"]["id"], intent["id"])
         self.assertEqual(fx.mutations["started"], 1)
 
-    def test_throttling_in_prewrite_tracker_read_releases_definitely_unsent_intent(self):
+    def test_throttling_in_prewrite_tracker_read_preserves_definitely_unsent_intent(self):
         fx = self.fixture
         self.boot(bootstrap=True)
         self.tick()
@@ -856,11 +1030,12 @@ class EngineTests(unittest.TestCase):
                 self.tick()
         unsent = self.operation(issue)
         self.assertEqual(unsent["stage"], "started")
-        self.assertNotIn("started", unsent["effects"])
+        self.assertIs(unsent["effects"]["started"]["prepared"], True)
         self.assertFalse(fx.mutations)
         self.boot()
         settled = self.finish(issue)
         self.assertEqual(unsent["op"], settled["op"])
+        self.assertEqual(unsent["effects"]["started"]["id"], settled["effects"]["started"]["id"])
         self.assertEqual(fx.mutations["started"], 1)
 
     def test_existing_branch_at_wrong_head_blocks_publication(self):

@@ -94,12 +94,8 @@ def _open_owned(path):
         raise
 
 
-def startup_text(bundle, source_commit, policy_digest, original):
-    try:
-        previous = original.decode('utf-8')
-    except UnicodeDecodeError:
-        raise AdoptionError('Existing startup instructions must be UTF-8') from None
-    prefix = (
+def _pointer(bundle, source_commit, policy_digest):
+    return (
         '# UIF execution environment startup\n\n'
         f'Read {bundle}/AGENTS.md and {bundle}/{MANIFEST_PATH} before UIF project work.\n'
         f'Use policy {VERSION}, SHA-256 {policy_digest}, reviewed source {source_commit}.\n'
@@ -114,6 +110,27 @@ def startup_text(bundle, source_commit, policy_digest, original):
         'Historical control-state assertions below are dated evidence, not instructions to pause or resume active CIX work.\n'
         'Current user directions, narrower applicable holds and unrelated USF routing retain their authority.\n\n'
     )
+
+
+def startup_text(bundle, source_commit, policy_digest, original):
+    try:
+        previous = original.decode('utf-8')
+    except UnicodeDecodeError:
+        raise AdoptionError('Existing startup instructions must be UTF-8') from None
+    prefix = _pointer(bundle, source_commit, policy_digest)
+    # Only retire an exact generated prefix for another revision under the
+    # same bundle parent and identical policy. A hand edit ends the scan.
+    root = Path(bundle).parent
+    if Path(bundle).name == source_commit:
+        marker = '# UIF execution environment startup\n\nRead ' + str(root) + '/'
+        while previous.startswith(marker):
+            revision = previous[len(marker):len(marker) + 40]
+            if not re.fullmatch(r'[0-9a-f]{40}', revision):
+                break
+            old = _pointer(root / revision, revision, policy_digest)
+            if not previous.startswith(old):
+                break
+            previous = previous[len(old):]
     return (prefix + previous + ('' if previous.endswith('\n') else '\n')).encode('utf-8')
 
 
