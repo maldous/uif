@@ -12,7 +12,8 @@ from threading import Lock
 from typing import get_args, get_origin
 from uuid import UUID
 
-from .observability import _ERRORS
+from .observability import _ERRORS, correlation_id
+from .portfolio import scan_status
 
 _READ = {
     name: {}
@@ -24,7 +25,6 @@ _READ = {
         "get_configuration_summary",
         "get_admin_catalog",
         "get_audit_history",
-        "get_history",
         "get_integrations",
         "get_workflow_results",
         "get_deployment_evidence",
@@ -32,7 +32,19 @@ _READ = {
     )
 }
 _READ.update(
+    get_history=dict(before_gap=int | None),
     get_project_status=dict(project=str),
+    get_sentry=dict(
+        project=str,
+        component=str | None,
+        view=str | None,
+        period=str | None,
+        environment=str | None,
+        release=str | None,
+        correlation=str | None,
+        limit=int | None,
+        cursor=str | None,
+    ),
     compare_history_releases=dict(baseline_release=str, candidate_release=str),
     get_health_report=dict(finding=str | None),
     get_operation_timeline=dict(operation=str),
@@ -278,28 +290,55 @@ class Core:
             )
         return dict(items=items, truncated=len(rows) > 100)
 
+    def _enrolled_project(self, result):
+        project = dict(self.project | result, enrolled=True, repository=self.project["repository"])
+        repository = self.project["repository"]
+        project["repositories"] = sorted(set(project.get("repositories", [])) | {repository})
+        portfolio_known = "membership" in result
+        project["membership"] = result.get("membership", "unknown")
+        if self.standby:
+            eligibility = "standby"
+        elif result.get("archived") or result.get("holds"):
+            eligibility = "held"
+        else:
+            eligibility = "unverified"
+            if portfolio_known:
+                try:
+                    if self.status()["state"] == "current":
+                        eligibility = "subject_to_issue_checks"
+                except RuntimeError:
+                    pass
+        project["delivery_eligibility"] = eligibility
+        return project
+
     def projects(self):
         try:
             result = self.sources.call("list_projects", {})
         except (RuntimeError, LookupError):
             result = dict(items=[], state="unavailable")
-        # No sibling inherits enrollment from a name, registry or project listing.
-        items = [
-            dict(p, enrolled=False)
-            for p in result["items"]
-            if p["id"] != self.project["id"]
-        ]
-        matched = next(
-            (p for p in result["items"] if p["id"] == self.project["id"]), None
+        # Discovery supplies read evidence. The coordinator binding supplies enrollment.
+        items = [dict(p, enrolled=False) for p in result["items"] if p["id"] != self.project["id"]]
+        matched = next((p for p in result["items"] if p["id"] == self.project["id"]), None)
+        enrolled = (
+            self._enrolled_project(matched) if matched else dict(self.project, state="unknown")
         )
-        enrolled = dict(self.project)
-        if matched:
-            enrolled.update(
-                matched, enrolled=True, repository=self.project["repository"]
-            )
-        else:
-            enrolled.update(state="unknown", enrolled=True)
-        return dict(result, items=[enrolled, *items[:99]], truncated=len(items) > 99)
+        return dict(
+            result, items=[enrolled, *items[:127]], truncated=len(items) > 127,
+            intake_inventory=scan_status(self._read),
+        )
+
+    def project_status(self, uid):
+        try:
+            result = self.sources.call("get_project_status", {"project": uid})
+        except (RuntimeError, LookupError):
+            if uid == self.project["id"]:
+                return self._enrolled_project({"state": "unknown"})
+            raise
+        if uid == self.project["id"]:
+            return self._enrolled_project(result)
+        if result.get("id") != uid:
+            raise LookupError("Unknown project")
+        return dict(result, enrolled=False, delivery_eligibility="unenrolled")
 
     def providers(self):
         if self.capacity:
@@ -381,10 +420,68 @@ class Core:
             signals=signals() if signals else (),
         )
 
+    def _investigate_incident(self, identity):
+        from .ops_history import _STAGES, _id
+
+        result = self.history.investigate_incident(self.project["id"], identity)
+        if not result:
+            return None
+        incident = result["incident"]
+        evidence = result["evidence"] = {}
+        checks = result["next_checks"] = []
+        sequence = incident["evidence_seq"]
+        if sequence:
+            try:
+                evidence["event"] = self.history.inspect(str(sequence))
+            except LookupError:
+                evidence["state"] = "event_not_in_active_index"
+        operation = incident["operation"]
+        if operation:
+            evidence["operation"] = operation
+            checks.append(dict(tool="get_operation_timeline", arguments=dict(operation=operation)))
+            try:
+                rows = self._read(
+                    "select id,state from operations where json_extract(body,'$.op')=? limit 2",
+                    (operation,),
+                )
+            except RuntimeError:
+                rows = []
+            if len(rows) == 1 and _id(rows[0][0]):
+                incident["issue"] = rows[0][0]
+                evidence["linear_issue"] = rows[0][0]
+                checks.append(dict(tool="get_issue_status", arguments=dict(issue=rows[0][0])))
+                if rows[0][1] in _STAGES:
+                    evidence["operation_state"] = rows[0][1]
+        if incident["release"]:
+            evidence["revision"] = incident["release"]
+        if incident["release"] == self.revision:
+            checks.extend(
+                dict(tool=tool, arguments={})
+                for tool in ("get_workflow_results", "get_deployment_evidence")
+            )
+        if self.project.get("repository"):
+            evidence["repository"] = self.project["repository"]
+        if operation or incident["release"]:
+            arguments = dict(project=self.project["id"], view="events")
+            if operation:
+                arguments["correlation"] = correlation_id(operation)
+            if incident["release"]:
+                arguments["release"] = incident["release"]
+            checks.append(dict(tool="get_sentry", arguments=arguments))
+        return result
+
     def _dispatch(self, actor, name, args):
         if name == "get_health_report":
-            result = self.health()
+            try:
+                result = self.health()
+            except (RuntimeError, OSError):
+                result = dict(state="unknown", observed_at=observed(), items=[])
+            result["incidents"] = self.history.incidents(self.project["id"])
             if "finding" in args:
+                incident = self._investigate_incident(args["finding"])
+                if incident:
+                    result["investigation"] = incident
+                    return result
                 baseline = self.history.finding(args["finding"])
                 result["baseline"] = baseline
                 result["comparison"] = "no_sample"
@@ -437,17 +534,7 @@ class Core:
         if name == "list_projects":
             return self.projects()
         if name == "get_project_status":
-            uid = str(UUID(args["project"]))
-            result = self.sources.call(name, {"project": uid})
-            if uid == self.project["id"]:
-                return dict(
-                    self.project | result,
-                    enrolled=True,
-                    repository=self.project["repository"],
-                )
-            if result.get("id") != uid:
-                raise LookupError("Unknown project")
-            return dict(result, enrolled=False)
+            return self.project_status(str(UUID(args["project"])))
         if name == "get_provider_capacity":
             return self.providers()
         if name == "get_configuration_summary":
@@ -466,7 +553,7 @@ class Core:
         if name == "get_audit_history":
             return self.controls.audit()
         if name == "get_history":
-            return self.history.summary()
+            return self.history.summary(classify=True, **args)
         if name == "compare_history_releases":
             return self.history.compare_releases(**args)
         if name == "search_logs":

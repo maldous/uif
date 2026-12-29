@@ -1,4 +1,4 @@
-"""Owner correspondence in existing private Controls custody. No executor."""
+"""Owner correspondence in existing private Controls custody."""
 
 import argparse
 import json
@@ -9,7 +9,7 @@ from pathlib import Path
 from time import time
 from uuid import UUID, uuid4
 
-from .ops_admin import DEFINITIONS
+from .ops_admin import DEFINITIONS, Capability
 from .ops_controls import Controls
 
 # Pin reviewed actions. New catalog entries require a separate decision.
@@ -29,6 +29,11 @@ NEXT = {
     "held": {"reviewing", "declined"},
     "submitted": {"verified", "uncertain", "known_unsent"},
     "uncertain": {"verified", "known_unsent"},
+}
+_ARCHIVE_NEXT = {
+    "reviewing": {"submitted"},
+    "submitted": {"verified", "uncertain", "failed"},
+    "uncertain": {"verified", "failed"},
 }
 REF = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}")
 
@@ -55,6 +60,9 @@ class Inbox:
             db.execute("""CREATE TABLE IF NOT EXISTS owner_reports(
                 seq INTEGER PRIMARY KEY, id TEXT NOT NULL, state TEXT NOT NULL,
                 owner TEXT NOT NULL, receipt TEXT UNIQUE NOT NULL, reported REAL NOT NULL)""")
+            db.execute("""CREATE TABLE IF NOT EXISTS owner_archive_observations(
+                receipt TEXT PRIMARY KEY REFERENCES owner_reports(receipt),
+                evidence TEXT NOT NULL)""")
 
     def submit(self, principal, project, revision, definition, arguments):
         values = dict(arguments)
@@ -93,7 +101,7 @@ class Inbox:
                 not exercise
                 and db.execute(
                     """SELECT 1 FROM owner_requests WHERE project=? AND action=? AND payload=?
-                AND state NOT IN ('qualification','declined','verified','known_unsent')""",
+                AND state NOT IN ('qualification','declined','verified','known_unsent','failed')""",
                     (project, action, payload),
                 ).fetchone()
             ):
@@ -118,19 +126,24 @@ class Inbox:
     def status(self, principal, project, ref):
         with self.controls._db() as db:
             row = db.execute(
-                "SELECT id,action,state,revision FROM owner_requests WHERE id=? AND principal=? AND project=?",
+                """SELECT r.id,r.action,r.state,r.revision,EXISTS(
+                    SELECT 1 FROM owner_reports p JOIN owner_archive_observations a USING(receipt)
+                    WHERE p.id=r.id AND p.state=r.state AND p.state<>'submitted') AS archive_observed
+                FROM owner_requests r WHERE r.id=? AND r.principal=? AND r.project=?""",
                 (identifier(ref), principal, project),
             ).fetchone()
             if not row:
                 raise ValueError("Unknown reference")
-            return dict(
-                reference=row["id"],
-                capability=row["action"],
-                state=row["state"],
-                release=row["revision"],
-                source="manual_owner_review",
-                execution_authority=False,
-            )
+            return {
+                "reference": row["id"],
+                "capability": row["action"],
+                "state": row["state"],
+                "release": row["revision"],
+                "source": "owner_archive_readback"
+                if row["archive_observed"]
+                else "manual_owner_review",
+                "execution_authority": False,
+            }
 
     def inspect(self, ref=None):
         with self.controls._db() as db:
@@ -138,7 +151,7 @@ class Inbox:
                 return [
                     dict(row)
                     for row in db.execute("""SELECT id,action,state,created FROM owner_requests
-                    WHERE state NOT IN ('qualification','declined','verified','known_unsent') ORDER BY created LIMIT 100""")
+                    WHERE state NOT IN ('qualification','declined','verified','known_unsent','failed') ORDER BY created LIMIT 100""")
                 ]
             row = db.execute(
                 "SELECT * FROM owner_requests WHERE id=?", (identifier(ref),)
@@ -146,6 +159,18 @@ class Inbox:
             if not row:
                 raise ValueError("Unknown reference")
             d = DEFINITIONS[row["action"]]
+            reports = []
+            for item in db.execute(
+                """SELECT p.*,a.evidence FROM owner_reports p
+                LEFT JOIN owner_archive_observations a USING(receipt)
+                WHERE p.id=? ORDER BY p.seq""",
+                (ref,),
+            ):
+                report = dict(item)
+                evidence = report.pop("evidence")
+                if evidence is not None:
+                    report["evidence"] = json.loads(evidence)
+                reports.append(report)
             return dict(
                 dict(row),
                 owner=d.owner.value,
@@ -154,32 +179,41 @@ class Inbox:
                 readback=d.readback,
                 rollback=d.rollback,
                 independent=d.local_only,
-                reports=[
-                    dict(x)
-                    for x in db.execute(
-                        "SELECT * FROM owner_reports WHERE id=? ORDER BY seq", (ref,)
-                    )
-                ],
+                reports=reports,
             )
 
     def report(self, ref, expected, state, owner, receipt):
-        if state not in NEXT.get(expected, ()) or not REF.fullmatch(receipt):
-            raise ValueError("Invalid report")
         with self.controls._db(write=True) as db:
-            row = db.execute(
-                "SELECT action,state FROM owner_requests WHERE id=?", (identifier(ref),)
-            ).fetchone()
-            if (
-                not row
-                or row["state"] != expected
-                or owner != DEFINITIONS[row["action"]].owner.value
-            ):
-                raise ValueError("Stale or mismatched report")
-            db.execute(
-                "INSERT INTO owner_reports(id,state,owner,receipt,reported) VALUES(?,?,?,?,?)",
-                (ref, state, owner, receipt, time()),
+            self._record(db, ref, expected, state, owner, receipt)
+
+    @staticmethod
+    def _record(db, ref, expected, state, owner, receipt, *, archive_evidence=None):
+        next_states = NEXT if archive_evidence is None else _ARCHIVE_NEXT
+        if state not in next_states.get(expected, ()) or not REF.fullmatch(receipt):
+            raise ValueError("Invalid report")
+        row = db.execute(
+            "SELECT action,state FROM owner_requests WHERE id=?", (identifier(ref),)
+        ).fetchone()
+        if (
+            not row
+            or row["state"] != expected
+            or owner != DEFINITIONS[row["action"]].owner.value
+            or (
+                archive_evidence is not None
+                and row["action"] != Capability.ARCHIVE_VERIFY
             )
-            db.execute("UPDATE owner_requests SET state=? WHERE id=?", (state, ref))
+        ):
+            raise ValueError("Stale or mismatched report")
+        db.execute(
+            "INSERT INTO owner_reports(id,state,owner,receipt,reported) VALUES(?,?,?,?,?)",
+            (ref, state, owner, receipt, time()),
+        )
+        db.execute("UPDATE owner_requests SET state=? WHERE id=?", (state, ref))
+        if archive_evidence is not None:
+            db.execute(
+                "INSERT INTO owner_archive_observations(receipt,evidence) VALUES(?,?)",
+                (receipt, canonical(archive_evidence)),
+            )
 
 
 class Requests:
@@ -208,7 +242,7 @@ class Requests:
             if read:
                 fields = {"reference": {"type": "string", "format": "uuid"}}
                 required = ["reference"]
-                description = "Read Morgan's request status. Outcomes are recorded manually by the private owner."
+                description = "Read Morgan's request status from the private owner's recorded outcomes."
             else:
                 d = TOOLS[name]
                 fields = {k: v.schema() for k, v in d.fields}
@@ -230,12 +264,12 @@ class Requests:
             yield types.Tool(
                 name=name,
                 description=description,
-                inputSchema=dict(
-                    type="object",
-                    properties=fields,
-                    required=required,
-                    additionalProperties=False,
-                ),
+                inputSchema={
+                    "type": "object",
+                    "properties": fields,
+                    "required": required,
+                    "additionalProperties": False,
+                },
                 annotations=types.ToolAnnotations(
                     readOnlyHint=read,
                     destructiveHint=False,
@@ -259,9 +293,11 @@ class Requests:
 
 
 def main():
+    from .ops_archive import ArchiveRequests
+
     os.umask(0o077)
     parser = argparse.ArgumentParser(
-        description="Private Foo owner receipt log. Never approves or executes."
+        description="Private Foo owner receipt log and explicit archive verification."
     )
     cmd = parser.add_subparsers(dest="command", required=True)
     cmd.add_parser("list")
@@ -269,10 +305,42 @@ def main():
     record = cmd.add_parser("record")
     for name in ("reference", "expected", "state", "owner", "receipt"):
         record.add_argument(name)
+    for name in ("preview-archive", "verify-archive", "reconcile-archive"):
+        archive = cmd.add_parser(name)
+        archive.add_argument("reference")
+        archive.add_argument("--project-id", required=True)
+        archive.add_argument("--release", required=True)
+        if name == "verify-archive":
+            archive.add_argument("--confirmation", required=True)
     args = parser.parse_args()
     directory = Path.home() / ".local/state/uif-operations/receipts"
     if os.getuid() == 0 or not (directory / "controls.db").is_file():
         raise PermissionError("Existing nonprivileged owner custody required")
+    if args.command.endswith("-archive"):
+        from .ops_runtime import options
+        from .revision import SOURCE
+        from .service import CONFIG, read
+
+        options(CONFIG / "operations.json", SOURCE["commit"])
+        binding = json.loads(read(CONFIG / "binding.json"))
+        if binding["project_id"] != args.project_id or (
+            args.command != "reconcile-archive" and args.release != SOURCE["commit"]
+        ):
+            raise PermissionError(
+                "Archive request outside the current installed owner binding"
+            )
+        inbox = Inbox(Controls(directory))
+        verifier = ArchiveRequests(
+            inbox, directory.parent / "history", args.project_id, args.release
+        )
+        if args.command == "preview-archive":
+            result = verifier.preview(args.reference)
+        elif args.command == "verify-archive":
+            result = verifier.verify(args.reference, args.confirmation)
+        else:
+            result = verifier.reconcile(args.reference)
+        print(json.dumps(result, indent=2))
+        return
     inbox = Inbox(Controls(directory))
     if args.command == "record":
         inbox.report(

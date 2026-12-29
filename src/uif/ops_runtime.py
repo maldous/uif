@@ -93,9 +93,21 @@ def observe(core, stop):
     from .ops_metrics import SAMPLE_SECONDS, MetricsSampler
 
     failures = 0
+    incidents_started = False
+    incidents_failed = False
+    project = core.project.get("id")
     next_sample = 0
     metrics = MetricsSampler()
     while not stop.is_set():
+        state = "unavailable"
+        if not incidents_started:
+            try:
+                core.history.start_incidents(project)
+                incidents_started = True
+            except Exception as exc:
+                if not incidents_failed:
+                    _failure("incident_startup", exc)
+                incidents_failed = True
         try:
             state = core.history.sync(core.journal)
             core.history_error = state if state != "observed" else None
@@ -105,11 +117,23 @@ def observe(core, stop):
             core.history_error = "unavailable"
             if failures in (1, 4, 6):
                 _failure("history", exc)
+        if (
+            incidents_started
+            and state in {"observed", "catching_up"}
+            and not stop.is_set()
+        ):
+            try:
+                core.history.observe_incidents(project)
+                incidents_failed = False
+            except Exception as exc:
+                if not incidents_failed:
+                    _failure("incident_observation", exc)
+                incidents_failed = True
         if not failures and not stop.is_set() and time.monotonic() >= next_sample:
             # Sample existing local projections only. Never trigger a provider or workflow.
             next_sample = time.monotonic() + SAMPLE_SECONDS
             try:
-                core.history.sample_health(core.health())
+                core.history.sample_health(core.health(), project=project)
             except Exception as exc:
                 _failure("health_observation", exc)
             if not stop.is_set():
@@ -136,49 +160,56 @@ def run(
     standby=False,
     assistant_root=None,
 ):
-    from .ops_auth import Auth
-    from .ops_chat import Chat
-    from .ops_controls import Controls
     from .ops_core import Core
     from .ops_history import History
-    from .ops_http import create_app, serve
     from .ops_sources import Sources
 
     directory.mkdir(mode=0o700, parents=True, exist_ok=True)
     private(directory)
-    auth = Auth(directory / "auth")
     core = Core(
         journal,
         revision,
         project,
         History(directory / "history"),
-        Controls(directory / "receipts"),
+        None,
         grants if grants is not None else Sources(),
-        Chat(),
+        None,
         standby=standby,
     )
-    if not standby and assistant_root is not None:
-        from .ops_inference import configure
-
-        configure(core, assistant_root, stop)
     core.history_error = "starting"
-    app = create_app(core, auth, assets, origins)
     watcher = Thread(
         target=observe, args=(core, stop), name="operations-history", daemon=True
     )
     watcher.start()
     remote = None
     try:
-        if remote_path is not None and remote_path.exists():
-            remote = Thread(
-                target=_remote,
-                args=(core, remote_path, port, stop),
-                name="operations-remote",
-                daemon=True,
-            )
-            remote.start()
-        if not stop.is_set():
-            serve(app, port, stop)
+        if assets is not None and not stop.is_set():
+            try:
+                from .ops_auth import Auth
+                from .ops_chat import Chat
+                from .ops_controls import Controls
+                from .ops_http import create_app, serve
+
+                core.controls = Controls(directory / "receipts")
+                core.chat = Chat()
+                if not standby and assistant_root is not None:
+                    from .ops_inference import configure
+
+                    configure(core, assistant_root, stop)
+                app = create_app(core, Auth(directory / "auth"), assets, origins)
+                if remote_path is not None and remote_path.exists():
+                    remote = Thread(
+                        target=_remote,
+                        args=(core, remote_path, port, stop),
+                        name="operations-remote",
+                        daemon=True,
+                    )
+                    remote.start()
+                serve(app, port, stop)
+            except (Exception, SystemExit) as exc:
+                _failure("operations_http", exc)
+        # The coordinator owns shutdown. HTTP failures do not close the observer.
+        stop.wait()
     finally:
         stop.set()
         watcher.join(1)
@@ -193,11 +224,25 @@ def _launch(config_path, root, revision, project, stop, standby):
         from .ops_bundle import verify
 
         config = options(config_path, revision)
-        bundle = Path.home() / ".local/lib/uif-operations" / revision
-        dependencies, assets = verify(bundle, revision, config["manifest"])
         require(sys.dont_write_bytecode)
         if stop.is_set():
             return
+        bundle = Path.home() / ".local/lib/uif-operations" / revision
+        try:
+            dependencies, assets = verify(bundle, revision, config["manifest"])
+        except (OSError, ValueError, RuntimeError) as exc:
+            _failure("operations_bundle", exc)
+            return run(
+                root.parent / "uif-operations",
+                root / "state.db",
+                project,
+                revision,
+                None,
+                config["port"],
+                config["origins"],
+                stop,
+                standby=standby,
+            )
         # The zip application and standard library retain priority. Never process .pth files.
         site_paths = set(site.getsitepackages())
         index = next(
@@ -220,7 +265,9 @@ def _launch(config_path, root, revision, project, stop, standby):
             config["port"],
             config["origins"],
             stop,
-            grants=None if standby else ReadGrants(config_path.parent, revision, project),
+            grants=None
+            if standby
+            else ReadGrants(config_path.parent, revision, project),
             standby=standby,
             remote_path=config_path.parent / "operations-remote.json",
             assistant_root=None if standby else config_path.parent,

@@ -475,7 +475,8 @@ class TransportTests(unittest.IsolatedAsyncioTestCase):
                 )
             all_checks = self.auth.issue_token("fixture", CHECKS, role="admin")
             tools = (await request(all_checks, "tools/list"))["tools"]
-            self.assertEqual(len(tools), 58)
+            self.assertEqual(len(tools), 59)
+            self.assertIn("validate_get_sentry", CHECKS)
             self.assertEqual({t["name"] for t in tools}, set(CHECKS))
             for tool in tools:
                 self.assertTrue(tool["annotations"]["readOnlyHint"])

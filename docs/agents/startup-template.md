@@ -2,7 +2,9 @@
 
 Verify the selected environment's reviewed bundle, including the installed
 policy version, manifest, SHA-256 and source revision. Compare with the
-[source policy](uif-worker-policy.md) and report any discrepancy. Verify source and installation independently.
+[source policy](uif-worker-policy.md) and apply the
+[policy reconciliation](policy-adoption.md). Verify source and installation
+independently.
 
 For an authorized pointer update, run the
 [installer](../../tools/agents/install_policy_bundle.py) from the exact clean
@@ -24,6 +26,7 @@ their original custody.
 | Role | UIF, ANQR, OffMenu, CircularQuay, CIX or the assigned Cloud infrastructure role and its actual profile |
 | Instructions | Installed policy, readable source, version and digest, profile, capability inventory, memory rules, project AGENTS.md, nested instructions and applicable skills |
 | Intake | Native Linear workspace, project, immutable issue UUID, link, outcome, dependencies and acceptance criteria |
+| Portfolio observation | Native workspace and project identity, authorized component and Sentry bindings, coverage freshness, delivery eligibility and current restrictions |
 | Source | Repository, accepted baseline, branch, exact commit/tree, owned paths and retained local work |
 | Authority | Current owner, disjoint scope, exclusions, holds, permissions, integration writer and publisher |
 | Environment | Actual executor, supported tools, account scope, relevant white-room checks, available entitlement and shared resource limits |

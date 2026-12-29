@@ -1,6 +1,6 @@
 # UIF shared worker policy
 
-Policy ID: uif-worker-policy. Version: 2.1.2.
+Policy ID: uif-worker-policy. Version: 2.1.3.
 Maintenance source: maldous/uif, docs/agents/uif-worker-policy.md.
 
 ## Authority and distribution
@@ -29,12 +29,13 @@ Reconcile pending product changes with the existing owner.
 
 Retain UIF, ANQR, OffMenu, CircularQuay and CIX as the five project roles.
 Use each role's assigned repository, isolated checkout, storage and resource
-allocation. Portfolio source repositories are public. The reviewed role profiles
-list the repositories assigned to each role. Apply the same custody, permission,
-publication and disclosure checks to every repository, including when a role
-owns more than one. Keep credentials, customer data and restricted operational
-inputs out of public source. Changing a role profile grants no authority to
-pause, restart, activate or deploy a service.
+allocation. The reviewed role profiles list the repositories assigned to each
+role. Verify current repository visibility and apply custody, permission,
+publication and disclosure checks separately to each repository. Keep CIX
+product and operations source boundaries and preserve the current observed CIX
+control state. Retain Enterprise Calculus proof custody and Lean restrictions,
+OffMenu restrictions and all narrower project holds. Keep credentials, customer
+data and restricted operational inputs in their authorized custody.
 
 The separate Cloud infrastructure role owns the assigned
 `maldous/aldous-info-platform` repository on `main` and the infrastructure
@@ -70,7 +71,13 @@ package and deployment separately with its owner.
 
 Native Linear is the sole live intake. Verify the workspace, project and
 immutable issue UUID, scope, dependencies, owner and acceptance criteria.
-Keep the existing issue for the outcome. Historical ledgers, source IDs,
+Reconcile portfolio membership by workspace and project UUID on every existing
+intake scan. Operations and Sentry coverage must account for all projects,
+including Cloud infrastructure, Enterprise Calculus and newly visible projects.
+Report scoped access, holds, eligibility and stale or unknown coverage. Bind
+components and destinations by their verified identities. Visibility conveys no
+delivery enrollment or write authority. Keep the existing issue for the outcome.
+Historical ledgers, source IDs,
 README snapshots and display keys provide provenance only. Preserve each
 original operation and its receipts, including pending or uncertain outcomes.
 
@@ -94,8 +101,10 @@ and raw datasets in their original authorized locations.
 
 Verify the actual caller, available tools, schema, workspace, host, grants,
 toolchain and capacity needed for the selected operation. Use the smallest
-suitable authorized route. Apply [workspace guidance](windmill-workspace.md)
-before Foo access. A route failure cannot justify bypassing a denial.
+suitable authorized route. Use the
+[repository and executor checks](../white-room/repositories-and-setup.md)
+before Foo access. Windmill is excluded from Morgan's operating environment.
+Resolve denied actions with the accountable owner.
 
 - Cloud work uses the role's isolated environment and available entitlement.
   Verify access to each required dependency independently.
@@ -108,6 +117,14 @@ before Foo access. A route failure cannot justify bypassing a denial.
 - Foo MCP root access is limited to specifically authorized host operations.
   Repository Git, setup, build and test commands run as the checkout owner.
   Privileged transport grants no unrelated account or session control.
+
+Morgan starts with the scoped UIF Operations MCP catalogue and uses native
+Linear for live issues. Observe the actual caller's scopes and release.
+Commission each administrative capability with its existing accountable owner,
+exact delegation, durable request identity and destination verification.
+Keep observation, correspondence, authorization, execution and readback
+distinct. Independent recovery must be available through its existing owner
+during a listener outage.
 
 Prefer native deterministic checks where suitable. For approved reasoning,
 select economical settings appropriate to the task and distinguish requested

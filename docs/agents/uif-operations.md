@@ -1,94 +1,127 @@
-# UIF administration for Morgan and the orchestration dashboard
+# Morgan operating guide
 
-Use this procedure only for UIF. Morgan can coordinate optional administrative requests. The current
-runtime owner retains publication and restart custody. The owner of each
-[administrative adapter](../operations/admin-adapters.md) determines whether
-its binding is commissioned. Preserve formal acceptance, Linear, CIX and
-other project holds. A rollout exception applies only to its named release,
-controls and window.
+Start with the [UIF Operations MCP connector](../operations/remote.md) in a fresh
+signed-in ChatGPT conversation. Verify the loaded release, caller scope and
+available tool schemas. Use the [capability matrix](../operations/morgan-capabilities.md)
+to select the smallest applicable tool and identify its owner and verification.
+Use native Linear for current work, issue writes and acceptance. UIF Operations
+supplies observations, original operation evidence and owner correspondence.
+Keep credentials, private payloads and raw customer logs with their custodians.
 
-## Run eligible delivery unattended
+## Portfolio discovery and monitoring
 
-After enrollment and activation, the coordinator processes authorized work
-without a human prompt, a Morgan response, a dashboard visit or an approval
-click. Follow the [operating procedure](../operating-procedure.md). Never
-create a draft, wait for its inspection or require a person to clear a
-routine stage. A closed browser, unavailable observer or unanswered proposal
-does not change eligibility. A draft cannot create delivery authority.
+Use `get_system_status`, `list_projects` and `get_project_status` where the
+configured connector supports them. Verify scan time, access freshness and
+release before interpreting results. Reconcile the Operations view with the
+authorized native Linear workspace on every existing intake scan. Track project
+UUIDs across additions, renames, archival and removals. Bind each component,
+repository, deployment and Sentry project to its verified provider identity.
+One Linear project can have several repositories and Sentry projects.
 
-Use current bindings and automated evidence for admission, build, independent
-review, publication, merge, destination verification and settlement. Recheck
-pending checks and destination evidence on subsequent scans. Recover from
-the original journal after interruption. Reconcile possible submissions
-before retrying. If authority is missing, hold only the affected work and
-continue independent eligible operations. Respect an explicit service-wide
-freeze. Never convert standby into active delivery through this procedure.
+The current portfolio includes UIF, ANQR, OffMenu, CircularQuay, CIX, Cloud
+infrastructure and Enterprise Calculus. The portfolio view and Sentry coverage
+account for every project and authorized component, including newly discovered
+projects. Show coverage, eligibility, health, permissions and applicable
+holds. Report stale observations, unknown membership or missing scope as such.
+Keep independently owned work moving. Preserve the five project roles, Cloud
+infrastructure assignment, Enterprise Calculus proof custody and Lean restrictions,
+the observed CIX control state and the OffMenu operating holds. Observation
+provides no enrollment, delivery permission or right to change service state.
 
-The rest of this guide covers optional administration outside the delivery
-loop. Only use it when an administrative request is explicitly intended.
+Consume findings from the existing coordinator and authorized Sentry alert
+routes. Check intake freshness, pending and stalled effects, repeated failures,
+capacity, authentication, deployment drift, resource pressure and production
+regressions. Reuse its scan, journal and retained evidence. When Morgan is
+unavailable, persist actionable findings through authorized UIF Operations
+and native Linear routes. Use existing approved Sentry routes for urgency.
+Monitoring, deterministic recovery and eligible delivery continue independently
+of Morgan's chat, dashboard sessions and optional Codex Local allowance.
 
-## Identify the caller
+## Investigate and close an incident
 
-| Surface | What the agent can establish |
-| --- | --- |
-| [Morgan connector](../operations/remote.md) | Initialize and list tools in the actual conversation. Compare the nine observer reads with the connector guide. Record any additional names and their exact scope separately. |
-| [Local validation](../operations/desktop-qualification.md) | Use synthetic inputs only. A passing validator checks shape. Target verification, authorization and execution remain false. Never supply a real confirmation. |
-| Private orchestration dashboard | The human administrator checks the catalogue, configuration and audit history. Check the release, actor, target and original receipt before proposing work. Keep the public and email-only observer views read-only. |
+1. Use `get_health_report`, `get_issue_status` and `get_operation_timeline`
+   where available. Establish the affected project, component, environment,
+   release, time window, severity and impact. Keep the finding and original
+   operation UUID.
+2. Compare the journal and [history](../operations/history.md) with native
+   Linear, GitHub and the destination. Follow the immutable issue, full commit,
+   PR, checks, artifact and destination deployment. A matching release label or
+   branch name alone is insufficient. Seek fresh source and destination scopes
+   if either is unknown.
+3. Use `get_sentry` only when discovered with a matching, commissioned project
+   grant. This is an optional candidate tool. Use an existing independently
+   granted Sentry read when the connector lacks scope. Confirm project,
+   environment, release and timestamps before correlating events, issues or
+   regressions. Treat muted alerts, sampled or dropped events, exhausted quotas,
+   and stale or incomplete query windows as evidence limits.
+4. Determine the cause or record the exact uncertainty and next observation.
+   Search native Linear by project, issue references and stable incident
+   identifiers. Reuse an existing issue. Create one genuine issue only under an
+   authorized native grant after checking for duplicates. Keep raw and private
+   payloads outside the issue and chat.
+5. Use the smallest commissioned corrective action. For code changes follow
+   project ownership, independent review, protected publication and exact
+   destination verification. For an administrative action follow the procedure
+   below. Keep affected work scoped to its hold.
+6. At the destination, verify the failing signal recovered and look for
+   recurrence and collateral effects. Record safe evidence, unresolved risk
+   and preventive action in the original issue. Verify all required destinations
+   before settlement.
 
-The 36 administrative input checks cover 29 adapter definitions, three private
-reads and four confirmation endpoints. Nine definitions also appear in the
-core operations list. Count each once. The remaining 22 checks cover ordinary
-operations. Use the actual catalogue for connection and permission evidence.
-If an expected tool is missing, report the caller, release and missing name
-to the binding owner. Never substitute an unrestricted command or another
-identity.
+For a read-only correlation exercise, locate a completed delivery issue through
+native Linear. Read the timeline for the original operation
+using its immutable UUID, resolve the recorded PR and full commit
+against GitHub, then compare the deployed release and environment with authorized
+Sentry evidence. Report a missing grant or absent correlation as an evidence
+gap. Preserve the issue state and use the existing operation identity.
 
-## Transfer a request for inspection
+## Commissioned administration and independent recovery
 
-When the owner enables the [UIF draft tools](../operations/remote.md), match
-the discovered names to the approved configuration. Expect at most nine reads
-and 25 tools prefixed with `draft_`. Use `UIF` for the project selector when
-requested. For example, `draft_prepare_configuration_change` with
-`{"debug_minutes":5}` returns a draft for a five-minute diagnostic window.
-It does not start logging. Keep Linear proposals unsent during the freeze.
+Verify the exact capability, current owner, individual delegation, target,
+scope and active holds before preparing an action. Separate preparation,
+authorization, execution and independent destination readback. The live 1.0.0
+profile's `request_*` tools record owner correspondence. Qualification of any
+request/status pair verifies that path only. A request receipt is insufficient
+to establish approval, execution or a destination effect.
 
-Give the private human administrator the exact decoded `review_document`
-string through the approved private channel. In **Review a UIF request**,
-paste that text and choose **Inspect request**. Verify the displayed arguments
-with the requester. The document is unsigned and can be rewritten. Inspection
-checks the schema, enrolled project and release. It cannot authenticate the
-author, resolve the target, store an intent or confirm an action. If rejected,
-check the release and project and regenerate from the original request.
-Never use the document as proof of approval.
+Use an original UUID4 request ID, opaque target handles and the smallest
+allowed input. Check `get_request_status` on the original reference. If a
+request response is uncertain, reuse the same request ID with identical
+arguments when reconciling correspondence. Before retrying a real effect,
+verify destination evidence establishes that the original submission did
+not happen and confirm fresh authority. See [adapter definitions](../operations/admin-adapters.md)
+and [confirmation and recovery](../operations/controls.md).
 
-## Review a request
+When the listener is unavailable, the current owner reconciles the original
+operation through the independent [local owner procedure](../operations/remote.md#optional-owner-correspondence).
+Keep the journal, admission state and original receipts. An owner coordinates
+rollback or restoration for the exact artifact and matching configuration,
+verifies the predecessor exited and verifies actual successor readiness.
+Require the action-specific destination effect and check unrelated controls.
+Preserve formal go-live for the authorized owner.
 
-1. Match the finding or original operation to UIF and the current revision.
-   Stop if the target crosses a project boundary or a hold applies. Keep the
-   existing owner and original receipt for an uncertain outcome.
-2. In the private dashboard, inspect the adapter's required permission, target,
-   consequence, recovery and expected readback. A disconnected entry is a
-   definition. A preview without a confirmation is the end of that path.
-3. Keep recovery of a stopped coordinator, its reconciliation, emergency
-   release rollback and service restoration with the independent local owner.
-   For other effects follow [confirmation and recovery](../operations/controls.md).
-   Only a commissioned human session may confirm the exact reviewed request.
-   Never paste credentials, private payloads or confirmation values into chat.
-4. Before a separately requested administrative restart, the runtime owner gives Morgan the exact release, reason,
-   idle window, affected work, expected interruption, rollback and outstanding
-   decisions. Verify drain, predecessor custody and pending receipts. Check
-   predecessor exit and successor readiness. Preserve admission state and
-   require separate authority to resume.
-5. Report discovery, preparation, approval, submission and destination readback
-   separately. On timeout, reconcile the original receipt before any retry.
-   A healthy dashboard alone cannot settle a request.
+## Verify production readiness
 
-## Verify the rollout
+Check source publication, installation, automatic skill discovery, tool
+selection and successful invocation separately. In a fresh signed-in
+conversation, discover the catalogue, perform a scoped read, correlate an
+independently observed receipt, and qualify the required inert request/status
+pairs against the exact invocation. Use the original cancelled-issue
+readback required by the connector's release contract. Test denied scope,
+unknown response recovery and independent destination readback per
+commissioned capability.
 
-The runtime owner matches the reviewed revision, zipapp, [sidecar and detached
-digest](../operations/packaging.md). Verify the current caller's discovery
-after refresh, compare a shared finding and release with the private dashboard,
-and check the approved control list against each surface. Use isolated tests
-for rejection and revocation. Never trigger a live effect as a capability test.
-Keep evidence with the original owner. Use the [field guide](../operations/README.md)
-for subsequent investigation under current intake authority.
+For Sentry coverage, the owner verifies an approved redacted test event for
+each eligible component, searches its event and release history, verifies the
+approved alert destination, and checks observed freshness, quota and dropped-event
+signals. Use bounded time ranges, filtering, sampling and deduplication with
+existing free limits. Keep the authoritative UIF journal and receipts in their
+original store. History readers exhaust the returned cursors for both events
+and gaps when provided. Record intentionally excluded projections, proven
+missing ranges and source availability that remains unknown.
+
+The runtime owner supplies exact release, sequential unattended intake,
+original-operation recovery without duplicates, logout and cold-boot evidence
+where authorized. Report verified, failed, blocked, unavailable and untested
+outcomes by project and capability. Source configuration and technical
+qualification are separate from the owner's formal production decision.

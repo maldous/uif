@@ -319,11 +319,18 @@ def run(command):
             )
         finally:
             journal.close()
-    from .ops_runtime import Listener
+    from .ops_adapters import ReadGrants
+    from .ops_runtime import Listener, _failure
+    from .portfolio import ScanObserver
 
     listener = Listener()
     stop = Event()
     journal = Journal(ROOT, settings)
+    portfolio_reads = ReadGrants(CONFIG, source["commit"], {"repository": policy.repository})
+    portfolio = ScanObserver(
+        journal, lambda: portfolio_reads.portfolio_inventory(binding["workspace_id"]),
+        lambda error: _failure("portfolio_scan", error),
+    )
     credentials = os.environ.get("CREDENTIALS_DIRECTORY")
     if credentials:
         journal.reporter = configured(read, Path(credentials), source["commit"])
@@ -363,6 +370,8 @@ def run(command):
                     CONFIG / "operations.json", ROOT, source["commit"], binding,
                     policy.repository,
                 )
+            if not stop.is_set():
+                portfolio.scanned()
 
         while not stop.is_set():
             start = time.monotonic()
@@ -404,6 +413,7 @@ def run(command):
             stop.wait(min(600, 25 * 2 ** min(failures, 5)))
     finally:
         pool.revoke()
+        portfolio.close()
         listener.close()
         pool.close()
         executor.shutdown(wait=True, cancel_futures=True)

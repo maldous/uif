@@ -14,6 +14,7 @@ from pathlib import Path
 from threading import Lock
 from uuid import UUID
 
+from . import ops_incidents
 from .ops_metrics import SAMPLE_SECONDS, MetricException, MetricsSample
 
 _PAGE = 500
@@ -296,11 +297,12 @@ class History:
         _private(self.db)
         self._clock = clock if clock is not None else lambda: datetime.now(UTC)
         self._sync_lock = Lock()
+        self._journal = None
         self._health = "unobserved", None
         self._archive_state = "unobserved"
         with closing(self._connect()) as conn:
             conn.execute("pragma journal_mode=WAL")
-            conn.executescript(_SCHEMA)
+            conn.executescript(_SCHEMA + ops_incidents.SCHEMA)
         with self._write() as conn:
             columns = {row["name"] for row in conn.execute("pragma table_info(source)")}
             if "epoch" not in columns:
@@ -355,7 +357,40 @@ class History:
         if self._disk()["state"] != "ready":
             raise RuntimeError("history disk reserve unavailable")
 
-    def sample_health(self, report):
+    def start_incidents(self, project):
+        self._require_disk()
+        with self._write() as conn:
+            ops_incidents.arm(conn, project, self._latest(conn), self._now())
+
+    def observe_incidents(self, project):
+        with self._sync_lock:
+            if self._health[0] not in {"observed", "catching_up"}:
+                return
+            with closing(self._connect()) as conn:
+                cursor = conn.execute(
+                    "select after_seq from incident_cursor where project=?", (project,)
+                ).fetchone()
+                if not cursor or cursor["after_seq"] == self._latest(conn):
+                    return
+            self._require_disk()
+            with self._write() as conn:
+                ops_incidents.observe_events(conn, project, _COLUMNS, self._latest(conn))
+
+    def incidents(self, project):
+        with closing(self._connect()) as conn, conn:
+            conn.execute("begin")
+            result = ops_incidents.summary(conn, project)
+        if result["state"] == "initialized" and self._health[0] != "observed":
+            result["state"] = self._health[0]
+        return result
+
+    def investigate_incident(self, project, identity):
+        if not re.fullmatch("[0-9a-f]{20}", identity):
+            raise ValueError("Invalid incident identity")
+        with closing(self._connect()) as conn:
+            return ops_incidents.investigate(conn, project, identity)
+
+    def sample_health(self, report, *, project=None):
         """Coalesce internally generated conditions without storing upstream payloads."""
         self._require_disk()
         now = self._now()
@@ -363,6 +398,8 @@ class History:
             datetime.fromisoformat(now) - timedelta(days=self.retention_days)
         ).isoformat()
         with self._write() as conn:
+            if project is not None:
+                ops_incidents.observe_health(conn, project, report, _time)
             for row in report["items"][:110]:
                 conn.execute(
                     """insert into finding values (?,?,?,1,?,?,?,?,?,?)
@@ -603,6 +640,7 @@ class History:
                         "values(1,?,?,?,?,?,?)",
                         (current, cursor, release, epoch, observed_anchor, precise),
                     )
+            self._journal = Path(journal).absolute()
             self._health = (
                 ("catching_up" if len(rows) == _PAGE else "observed"),
                 self._now(),
@@ -1022,7 +1060,48 @@ class History:
             "more": imported + ignored == _PAGE,
         }
 
-    def summary(self):
+    def _classify_gaps(self, gaps, checkpoint):
+        # Old markers contain no generation. Never join by sequence alone
+        # after a rewind or when a different journal has replaced the source.
+        candidates = {}
+        for gap in gaps:
+            gap["classification"] = "missing" if gap["kind"] == "journal_missing" else "unknown"
+            if gap["kind"] == "event_unavailable" and gap["first"] == gap["last"]:
+                candidates[gap["first"]] = gap
+        path = self._journal
+        if not candidates or path is None or not checkpoint or checkpoint["epoch"]:
+            return
+        try:
+            stat = path.stat()
+            with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True, timeout=0.025)) as db:
+                db.execute("begin")
+                generations = db.execute("select generation from activation limit 2").fetchall()
+                if len(generations) != 1:
+                    return
+                identity = sha256(f"{stat.st_dev}:{stat.st_ino}:{generations[0][0]}".encode()).hexdigest()
+                if identity != checkpoint["identity"]:
+                    return
+                anchor = db.execute(
+                    f"select {_SOURCE_EVENT} from events where seq=?",
+                    (_MAX_PAYLOAD, checkpoint["cursor"]),
+                ).fetchone()
+                if not anchor or self._anchor(anchor) != (checkpoint["standby_anchor"] or checkpoint["anchor"]):
+                    return
+                slots = ",".join("?" for _ in candidates)
+                rows = db.execute(
+                    f"select {_SOURCE_EVENT} from events where seq in ({slots})",
+                    (_MAX_PAYLOAD, *candidates),
+                ).fetchall()
+            if not os.path.samestat(stat, path.stat()):
+                return
+        except (sqlite3.Error, OSError, ValueError):
+            return
+        for seq, at, _, payload in rows:
+            stage = _json(payload).get("stage")
+            if _time(at) and stage in ("probe", "implement", "review_checkpoint", "checkout", "qualification", "correct"):
+                candidates[seq]["classification"] = "intentionally_excluded"
+
+    def summary(self, *, before_gap=None, classify=False):
         """Read indexed, bounded trend and incident summaries plus local health."""
         now = self._clock().astimezone(UTC)
         today = now.date()
@@ -1052,16 +1131,24 @@ class History:
                     "coalesce(sum(integrity='integrity_error'),0) as failures from segment"
                 ).fetchone()
             )
-            gaps = self._gaps(conn)
+            checkpoint = conn.execute(_SOURCE_CHECKPOINT).fetchone()
+            gap_total = conn.execute("select count(*) from gap").fetchone()[0]
+            ceiling = 2**63 - 1 if before_gap is None else _bounded_integer(before_gap, 1, 2**63 - 1) - 1
+            page = self._rows(conn, "select * from gap where seq<=? order by seq desc limit 101", (ceiling,))
+            gaps = page[:100]
             latest = self._latest(conn)
             telemetry = self._metrics(conn, now)
             telemetry_exceptions = self._metrics(conn, now, exceptions_only=True)
+        if classify:
+            self._classify_gaps(gaps, checkpoint)
         state, last_sync = self._health
         return {
             "state": state,
             "last_sync": last_sync,
             "latest": latest,
             "gaps": gaps,
+            "gap_total": gap_total,
+            "next_before_gap": gaps[-1]["seq"] if len(page) > 100 else None,
             "retention_days": self.retention_days,
             "trends": trends,
             "incidents": incidents,

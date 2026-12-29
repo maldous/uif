@@ -52,38 +52,35 @@ provide no origin authorization. [Cloudflare Access JWT validation](https://deve
 
 ## Remote capabilities
 
-- `get_system_status`, `list_projects` and `get_project_status` show the
-  coordinator status and granted project inventory.
-- `get_health_report` returns diagnostic findings from the same read model
-  as the dashboard. Finding IDs, release, evidence references and dashboard
-  links let an operator correlate a finding across both surfaces.
-- `get_issue_status` returns the normalized state of an issue already observed
-  by the coordinator journal. It uses local evidence and includes the operation
-  identity when available.
-- `get_history`, `search_logs`, `inspect_error` and
-  `get_operation_timeline` return normalized observations, outcome classes,
-  trends and replay gap metadata. The remote response schema permits specific
-  fields for each tool and omits raw issue text, log bodies, archive paths,
-  project hold text and credentials.
+Initialize the actual MCP client and discover its tool names and schemas at each
+connection. Use the [capability matrix](morgan-capabilities.md) for each tool's
+inputs, expected response, access and destination readback. The independently
+released 1.0.0 profile was observed with 22 ordinary tools, 29 owner
+correspondence tools and one request status tool. Optional tools and project
+selectors depend on the loaded module, host contracts and explicit grants.
 
-The SDK transport is stateless. On each connection, initialize the client
-and list its available tools. Requests can be correlated to the restricted
-Morgan operator principal without sending the email claim to the coordinator.
+Start with `get_system_status`, `list_projects` and `get_project_status`, then
+correlate `get_health_report`, `get_issue_status` and
+`get_operation_timeline` with native Linear and destination evidence.
+`get_history`, `search_logs` and `inspect_error` expose normalized, bounded
+observations. Keep raw issue text, log bodies, archive paths and credentials in
+their original custody. Do not assume coverage beyond the project scope returned
+by the caller's observed response.
 
-## Optional UIF request drafts
+In a candidate that advertises the inputs, `get_history` supports paging gap
+markers with `before_gap`. A candidate may also advertise `get_sentry` for
+scoped Sentry evidence. Verify the deployed schema and exact grants before using
+either. Use an authorized independent source when a deployed tool is absent.
+Request correlation uses the restricted operator principal. The email claim is
+excluded from coordinator request arguments.
 
-The runtime owner may add an explicit nonempty `draft_tools` array of approved
-names from `src/uif/ops_drafts.py` to the revision-bound remote configuration.
-Omitting all optional lists retains the nine observer reads. Duplicates, unknown names, local-only
-controls and non-UIF bindings fail closed. Revert to the previous matched
-configuration and release through the runtime owner if verification fails.
+### Legacy compatible configuration
 
-Each `draft_*` tool composes an unsigned document for a human to inspect.
-No document is stored or sent to the coordinator. The project selector, where
-required, is `UIF`. The document carries the enrolled project ID and revision.
-Use opaque handles only. See the [agent procedure](../agents/uif-operations.md)
-for the private handoff. The maximum approved set adds 25 draft tools to nine
-reads. No remote tool can approve a request or invoke an adapter.
+Earlier local profiles can configure `draft_tools` from
+`src/uif/ops_drafts.py`. These tools only prepare unsigned review documents.
+Keep their capability and authority separate from the current owner
+correspondence profile. Use the selected connector's configuration contract
+when maintaining an earlier release.
 
 ## Optional owner correspondence
 
@@ -130,6 +127,30 @@ report requires the action-specific readback and unrelated control check.
 During a listener outage retain new requests for independent local handling
 and consult existing references locally. No automatic retry runs.
 
+### Candidate local archive verification
+
+The source candidate implements one deterministic owner pilot for verifying
+retention of an already sealed archive segment. The history custodian uses
+the retained Controls store with the verified package and the original
+request reference. Recheck current permission, exact UIF project ID, release,
+segment evidence and applicable holds before review.
+
+1. Inspect the original request with `show`. Record the owner review with
+   `record REF requested reviewing current_history_custodian OPAQUE_REVIEW`.
+2. Run `preview-archive REF --project-id UUID --release SHA`. Keep the
+   one-use confirmation private. Within five minutes of the latest review,
+   run `verify-archive REF --project-id UUID --release SHA --confirmation VALUE`.
+3. If interrupted, run `reconcile-archive REF --project-id UUID --release SHA`
+   to read back under the original identity. This reads the retained archive
+   evidence and cannot submit a new verification. Use `show` to confirm the
+   terminal status and recorded evidence source.
+
+Qualification-only requests remain inert. The pilot reads existing archive
+bytes and records the result. It cannot delete a segment, alter retention or
+approve another adapter. The remotely exposed request/status path remains
+owner correspondence. Verify source release, commissioned custody and actual
+destination readback before assigning production credit.
+
 ## Verification
 
 The deterministic tests use synthetic identity assertions and a local signing
@@ -138,7 +159,10 @@ rotation and expiry, bounded requests, and startup and shutdown on a separate
 loopback port.
 
 Live acceptance requires the approved Morgan MCP client to complete the Access
-sign-in and read the remote tools. Verify the same finding through the private
+sign-in in a fresh conversation and read the remote tools. Verify the exact
+loaded connector, host and configuration. Run the release's required inert
+request/status regression and read back the original cancelled Linear issue.
+Verify the same finding through the private
 dashboard and confirm the protected hostname rejects an unapproved identity
 and unauthenticated access. Verify the Tunnel resolves to this listener through
 the authorized Cloud infrastructure readback. Record the outcome without

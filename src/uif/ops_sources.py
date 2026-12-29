@@ -3,22 +3,34 @@
 import re
 from collections.abc import Callable, Mapping
 from datetime import UTC, datetime
+from urllib.parse import urlsplit
 
 from .ops_git import GitSource
 from .ops_github import GitHubSource
 from .ops_gitlinks import evidence_link, repository_name
+from .ops_sentry import SentrySource, SentryUnavailable
 from .ops_uat import AcceptanceSource
-from .tracker import LinearClient, LinearConflict, LinearError, _field, _id, _uuid
+from .tracker import LinearClient, LinearConflict, LinearError, LinearRateLimited, _field, _id, _uuid
 
 _LINEAR_IDENTITY = "organization { id urlKey archivedAt } viewer { id active organization { id } }"
 _PAGE_INFO = "pageInfo { hasNextPage endCursor }"
 _PAGE_SIZE = 50
 _MAX_PAGES = 5
+_PROJECT = "id name archivedAt url status { name type }"
+_PROJECT_HEALTH = "health healthUpdatedAt"
+_COMPONENT_LINK = re.compile(r"https://github\.com/([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)/?")
+_SENTRY_LINK = re.compile(r"https://([a-z0-9-]+)\.sentry\.io/projects/([a-z0-9_-]+)/?")
+_PORTFOLIO_ROLES = {"uif", "anqr", "offmenu", "circularquay", "cix", "cloud", "enterprise-calculus"}
+_EMPTY_PROJECT_GRANT = {
+    "repository": None, "repositories": [], "sentry_projects": [],
+    "discover_links": False, "deployment_hosts": [], "holds": [], "role": None,
+}
 _ISSUE_REF = "id identifier url project { id } state { name type }"
 _ISSUE = f"{_ISSUE_REF} title archivedAt updatedAt assignee {{ id }} parent {{ {_ISSUE_REF} }}"
 _INTEGRATION_NAMES = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,47}")
 _INTEGRATION_STATES = {"available", "unavailable", "disabled", "unverified", "degraded", "stale"}
 _OPERATIONS = {
+    "get_sentry": "sentry",
     "get_pull_request": "github",
     "get_workflow_results": "github",
     "get_deployment_evidence": "github",
@@ -32,6 +44,7 @@ _OPERATIONS = {
     "get_issue_status": "linear",
 }
 _COLLECTIONS = {
+    "get_sentry",
     "get_workflow_results", "get_deployment_evidence", "inspect_diff",
     "list_files", "get_file_history", "get_acceptance", "list_projects",
 }
@@ -70,11 +83,15 @@ class LinearSource:
         workspace_id: str,
         viewer_id: str,
         bindings: Callable[[], Mapping[str, Mapping]],
+        workspace_inventory: bool = False,
     ):
         self._client = client
         self._workspace_id = _uuid(workspace_id)
         self._viewer_id = _uuid(viewer_id)
         self._bindings = bindings
+        if type(workspace_inventory) is not bool:
+            raise LinearError("Invalid Linear workspace inventory grant")
+        self._workspace_inventory = workspace_inventory
 
     def _grants(self) -> dict:
         configured = self._bindings()
@@ -89,11 +106,55 @@ class LinearSource:
                     or any(_text(hold, 160) is None for hold in holds)):
                 raise LinearError("Linear project holds are unavailable")
             repository = grant.get("repository")
+            repository = repository_name(repository) if repository is not None else None
+            try:
+                components = self._component_grant(grant, repository)
+            except (LinearError, ValueError):
+                components = {
+                    **_EMPTY_PROJECT_GRANT,
+                    "repositories": [repository] if repository else [],
+                    "components_invalid": True,
+                }
             grants[_uuid(project)] = {
-                "repository": repository_name(repository) if repository is not None else None,
-                "enrolled": grant["enrolled"], "holds": list(holds),
+                **components, "repository": repository, "holds": list(holds),
             }
         return grants
+
+    def _component_grant(self, grant, repository):
+        repositories = self._values(grant, "repositories", repository_name)
+        sentry_projects = self._values(
+            grant, "sentry_projects",
+            lambda value: self._selector(value, r"[1-9][0-9]{0,19}"),
+        )
+        hosts = self._values(
+            grant, "deployment_hosts",
+            lambda value: self._selector(value, r"[a-z0-9-]+(?:\.[a-z0-9-]+)+"),
+        )
+        discover_links = grant.get("discover_links", False)
+        if type(discover_links) is not bool:
+            raise LinearError("Invalid Linear project link grant")
+        role = grant.get("role")
+        if role is not None and (not isinstance(role, str) or role not in _PORTFOLIO_ROLES):
+            raise LinearError("Invalid portfolio role")
+        if repository:
+            repositories = sorted({repository, *repositories})
+        return {
+            "repositories": repositories, "sentry_projects": sentry_projects,
+            "deployment_hosts": hosts, "discover_links": discover_links, "role": role,
+        }
+
+    @staticmethod
+    def _selector(value, pattern):
+        if _text(value, 120) is None or not re.fullmatch(pattern, value):
+            raise LinearError("Invalid portfolio component selector")
+        return value
+
+    @staticmethod
+    def _values(grant, key, validate):
+        values = grant.get(key, [])
+        if not isinstance(values, (list, tuple)) or len(values) > 20:
+            raise LinearError("Invalid portfolio component grant")
+        return sorted({validate(value) for value in values})
 
     def _query(self, operation: str, variables: dict, fields: str, declarations: str) -> tuple[dict, str]:
         document = f"query {operation}({declarations}) {{ {_LINEAR_IDENTITY} {fields} }}"
@@ -127,65 +188,174 @@ class LinearSource:
         raise LinearError("Linear source pagination exceeds its read limit")
 
     @staticmethod
-    def _project(record: dict, key: str, grant: dict) -> dict:
+    def _project(record: dict, key: str, grant: dict | None) -> dict:
         archive = _field(record, "archivedAt")
         status = _field(record, "status")
+        configured = grant is not None
+        issue_access = "granted" if configured else "ungranted"
+        project_access = "observed"
+        permissions = {"linear_project": project_access, "linear_issues": issue_access}
+        grant = grant or _EMPTY_PROJECT_GRANT
+        health = record.get("health")
+        links = "status_lookup_required" if grant["discover_links"] else "ungranted"
+        if grant.get("components_invalid"):
+            links = "unavailable"
         return {
             "id": _id(record), "name": _text(record.get("name")),
             "state": _text(_field(status, "name")), "state_type": _text(_field(status, "type")),
-            "archived": archive is not None, **grant,
+            "archived": archive is not None,
+            "membership": "archived" if archive is not None else "visible",
+            "permissions": permissions, "enrolled": False,
+            "delivery_eligibility": "unenrolled",
+            "monitoring": {"linear": "observed", "sentry": "unverified", "deployment": "unverified"},
+            "health": {
+                "linear": health if health in ("onTrack", "atRisk", "offTrack") else "unknown",
+                "linear_updated_at": _timestamp(record.get("healthUpdatedAt")),
+            },
+            "holds": grant["holds"], "hold_count": len(grant["holds"]), "hold_evidence": "configured" if configured else "unknown",
+            "role": grant["role"], "repository": grant["repository"],
+            "repositories": list(grant["repositories"]),
+            "sentry_projects": [{"id": item, "source": "portfolio_binding"} for item in grant["sentry_projects"]],
+            "deployment_destinations": [],
+            "project_links": links,
             "url": evidence_link(record.get("url"), {"linear.app"}, prefix=f"/{key}/project/"),
         }
 
-    def list_projects(self) -> dict:
+    def list_projects(self, *, include_scope=False) -> dict:
         grants = self._grants()
-        if not grants:
+        if not grants and not self._workspace_inventory:
             return {"state": "unavailable", "items": []}
         items = {}
+        workspace_key = None
 
         def fetch(after):
+            nonlocal workspace_key
+            variables = {"after": after}
+            declarations = "$after: String"
+            filtered = ""
+            if not self._workspace_inventory:
+                declarations += ", $filter: ProjectFilter!"
+                variables["filter"] = {"id": {"in": sorted(grants)}}
+                filtered = ", filter: $filter"
+            health = _PROJECT_HEALTH if self._workspace_inventory else ""
             data, key = self._query(
-                "OperationsProjects", {"after": after, "filter": {"id": {"in": sorted(grants)}}},
-                f"""projects(first: {_PAGE_SIZE}, after: $after, includeArchived: true, filter: $filter) {{
-                    nodes {{ id name archivedAt url status {{name type}} }} {_PAGE_INFO}
-                }}""",
-                "$after: String, $filter: ProjectFilter!",
+                "OperationsProjects", variables,
+                f"""projects(first: {_PAGE_SIZE}, after: $after, includeArchived: true{filtered}) {{
+                    nodes {{ {_PROJECT} {health} }} {_PAGE_INFO}
+                }}""", declarations,
             )
-            connection = _field(data, "projects")
-            nodes = _field(connection, "nodes")
-            if not isinstance(nodes, list) or not all(isinstance(node, dict) for node in nodes):
-                raise LinearError("Linear project records are invalid")
-            return {**connection, "nodes": [{**item, "_workspace": key} for item in nodes]}
+            if workspace_key is not None and workspace_key != key:
+                raise LinearConflict("Linear workspace key changed during inventory")
+            workspace_key = key
+            return _field(data, "projects")
 
         for record in self._pages(fetch):
             project = _id(record)
-            if project not in grants or project in items:
-                raise LinearConflict("Linear returned a project outside its requested identity set")
-            items[project] = self._project(record, record["_workspace"], grants[project])
+            if project in items or (project not in grants and not self._workspace_inventory):
+                raise LinearConflict("Linear returned a duplicate or out of scope project")
+            items[project] = self._project(record, workspace_key, grants.get(project))
         if self._grants() != grants:
             return {"state": "invalidated", "items": []}
         missing = sorted(grants.keys() - items.keys())
-        return {
+        result = {
             "state": "observed" if not missing else "incomplete",
             "items": sorted(items.values(), key=lambda item: ((item["name"] or "").casefold(), item["id"])),
+            "coverage": "workspace_visible" if self._workspace_inventory else "explicit_grants",
             "unobserved": missing,
+        }
+        if include_scope:
+            result["scope"] = [
+                self._workspace_id, self._viewer_id,
+                None if self._workspace_inventory else sorted(grants),
+            ]
+        return result
+
+    def _linked_components(self, project, workspace, grant, updated):
+        repositories = set(project["repositories"])
+        sentry = list(project["sentry_projects"])
+        deployments = {}
+        identities = set()
+
+        def fetch(after):
+            data, key = self._query(
+                "OperationsProjectLinks", {"id": project["id"], "after": after},
+                f"""project(id: $id) {{ id updatedAt
+                    externalLinks(first: {_PAGE_SIZE}, after: $after) {{
+                        nodes {{ id url }} {_PAGE_INFO}
+                    }}
+                }}""", "$id: String!, $after: String",
+            )
+            record = _field(data, "project")
+            if (record is None or _id(record) != project["id"] or key != workspace
+                    or _timestamp(_field(record, "updatedAt")) != updated):
+                raise LinearConflict("Project changed during the Linear link read")
+            return _field(record, "externalLinks")
+
+        for record in self._pages(fetch):
+            link_id = _id(record)
+            if link_id in identities:
+                raise LinearConflict("Duplicate Linear project link identity")
+            identities.add(link_id)
+            url = _text(_field(record, "url"), 1024)
+            if url is None:
+                continue
+            repository = _COMPONENT_LINK.fullmatch(url)
+            sentry_project = _SENTRY_LINK.fullmatch(url)
+            if repository:
+                try:
+                    repositories.add(repository_name(repository[1]))
+                except ValueError:
+                    continue
+            elif sentry_project:
+                sentry.append({
+                    "organization": sentry_project[1], "slug": sentry_project[2],
+                    "source": "linear_link", "link_id": link_id,
+                })
+            else:
+                target = evidence_link(url, set(grant["deployment_hosts"]))
+                if target:
+                    deployments[link_id] = urlsplit(target).hostname
+        return {
+            "repositories": sorted(repositories),
+            "sentry_projects": sentry,
+            "deployment_destinations": [{"host": host, "link_id": uid} for uid, host in sorted(deployments.items())],
+            "project_links": "observed",
         }
 
     def get_project_status(self, project: str) -> dict:
         project = _requested_id(project)
         grants = self._grants()
-        if project not in grants:
+        grant = grants.get(project)
+        if grant is None and not self._workspace_inventory:
             raise PermissionError("Linear project is outside the read grant")
+        health = _PROJECT_HEALTH if self._workspace_inventory else ""
+        links_allowed = grant is not None and grant["discover_links"]
+        updated = "updatedAt" if links_allowed else ""
         data, key = self._query(
             "OperationsProject", {"id": project},
-            "project(id: $id) { id name archivedAt url status {name type} }", "$id: String!",
+            f"project(id: $id) {{ {_PROJECT} {health} {updated} }}", "$id: String!",
         )
         record = _field(data, "project")
         if record is None:
             raise LookupError("Linear project is unavailable")
-        if _id(record) != project or self._grants() != grants:
-            raise LinearConflict("Linear project or read grant changed")
-        return self._project(record, key, grants[project])
+        if _id(record) != project:
+            raise LinearConflict("Linear project identity changed")
+        result = self._project(record, key, grant)
+        if links_allowed:
+            updated_at = _timestamp(_field(record, "updatedAt"))
+            if updated_at is None:
+                raise LinearError("Linear project revision time is unavailable")
+            try:
+                result.update(self._linked_components(result, key, grant, updated_at))
+            except LinearConflict:
+                raise
+            except LinearRateLimited:
+                result["project_links"] = "rate_limited"
+            except LinearError:
+                result["project_links"] = "unavailable"
+        if self._grants() != grants:
+            raise LinearConflict("Linear project read grant changed")
+        return result
 
     @staticmethod
     def _project_id(issue: dict) -> str | None:
@@ -285,9 +455,11 @@ class Sources:
         github: GitHubSource | None = None,
         linear: LinearSource | None = None,
         acceptance: AcceptanceSource | None = None,
+        sentry: SentrySource | None = None,
         integrations: Mapping[str, Callable[[], dict]] | None = None,
     ):
-        self._adapters = {"git": git, "github": github, "linear": linear, "acceptance": acceptance}
+        self._adapters = {"git": git, "github": github, "linear": linear, "acceptance": acceptance,
+                          "sentry": sentry}
         self._checks = dict(integrations or {})
         if len(self._checks) > 20 or any(
             not isinstance(name, str) or not _INTEGRATION_NAMES.fullmatch(name) or name != name.lower()
@@ -309,6 +481,8 @@ class Sources:
                 result["items"] = []
             if name == "get_acceptance":
                 result["accepted"] = False
+            if name == "get_sentry":
+                result.update(observed_at=None, next_cursor=None)
             return result
         return getattr(adapter, name)(**args)
 
@@ -317,6 +491,11 @@ class Sources:
         for name in sorted(self._adapters.keys() | self._checks.keys() | {"sentry"}):
             row = {"name": name, "state": "disabled", "observed_at": None}
             if name == "sentry":
+                if self._adapters[name] is not None:
+                    try:
+                        row.update(self._adapters[name].health())
+                    except SentryUnavailable as exc:
+                        row.update(state="unavailable", reason=str(exc))
                 items.append(row)
                 continue
             if self._adapters.get(name) is not None:

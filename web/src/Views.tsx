@@ -691,11 +691,60 @@ function HistoryTrend({ value }: { value: unknown }) {
   </figure>
 }
 
+function readGapCursor(value: unknown) {
+  return typeof value === "number" && Number.isSafeInteger(value) && value > 0 ? value : null
+}
+
+function GapHistory({ call, initial }: { call: Call; initial: Row }) {
+  const [gaps, setGaps] = useState(() => rows(initial.gaps))
+  const [cursor, setCursor] = useState(() => readGapCursor(initial.next_before_gap))
+  const request = useRequest(async (name, args) => {
+    const page = object(await call(name, args))
+    const older = rows(page.gaps)
+    const next = readGapCursor(page.next_before_gap)
+    let previous = readGapCursor(args?.before_gap)
+    if (previous === null) throw new Error(viewText("gapPageUnavailable"))
+    for (const gap of older) {
+      const seq = readGapCursor(gap.seq)
+      if (seq === null || seq >= previous) throw new Error(viewText("gapPageUnavailable"))
+      previous = seq
+    }
+    if (!Array.isArray(page.gaps) || (page.next_before_gap !== null && (!older.length || next !== previous))) {
+      throw new Error(viewText("gapPageUnavailable"))
+    }
+    setGaps(current => [...current, ...older])
+    setCursor(next)
+  })
+  const total = typeof initial.gap_total === "number" && Number.isSafeInteger(initial.gap_total) && initial.gap_total >= 0
+    ? initial.gap_total
+    : null
+  const count = formatNumber.format(gaps.length)
+  const status = total === null ? "gapTotalUnavailable"
+    : cursor !== null ? "gapPagePartial"
+    : gaps.length !== total || (initial.next_before_gap !== null && readGapCursor(initial.next_before_gap) === null) ? "gapPageIncomplete"
+    : "gapPageComplete"
+  const totalCount = total === null ? "" : formatNumber.format(total)
+
+  return <details className="ops-details ops-disclosure">
+    <summary>{viewText("recordedGaps")}</summary>
+    <p className="ops-notice" role="status">{viewText(status, count).replace("{1}", () => totalCount)}</p>
+    <Feedback request={request} />
+    {cursor !== null && <button className="button" type="button" disabled={request.pending}
+      onClick={() => void request.run("get_history", { before_gap: cursor })}>{viewText("loadOlderGaps")}</button>}
+    <RecordTable items={gaps.map(gap => {
+      const classification = gap.classification === "intentionally_excluded" ? "gapIntentionallyExcluded"
+        : gap.classification === "missing" ? "gapMissing"
+        : "gapUnknown"
+      return { ...gap, classification: viewText(classification) }
+    })} columns={["seq", "first", "last", "kind", "classification"]} />
+  </details>
+}
+
 function History({ call, demo }: { call: Call; demo: boolean }) {
   const operations = useRead(call, "list_operations")
   const timeline = useRequest(call)
   const history = useRead(call, "get_history")
-  const { trends, incidents, telemetry, telemetry_exceptions, archives, gaps, archive_state, archive_stats, disk, retention_days, ...summary } = object(history.data)
+  const { trends, incidents, telemetry, telemetry_exceptions, archives, gaps, gap_total, next_before_gap, archive_state, archive_stats, disk, retention_days, ...summary } = object(history.data)
   return <div className="ops-stack">
     {history.data !== undefined && <div className="ops-split">
         <Panel title="eventTotalsByDay"><HistoryTrend value={trends} /><details className="ops-details ops-disclosure"><summary>{viewText("dailyEvidenceTable")}</summary><RecordTable items={rows(trends)} columns={["day", "level", "total"]} /></details></Panel>
@@ -737,7 +786,7 @@ function History({ call, demo }: { call: Call; demo: boolean }) {
     {history.data !== undefined && <>
       <Panel title="historyRetention">
         <details className="ops-details ops-disclosure"><summary>{viewText("retentionDetails")}</summary><FieldsList value={{ retention_days, archive_state, archive_stats, disk }} /></details>
-        <details className="ops-details ops-disclosure"><summary>{viewText("recordedGaps")}</summary><Evidence value={gaps ?? []} /></details>
+        <GapHistory call={call} initial={{ gaps, gap_total, next_before_gap }} />
         <details className="ops-details ops-disclosure"><summary>{viewText("archivedSegments")}</summary><Evidence value={archives ?? []} /></details>
       </Panel>
     </>}
@@ -822,11 +871,28 @@ function Health({ call }: { call: Call }) {
   const [version, refresh] = useState(0)
   const selected = location.hash.split("/")[1]
   const report = useRead(call, "get_health_report", selected ? { finding: selected } : {}, version)
-  const { baseline: earlier, comparison } = object(report.data)
+  const { baseline: earlier, comparison, incidents, investigation } = object(report.data)
   const baseline = object(earlier)
   const items = rows(report.data)
+  const incidentRows = rows(incidents)
+  const detail = object(investigation)
+  const incident = object(detail.incident)
   return <Panel title="serviceObservations" action={<button className="button" onClick={() => refresh(n => n + 1)}>{viewText("checkAgain")}</button>}>
     <Feedback request={report} />
+    {incidentRows.length > 0 && <section className="ops-comparison">
+      <h3>{viewText("openIncidents")}</h3>
+      <ul>{incidentRows.map(row => typeof row.id === "string" &&
+        <li key={row.id}><a href={"#health/" + row.id}>
+          {String(row.component ?? viewText("service"))} · {String(row.outcome ?? viewText("unknown"))}
+        </a> <bdi>{row.id}</bdi></li>)}</ul>
+      {object(incidents).truncated === true && <p role="status">{viewText("incidentListLimited")}</p>}
+    </section>}
+    {typeof incident.id === "string" && <section className="ops-comparison">
+      <h3>{viewText("incidentInvestigation")}</h3>
+      <FieldsList value={incident} />
+      <FieldsList value={{ ...object(detail.scope), ...object(detail.investigation), ...object(detail.corrective_action) }} />
+      <FieldsList value={object(detail.evidence)} />
+    </section>}
     {selected && typeof comparison === "string" && <section className="ops-comparison">
       <h3>{viewText("observationComparison")}</h3>
       <p role="status"><strong>{viewText(Object.hasOwn(healthComparisons, comparison) ? healthComparisons[comparison] : "comparisonUnavailable")}</strong></p>
@@ -843,7 +909,7 @@ function Health({ call }: { call: Call }) {
         <Input name="issue" title="linearIssueIdentity" hint="correctiveIssueIdentityHelp" required />
       </Lookup>
     </section>}
-    {selected && report.data !== undefined && !items.some(row => row.id === selected) && <p role="status">
+    {selected && report.data !== undefined && !incident.id && !items.some(row => row.id === selected) && <p role="status">
       {viewText("findingMissing")}
     </p>}
     {report.data !== undefined && !items.length && <p className="ops-notice">{viewText("noServiceObservations")}</p>}
