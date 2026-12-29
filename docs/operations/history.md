@@ -18,6 +18,8 @@ when known, and attempt number when known. Stage, outcome, and level use closed
 vocabularies. The source journal retains issue content, effect details, provider
 messages, and other raw fields in its existing custody.
 
+An `event_unavailable` marker can indicate that the stage belongs to a vocabulary not recognized by the observer; thus the current projection hides it, but the original journal may still hold the full sequence for later replay or archival.
+
 ## Read history
 
 - `History.search()` returns at most 100 events oldest first. Use `next_after`
