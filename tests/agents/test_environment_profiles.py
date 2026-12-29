@@ -21,6 +21,7 @@ class EnvironmentProfilesIsolationTest(unittest.TestCase):
         self.assertEqual(len(repositories), len(set(repositories)))
 
     def test_existing_source_assignments_remain_distinct(self):
+        self.assertCountEqual(self.roles["uif"]["repository_binding"], ["maldous/uif", "maldous/uif-mcp"])
         self.assertCountEqual(
             self.roles["cix"]["repository_binding"],
             ["cix-project/cix", "cix-project/cix-operations"],

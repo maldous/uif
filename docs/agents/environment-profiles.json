@@ -27,7 +27,8 @@
     "uif": {
       "display_name": "UIF",
       "repository_binding": [
-        "maldous/uif"
+        "maldous/uif",
+        "maldous/uif-mcp"
       ],
       "baseline": "develop",
       "product_instructions": "AGENTS.md",
