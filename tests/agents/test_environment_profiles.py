@@ -20,7 +20,7 @@ class EnvironmentProfilesIsolationTest(unittest.TestCase):
         )
         self.assertEqual(
             cix.get("repository_isolation"),
-            "public-product-and-private-operations-remain-separate",
+            "public-product-and-public-operations-remain-separate",
         )
         for name, role in roles.items():
             if name != "cix":

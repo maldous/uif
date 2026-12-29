@@ -48,8 +48,8 @@ The product delivery matrix is UIF, OffMenu, ANQR, CircularQuay and CIX. Cloud i
 an infrastructure/provider role with its explicit assigned repository and site
 custody, not an invented sixth product compliance gate. Revalidate current source
 profiles: develop is normal, CQ's bootstrap exception and Cloud's actual baseline
-must be established from current records. CIX product and private operations are
-separate source/disclosure surfaces of one role.
+must be established from current records. The public CIX product and operations
+repositories have distinct source and publication controls within one role.
 
 A transition/on-demand review can reuse an earlier immutable test, review or
 artifact without rerunning it. Re-observe facts that could have changed and

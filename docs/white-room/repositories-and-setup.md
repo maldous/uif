@@ -3,8 +3,8 @@
 1. Select the role and repository using the [environment profiles](../agents/environment-profiles.json).
    Confirm its current baseline from the authorized source and project rules.
    The profile carries the CircularQuay bootstrap exception and the Cloud
-   infrastructure baseline. CIX has separate public product and private
-   operations checkouts. Verify all retained local source before isolation.
+   infrastructure baseline. Keep separate checkouts for the public CIX
+   product and operations repositories. Verify all retained local source before isolation.
 2. Identify the actual checkout, mount and OS owner. On Foo, independently
    verify the host and operation's user, paths, source, dependencies and shared
    resource headroom. In cloud, verify storage, credentials and dependencies
