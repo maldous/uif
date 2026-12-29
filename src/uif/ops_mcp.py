@@ -32,6 +32,7 @@ _READS = frozenset(
         "search_logs",
         "inspect_error",
         "get_integrations",
+        "get_sentry",
         "get_workflow_results",
         "get_deployment_evidence",
         "get_acceptance",

@@ -1,6 +1,6 @@
 # Skills, plugins and execution capabilities
 
-This is the source policy 2.1.2 capability map, not an installation manifest. Discover
+This is the source policy 2.1.3 capability map, not an installation manifest. Discover
 actual tools and granted scopes in each environment; names in a registry or a
 skill do not prove availability, authorization, deployment or successful work.
 Load only the relevant skill and contained references for the selected task.
@@ -11,7 +11,9 @@ Load only the relevant skill and contained references for the selected task.
 | --- | --- |
 | GitHub/native Git | Read source and review/merge outcomes; project owners may use native Git in their own environment. Preserve current branch/source, publication controls and one integration writer. |
 | Native Linear | Sole live issue intake, dependencies, scope, acceptance and durable coordination. Read immutable workspace/project/issue identity; verify current ownership separately. |
-| Foo Workspace MCP | Verify the actual workspace, supported schema, grants and terminal receipts. Bind any authorized host operation to its intended user, host, project and source. |
+| UIF Operations MCP | Primary Morgan operational interface. Discover the actual catalogue and project scope. Read the [Morgan guide](uif-operations.md) and [tool capability matrix](../operations/morgan-capabilities.md). |
+| Sentry | Coverage across the authorized portfolio using existing organizations and project identities. Verify observed ingestion, fresh scoped queries and approved alert delivery separately. |
+| Commissioned Foo host operations | Verify the actual caller, supported schema, action-specific grant and terminal receipt. Bind the operation to its intended user, host, project and source. Windmill is excluded for Morgan. |
 | Foo Codex controls | Use only the supported session-control interface actually exposed to its authorized owner. MCP shell execution is not an implied grant to create/resume sessions. |
 | Assistant collaboration | Use only when authorized for bounded work or independent review of an exact candidate. Preserve existing roles and ownership. |
 
@@ -46,7 +48,7 @@ actual session/mount change; keep unrelated work moving.
 
 | Role | Source-owned capability and boundary |
 | --- | --- |
-| UIF | Shared environment policy, host guidance and project profiles. Preserve independent product builds and runtime requirements. |
+| UIF | Shared environment policy, host guidance and project profiles. The repository-owned [Morgan operations skill](../../.agents/skills/uif-morgan-operations/SKILL.md) covers discovery, triage, Sentry, native Linear, source and deployment correlation, remediation and production readiness. Preserve independent product builds and runtime requirements. |
 | OffMenu | `.agents/skills/offmenu-impeccable/SKILL.md` is pinned documentation-only frontend guidance. It installs no engine/hooks/server and does not authorize UI resumption or backend/data work. Preserve existing design, stack, brand and task restrictions. |
 | CircularQuay | `integrations/skills/cq/SKILL.md` and `agents/openai.yaml` describe portable product operations/UI metadata. Select the authenticated executable and real MCP catalog. No client-plugin manifest, verified App binding or registry publication is established by these files. |
 | ANQR | Follow current product AGENTS.md, toolchain pins and conformance contracts. No separate repository-owned AI skill/plugin package was found in the 14 November source inspection; discover later additions rather than inventing them. |

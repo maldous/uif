@@ -11,7 +11,8 @@ authority.
 | GitHub | Repository, selected full commit ID lookup, read-scoped credential or GET transport, optional deployment link hosts | Pull requests, reviews, comment groups, workflow attempts, jobs, checks, deployment statuses and published releases |
 | Linear | Native read client, workspace and viewer UUIDs, current per-project read grants | Permitted native project inventory and issue metadata, assigned owner, parent, dependencies and existing holds |
 | Acceptance | Current target lookup, existing verified receipt lookup, required criteria and optional evidence link hosts | Acceptance and individual receipt dispositions for the selected repository, branch, commit, artifact digest and deployment |
-| Integrations | Optional named health checks returning an observed state and timestamp | Bounded health metadata. Sentry is disabled. |
+| Integrations | Optional named health checks returning an observed state and timestamp | Bounded health metadata. Missing or stale integration evidence leaves coverage unknown. |
+| Sentry candidate | Existing organization ID, workspace project UUID-to-Sentry component ID bindings and a dedicated read credential | Project-scoped normalized history, inventory visibility, reported error outcomes and bounded alert rule metadata |
 
 Git reads committed objects through a fixed local command set with a five-second
 deadline per call. Explicit commit and path grants apply to file contents and
@@ -67,6 +68,36 @@ or a different project. Relations in both directions preserve native dependency
 direction. A blocker outside the read grant is identified as restricted and
 unresolved, without exposing its details. Ownership and holds are observations
 from the current authorized sources.
+
+## Sentry coverage and qualification
+
+Reconcile every project in the Operations portfolio with the existing Sentry
+organization and its assigned component IDs. Use the existing component projects,
+including ANQR's three bindings. Keep an explicit unavailable or unverified
+state for unmapped, denied and stale coverage. A Linear component link can help
+locate a grant. The owner verifies the immutable Sentry identity and current
+scope before querying or sending an event.
+
+In a deployment that advertises `get_sentry`, choose the authorized Linear
+`project` UUID, optionally one bound `component`, and the smallest relevant
+`view` and `period`. Views cover issues, events, releases, regressions and
+alert rules. Apply the advertised release, environment and correlation
+filters only where supported. Follow each returned `next_cursor` using the
+same query parameters. A successful empty result is scoped to the query and
+retention window. An unavailable result or stale read cannot establish a
+clean period.
+
+The candidate's health read observes visible component IDs, bounded alert
+rule metadata and reported 24-hour error outcomes. Ingestion time uses the newest provider receipt for each component represented in the latest 50 errors over 30 days. An absent receipt stays unknown. Shared alert rules omit their cross-project activity timestamps. Missing counters, quota consumption and actual alert delivery
+remain unverified until separately observed. Confirm ingestion by retrieving
+the exact redacted test event for each eligible component. Verify configured
+alert rules and actual delivery at the approved destination separately.
+Use existing free-tier quota, measure accepted and dropped events, and keep
+any provider credentials and confidential payloads outside Operations results.
+Use the authoritative UIF journal separately to reconcile failures during
+sampling, throttling or a Sentry outage.
+
+## Acceptance evidence
 
 The acceptance callback must obtain current repository, branch, full revision,
 SHA-256 artifact digest and deployment identity from the existing authoritative

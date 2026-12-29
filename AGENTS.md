@@ -6,7 +6,8 @@ reviewed source, manifest, version and policy digest, and compare with the
 [source policy](docs/agents/uif-worker-policy.md),
 [manifest](docs/agents/uif-worker-policy.json) and
 [environment profiles](docs/agents/environment-profiles.json). Read the
-[white-room checks](docs/white-room/startup-and-recovery.md) and apply the
+[white-room checks](docs/white-room/startup-and-recovery.md), reconcile the
+[source and installed policy](docs/agents/policy-adoption.md), and apply the
 [environment alignment skill](.agents/skills/uif-environment-alignment/SKILL.md)
 before dependent work. Operate Git and project tools as the checkout owner.
 
@@ -14,7 +15,10 @@ Native Linear supplies live scope, dependencies, owners and acceptance after
 explicit intake authorization. During pre-go-live keep the service in standby.
 The UIF coordinator only admits genuinely new issues under the active verified
 enrollment. Use immutable runtime identities and the current authorized project
-binding. For this reconstruction, archived inventories, historical issue
+binding. Reconcile portfolio visibility from native Linear through the existing
+scan. Operations and Sentry coverage must account for every project and its
+authorized components. Observation does not change enrollment or rights. See
+[the Morgan operating guide](docs/agents/uif-operations.md). Archived inventories, historical issue
 references and manual admission gates are superseded. Preserve the original
 records and unresolved effects in their existing custody. Restore an interrupted
 operation only under its original identity and current authority.
@@ -25,10 +29,12 @@ Use the [architecture](docs/architecture.md),
 Foo coordinator. Verify the selected capabilities and permissions before acting.
 Use existing authorized capacity, with zero additional spend. Record actual
 providers, models and effort where observable. Preserve unrelated sessions,
-original operations, authorized holds, and access and publication boundaries
-for every project. The five
-project roles and the separate Cloud infrastructure role retain their assigned
-source and custody. This reconstruction covers UIF and its integrations.
+original operations, the observed CIX control state, Enterprise Calculus proof
+custody and Lean restrictions, OffMenu's operating restrictions, and every
+project's access and publication boundaries. The five project roles and the
+separate Cloud infrastructure role retain their assigned source and custody.
+Keep Windmill outside Morgan's operating environment. Use only the existing
+coordinator and separately commissioned owner paths.
 
 ## Source and delivery
 

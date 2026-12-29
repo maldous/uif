@@ -15,9 +15,11 @@
    operation. Use authorized metadata and test surfaces. Keep private payloads
    and credentials with their original custodian.
 4. Check actual workflow credentials, connector permissions, skill visibility
-   and useful invocation in the calling environment. Preserve the distinction
-   between a tool's source, installation, discovery and success. Apply
-   [Foo workspace guidance](../agents/windmill-workspace.md) where relevant.
+   and useful invocation in the calling environment. Verify a commissioned Foo
+   host route's caller, schema and specific task grant before use. Keep any
+   retained historical receipts under their original operation identity and
+   reconcile uncertain effects before authorized follow-up. Preserve the
+   distinction between a tool's source, installation, discovery and success.
 5. Run the affected checks for the exact revision and target. Record terminal
    results separately from submissions. Recheck ownership and destination
    rights before any integration, publication, release or deployment.

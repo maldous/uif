@@ -10,6 +10,9 @@ UMask=0077
 WorkingDirectory=%h/.local/state/uif
 StateDirectory=uif
 StateDirectoryMode=0700
+# Optional error export stays off if the owner has not provisioned a destination.
+SetCredential=sentry.dsn:disabled
+LoadCredential=sentry.dsn:%h/.config/uif/coordinator-sentry.dsn
 LoadCredential=linear:%h/.config/uif/linear
 LoadCredential=github:%h/.config/uif/github
 LoadCredential=openrouter:%h/.local/state/uif-openrouter/openrouter.key

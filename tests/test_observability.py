@@ -228,6 +228,7 @@ class ConfigurationTests(unittest.TestCase):
                     read.assert_called_once_with(directory / "sentry.dsn")
 
             for dsn in (
+                "disabled",
                 "",
                 DSN.replace("https://", "http://"),
                 DSN.replace(f"{KEY}@", f"{KEY}:secret@"),

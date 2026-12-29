@@ -5,6 +5,21 @@ from hashlib import sha256
 import json
 
 
+OVERDUE_RETRY = "Deferred operation retry is over two minutes late"
+OWNER_SIGNALS = {
+    "access": "Credential scope",
+    "provider": "Inference capacity",
+    "maintenance": "Maintenance",
+    "foo": "Foo host",
+    "systemd": "User systemd",
+    "itervox": "Itervox",
+    "github": "GitHub",
+    "linear": "Linear",
+    "sentry": "Sentry",
+    "deployment": "Deployment",
+}
+
+
 def report(status, history, operations, *, signals=(), now=None):
     now = now or datetime.now(UTC)
     findings = []
@@ -93,10 +108,17 @@ def report(status, history, operations, *, signals=(), now=None):
         if op.get("stage") in {"done", "excluded", "canceled"}:
             continue
         if op.get("error"):
+            retry_at = op.get("retry_at")
+            overdue = (
+                status.get("state") == "current"
+                and op["error"] != "Hold"
+                and type(retry_at) in (int, float)
+                and 0 < retry_at < now.timestamp() - 120
+            )
             record(
                 "Delivery",
                 "attention",
-                "Original operation requires readback",
+                OVERDUE_RETRY if overdue else "Original operation requires readback",
                 "get_operation_timeline",
                 at=status["observed_at"],
                 op=op,
@@ -110,11 +132,7 @@ def report(status, history, operations, *, signals=(), now=None):
             at=status["observed_at"],
         )
     # Only allowlisted metadata from an independent owner-supplied observation.
-    for kind, label in (
-        ("access", "Credential scope"),
-        ("provider", "Inference capacity"),
-        ("maintenance", "Maintenance"),
-    ):
+    for kind, label in OWNER_SIGNALS.items():
         entries = [s for s in signals if isinstance(s, dict) and s.get("kind") == kind]
         stamp = None
         state, reason = "unknown", "No fresh observation"
@@ -125,7 +143,7 @@ def report(status, history, operations, *, signals=(), now=None):
                 expiry = datetime.fromisoformat(row["valid_until"])
                 if observed <= now < expiry and (now - observed).total_seconds() <= 300:
                     stamp = observed.astimezone(UTC).isoformat()
-                    if row["state"] in {"available", "clear"}:
+                    if row["state"] in {"available", "clear", "healthy", "current"}:
                         state, reason = "current", "Verified by source"
                     elif row["state"] in {
                         "expiring",
@@ -134,6 +152,10 @@ def report(status, history, operations, *, signals=(), now=None):
                         "exhausted",
                         "unavailable",
                         "scheduled",
+                        "degraded",
+                        "drift",
+                        "regression",
+                        "stalled",
                     }:
                         state, reason = "attention", row["state"].capitalize()
             except (TypeError, ValueError, KeyError):

@@ -451,3 +451,33 @@ class HistoryTests(unittest.TestCase):
         self.assertNotIn(SECRET.encode(), self.history.export()[0])
         with self.assertRaises(ValueError):
             self.history.import_journalctl(BytesIO(b"x" * 65537))
+
+
+class GapPagingTests(unittest.TestCase):
+    def test_all_pages_and_journal_identity(self):
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "state.db"
+            source(path)
+            append(path, *(event(i, stage="probe") for i in range(1, 214)),
+                   event(215, stage=SECRET))
+            history = History(Path(tmp) / "index", clock=lambda: NOW)
+            history.sync(path)
+            pages = []
+            cursor = None
+            for _ in range(3):
+                page = history.summary(before_gap=cursor, classify=True)
+                self.assertEqual(page["gap_total"], 215)
+                self.assertNotIn(SECRET, str(page))
+                pages.extend(page["gaps"])
+                cursor = page["next_before_gap"]
+            self.assertIsNone(cursor)
+            self.assertEqual([g["seq"] for g in pages], list(range(215, 0, -1)))
+            self.assertEqual([g["classification"] for g in pages],
+                             ["unknown", "missing"] + ["intentionally_excluded"] * 213)
+            for invalid in (-1, True, 0, 2**63):
+                with self.assertRaises(ValueError):
+                    history.summary(before_gap=invalid)
+            path.rename(path.with_suffix(".old"))
+            source(path)
+            append(path, event(213, stage="probe"))
+            self.assertEqual(history.summary(classify=True)["gaps"][2]["classification"], "unknown")

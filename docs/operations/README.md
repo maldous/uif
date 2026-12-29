@@ -1,8 +1,8 @@
 # UIF Operations field guide
 
-[Unattended delivery](../operating-procedure.md#unattended-delivery) runs independently of Morgan and the dashboard. Administrative drafts and confirmations are optional interventions outside the delivery loop. Never wait for them to advance eligible work.
+[Unattended delivery](../operating-procedure.md#unattended-delivery) runs independently of Morgan and the dashboard. Owner correspondence and commissioned administrative actions sit outside the ordinary delivery loop. Continue eligible work while an independent request is pending.
 
-For UIF administration, follow the [Morgan and orchestration dashboard guide](../agents/uif-operations.md) before proposing any control.
+Follow the [Morgan operating guide](../agents/uif-operations.md) for portfolio investigation and verify each control in the [capability matrix](morgan-capabilities.md) before acting.
 
 Use this guide to investigate a finding, follow the original work and test whether a change helped. The service owner holds rollout and publication authority. The [delivery ledger](ledger.json) distinguishes source qualification from live acceptance.
 
@@ -31,7 +31,7 @@ python -m uif.ops_cli get_issue_status --issue "$issue"
 python -m uif.ops_cli get_operation_timeline --operation "$operation"
 ```
 
-Morgan uses the same finding and original operation IDs through a [dedicated restricted connector](remote.md). Its issue lookup covers observed journal operations. A new native issue may have no journal record yet. Morgan can independently compare evidence and propose work. The connector cannot create an issue, change delivery, start a schedule or confirm an effect. The [catalogue of controls](admin-adapters.md) defines future delegated operations. Each requires a separate binding, approval and readback.
+Morgan uses the same finding and original operation IDs through a [dedicated restricted connector](remote.md). Its issue lookup covers observed journal operations. A new native issue may have no journal record yet. Morgan can independently compare evidence and propose work. Use native Linear for issue creation or updates under its existing scope. Administrative correspondence requires the existing owner to verify the binding, authorize the effect and provide destination readback. See the [catalogue of controls](admin-adapters.md) for the exact confirmation and recovery boundaries.
 
 For the local desktop host, add an `mcp_servers.operations` entry in the owner's selected Codex configuration with `url` set to the private loopback origin plus `/mcp` and `bearer_token_env_var` naming the approved launcher-supplied secret. Never paste the bearer into the configuration. Confirm the actual desktop instance sees the entry and exposes only its scopes. Compare a read with the dashboard, reconnect, then revoke the test credential. The bundled app-server test uses a temporary home. Actual ChatGPT conversation discovery, remote OAuth and desktop recovery are separate acceptance tests. Dot remains local-client only.
 

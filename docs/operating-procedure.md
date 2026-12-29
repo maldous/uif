@@ -11,11 +11,18 @@ the configured checks and current ownership. Retry pending observations
 automatically and reconcile uncertain submissions under their original IDs.
 Keep scoped holds separate so unrelated eligible work progresses.
 
-The [optional administration guide](agents/uif-operations.md) applies to
-out-of-band requests. Do not route ordinary delivery, recovery of an existing
+The [Morgan operating guide](agents/uif-operations.md) covers portfolio
+monitoring, incident response and out-of-band administration. Do not route ordinary delivery, recovery of an existing
 operation or the configured service release path through dashboard controls.
 Unattended processing does not activate a frozen deployment or create missing
 permissions.
+
+Reconcile portfolio observation during each existing native Linear intake scan.
+Track each project's repositories, deployment destinations and Sentry components
+by verified identities. Record visibility, read permissions, delivery eligibility,
+observed health and holds separately. Use the existing coordinator, approved
+event notifications and durable evidence stores. Continue eligible monitoring
+and delivery when Morgan or optional local inference is unavailable.
 
 ## Source and checks
 

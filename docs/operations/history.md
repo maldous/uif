@@ -22,7 +22,13 @@ when known, and attempt number when known. Stage, outcome, and level use closed
 vocabularies. The source journal retains issue content, effect details, provider
 messages, and other raw fields in its existing custody.
 
-An `event_unavailable` marker can indicate that the stage belongs to a vocabulary not recognized by the observer; thus the current projection hides it, but the original journal may still hold the full sequence for later replay or archival.
+An `event_unavailable` marker means an individual event was not included in
+the projection. Inspect its classification where available. The candidate
+calls a source event `intentionally_excluded` only when it can read the
+matching journal at a verified checkpoint and confirm an excluded worker stage.
+A recorded missing source range is `missing`. Ambiguous, malformed, replaced
+or unreadable evidence remains `unknown`. Preserve the original journal
+and marker even when the source can explain the gap.
 
 ## Read history
 
@@ -36,8 +42,11 @@ An `event_unavailable` marker can indicate that the stage belongs to a vocabular
   after refreshing the read model.
 - `History.summary()` provides source observation status and time, the most recent
   gaps and archive segments, per-level daily counts for 30 UTC calendar days,
-  seven-day error groups by stage and outcome, and disk free space. Gap metadata
-  distinguishes missing journal ranges from unavailable records and replay refreshes.
+  seven-day error groups by stage and outcome, and disk free space. In the
+  candidate, `gap_total` reports the marker count and a page shows at most
+  100 markers in descending marker sequence. Set `before_gap` to
+  `next_before_gap` for the next page. A null continuation ends the list.
+  Refresh page one for new observations during a long traversal.
 - `History.export(**filters)` returns one JSONL page and its continuation cursor.
 
 ## Compare recorded releases
@@ -56,8 +65,9 @@ cannot establish release reliability or causation.
 
 `compare_history_releases` accepts `baseline_release` and `candidate_release`
 from a signed-in browser session or an explicitly scoped local machine caller.
-`get_history` continues to return the existing summary. Morgan's remote MCP
-projection retains its existing history capabilities.
+`get_history` continues to return the summary. Use the gap cursor only in a
+caller whose active schema advertises it. Gap marker pagination and
+`next_after` event search are separate.
 
 ## Retention and archives
 
