@@ -254,6 +254,14 @@ _WAIVER = re.compile(
 
 
 def _external(clause):
+    # A filename can contain an imperative such as "deploy". Classify the
+    # surrounding prose separately, preserving a nonempty object for verbs
+    # and destinations. Scope and required-path checks use the original text.
+    clause = re.sub(
+        r"(?<![\w./-])[\w./-]+\.[a-zA-Z]+(?![\w./-])",
+        lambda match: "file" if safe_path(match[0]) else match[0],
+        clause,
+    )
     clause = ", ".join(
         part.strip()
         for part in clause.split(",")
