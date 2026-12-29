@@ -1,16 +1,19 @@
 """Prepare clean public source and execute only fixed commands without host access."""
 
 from dataclasses import asdict
+import json
 import os
+import tempfile
 from pathlib import Path
 import re
 import shutil
 import subprocess
 import time
 
-from .engine import Hold, require
+from .engine import Hold, digest, private, require
 from .publisher import Publication
-from .worker import safe_path, run_worker, require_authority
+from .worker import run_worker, require_authority
+from .scope import _scope, contract, request_hold
 
 
 def resources(root, memory=None):
@@ -150,145 +153,59 @@ def qualify(root):
     return None
 
 
-# Scope must be fixed before asking an untrusted worker to select any files.
-# Repository metadata is checked separately against the enrolled repository.
-def _named_paths(text):
-    text = re.sub(r"(?i)(?<![\w./-])maldous/uif(?![\w./-])", "UIF", text)
-    text = re.sub(
-        r"(?i)\brepository:\s*[\w.-]+/[\w.-]+|https?://github\.com/[\w.-]+/[\w.-]+(?=\s|$)",
-        "",
-        text,
-    )
-    text = text.replace("**", "")
-    require(
-        not re.search(
-            r"(?i)\b(?:as (?:an? )?(?:example|reference|guide)|for (?:reference|context)|"
-            r"reference(?:d)? (?:only|files?)|read[ -]only|refer to|consult|based on)\b",
-            text,
+class ReviewCheckpoint:
+    """Private evidence for one operation and one exact review input."""
+
+    def __init__(self, directory, op, repository, base, text, paths):
+        private(directory)
+        self.binding = digest(
+            [
+                op["op"],
+                op.get("owner"),
+                op.get("scope"),
+                repository,
+                base,
+                text,
+                sorted(paths),
+                op.get("prior"),
+            ]
         )
-        or not re.search(r"[\w/-]+\.\w+", text)
-    )
-    named = set()
-    for token in re.findall(r"""[^\s,;:"'`()<>\[\]]+""", text):
-        token = token.rstrip(".!?")
-        if token == "README":
-            named.add("README.md")
-            continue
-        if not (
-            "/" in token
-            or "\\" in token
-            or token in {"Makefile", "Dockerfile", "LICENSE", "CHANGELOG"}
-            or re.search(r"\.[a-zA-Z][\w-]*$", token)
-        ):
-            continue
-        if token in {"and/or", "I/O", "CI/CD", "e.g", "i.e", "n/a", "N/A"}:
-            continue
-        require(safe_path(token))
-        named.add(token)
-    require(
-        not re.search(
-            r"(?i)\b(?:except|excluding|do not touch|but not|other than)\s+[`*]*[\w./-]+\.\w+",
-            text,
+        self.path = directory / ("review-" + self.binding + ".json")
+        self.tree = None
+
+    def restore(self):
+        if not self.path.exists() and not self.path.is_symlink():
+            return None
+        private(self.path)
+        stat = self.path.stat()
+        require(
+            self.path.is_file()
+            and stat.st_nlink == 1
+            and 0 < stat.st_size < 12 * 1024**2
         )
-    )
-    require(
-        named
-        or not re.search(
-            r"(?im)^\s*(?:requested (?:tracked )?|allowed |target )?(?:files?|paths?)\s*:",
-            text,
-        )
-    )
-    return named
+        data = json.loads(self.path.read_text())
+        require(data.pop("digest") == digest(data) and data["binding"] == self.binding)
+        require(re.fullmatch("[a-f0-9]{40}", data["tree"]))
+        self.tree = data["tree"]
+        return data["state"]
 
-
-def _scope(work, files, text):
-    named = _named_paths(text)
-    if not named:
-        return {f for f in files if safe_path(f)}
-    for path in named - set(files):
-        require((work / path).parent.is_dir() and not (work / path).exists())
-        require(re.search(r"\b(?:create|add|new|introduce|write)\b", text, re.I))
-    return named
-
-
-_DENIED = re.compile(
-    r"\b(?:on hold|hold off|paused?|defer(?:red)?|embargo|blocked until|"
-    r"(?:once|after|when|until|unless|if|pending|subject to|before|awaiting)\b.{0,90}"
-    r"\b(?:approv\w*|confirm\w*|authori[sz]\w*|consent|permission|sign[ -]?off|go[ -]?ahead)|"
-    r"(?:draft|prepare|write|make|propose|outline) (?:a |an |the )?(?:plan|proposal)\b|"
-    r"without (?:making (?:any )?(?:changes?|edits?)|modifying|changing|implementing|editing)|"
-    r"not (?:yet )?(?:authori[sz]ed|approved|permitted|ready) (?:to|for)|"
-    r"(?:implementation|execution|coding|delivery) (?:authority|permission):? (?:none|no|denied|withheld)|"
-    r"wait (?:for|until)|pending approval|awaiting (?:approval|permission)|"
-    r"(?:do not|don't|must not|never) (?:yet )?(?:start|proceed|implement|execute|"
-    r"change|edit|modify|publish|push|merge|commit|ship|write|work on|"
-    r"make (?:any )?(?:changes|edits)|take (?:any )?action)|"
-    r"(?:no|without) (?:push(?:es|ing)?|pr[s]?|pull requests?|merg(?:e|es|ing)|publication|commits?|publishing)|"
-    r"(?:local|offline|draft|proposal|advisory|evaluation)[ -]only|"
-    r"no (?:implementation|automation|coding|changes?|edits?|writes?|code changes?|permission|authority)|"
-    r"(?:implementation|execution|changes?|edits?|publication) (?:is |are )?(?:not (?:permitted|authori[sz]ed|approved)|forbidden)|"
-    r"(?:analysis|planning|plan|triage|discussion|report|research|investigation|review|read)[ -]only|"
-    r"only (?:analyse|analyze|investigate|discuss|review|plan|report))\b|"
-    r"^(?:please )?(?:hold|stop|holds?: (?!none\b))\b|\b(?:hold|stop) (?:this|all|work|implementation|delivery|until)\b",
-    re.I | re.M,
-)
-_EXTERNAL = re.compile(
-    r"\b(?:deploy|install|restart|activate|go live|roll ?out|upgrade|provision|"
-    r"upload|announce|post to|publish (?:to|on) (?!github\b)|"
-    r"release (?:a |the |this |to |on |v?\d)|running service|live site|website|"
-    r"(?:installation|deployment|activation|rollout) (?:on|in|at|of|to|required|target|must)|"
-    r"(?:required?|requires|verify|verified|confirm) (?:the )?(?:installation|deployment|activation|rollout)|"
-    r"(?:installed|running|deployed) (?:to|at|in|on)|publish (?:a |the )?(?:package|release|site|artifact)|"
-    r"(?:and|then|please|also) (?:send|e-?mail|notify|message|post)|"
-    r"send (?:a |an |the )?(?:e-?mail|message|report|notification)|"
-    r"(?:via|by|over|to|through|on|in|into) (?:e-?mail|slack|teams|discord|telegram)|"
-    r"notify (?:the |our )?(?:team|owner|customer|users?|me)|"
-    r"e-?mail (?:the|a|an|this|it|me|us|our|to|results?|summary|report))\b|"
-    r"\S+@\S+\.\w+|^(?:please )?e-?mail\b|"
-    r"^(?:deployment|delivery|publication)? ?destination:\s*(?!github\b|source\b|repository\b|develop\b)\S",
-    re.I | re.M,
-)
-
-
-def request_hold(text):
-    """Screen explicit stops, unavailable destinations and unsafe path declarations."""
-    normalized = re.sub(
-        r"[ \t]+", " ", text.replace("’", "'").replace("**", "").replace("`", "")
-    )
-    normalized = re.sub(r"(?im)^\s*holds?:\s*(?:none|no|n/a)\.?\s*$", "", normalized)
-    normalized = re.sub(
-        r"(?i)\b(?:do not (?:edit|modify|change|touch)|no (?:changes|edits) (?:to|outside)) "
-        r"(?:any )?(?:other files|anything else|other paths)\b",
-        "",
-        normalized,
-    )
-    normalized = re.sub(r"(?m)^\s*(?:[-#>*]+ +)?", "", normalized)
-    flattened = " ".join(normalized.split())
-    if (
-        _DENIED.search(normalized)
-        or _DENIED.search(flattened)
-        or _EXTERNAL.search(normalized)
-        or _EXTERNAL.search(flattened)
-    ):
-        return True
-    try:
-        _named_paths(text)
-    except Hold:
-        return True
-    return False
-
-
-def contract(text, changed):
-    # Never reduce an external destination to a source-only success.
-    if _EXTERNAL.search(text):
-        return "external"
-    if any(p.startswith("src/uif/") for p in changed):
-        return "service"
-    if any(
-        p == "AGENTS.md" or p.startswith(("docs/agents/", ".agents/")) for p in changed
-    ):
-        return "instructions"
-    return "source"
+    def save(self, state, tree):
+        require_authority()
+        data = dict(binding=self.binding, tree=tree, state=state)
+        data["digest"] = digest(data)
+        with tempfile.TemporaryDirectory(dir=self.path.parent) as tmp:
+            next_file = Path(tmp) / "checkpoint"
+            with next_file.open("x") as out:
+                os.fchmod(out.fileno(), 0o600)
+                json.dump(data, out, ensure_ascii=False)
+                out.flush()
+                os.fsync(out.fileno())
+            os.replace(next_file, self.path)
+            fd = os.open(self.path.parent, os.O_DIRECTORY | os.O_RDONLY)
+            try:
+                os.fsync(fd)
+            finally:
+                os.close(fd)
 
 
 class Build:
@@ -305,6 +222,7 @@ class Build:
         sha = self.pub.base_tip(repo, base)
         work = self.j.root / op["op"] / str(op["attempt"])
         work.parent.mkdir(exist_ok=True, mode=0o700)
+        private(work.parent)
         work.mkdir(mode=0o700)
         branch = "feature/delivery-" + op["op"]
         git(
@@ -331,6 +249,8 @@ class Build:
         )
         paths = _scope(work, files, text)
         require(paths)
+        checkpoint = ReviewCheckpoint(work.parent, op, repo, sha, text, paths)
+        saved = checkpoint.restore()
         router = self.provider(lambda event: self.j.event(op, **event))
         require_authority()
         router.probe()
@@ -342,6 +262,8 @@ class Build:
             resources(work)
             git(work, "add", "-A", "--", ".")
             tree = git(work, "write-tree")
+            if saved is not None and not checks:
+                require(tree == checkpoint.tree)
             start = time.monotonic()
             error = qualify(work)
             checks.append((tree, error))
@@ -354,7 +276,26 @@ class Build:
             )
             return error
 
-        changed = run_worker(router, work, text, sorted(paths), check)
+        def record(state):
+            require(checks and checks[-1][1] is None)
+            checkpoint.save(state, checks[-1][0])
+            self.j.event(
+                op,
+                stage="review_checkpoint",
+                tree=checks[-1][0],
+                outcome=state["stage"],
+            )
+
+        changed = run_worker(
+            router,
+            work,
+            text,
+            sorted(paths),
+            check,
+            operation=op["op"],
+            checkpoint=record,
+            restore=saved,
+        )
         # A model answer alone is never a check result.
         require(changed and set(changed) <= paths and checks and checks[-1][1] is None)
         require(

@@ -5,7 +5,6 @@ trusted process makes HTTPS requests. Candidate code runs in the caller's
 separate sandbox and must never inherit this process's credentials.
 """
 
-from contextvars import ContextVar
 import hashlib
 import http.client
 import json
@@ -15,6 +14,7 @@ import secrets
 import stat
 import threading
 import time
+from contextvars import ContextVar
 from datetime import UTC, datetime
 from decimal import Decimal
 from difflib import unified_diff
@@ -281,9 +281,17 @@ class OpenRouter:
         except _Unavailable as failure:
             if str(failure) == "throttled":
                 raise
-            self.record({"stage": stage, "outcome": "inference_uncertain",
-                         "model": name, "endpoint": tag, "request_id": request_id,
-                         "free_remaining_before": remaining, "action": "recheck_allowance"})
+            self.record(
+                {
+                    "stage": stage,
+                    "outcome": "inference_uncertain",
+                    "model": name,
+                    "endpoint": tag,
+                    "request_id": request_id,
+                    "free_remaining_before": remaining,
+                    "action": "recheck_allowance",
+                }
+            )
             raise InferenceUncertain("provider did not confirm request usage") from None
         if not _zero(usage.get("cost")) or usage.get("is_byok") is not False:
             raise CapacityError("unexpected billing evidence")
@@ -484,12 +492,99 @@ def _apply(files, proposal):
     return result
 
 
-def run_worker(router, root: Path, task: str, paths: list[str], check, *, feedback="") -> list[str]:
-    """Return locally checked, reviewed changes. Never authorize publication.
+def _digest(data):
+    return hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()
 
-    The caller retains the operation and discards or reconciles its isolated
-    checkout on failure. check() returns None or a hosted-safe failure summary.
+
+def _facts(text):
+    if text is None:
+        return {"exists": False}
+    raw = text.encode("utf-8")
+    # Count actual line endings, including CRLF as one newline.
+    normalized = text.replace("\r\n", "\n").replace("\r", "\n")
+    return {
+        "exists": True,
+        "utf8_bytes": len(raw),
+        "sha256": hashlib.sha256(raw).hexdigest(),
+        "line_count": len(text.splitlines()),
+        "trailing_newlines": len(normalized) - len(normalized.rstrip("\n")),
+        "ends_with_lf": raw.endswith(b"\n"),
+        "crlf_count": raw.count(b"\r\n"),
+    }
+
+
+def _findings(items):
+    """Retain only bounded, printable review feedback in the private checkpoint."""
+    if not isinstance(items, list):
+        raise WorkerError("malformed review")
+    result = []
+    for item in items:
+        if not isinstance(item, str):
+            raise WorkerError("malformed review")
+        clean = " ".join("".join(c if c.isprintable() else " " for c in item).split())
+        if not clean:
+            raise WorkerError("malformed review")
+        result.append(clean)
+        if len(json.dumps(result, ensure_ascii=False).encode()) > 4096:
+            raise WorkerError("oversized findings")
+    return result
+
+
+def _restore(state, binding, paths):
+    if not isinstance(state, dict):
+        raise WorkerError("invalid checkpoint")
+    data = state.copy()
+    sha = data.pop("sha256", None)
+    if (
+        data.keys() != binding.keys() | {"original", "current", "stage", "attempt", "findings"}
+        or type(data["version"]) is not int
+        or any(data[k] != v for k, v in binding.items())
+        or type(data["attempt"]) is not int
+        or not 1 <= data["attempt"] <= 3
+        or data["stage"] != ("correct" if data["findings"] else "review")
+        or _findings(data["findings"]) != data["findings"]
+        or not isinstance(data["original"], dict)
+        or not isinstance(data["current"], dict)
+        or not 1 <= len(data["original"]) <= 8
+        or not data["original"].keys() <= set(paths)
+        or data["original"].keys() != data["current"].keys()
+        or data["original"] == data["current"]
+        or sha != _digest(data)
+    ):
+        raise WorkerError("invalid checkpoint binding")
+    for path, content in data["current"].items():
+        if content == data["original"][path]:
+            continue
+        if (
+            not isinstance(content, str)
+            or not content.strip()
+            or "\0" in content
+            or re.search(r"[\ud800-\udfff]", content)
+            or len(content.encode()) > 96_000
+        ):
+            raise WorkerError("invalid checkpoint content")
+    return data
+
+
+def run_worker(
+    router,
+    root: Path,
+    task: str,
+    paths: list[str],
+    check,
+    *,
+    feedback="",
+    operation=None,
+    checkpoint=None,
+    restore=None,
+) -> list[str]:
+    """Return checked, reviewed changes. Never authorize publication.
+
+    The caller verifies the pristine base, protects private checkpoint custody
+    and compares the entire restored tree in check(). The digest detects drift,
+    not intentional forgery. check() returns None or a hosted-safe failure.
     """
+    require_authority()
     if (
         not task.strip()
         or not 1 <= len(paths) <= 512
@@ -498,8 +593,20 @@ def run_worker(router, root: Path, task: str, paths: list[str], check, *, feedba
         or len(feedback.encode()) > 8192
     ):
         raise WorkerError("invalid task or path scope")
-    if len(paths) > 6:
-        require_authority()
+    if (checkpoint is not None or restore is not None) and (
+        not isinstance(operation, str) or not operation.strip()
+    ):
+        raise WorkerError("missing operation")
+    binding = {
+        "version": 1,
+        "operation": operation,
+        "task_sha256": hashlib.sha256(task.encode()).hexdigest(),
+        "scope_sha256": _digest([sorted(paths), feedback]),
+    }
+    if restore is not None:
+        restore = _restore(restore, binding, paths)
+        selected = list(restore["original"])
+    elif len(paths) > 6:
         selected = router.ask(
             "select",
             _RULES + "Choose 1 to 8 relevant files to read and edit.",
@@ -514,40 +621,76 @@ def run_worker(router, root: Path, task: str, paths: list[str], check, *, feedba
             raise WorkerError("invalid file selection")
     else:
         selected = paths
+    require_authority()
     original = {path: _file(root, path) for path in selected}
+    if restore is not None and original != restore["original"]:
+        raise WorkerError("checkpoint source changed")
     current = original
-    for attempt in range(3):
+    attempt = restore["attempt"] - 1 if restore is not None else 0
+
+    def save(findings):
         require_authority()
-        proposal = router.ask(
-            "implement" if not attempt else "correct",
-            _RULES + "Implement the task. Supply ordered exact replacements using unique "
-            "old text including whitespace and minimal context. Use empty old only "
-            "for a null or empty file. Return a complete solution.",
-            {"task": task, "files": current, "feedback": feedback},
-            _EDIT,
-        )
+        if checkpoint is not None:
+            data = {
+                **binding,
+                "stage": "correct" if findings else "review",
+                "attempt": attempt,
+                "original": original.copy(),
+                "current": current.copy(),
+                "findings": findings.copy(),
+            }
+            checkpoint({**data, "sha256": _digest(data)})
+            require_authority()
+            if any(_file(root, k) != v for k, v in current.items()):
+                raise WorkerError("checkpoint files changed")
+
+    while attempt < 3:
+        attempt += 1
         require_authority()
-        try:
-            candidate = _apply(current, proposal)
-        except WorkerError as error:
-            feedback = str(error)
-            continue
+        if restore is not None:
+            candidate = restore["current"].copy()
+        else:
+            proposal = router.ask(
+                "implement" if attempt == 1 else "correct",
+                _RULES + "Implement the task. Supply ordered exact replacements using unique "
+                "old text including whitespace and minimal context. Use empty old only "
+                "for a null or empty file. Return a complete solution.",
+                {"task": task, "files": current, "feedback": feedback},
+                _EDIT,
+            )
+            require_authority()
+            try:
+                candidate = _apply(current, proposal)
+            except WorkerError as error:
+                feedback = str(error)
+                continue
         changed = sorted(k for k in original if candidate[k] != original[k])
         if not changed or candidate == current:
             feedback = "No effective change. Produce the requested correction."
             continue
         for path in candidate:
             if current[path] != candidate[path]:
+                require_authority()
                 _file(root, path, current[path], candidate[path])
         current = candidate
+        require_authority()
         failure = check()
+        require_authority()
         if failure is not None:
+            if restore is not None:
+                raise WorkerError("restored checks failed")
             if not isinstance(failure, str):
                 raise WorkerError("invalid check result")
             feedback = "Required checks failed. " + failure[:4096]
             continue
         if any(_file(root, k) != v for k, v in current.items()):
             raise WorkerError("checked files changed")
+        if restore is not None and restore["stage"] == "correct":
+            feedback = "Resolve review findings. " + json.dumps(restore["findings"], ensure_ascii=False)
+            restore = None
+            continue
+        restore = None
+        save([])
         changes = {
             k: list(unified_diff((original[k] or "").splitlines(True), current[k].splitlines(True)))
             for k in changed
@@ -556,30 +699,36 @@ def run_worker(router, root: Path, task: str, paths: list[str], check, *, feedba
         review = router.ask(
             "review",
             _RULES + "Review this tested candidate and its diff against the task. "
-            "Identify actionable defects or missing acceptance evidence in the source. "
-            "Return an empty findings array only when no corrections are needed.",
-            {"task": task, "diff": changes, "candidate": current},
+            "Use candidate_facts as authoritative byte and newline measurements. "
+            "Report only actionable defects or unmet requirements supported by the supplied evidence. "
+            "Cite the relevant path and concrete observation for each finding. Do not infer defects "
+            "from escaped text or diff formatting. Return an empty findings array when none are supported.",
+            {
+                "task": task,
+                "diff": changes,
+                "candidate": current,
+                "candidate_facts": {k: _facts(v) for k, v in current.items()},
+            },
             _REVIEW,
         )
-        findings = review.get("findings")
-        if (
-            set(review) != {"findings"}
-            or not isinstance(findings, list)
-            or not all(isinstance(item, str) and item.strip() for item in findings)
-        ):
+        require_authority()
+        if not isinstance(review, dict) or set(review) != {"findings"}:
             raise WorkerError("malformed review")
-        digest = hashlib.sha256(json.dumps(current, sort_keys=True).encode()).hexdigest()
+        findings = _findings(review["findings"])
+        if any(_file(root, k) != v for k, v in current.items()):
+            raise WorkerError("reviewed files changed")
+        if findings:
+            save(findings)
         router.record(
             {
                 "stage": "review",
                 "outcome": "findings" if findings else "clear",
                 "count": len(findings),
-                "selected_content_sha256": digest,
+                "selected_content_sha256": _digest(current),
             }
         )
+        require_authority()
         if not findings:
-            if any(_file(root, k) != v for k, v in current.items()):
-                raise WorkerError("reviewed files changed")
             return changed
-        feedback = "Resolve review findings. " + json.dumps(findings)[:4096]
+        feedback = "Resolve review findings. " + json.dumps(findings, ensure_ascii=False)
     raise WorkerError("corrections exhausted")

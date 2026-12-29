@@ -10,6 +10,7 @@ from uuid import uuid4
 
 from uif.build import Build, _scope, contract, destination, git, request_hold, resources
 from uif.engine import Hold
+from uif.worker import CapacityError
 from uif.release import package
 from uif.rollout import replace_link
 from uif.service import read
@@ -180,6 +181,40 @@ class BuildTest(unittest.TestCase):
         self.assertEqual((work / "README.md").read_text(), "revised\n")
         self.assertEqual((work / "new.txt").read_text(), "accepted base")
         self.assertEqual(git(work, "status", "--porcelain"), "")
+
+    def test_restore_after_review_outage_rechecks_identical_tree(self):
+        def clone_local(root, *args):
+            if args[0] == "clone":
+                return git(root, "clone", "--no-local", "--", str(self.source), ".")
+            return git(root, *args)
+        journal, pub, provider = Mock(root=self.root), Mock(), Mock()
+        pub.policy.repository = "synthetic-owner/fixture"
+        pub.policy.base_branch = "develop"
+        pub.base_tip.return_value = self.base
+        op = dict(op=str(uuid4()), attempt=1)
+        provider.return_value.ask.side_effect = [
+            {"edits": [{"path": "README.md", "old": "original", "new": "corrected"}]},
+            CapacityError("review unavailable"), {"findings": []},
+        ]
+        build = Build(journal, pub, provider)
+        with (patch("uif.build.git", side_effect=clone_local),
+              patch("uif.build.resources"), patch("uif.build.qualify", return_value=None) as check):
+            with self.assertRaises(CapacityError):
+                build(op, "Correct README.md text")
+            storage = self.root / op["op"]
+            checkpoint, = storage.glob("review-*.json")
+            self.assertEqual(checkpoint.stat().st_mode & 0o777, 0o600)
+            op["attempt"] += 1
+            result = build(op, "Correct README.md text")
+            self.assertEqual(check.call_count, 2)
+            self.assertEqual([c.args[0] for c in provider.return_value.ask.call_args_list],
+                             ["implement", "review", "review"])
+            self.assertEqual(result["target"]["candidate_tree"], git(storage / "1", "write-tree"))
+            checkpoint.write_text(checkpoint.read_text().replace("corrected", "tampered"))
+            op["attempt"] += 1
+            with self.assertRaises(Hold):
+                build(op, "Correct README.md text")
+            self.assertEqual(provider.return_value.ask.call_count, 3)
 
     def test_git_candidate_requires_actual_reviewed_diff(self):
         def clone_local(root, *args):

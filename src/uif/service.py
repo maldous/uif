@@ -272,6 +272,8 @@ def run(command):
         executor=executor,
     )
 
+    engine.stopping = tracker.stopping = publisher.stopping = stop
+
     def shutdown(*_):
         stop.set()
         engine.revoke()

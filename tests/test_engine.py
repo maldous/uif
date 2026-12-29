@@ -215,7 +215,9 @@ class DeliveryFixtures:
         self.merge_lookups.append((target.operation_id, number))
         return self.merges.get((target.operation_id, number))
 
-    def merge_pr(self, target, number, review, *, before_submit):
+    def merge_pr(self, target, number, review, *, before_submit, on_verified=None):
+        if on_verified is not None:
+            on_verified({"fixture-checks": "success", "final": True})
         before_submit()
         key = (target.operation_id, number)
         self.merge_targets.append((target, number, review))
@@ -400,6 +402,86 @@ class EngineTests(unittest.TestCase):
         self.assertEqual(result["target"]["base_sha"], fx.integration_tip)
         self.assertEqual(fx.mutations["merge"], 1)
         self.assertEqual(fx.mutations["pr"], 1)
+
+    def test_reconcile_original_merge_even_when_authority_is_lost(self):
+        fx = self.fixture
+        self.boot(bootstrap=True)
+        self.tick()
+        for change in (dict(assignee_id=uid()), dict(labels=["hold delivery"]),
+                       dict(blocked_by=[uid()]), dict(description="Different scope")):
+            issue = fx.add_issue()
+            fx.crash = ("merge", "after")
+            self.tick()
+            with self.assertRaises(Crash):
+                self.tick()
+            original = self.operation(issue)
+            mutations = fx.mutations.copy()
+            fx.issues[issue].update(change)
+            self.boot()
+            self.tick()
+            result = self.operation(issue)
+            self.assertEqual(result["stage"], "merge")
+            self.assertEqual(result["merged"]["number"], original["pr"])
+            self.assertIn("observed", result["effects"]["merge"])
+            self.assertEqual(fx.mutations, mutations)
+
+    def test_publication_revalidates_binding_independently_of_issue(self):
+        fx = self.fixture
+        self.boot(bootstrap=True)
+        self.tick()
+        for method, name in (("push_branch", "push"), ("create_pr", "pr"), ("merge_pr", "merge")):
+            issue = fx.add_issue()
+            self.tick()
+            count = fx.mutations[name]
+            submit = getattr(fx, method)
+            def changed(*args, **kwargs):
+                with patch.object(fx, "get_issue", return_value=deepcopy(fx.issues[issue])), \
+                     patch.object(fx, "validate", side_effect=LinearConflict("enrollment drift")):
+                    return submit(*args, **kwargs)
+            with patch.object(fx, method, side_effect=changed):
+                self.tick()
+            self.assertEqual(fx.mutations[name], count)
+            self.assertEqual(self.operation(issue)["error"], "LinearConflict")
+            self.assertNotIn(name, self.operation(issue)["effects"])
+            fx.issues[issue]["state_id"] = fx.binding["states"]["canceled"]
+            self.tick()
+
+    def test_revocation_without_build_stops_current_merge_cycle(self):
+        fx = self.fixture
+        self.boot(bootstrap=True)
+        self.tick()
+        issue = fx.add_issue()
+        self.tick()
+        submit = fx.merge_pr
+        def interrupted(*args, **kwargs):
+            self.engine.revoke()
+            return submit(*args, **kwargs)
+        with patch.object(fx, "merge_pr", side_effect=interrupted):
+            self.tick()
+        self.assertEqual(self.operation(issue)["stage"], "merge")
+        self.assertFalse(fx.merges)
+        self.assertFalse(fx.comments)
+        self.finish(issue)
+        self.assertEqual(fx.mutations["merge"], 1)
+
+    def test_shutdown_before_transport_and_final_check_receipt(self):
+        fx = self.fixture
+        self.boot(bootstrap=True)
+        self.tick()
+        issue = fx.add_issue()
+        self.tick()
+        actual = fx.push_branch
+        def stop(*args, **kwargs):
+            self.engine.stopping.set()
+            self.engine.revoke()
+            return actual(*args, **kwargs)
+        with patch.object(fx, "push_branch", side_effect=stop):
+            self.tick()
+        self.assertEqual(fx.mutations, {"started": 1, "review": 1})
+        self.assertNotIn("push", self.operation(issue)["effects"])
+        self.boot()
+        self.assertTrue(self.finish(issue)["checks"]["final"])
+        self.assertEqual(fx.mutations["push"], 1)
 
     def test_open_pr_drift_rebuilds_and_reconciles_lost_revision_push(self):
         fx = self.fixture

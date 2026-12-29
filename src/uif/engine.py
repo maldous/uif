@@ -371,10 +371,14 @@ class Engine:
         self.pub = publisher
         self.build = build
         self.destination = destination
+        self.stopping = threading.Event()
+        self.cycle_revoked = False
         self.executor = executor
         self.running = None
 
     def revoke(self, op=None):
+        if op is None:
+            self.cycle_revoked = True
         if self.running and (op is None or self.running[0] == op["op"]):
             self.running[2].set()
 
@@ -392,6 +396,7 @@ class Engine:
             revoked.reset(token)
 
     def _candidate(self, op, text):
+        require(not self.interrupted())
         if self.running:
             owner, future, _ = self.running
             if owner == op["op"]:
@@ -416,6 +421,8 @@ class Engine:
                 self.executor.submit(self._build, deepcopy(op), text, signal),
                 signal,
             )
+            if self.interrupted():
+                signal.set()
             return None
         result = self._build(op, text)
         op.pop("building")
@@ -437,6 +444,7 @@ class Engine:
 
     def effect(self, op, name, read, write):
         """Reconcile first. Only the same atomic GitHub merge is replayable."""
+        require(not self.interrupted())
         existing = op["effects"].get(name)
         resumed_submission = existing is not None and not existing.get("prepared")
         if not resumed_submission:
@@ -462,7 +470,12 @@ class Engine:
                 self.j.save(op)
                 raise
         receipt = read()
-        if resumed_submission and name == "merge" and not receipt:
+        if (
+            resumed_submission
+            and name == "merge"
+            and not receipt
+            and not existing.get("observed")
+        ):
             # Conditional PUT targets one original PR and SHA. The same PR
             # cannot merge twice. No replacement PR, head or intent is created.
             write()
@@ -480,14 +493,47 @@ class Engine:
             return t.get_issue(b, uid)
 
         def authorized():
+            if self.interrupted():
+                raise PublicationBlocked("Service stopping")
             if stage == "push" and op.get("prior"):
                 p.check_revision(Publication(**op["prior"]), op.get("pr"))
-            if read() != issue:
+            t.validate(b)
+            if read() != issue or self.interrupted():
                 raise PublicationBlocked("Issue changed before submission")
             intent = op["effects"][stage]
             if intent.pop("prepared", False):
                 intent["submission_boundary"] = stamp()
                 self.j.save(op)
+
+        def reconcile_publication():
+            # An earlier submission can settle after authority has changed.
+            # Read only the original GitHub effect, independent of new work.
+            pending = op["effects"].get(stage)
+            if stage not in ("merge", "pr", "push") or not pending:
+                return
+            if pending.get("prepared") or pending.get("observed"):
+                return
+            target = Publication(**op["target"])
+            if stage == "merge":
+                observed = p.lookup_merge(target, op["pr"])
+                if observed:
+                    op["merged"] = asdict(observed)
+            elif stage == "pr":
+                observed = p.lookup_pr(target)
+                if observed:
+                    op.update(pr=observed.number, url=observed.url)
+            else:
+                observed = p.lookup_branch(target) == target.candidate_sha
+            if observed:
+                pending["observed"] = stamp()
+                self.j.save(op)
+                self.j.event(
+                    op,
+                    stage=stage,
+                    outcome="original_observed",
+                    pr=op.get("pr"),
+                    merge=op.get("merged"),
+                )
 
         if self.j.debug:
             self.j.event(
@@ -496,6 +542,7 @@ class Engine:
                 outcome="checking",
                 recorded_effects=sorted(op["effects"]),
             )
+        reconcile_publication()
         issue = read()
         require(issue["id"] == uid and issue["created_at"] == op["created"])
         states = b["states"]
@@ -507,20 +554,7 @@ class Engine:
             if op["effects"].get(stage, {}).get("prepared") is True:
                 op["effects"][stage]["unsent"] = stamp()
             elif stage in op["effects"] and not op["effects"][stage].get("observed"):
-                if stage == "merge":
-                    receipt = p.lookup_merge(Publication(**op["target"]), op["pr"])
-                    if receipt:
-                        op["merged"] = asdict(receipt)
-                elif stage == "pr":
-                    receipt = p.lookup_pr(Publication(**op["target"]))
-                    if receipt:
-                        op.update(pr=receipt.number, url=receipt.url)
-                elif stage == "push":
-                    receipt = (
-                        p.lookup_branch(Publication(**op["target"]))
-                        == op["target"]["candidate_sha"]
-                    )
-                elif stage == "evidence":
+                if stage == "evidence":
                     receipt = t.find_comment(b, uid, op["body"]) == op["comment"]
                 elif stage == "associate":
                     receipt = issue["project_id"] == b["project_id"]
@@ -671,6 +705,11 @@ class Engine:
             )
             return self.advance(op, "merge", pr=pr.number, url=pr.url)
         if stage == "merge":
+
+            def verified(checks):
+                op["checks"] = checks
+                self.j.save(op)
+
             review = ReviewEvidence(
                 target.candidate_sha, target.base_sha, op["reviewer"], ()
             )
@@ -681,7 +720,13 @@ class Engine:
                 op,
                 stage,
                 lambda: p.lookup_merge(target, op["pr"]),
-                lambda: p.merge_pr(target, op["pr"], review, before_submit=authorized),
+                lambda: p.merge_pr(
+                    target,
+                    op["pr"],
+                    review,
+                    before_submit=authorized,
+                    on_verified=verified,
+                ),
             )
             return self.advance(op, "destination", merged=asdict(merged))
         self.verify(op, text)
@@ -724,7 +769,13 @@ class Engine:
             require(digest(proof) == digest(op["proof"]))
         op["proof"] = proof
 
+    def interrupted(self):
+        return self.stopping.is_set() or self.cycle_revoked
+
     def tick(self, after_scan=None):
+        if self.stopping.is_set():
+            return
+        self.cycle_revoked = False
         try:
             self.tracker.validate(self.b)
             self.j.scan(self.tracker, self.b)
@@ -746,12 +797,16 @@ class Engine:
                         self.defer(op, failure)
                         break
         for op in active:
+            if self.interrupted():
+                return
             if op.get("retry_at", 0) > time.time():
                 continue
             try:
                 # Re-read before each consequential boundary. Yield after a
                 # local build so discovery can run again before publication.
                 for _ in range(12):
+                    if self.interrupted():
+                        return
                     previous = op["stage"]
                     self.step(op)
                     if previous == "build" or op["stage"] in (
