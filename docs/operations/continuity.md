@@ -19,6 +19,8 @@ For the metrics tracked here, `stale_reads` counts only the subset of `concurren
 
 Four readers issue 100 requests across 100 coordinator-style commits. The midpoint must show exactly the fiftieth write. Readers must observe nondecreasing counters, the final count must include every commit, and an interrupted event stream must resume at the next sequence number in under two seconds. Observe the distribution of read latency and compare baseline and loaded writes across runs. An individual reader failure aborts the peer barriers and reaches the caller. Save the first exception class and status privately. Never include request headers or session values.
 
+The fiftieth write is the midpoint observation because it demonstrates progress while the run is still active: a durable commit at that position must be visible to readers before later writes complete. The final counter alone cannot establish that midpoint observation, since reaching the expected total at completion does not show that readers observed the counter at the required intermediate point or that it advanced during the run.
+
 In addition to normal load, use disposable exclusive locks to test contention. Hold the first concurrent write briefly, then beyond the entire budget. The short case must return the actual status after release. A warm fixture must count stale results, verify fresh initial, midpoint and final counters and surface unavailability without a secondary barrier delay once the two-second maximum is exceeded. Keep the test separate from genuine intake, rollout and recovery evidence. A successful fixture does not establish that a live build meets its poll target.
 
 Rollback uses the preceding reviewed release and its matching assets. No database migration is required.
