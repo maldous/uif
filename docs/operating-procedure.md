@@ -100,6 +100,8 @@ Only set `service_release` to true for an authorized service rollout after valid
 
 A request needing a different site, release channel, or installed instruction bundle stays held before publication until that destination has a trusted adapter. The instruction installer supports the separate authorized operator procedure. Do not infer external deployment from a source merge.
 
+See [coordinator diagnostics](observability.md) for bounded incident investigation and the disabled-by-default error transport.
+
 ## Changing operational settings
 
 Keep the original enrollment and journal. Stop only the authorized service under the current owner's upgrade procedure, preserve a private verified database backup and copy the previous settings to `delivery.previous.json` in the same protected directory. Prepare the new `delivery.json` there. With the service stopped, use the installed application's `reconfigure` command. It validates the original configuration digest, current tracker enrollment, repository permission and effective protections before changing the journal key under the owner lock. The only permitted differences are `service_release`, `debug` and `publisher.ruleset_witnesses`. Reconfirm release authority and obtain new administrator evidence for any changed rule before enabling it. New permissions, actor, enrollment or authority selectors are outside this migration. A migration never changes the activation generation, excluded identities, cursor or outstanding effects.

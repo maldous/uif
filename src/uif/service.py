@@ -16,6 +16,7 @@ from threading import Event
 import time
 
 from .build import Build, resources
+from .observability import configured
 from .rollout import Rollout
 from .engine import Engine, Journal, require, stamp, private
 from .publisher import GitHubPublisher, PublisherPolicy, TrustedCheck
@@ -261,6 +262,9 @@ def run(command):
             journal.close()
     stop = Event()
     journal = Journal(ROOT, settings)
+    credentials = os.environ.get("CREDENTIALS_DIRECTORY")
+    if credentials:
+        journal.reporter = configured(read, Path(credentials), source["commit"])
     executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="build")
     engine = Engine(
         journal,
