@@ -1,6 +1,6 @@
 # Skills, plugins and execution capabilities
 
-This is the source policy 2.1.0 capability map, not an installation manifest. Discover
+This is the source policy 2.1.1 capability map, not an installation manifest. Discover
 actual tools and granted scopes in each environment; names in a registry or a
 skill do not prove availability, authorization, deployment or successful work.
 Load only the relevant skill and contained references for the selected task.
@@ -50,7 +50,7 @@ actual session/mount change; keep unrelated work moving.
 | OffMenu | `.agents/skills/offmenu-impeccable/SKILL.md` is pinned documentation-only frontend guidance. It installs no engine/hooks/server and does not authorize UI resumption or backend/data work. Preserve existing design, stack, brand and task restrictions. |
 | CircularQuay | `integrations/skills/cq/SKILL.md` and `agents/openai.yaml` describe portable product operations/UI metadata. Select the authenticated executable and real MCP catalog. No client-plugin manifest, verified App binding or registry publication is established by these files. |
 | ANQR | Follow current product AGENTS.md, toolchain pins and conformance contracts. No separate repository-owned AI skill/plugin package was found in the 14 November source inspection; discover later additions rather than inventing them. |
-| CIX | Follow each selected product/private-operations AGENTS.md and actual activation/resource holds. Product files called plugin are not evidence of an AI-agent plugin. Keep private operations material out of public product packaging. |
+| CIX | Follow each public repository's AGENTS.md and current activation and resource holds. Verify agent plugin discovery separately from product plugins. Keep operational inputs out of product packages. |
 | Cloud infrastructure | Own the explicitly assigned maldous/aldous-info-platform source and existing infrastructure/provider adapters. Follow current repository instructions and original publisher/site custody; an export is not live equivalence. Public-safe infrastructure configuration/assets may live in the public repository without mandatory homepage presentation; exclude secrets/private provider details and do not change visibility. Remain outside the five-product delivery matrix. |
 
 USF is a separately selected foundation surface when a task actually uses it.

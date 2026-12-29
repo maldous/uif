@@ -21,8 +21,8 @@ applicability, owner and stale/superseded status. Mutable process state, counts,
 allowance and deployment revisions require fresh evidence before use. Memory
 cannot grant access, release a hold, declare a claim expired or prove execution.
 
-Role memory stays scoped to its project. CIX public product and private operations
-have separate disclosure boundaries even though they share a logical role. Put
+Role memory stays scoped to its project. CIX product and operations
+are separate public repositories within one logical role. Put
 only an allowlisted non-secret lesson or opaque reference into shared memory;
 keep private histories and raw results with their actual custodian. No household
 message content or credentials are imported into UIF operational memory.

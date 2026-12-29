@@ -2,7 +2,7 @@
   "schema": 1,
   "repository": "maldous/uif",
   "role": "uif",
-  "policy": "2.1.0",
+  "policy": "2.1.1",
   "boundary": "This index supplements AGENTS.md. Follow its startup instructions to verify the policy manifest and environment profile. Installation, acknowledgement and execution require separate evidence.",
   "guides": {
     "uif-worker-policy": "docs/agents/uif-worker-policy.md",

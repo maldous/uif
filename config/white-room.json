@@ -240,7 +240,7 @@
     }
   ],
   "unqualified": [
-    "Canonical repository identities are declared; selected task source, CIX private operations profile and complete project dependencies still require actual owner qualification.",
+    "Canonical repository identities are declared; selected task source, CIX operations profile and complete project dependencies still require actual owner qualification.",
     "Null expectations cannot pass; select reviewed project-specific contracts before use.",
     "Foo-only dependencies must be added to a cloud task contract if that task actually needs them."
   ]

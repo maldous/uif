@@ -3,7 +3,7 @@
   "purpose": "Declared operating profiles; not installed capabilities, live status, intake or a scheduler",
   "policy": {
     "id": "uif-worker-policy",
-    "version": "2.1.0",
+    "version": "2.1.1",
     "path": "docs/agents/uif-worker-policy.md",
     "manifest": "docs/agents/uif-worker-policy.json"
   },
@@ -89,7 +89,7 @@
       ],
       "baseline": "develop",
       "product_instructions": "AGENTS.md",
-      "repository_isolation": "public-product-and-private-operations-remain-separate",
+      "repository_isolation": "public-product-and-public-operations-remain-separate",
       "operational_policy": "environment-owned",
       "memory": {
         "namespace": "uif/roles/cix",

@@ -1,6 +1,6 @@
 # UIF shared worker policy
 
-Policy ID: uif-worker-policy. Version: 2.1.0.
+Policy ID: uif-worker-policy. Version: 2.1.1.
 Maintenance source: maldous/uif, docs/agents/uif-worker-policy.md.
 
 ## Authority and distribution
@@ -29,9 +29,12 @@ Reconcile pending product changes with the existing owner.
 
 Retain UIF, ANQR, OffMenu, CircularQuay and CIX as the five project roles.
 Use each role's assigned repository, isolated checkout, storage and resource
-allocation. CIX product and private operations have separate disclosure and
-repository boundaries within one role. Preserve the observed CIX control state.
-This policy authorizes no pause, restart, activation or production change.
+allocation. Portfolio source repositories are public. The CIX role has two
+separate public repositories, `cix-project/cix` for the product and
+`cix-project/cix-operations` for operations. Keep each repository's files,
+approvals and publication controls separate. Keep credentials, customer data
+and restricted operational inputs out of both. Preserve the observed CIX
+control state. This policy authorizes no pause, restart, activation or production change.
 
 The separate Cloud infrastructure role owns the assigned
 `maldous/aldous-info-platform` repository on `main` and the infrastructure
@@ -47,6 +50,21 @@ documented bootstrap exception verified from the project. Check remote ancestry
 and preserve local-only, dirty, untracked and divergent work. Use an isolated
 branch or worktree for changes. Respect the project's sole integration writer
 and leave unrelated changes intact when returning a checkout to its baseline.
+
+## Gitflow
+
+Use reviewed feature branches from `develop` for ordinary work. Preserve the
+base of an existing stack. Respect an active bootstrap exception until its
+integration PR merges, then verify the new `develop` baseline. Keep the Cloud
+site's assigned `main` baseline distinct from source integration.
+
+Stabilize a selected version on `release/<version>` from `develop`. Use
+`hotfix/<purpose>` from the stable branch for urgent corrections. Verify the
+repository's release contract and required checks before promoting through a
+reviewed PR to the stable branch. Retain `main` for the portfolio except for
+ANQR translations, which retains `master`. Bring fixes back to `develop` and any affected release
+branch. Preserve published history. Verify each authorized tag, release,
+package and deployment separately with its owner.
 
 ## Intake, ownership and effects
 

@@ -31,6 +31,16 @@ generated and path-bound material intact. Exclude it from routine retrieval.
 Check links and preserve stable targets when moving files. Test archive
 exclusion and confirm the current entrypoint is first in fresh searches.
 
+## Coordinating policy versions
+
+Match each overlay to the tools from its reviewed UIF version. During the
+2.1.1 transition, use the existing 2.1.0 checkout for projects still pinned
+to 2.1.0. Keep that checkout available until its last consumer migrates.
+Run the new tools against a clean candidate containing the matching policy
+reference, guide and catalogue before changing any installed pointer. Verify
+the index, links, export, brief and search. A version mismatch must stop the
+affected check. Do not rewrite a project pin just to satisfy a newer tool.
+
 ## Updating an overlay
 
 In docs/agents/catalog.json use schema 1, the exact GitHub repository, role

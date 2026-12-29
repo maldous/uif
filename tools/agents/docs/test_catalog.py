@@ -14,7 +14,7 @@ class CatalogTest(unittest.TestCase):
         self.root = Path(temp.name).resolve()
         catalog.git(self.root, 'init', '-q')
         catalog.git(self.root, 'remote', 'add', 'origin', 'https://github.com/maldous/offmenu.git')
-        self.cfg = dict(repository='maldous/offmenu', role='offmenu', policy='2.1.0',
+        self.cfg = dict(repository='maldous/offmenu', role='offmenu', policy=catalog.policy()[0]['version'],
                         guides={}, schema=1, boundary='Keep holds.')
         self.put(catalog.CONFIG, json.dumps(self.cfg))
         self.put('AGENTS.md', '# Instructions')
@@ -32,6 +32,11 @@ class CatalogTest(unittest.TestCase):
     def run_cli(self, mode):
         return subprocess.run(['python3', catalog.__file__, self.root, mode],
                               capture_output=True, text=True)
+
+    def test_previous_pin_needs_its_own_tooling(self):
+        self.put(catalog.CONFIG, json.dumps(dict(self.cfg, policy='2.1.0')))
+        with self.assertRaisesRegex(ValueError, 'version mismatch'):
+            catalog.collect(self.root)
 
     def test_priority(self):
         cfg, rows = catalog.collect(self.root)
@@ -99,7 +104,7 @@ class CatalogTest(unittest.TestCase):
 
     def test_project_policy_must_match_overlay(self):
         reference = dict(schema='uif-worker-policy-reference-v1',
-                         required_policy_version='2.1.0', policy_id='uif-worker-policy',
+                         required_policy_version=self.cfg['policy'], policy_id='uif-worker-policy',
                          environment_profile='offmenu', repository='maldous/offmenu')
         self.put(catalog.POLICY, json.dumps(reference))
         catalog.collect(self.root)
@@ -146,10 +151,10 @@ class CatalogTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'missing tracked policy manifest'):
             catalog.collect(self.root)
         self.put(catalog.POLICY, json.dumps(dict(
-            schema='uif-worker-policy-reference-v1', required_policy_version='2.1.0',
+            schema='uif-worker-policy-reference-v1', required_policy_version=self.cfg['policy'],
             policy_id='uif-worker-policy', environment_profile='offmenu',
             repository='maldous/offmenu')))
         with self.assertRaisesRegex(ValueError, 'project policy guide drift'):
             catalog.collect(self.root)
-        self.put(guide, 'UIF operating policy **2.1.0**')
+        self.put(guide, f"UIF operating policy **{self.cfg['policy']}**")
         catalog.collect(self.root)
