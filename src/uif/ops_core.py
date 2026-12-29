@@ -8,6 +8,7 @@ import resource
 import shutil
 import sqlite3
 import time
+from threading import Lock
 from typing import get_args, get_origin
 from uuid import UUID
 
@@ -129,6 +130,10 @@ def observed():
     return datetime.now(UTC).isoformat()
 
 
+class JournalBusy(RuntimeError):
+    """The journal stayed busy through the status read budget."""
+
+
 class Core:
     specs = _READ | _PREPARE | _CONFIRM
 
@@ -150,26 +155,76 @@ class Core:
         self.capacity = capacity
         self.effects = False
         self.history_error = None
+        self._status_lock = Lock()
+        self._status_epoch = 0
+        self._last_status = None
 
-    def _read(self, sql, parameters=()):
-        # Keep locks short even with a large operation archive.
+    def _read(self, sql, parameters=(), *, retry_busy=False):
+        # A burst of exclusive commits can occupy SQLite's entire busy
+        # timeout. Only the status snapshot may reopen on SQLITE_BUSY.
         deadline = time.monotonic() + 0.35
+        for attempt in range(2 if retry_busy else 1):
+            now = time.monotonic()
+            remaining = deadline - now
+            if remaining <= 0:
+                if attempt == 0:
+                    raise RuntimeError("Journal observation unavailable")
+                break
+            try:
+                with closing(
+                    sqlite3.connect(
+                        self.journal.as_uri() + "?mode=ro",
+                        uri=True,
+                        timeout=min(0.25, remaining),
+                    )
+                ) as db:
+                    db.set_progress_handler(
+                        lambda: int(time.monotonic() > deadline), 1000
+                    )
+                    db.execute("pragma query_only=on")
+                    return db.execute(sql, parameters).fetchall()
+            except sqlite3.Error as exc:
+                if getattr(exc, "sqlite_errorcode", None) != sqlite3.SQLITE_BUSY:
+                    raise RuntimeError("Journal observation unavailable") from None
+        raise JournalBusy("Journal observation unavailable") from None
+
+    def _display_status(self):
+        # Keep this display snapshot private to this process. All decision
+        # paths use status() directly. Never hold the lock across SQLite.
+        with self._status_lock:
+            epoch = self._status_epoch
+            started = time.monotonic()
         try:
-            with closing(
-                sqlite3.connect(
-                    self.journal.as_uri() + "?mode=ro", uri=True, timeout=0.25
-                )
-            ) as db:
-                db.set_progress_handler(lambda: int(time.monotonic() > deadline), 1000)
-                db.execute("pragma query_only=on")
-                return db.execute(sql, parameters).fetchall()
-        except sqlite3.Error:
-            raise RuntimeError("Journal observation unavailable") from None
+            result = self.status()
+        except JournalBusy:
+            with self._status_lock:
+                cached = self._last_status
+                if cached and time.monotonic() - cached[0] <= 2:
+                    return dict(cached[1], state="stale", observation="journal_busy")
+            raise
+        with self._status_lock:
+            if epoch != self._status_epoch:
+                return result
+            cached = self._last_status
+            if cached and (
+                (started < cached[0] and result["scans"] > cached[1]["scans"])
+                or (started >= cached[0] and result["scans"] < cached[1]["scans"])
+            ):
+                # A delayed read or activation change makes the order
+                # ambiguous. Require another fresh observation.
+                self._last_status = None
+                self._status_epoch += 1
+            elif not cached or started >= cached[0]:
+                self._last_status = (started, result.copy())
+        return result
 
     def status(self):
-        rows = self._read("""select scans,last_sync,(select count(*) from excluded),
+        rows = self._read(
+            """select scans,last_sync,(select count(*) from excluded),
           (select count(*) from operations where state not in ('done','excluded','canceled'))
-          from activation limit 1""")
+          from activation limit 1""",
+            retry_busy=True,
+        )
         if not rows:
             raise RuntimeError("Enrollment unavailable")
         scans, sync, excluded, active = rows[0]
@@ -355,7 +410,7 @@ class Core:
                         result["comparison"] = "changed"
             return result
         if name == "get_system_status":
-            return self.status()
+            return self._display_status()
         if name == "list_operations":
             return self.operations()
         if name == "get_issue_status":
