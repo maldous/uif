@@ -33,9 +33,9 @@ exclusion and confirm the current entrypoint is first in fresh searches.
 
 ## Coordinating policy versions
 
-Match each overlay to the tools from its reviewed UIF version. During the
-2.1.1 transition, use the existing 2.1.0 checkout for projects still pinned
-to 2.1.0. Keep that checkout available until its last consumer migrates.
+Match each overlay to the tools from its reviewed UIF version. During a policy
+transition, keep the matching checkout available until its last consumer
+migrates.
 Run the new tools against a clean candidate containing the matching policy
 reference, guide and catalogue before changing any installed pointer. Verify
 the index, links, export, brief and search. A version mismatch must stop the

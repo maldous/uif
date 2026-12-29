@@ -112,6 +112,7 @@ def run(
     *,
     grants=None,
     remote_path=None,
+    standby=False,
 ):
     from .ops_auth import Auth
     from .ops_chat import Chat
@@ -132,6 +133,7 @@ def run(
         Controls(directory / "receipts"),
         grants if grants is not None else Sources(),
         Chat(),
+        standby=standby,
     )
     core.history_error = "starting"
     app = create_app(core, auth, assets, origins)
@@ -160,7 +162,7 @@ def run(
                 _failure("remote_shutdown", TimeoutError())
 
 
-def _launch(config_path, root, revision, project, stop):
+def _launch(config_path, root, revision, project, stop, standby):
     try:
         from .ops_bundle import verify
 
@@ -192,7 +194,8 @@ def _launch(config_path, root, revision, project, stop):
             config["port"],
             config["origins"],
             stop,
-            grants=ReadGrants(config_path.parent, revision, project),
+            grants=None if standby else ReadGrants(config_path.parent, revision, project),
+            standby=standby,
             remote_path=config_path.parent / "operations-remote.json",
         )
     except (Exception, SystemExit) as exc:
@@ -204,7 +207,7 @@ class Listener:
         self.stop = Event()
         self.thread = None
 
-    def start(self, config_path, root, revision, binding, repository):
+    def start(self, config_path, root, revision, binding, repository, *, standby=False):
         try:
             if not config_path.exists() or self.thread is not None:
                 return
@@ -217,7 +220,7 @@ class Listener:
             )
             self.thread = Thread(
                 target=_launch,
-                args=(config_path, root, revision, project, self.stop),
+                args=(config_path, root, revision, project, self.stop, standby),
                 daemon=True,
                 name="operations-http",
             )

@@ -128,14 +128,10 @@ class PolicyTests(unittest.TestCase):
                 self.profiles(lambda data: data['logical_roles']['cloud'].update(repository_binding=bindings))
                 self.assertIn('Cloud infrastructure role must retain its exact assigned repository and non-product boundary', self.check())
 
-    def test_cix_requires_both_public_repositories_and_separate_controls(self):
-        for change in (dict(repository_binding=['cix-project/cix']),
-                       dict(repository_isolation='unified'),
-                       dict(repository_isolation='obsolete')):
-            with self.subTest(change=change):
-                (self.root / module.PROFILES_PATH).write_bytes((ROOT / module.PROFILES_PATH).read_bytes())
-                self.profiles(lambda data: data['logical_roles']['cix'].update(change))
-                self.assertIn('CIX requires separate public product and operations repositories', self.check())
+    def test_product_repositories_cannot_overlap(self):
+        self.profiles(lambda data: data['logical_roles']['cix'].update(
+            repository_binding=data['logical_roles']['uif']['repository_binding']))
+        self.assertIn('Repository assigned to multiple roles: maldous/uif', self.check())
 
     def test_cloud_cannot_become_sixth_product_gate(self):
         self.profiles(lambda data: data['project_delivery_matrix'].append('cloud'))

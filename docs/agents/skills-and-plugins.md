@@ -1,6 +1,6 @@
 # Skills, plugins and execution capabilities
 
-This is the source policy 2.1.1 capability map, not an installation manifest. Discover
+This is the source policy 2.1.2 capability map, not an installation manifest. Discover
 actual tools and granted scopes in each environment; names in a registry or a
 skill do not prove availability, authorization, deployment or successful work.
 Load only the relevant skill and contained references for the selected task.

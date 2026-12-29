@@ -14,7 +14,7 @@ import re
 POLICY_PATH = 'docs/agents/uif-worker-policy.md'
 MANIFEST_PATH = 'docs/agents/uif-worker-policy.json'
 PROFILES_PATH = 'docs/agents/environment-profiles.json'
-VERSION = '2.1.1'
+VERSION = '2.1.2'
 ROLES = {'uif', 'anqr', 'offmenu', 'circularquay', 'cix', 'cloud'}
 EXECUTORS = {'cloud', 'foo_codex', 'foo_mcp_user', 'foo_mcp_root'}
 MAX_INPUT_BYTES = 1024 * 1024
@@ -121,10 +121,6 @@ def _profiles(data, manifest, capabilities, selected_role, project_repository, r
             if repository in repositories:
                 errors.append(f'Repository assigned to multiple roles: {repository}')
             repositories.add(repository)
-        if key == 'cix' and (
-                bindings != ['cix-project/cix', 'cix-project/cix-operations']
-                or role.get('repository_isolation') != 'public-product-and-public-operations-remain-separate'):
-            errors.append('CIX requires separate public product and operations repositories')
         if key == 'cloud':
             if (bindings != ['maldous/aldous-info-platform']
                     or role.get('baseline') != 'main'
