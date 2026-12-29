@@ -27,6 +27,12 @@ def isolated(assets, release):
     with TemporaryDirectory() as temp:
         root = Path(temp)
         journal, op = fixture(root)
+        # The coordinator stores scheduled retries as epoch seconds.
+        with journal.db:
+            journal.db.execute(
+                "update operations set body=? where id=?",
+                (json.dumps(dict(op, retry_at=1798512900.25)), op["id"]),
+            )
         directory = root / "observations"
         directory.mkdir(mode=0o700)
         with socket.socket() as sock:
@@ -114,6 +120,8 @@ if __name__ == "__main__":
             flush=True,
         )
         if args.browser:
+            operator = secrets.token_urlsafe(40)
+            auth.set_secret("operator", operator)
             args.browser.mkdir(mode=0o700, parents=True, exist_ok=True)
             subprocess.run(
                 ["node", str(Path(__file__).with_name("browser.cjs"))],
@@ -121,6 +129,7 @@ if __name__ == "__main__":
                     dict(
                         origin=url,
                         secret=secret,
+                        operator=operator,
                         output=str(args.browser),
                         marker=PRIVATE_MARKER,
                         issue=journal.db.execute(
