@@ -172,7 +172,7 @@ class LinearClient:
         self._timeout = timeout
         self._opener = opener if opener is not None else build_opener(_NoRedirect())
 
-    def _request(self, document, variables, *, write=False):
+    def _request(self, document, variables, *, write=False, before_transport=None):
         request = Request(
             _ENDPOINT,
             data=json.dumps({"query": document, "variables": variables}).encode(),
@@ -187,6 +187,12 @@ class LinearClient:
         if write and self.stopping is not None and self.stopping.is_set():
             raise LinearConflict("Service stopping before tracker submission")
         error = LinearUncertain if write else LinearError
+        # The coordinator persists that this mutation may have escaped before
+        # transport starts. Preflights and request construction have finished.
+        if before_transport is not None:
+            before_transport()
+            if self.stopping is not None and self.stopping.is_set():
+                raise LinearConflict("Service stopping before tracker submission")
         try:
             with self._opener.open(request, timeout=self._timeout) as response:
                 headers = response.headers
@@ -495,7 +501,7 @@ class LinearClient:
             raise LinearConflict("Linear issue is archived, externally owned, or lacks creation authority")
         return current
 
-    def _update(self, binding, issue_id, field, target):
+    def _update(self, binding, issue_id, field, target, before_transport):
         data, _ = self._request(
             """mutation UpdateIssue($id: String!, $input: IssueUpdateInput!) {
                 issueUpdate(id: $id, input: $input) {
@@ -503,6 +509,7 @@ class LinearClient:
                 }
             }""",
             {"id": issue_id, "input": {f"{field}Id": target}}, write=True,
+            before_transport=before_transport,
         )
         try:
             payload = _field(data, "issueUpdate")
@@ -515,14 +522,14 @@ class LinearClient:
             pass
         raise LinearUncertain("Linear issue mutation lacks a matching outcome")
 
-    def set_project(self, binding, issue_id, *, expected):
+    def set_project(self, binding, issue_id, *, expected, before_transport=None):
         current = self._writable(binding, issue_id, expected)
         admitted_states = {binding["states"][role] for role in _ADMISSION}
         if current["project_id"] is not None or current["state_id"] not in admitted_states:
             raise LinearConflict("Linear project association requires a projectless intake issue")
-        self._update(binding, issue_id, "project", _uuid(binding["project_id"]))
+        self._update(binding, issue_id, "project", _uuid(binding["project_id"]), before_transport)
 
-    def set_state(self, binding, issue_id, role, *, expected):
+    def set_state(self, binding, issue_id, role, *, expected, before_transport=None):
         if role not in _TRANSITIONS:
             raise LinearConflict("Linear workflow role is outside autonomous progression")
         current = self._writable(binding, issue_id, expected)
@@ -530,9 +537,9 @@ class LinearClient:
         if (current["project_id"] != binding["project_id"] or current["state_id"] not in allowed
                 or current["blocked_by"]):
             raise LinearConflict("Linear workflow change violates project, progression, or dependencies")
-        self._update(binding, issue_id, "state", _uuid(binding["states"][role]))
+        self._update(binding, issue_id, "state", _uuid(binding["states"][role]), before_transport)
 
-    def add_comment(self, binding, issue_id, body, *, expected, comment_id=None):
+    def add_comment(self, binding, issue_id, body, *, expected, comment_id=None, before_transport=None):
         body = _string(body, "evidence body")
         current = self._writable(binding, issue_id, expected)
         active = {binding["states"][role] for role in (*_ADMISSION, "started", "review")}
@@ -547,7 +554,7 @@ class LinearClient:
             f"""mutation AddEvidence($input: CommentCreateInput!) {{
                 commentCreate(input: $input) {{ success comment {{ {_COMMENT} }} }}
             }}""",
-            {"input": values}, write=True,
+            {"input": values}, write=True, before_transport=before_transport,
         )
         try:
             payload = _field(data, "commentCreate")

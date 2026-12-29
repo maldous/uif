@@ -1,13 +1,17 @@
 """Offline provider and checkout fixtures. No environment credentials or shell."""
 
 import json
+import multiprocessing
 import os
 import tempfile
 import threading
 import unittest
+from contextlib import redirect_stdout
+from io import StringIO
 from pathlib import Path
 from unittest.mock import Mock, patch
 
+from uif.engine import Journal
 from uif.worker import (
     CapacityError,
     InferenceUncertain,
@@ -204,6 +208,101 @@ class ProviderTests(unittest.TestCase):
             self.ask()
         self.assertEqual(len(self.posts), 1)
 
+    def test_local_intent_before_every_transport_links_fresh_terminal_ids(self):
+        def observe():
+            self.assertEqual(self.events[-1]["outcome"], "inference_intent")
+            self.assertEqual(self.events[-1]["request_id_source"], "local")
+            self.assertEqual(self.events[-1]["free_remaining_before"], 8)
+
+        self.after_post = observe
+        self.ask()
+        self.assertEqual([e["stage"] for e in self.events], ["probe", "probe", "select", "select"])
+        for start, end in (self.events[:2], self.events[2:]):
+            self.assertEqual(end["outcome"], "tool_response")
+            self.assertEqual(start["request_id"], end["request_id"])
+            self.assertNotIn(start["request_id"], str(self.posts))
+        self.assertNotEqual(self.events[0]["request_id"], self.events[2]["request_id"])
+        self.assertNotIn("private fixture", str(self.events))
+        self.assertNotIn("test-only", str(self.events))
+
+    def test_failed_intent_accounting_cannot_send_or_fall_back(self):
+        self.router.record = Mock(side_effect=ValueError("journal unavailable"))
+        other = Mock(account="independent")
+        other.health.return_value = (False, 100)
+        pool = ProviderPool([self.router, other], self.events.append)
+        with self.assertRaisesRegex(WorkerError, "cannot record"):
+            pool.probe()
+        self.assertFalse(self.posts)
+        other.ask.assert_not_called()
+
+    def test_revocation_during_intent_accounting_prevents_transport(self):
+        signal = threading.Event()
+        token = revoked.set(signal)
+        self.addCleanup(revoked.reset, token)
+
+        def record(event):
+            self.events.append(event)
+            signal.set()
+
+        self.router.record = record
+        with self.assertRaisesRegex(WorkerError, "revoked"):
+            self.router.probe()
+        self.assertFalse(self.posts)
+        self.assertEqual(self.events[-1]["outcome"], "inference_interrupted")
+        self.assertEqual(self.events[0]["request_id"], self.events[-1]["request_id"])
+
+    def test_denied_transport_has_correlated_terminal_evidence(self):
+        connection = Mock()
+        connection.getresponse.return_value.status = 401
+
+        def denied(path, body=None):
+            if body:
+                return OpenRouter._request(self.router, path, body)
+            return self.request(path, body)
+
+        self.router._request = denied
+        with patch("http.client.HTTPSConnection", return_value=connection), self.assertRaises(CapacityError):
+            self.router.probe()
+        self.assertEqual(connection.request.call_count, 1)
+        self.assertEqual(self.events[-1]["outcome"], "inference_denied")
+        self.assertEqual(self.events[0]["request_id"], self.events[-1]["request_id"])
+
+    def test_unmatched_intent_survives_process_death_in_build_thread(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+
+        def child():
+            journal = Journal(root, {}, bootstrap=True)
+            stamp = "2020-01-01T00:00:00Z"
+            journal.activate({"server_time": stamp, "cursor": stamp, "existing_ids": []})
+            op = {"op": "original", "attempt": 2}
+            self.router.record = lambda data: journal.event(op, **data)
+            # Stop inside the fake transport, before any response or cleanup.
+            self.after_post = lambda: os._exit(72)
+            with redirect_stdout(StringIO()):
+                worker = threading.Thread(target=self.router.probe)
+                worker.start()
+                worker.join()
+
+        process = multiprocessing.get_context("fork").Process(target=child)
+        process.start()
+        process.join(timeout=10)
+        if process.is_alive():
+            process.kill()
+            process.join()
+        self.assertEqual(process.exitcode, 72)
+        process.close()
+        journal = Journal(root, {})
+        self.addCleanup(journal.close)
+        (row,) = journal.db.execute("select data from events").fetchall()
+        event = json.loads(row[0])
+        self.assertEqual(event["operation"], "original")
+        self.assertEqual(event["attempt"], 2)
+        self.assertEqual(event["outcome"], "inference_intent")
+        self.assertEqual(event["request_id_source"], "local")
+        self.assertTrue(event["request_id"])
+        self.assertNotIn("tokens", event)
+        self.assertNotIn("test-only", row[0])
+
     def test_lost_inference_response_records_unknown_and_stops_fallback(self):
         self.endpoints.append({**self.endpoints[0], "tag": "second"})
         connection = Mock()
@@ -222,6 +321,9 @@ class ProviderTests(unittest.TestCase):
             self.ask()
         self.assertEqual(connection.request.call_count, 1)
         self.assertEqual(self.events[-1]["outcome"], "inference_uncertain")
+        self.assertEqual(self.events[0]["outcome"], "inference_intent")
+        self.assertEqual(self.events[0]["request_id"], self.events[-1]["request_id"])
+        self.assertNotIn(self.events[0]["request_id"], str(connection.request.call_args))
         self.assertEqual(self.events[-1]["free_remaining_before"], 8)
         self.assertNotIn("private fixture", str(self.events))
 
@@ -239,7 +341,9 @@ class ProviderTests(unittest.TestCase):
             self.router._request = throttle
             self.ask()
         self.assertNotIn("private fixture", str(connection.request.call_args))
-        self.assertEqual(self.events[0]["outcome"], "throttled")
+        self.assertEqual(self.events[1]["outcome"], "throttled")
+        self.assertEqual(self.events[0]["request_id"], self.events[1]["request_id"])
+        self.assertNotEqual(self.events[0]["request_id"], self.events[2]["request_id"])
         self.assertEqual(self.events[-1]["endpoint"], "second")
 
     def test_ambiguous_limit_and_tiny_nonzero_budget_are_not_zero(self):

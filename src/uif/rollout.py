@@ -1,15 +1,23 @@
 """Release only an accepted, reviewed tree in a pre-authorized installation."""
 
-from hashlib import sha256
 import json
 import os
 from pathlib import Path
+import re
 import tempfile
 
 from .build import contract, destination, git, resources, sandbox
-from .deployment import verify_service
+from .deployment import _artifact, verify_service
 from .engine import require, private
 from .release import package
+
+
+def sync_install(root):
+    fd = os.open(root, os.O_DIRECTORY | os.O_RDONLY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
 
 
 def replace_link(root, name, revision):
@@ -19,12 +27,33 @@ def replace_link(root, name, revision):
         pointer = Path(scratch) / name
         pointer.symlink_to(revision)
         os.replace(pointer, link)
-    fd = os.open(root, os.O_DIRECTORY | os.O_RDONLY)
-    try:
-        os.fsync(fd)
-    finally:
-        os.close(fd)
+    sync_install(root)
     require(link.resolve(strict=True) == root / revision)
+
+
+def release_pointer(root, name):
+    link = root / name
+    if name == "previous" and not link.exists() and not link.is_symlink():
+        return None
+    require(link.is_symlink())
+    directory = link.resolve(strict=True)
+    require(directory.parent == root and re.fullmatch("[0-9a-f]{40}", directory.name))
+    private(directory)
+    require(directory.is_dir())
+    return directory.name
+
+
+def verify_artifacts(root, expected):
+    require(expected["schema"] == 1)
+    require(all(re.fullmatch("[0-9a-f]{40}", expected[key]) for key in ("commit", "tree")))
+    release = root / expected["commit"]
+    private(release)
+    manifest = release / "release.json"
+    private(manifest)
+    require(manifest.is_file() and manifest.stat().st_size <= 65536)
+    require(json.loads(manifest.read_text()) == expected)
+    for name in ("uif.pyz", "uif.service"):
+        require(_artifact(release / name) == expected[name])
 
 
 class Rollout:
@@ -41,26 +70,71 @@ class Rollout:
             return destination(op, text)
         require(self.enabled is True)
         revision = op["merged"]["merge_sha"]
-        if self.source["commit"] == revision:
-            return verify_service(op, self.source, self.j.root)
-        require(op["stage"] == "destination" and not op.get("proof"))
         root = Path.home() / ".local/lib/uif"
         private(root)
-        current = root / "current"
-        require(current.is_symlink())
-        original = root / self.source["commit"]
-        require(current.resolve(strict=True) == original)
-        for name in ("uif.pyz", "uif.service"):
-            require(
-                sha256((original / name).read_bytes()).hexdigest() == self.source[name]
-            )
+        original = self.source["commit"]
+        if original == revision:
+            # A successor may have started after a switch whose fsync failed.
+            # Flush the pointer directory before accepting the running service.
+            sync_install(root)
+            return verify_service(op, self.source, self.j.root)
+        require(op["stage"] == "destination" and not op.get("proof"))
         target = op["target"]
         require(op["checks"]["candidate_sha"] == target["candidate_sha"])
         require(op["checks"]["base_sha"] == target["base_sha"])
         require(len(op["checks"]["checks"]) >= 2)
-        require(
-            self.pub.base_tip(target["repository"], target["base_branch"]) == revision
-        )
+        require(op["merged"]["tree"] == target["candidate_tree"])
+        verify_artifacts(root, self.source)
+
+        current = release_pointer(root, "current")
+        previous = release_pointer(root, "previous")
+        new_intent = "rollout" not in op
+        if new_intent:
+            require(current == original)
+            require(self.pub.base_tip(target["repository"], target["base_branch"]) == revision)
+            artifact = self.prepare(root, target, revision)
+            intent = dict(previous=self.source, desired=artifact, previous_before=previous)
+        else:
+            intent = op["rollout"]
+        artifact = intent["desired"]
+        require(intent["previous"] == self.source)
+        require(artifact["commit"] == revision and artifact["tree"] == target["candidate_tree"])
+        require(artifact["uif.service"] == self.source["uif.service"])
+        verify_artifacts(root, artifact)
+        if current == revision:
+            require(previous == original)
+        else:
+            require(current == original)
+            require(previous == original or (
+                "previous_before" in intent and previous == intent["previous_before"]
+            ))
+        require(self.pub.base_tip(target["repository"], target["base_branch"]) == revision)
+        if new_intent:
+            op["rollout"] = intent
+            self.j.save(op)
+            self.j.event(op, stage="rollout", outcome="prepared", release=artifact)
+        stopping = getattr(self.pub, "stopping", None)
+        require(stopping is None or not stopping.is_set())
+        require(release_pointer(root, "current") == current)
+        require(release_pointer(root, "previous") == previous)
+        if current == original:
+            if previous != original:
+                replace_link(root, "previous", original)
+            else:
+                sync_install(root)
+            require(release_pointer(root, "current") == original)
+            require(release_pointer(root, "previous") == original)
+            require(stopping is None or not stopping.is_set())
+            replace_link(root, "current", revision)
+        else:
+            sync_install(root)
+        require(release_pointer(root, "current") == revision)
+        require(release_pointer(root, "previous") == original)
+        # The user manager launches exactly one successor. The original
+        # destination stage remains pending until useful behavior is observed.
+        raise SystemExit(75)
+
+    def prepare(self, root, target, revision):
         resources(root)
         # Never execute the checkout's packager. Use this trusted release's
         # formatter, read only committed blobs and smoke-test without secrets.
@@ -96,23 +170,4 @@ class Rollout:
             release = root / revision
             if not release.exists():
                 os.rename(tmp / revision, release)
-            private(release)
-            require(json.loads((release / "release.json").read_text()) == artifact)
-            for name in ("uif.pyz", "uif.service"):
-                require(
-                    sha256((release / name).read_bytes()).hexdigest() == artifact[name]
-                )
-        require(
-            self.pub.base_tip(target["repository"], target["base_branch"]) == revision
-        )
-        require(current.resolve(strict=True) == original)
-        op["rollout"] = dict(previous=self.source, desired=artifact)
-        self.j.save(op)
-        self.j.event(op, stage="rollout", outcome="prepared", release=artifact)
-        stopping = getattr(self.pub, "stopping", None)
-        require(stopping is None or not stopping.is_set())
-        replace_link(root, "previous", self.source["commit"])
-        replace_link(root, "current", revision)
-        # The user manager launches exactly one successor. The original
-        # destination stage remains pending until useful behavior is observed.
-        raise SystemExit(75)
+            return artifact

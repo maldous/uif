@@ -271,29 +271,47 @@ class OpenRouter:
             },
         }
         remaining = self._allowance()
+        # Local correlation only. An unmatched intent proves neither submission
+        # nor consumption. No identifier or operation metadata enters the request.
+        attempt = {
+            "stage": stage,
+            "model": name,
+            "endpoint": tag,
+            "request_id": secrets.token_hex(16),
+            "request_id_source": "local",
+            "free_remaining_before": remaining,
+        }
+
+        def record(outcome, **fields):
+            try:
+                self.record({**attempt, "outcome": outcome, **fields})
+            except Exception as error:
+                # Never classify failed local accounting as provider unavailability.
+                raise WorkerError("cannot record inference attempt") from error
+
+        require_authority()
+        record("inference_intent")
         started = time.monotonic()
-        request_id = secrets.token_hex(16)
         try:
+            require_authority()
             result = self._request("chat/completions", payload)
             usage = result.get("usage")
             if not isinstance(usage, dict):
                 raise _Unavailable("missing usage")
+        except CapacityError:
+            record("inference_denied")
+            raise
+        except WorkerError:
+            record("inference_interrupted")
+            raise
         except _Unavailable as failure:
             if str(failure) == "throttled":
+                record("throttled")
                 raise
-            self.record(
-                {
-                    "stage": stage,
-                    "outcome": "inference_uncertain",
-                    "model": name,
-                    "endpoint": tag,
-                    "request_id": request_id,
-                    "free_remaining_before": remaining,
-                    "action": "recheck_allowance",
-                }
-            )
+            record("inference_uncertain", action="recheck_allowance")
             raise InferenceUncertain("provider did not confirm request usage") from None
         if not _zero(usage.get("cost")) or usage.get("is_byok") is not False:
+            record("unexpected_billing")
             raise CapacityError("unexpected billing evidence")
         try:
             (choice,) = result["choices"]
@@ -308,7 +326,11 @@ class OpenRouter:
                 or (stage == "probe" and arguments != {"color": "blue"})
             ):
                 raise _Unavailable("tool mismatch")
+        except _Unavailable:
+            record("tool mismatch")
+            raise
         except (LookupError, TypeError, ValueError, RecursionError):
+            record("malformed tool response")
             raise _Unavailable("malformed tool response") from None
         elapsed = time.monotonic() - started
         self.latency[route] = elapsed
@@ -318,20 +340,13 @@ class OpenRouter:
             for k in ("prompt_tokens", "completion_tokens", "total_tokens")
             if type(usage.get(k)) is int
         }
-        self.record(
-            {
-                "stage": stage,
-                "outcome": "tool_response",
-                "request_id": request_id,
-                "model": name,
-                "endpoint": tag,
-                "provider": str(result.get("provider", ""))[:100],
-                "effort": None,
-                "latency_ms": int(elapsed * 1000),
-                "tokens": tokens,
-                "cost": 0,
-                "free_remaining_before": remaining,
-            }
+        record(
+            "tool_response",
+            provider=str(result.get("provider", ""))[:100],
+            effort=None,
+            latency_ms=int(elapsed * 1000),
+            tokens=tokens,
+            cost=0,
         )
         return arguments
 
@@ -358,13 +373,10 @@ class OpenRouter:
                                 return
                             continue  # refresh model, endpoint and allowance before task disclosure
                         return self._call(route, stage, messages, tool, 4096)
-                    except _Unavailable as error:
+                    except _Unavailable:
                         excluded.add(route)
                         self.cooldown[route] = time.monotonic() + 60
                         self.qualified.pop(route, None)
-                        self.record(
-                            {"stage": stage, "model": route[0], "endpoint": route[1], "outcome": str(error)}
-                        )
                 raise CapacityError("free endpoint retries exhausted")
             except _Unavailable as error:
                 raise CapacityError(str(error)) from None

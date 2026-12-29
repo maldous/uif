@@ -1,5 +1,6 @@
 """Temporary installations and an isolated journal. Never invoke systemctl."""
 
+import errno
 import json
 import os
 import subprocess
@@ -11,11 +12,11 @@ from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 from io import StringIO
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from uif.deployment import verify_service
 from uif.engine import Hold, Journal, stamp
-from uif.rollout import Rollout
+from uif.rollout import Rollout, replace_link, sync_install
 
 
 class ServiceAcceptance(unittest.TestCase):
@@ -128,6 +129,186 @@ class ServiceAcceptance(unittest.TestCase):
         with patch("uif.rollout.replace_link") as replace:
             self.assertEqual(rollout(self.op, "Correct issue recovery"), expected)
             replace.assert_not_called()
+
+    def prepare_rollout(self):
+        desired = self.install("candidate", "e", "f")
+        (self.installs / "candidate").unlink()
+        self.op.pop("rollout")
+        self.op.update(
+            id="fixture-issue",
+            op="fixture-operation",
+            stage="destination",
+            paths=["src/uif/engine.py"],
+            merged={"merge_sha": desired["commit"], "tree": desired["tree"]},
+            target={
+                "repository": "fixture/repo",
+                "base_branch": "develop",
+                "candidate_sha": "a" * 40,
+                "base_sha": "b" * 40,
+                "candidate_tree": desired["tree"],
+            },
+            checks={"candidate_sha": "a" * 40, "base_sha": "b" * 40, "checks": [1, 2]},
+        )
+        with self.journal.db:
+            self.journal.db.execute(
+                "INSERT INTO operations VALUES (?, ?, ?)",
+                (self.op["id"], self.op["stage"], json.dumps(self.op)),
+            )
+        publisher = Mock(stopping=None)
+        publisher.base_tip.return_value = desired["commit"]
+        rollout = Rollout(self.journal, self.running, publisher, True)
+        prepare = self.enterContext(patch.object(rollout, "prepare", return_value=desired))
+        return rollout, desired, prepare
+
+    def test_rollout_switches_pointers_and_requests_successor(self):
+        rollout, desired, prepare = self.prepare_rollout()
+        with patch("uif.rollout.sync_install", wraps=sync_install) as synced:
+            with self.assertRaises(SystemExit) as handoff:
+                rollout(self.op, "Correct issue recovery")
+        self.assertEqual(handoff.exception.code, 75)
+        self.assertEqual(synced.call_count, 2)
+        prepare.assert_called_once()
+        self.assertEqual((self.installs / "current").resolve(), self.installs / desired["commit"])
+        self.assertEqual((self.installs / "previous").resolve(), self.installs / self.running["commit"])
+        stored = self.journal.active()[0]
+        self.assertEqual(stored["rollout"]["desired"], desired)
+        self.assertEqual(stored["rollout"]["previous_before"], self.rollback["commit"])
+        self.assertEqual(stored["stage"], "destination")
+        self.assertNotIn("proof", stored)
+
+    def assert_rollout_recovers_fsync_failure(self, failed_link):
+        rollout, desired, prepare = self.prepare_rollout()
+        current = self.installs / "current"
+        previous = self.installs / "previous"
+        switched = failed_link == "current"
+
+        def fail_after_replace(root):
+            if not switched or current.resolve().name == desired["commit"]:
+                raise OSError(errno.EIO, "fixture directory fsync failed")
+            sync_install(root)
+
+        with patch("uif.rollout.sync_install", side_effect=fail_after_replace):
+            with self.assertRaises(OSError) as failed:
+                rollout(self.journal.active()[0], "Correct issue recovery")
+        self.assertEqual(failed.exception.errno, errno.EIO)
+        intent = self.journal.active()[0]["rollout"]
+        self.assertEqual(previous.resolve().name, self.running["commit"])
+        self.assertEqual(
+            current.resolve().name, desired["commit"] if switched else self.running["commit"]
+        )
+
+        if switched:
+            # The pointer already changed, but a second sync failure still
+            # cannot authorize handing off to the successor.
+            with (
+                patch("uif.rollout.replace_link") as replace,
+                patch("uif.rollout.sync_install", side_effect=OSError(errno.EIO, "fixture")),
+                self.assertRaises(OSError),
+            ):
+                rollout(self.journal.active()[0], "Correct issue recovery")
+            replace.assert_not_called()
+
+        with (
+            patch("uif.rollout.replace_link", wraps=replace_link) as replace,
+            patch("uif.rollout.sync_install", wraps=sync_install) as synced,
+            self.assertRaises(SystemExit) as handoff,
+        ):
+            rollout(self.journal.active()[0], "Correct issue recovery")
+        if switched:
+            replace.assert_not_called()
+        else:
+            replace.assert_called_once_with(self.installs, "current", desired["commit"])
+        self.assertEqual(handoff.exception.code, 75)
+        self.assertEqual(synced.call_count, 1 if switched else 2)
+        self.assertEqual(current.resolve().name, desired["commit"])
+        self.assertEqual(self.journal.active()[0]["rollout"], intent)
+        self.assertNotIn("proof", self.journal.active()[0])
+        prepare.assert_called_once()
+
+    def test_rollout_retries_fsync_after_current_replacement(self):
+        self.assert_rollout_recovers_fsync_failure("current")
+
+    def test_rollout_retries_fsync_after_previous_replacement(self):
+        self.assert_rollout_recovers_fsync_failure("previous")
+
+    def test_rollout_recovery_holds_changed_base_artifact_or_intent(self):
+        rollout, _, _ = self.prepare_rollout()
+        with self.assertRaises(SystemExit):
+            rollout(self.op, "Correct issue recovery")
+        stored = self.journal.active()[0]
+        with (
+            patch.object(rollout.pub.base_tip, "return_value", self.rollback["commit"]),
+            patch("uif.rollout.replace_link") as replace,
+            self.assertRaises(Hold),
+        ):
+            rollout(stored, "Correct issue recovery")
+        replace.assert_not_called()
+
+        for obj, change in (
+            (stored["rollout"]["desired"], {"uif.pyz": "wrong"}),
+            (stored["rollout"], {"previous": self.rollback}),
+        ):
+            with (
+                self.subTest(fields=tuple(change)),
+                patch.dict(obj, change),
+                patch("uif.rollout.replace_link") as replace,
+                self.assertRaises(Hold),
+            ):
+                rollout(stored, "Correct issue recovery")
+            replace.assert_not_called()
+
+    def test_rollout_resumes_older_intent_after_both_pointers_changed(self):
+        rollout, _, prepare = self.prepare_rollout()
+        with self.assertRaises(SystemExit):
+            rollout(self.op, "Correct issue recovery")
+        stored = self.journal.active()[0]
+        del stored["rollout"]["previous_before"]
+        self.journal.save(stored)
+        with (
+            patch("uif.rollout.replace_link") as replace,
+            patch("uif.rollout.sync_install", wraps=sync_install) as synced,
+            self.assertRaises(SystemExit) as handoff,
+        ):
+            rollout(self.journal.active()[0], "Correct issue recovery")
+        self.assertEqual(handoff.exception.code, 75)
+        synced.assert_called_once_with(self.installs)
+        replace.assert_not_called()
+        prepare.assert_called_once()
+
+    def test_rollout_recovery_refuses_unexpected_pointer_changes(self):
+        rollout, _, _ = self.prepare_rollout()
+        with self.assertRaises(SystemExit):
+            rollout(self.op, "Correct issue recovery")
+        for name in ("previous", "current"):
+            link = self.installs / name
+            expected = link.readlink()
+            link.unlink()
+            link.symlink_to(self.rollback["commit"])
+            try:
+                with (
+                    self.subTest(link=name),
+                    patch("uif.rollout.replace_link") as replace,
+                    self.assertRaises(Hold),
+                ):
+                    rollout(self.journal.active()[0], "Correct issue recovery")
+                replace.assert_not_called()
+                self.assertEqual(link.readlink(), Path(self.rollback["commit"]))
+            finally:
+                link.unlink()
+                link.symlink_to(expected)
+
+    def test_running_successor_requires_durable_pointers_before_acceptance(self):
+        rollout = Rollout(self.journal, self.running, None, True)
+        self.op.update(paths=["src/uif/engine.py"], stage="destination")
+        with (
+            patch("uif.rollout.sync_install", side_effect=OSError(errno.EIO, "fixture")),
+            patch("uif.rollout.replace_link") as replace,
+            self.assertRaises(OSError),
+        ):
+            rollout(self.op, "Correct issue recovery")
+        replace.assert_not_called()
+        self.show.assert_not_called()
+        self.assertEqual(rollout(self.op, "Correct issue recovery")["commit"], self.running["commit"])
 
     def test_unloaded_changed_or_wrong_unit(self):
         for key, value in [

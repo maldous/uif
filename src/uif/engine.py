@@ -25,6 +25,14 @@ from .publisher import (
 from .tracker import LinearError, LinearUncertain, LinearRateLimited
 
 
+_LINEAR_TRANSITIONS = {
+    "started": ("started", "build"),
+    "review": ("review", "push"),
+    "done_write": ("done", "done"),
+}
+_LINEAR_EFFECTS = {"associate", "evidence", *_LINEAR_TRANSITIONS}
+
+
 class Hold(RuntimeError):
     """An authority, scope or destination condition is not satisfied."""
 
@@ -446,14 +454,13 @@ class Engine:
         """Reconcile first. Only the same atomic GitHub merge is replayable."""
         require(not self.interrupted())
         existing = op["effects"].get(name)
-        resumed_submission = existing is not None and not existing.get("prepared")
+        resumed_submission = existing is not None and (
+            existing.get("prepared") is not True or existing.get("observed")
+        )
         if not resumed_submission:
             require(not read())
             if not existing:
-                effect = {"id": str(uuid4()), "intent": stamp()}
-                if name in ("push", "pr", "merge"):
-                    effect["prepared"] = True
-                op["effects"][name] = effect
+                op["effects"][name] = {"id": str(uuid4()), "intent": stamp(), "prepared": True}
                 self.j.save(op)
             try:
                 write()
@@ -465,9 +472,11 @@ class Engine:
                 PublicationUnavailable,
                 LinearError,
             ):
-                # These adapter exceptions guarantee failure BEFORE submission.
-                del op["effects"][name]
-                self.j.save(op)
+                # Keep Linear's original definitely-unsent intent across a
+                # preflight failure. The next attempt revalidates all authority.
+                if name not in _LINEAR_EFFECTS and op["effects"][name].get("prepared"):
+                    del op["effects"][name]
+                    self.j.save(op)
                 raise
         receipt = read()
         if (
@@ -480,9 +489,14 @@ class Engine:
             # cannot merge twice. No replacement PR, head or intent is created.
             write()
             receipt = read()
-        if not receipt:
+        if not receipt or (name == "evidence" and receipt != op["comment"]):
+            # Matching text can block creation but cannot identify our write.
             raise Uncertain(name)
-        op["effects"][name]["observed"] = stamp()
+        intent = op["effects"][name]
+        if not intent.get("observed"):
+            intent["observed"] = stamp()
+            if name in _LINEAR_EFFECTS:
+                self.j.save(op)
         return receipt
 
     def step(self, op):
@@ -492,6 +506,19 @@ class Engine:
         def read():
             return t.get_issue(b, uid)
 
+        def mark_submission():
+            intent = op["effects"][stage]
+            if intent.get("prepared") is True:
+                intent.pop("prepared")
+                intent["submission_boundary"] = stamp()
+                self.j.save(op)
+
+        def before_linear_transport():
+            require(not self.interrupted())
+            require(op["effects"][stage].get("prepared") is True)
+            mark_submission()
+            require(not self.interrupted())
+
         def authorized(*, transport=True):
             if self.interrupted():
                 raise PublicationBlocked("Service stopping")
@@ -500,10 +527,8 @@ class Engine:
             t.validate(b)
             if read() != issue or self.interrupted():
                 raise PublicationBlocked("Issue changed before submission")
-            intent = op["effects"][stage]
-            if transport and intent.pop("prepared", False):
-                intent["submission_boundary"] = stamp()
-                self.j.save(op)
+            if transport:
+                mark_submission()
 
         def reconcile_publication():
             # An earlier submission can settle after authority has changed.
@@ -547,22 +572,28 @@ class Engine:
         require(issue["id"] == uid and issue["created_at"] == op["created"])
         states = b["states"]
         state = next((k for k, v in states.items() if v == issue["state_id"]), None)
-        if state in ("canceled", "duplicate") or issue["archived"] or op.get("stopped"):
+        stopped = state in ("canceled", "duplicate") or issue["archived"] or op.get("stopped")
+        if stopped:
             self.revoke(op)
             op["stopped"] = True
             self.j.save(op)
-            if op["effects"].get(stage, {}).get("prepared") is True:
-                op["effects"][stage]["unsent"] = stamp()
-            elif stage in op["effects"] and not op["effects"][stage].get("observed"):
-                if stage == "evidence":
-                    receipt = t.find_comment(b, uid, op["body"]) == op["comment"]
-                elif stage == "associate":
-                    receipt = issue["project_id"] == b["project_id"]
-                else:
-                    receipt = False
-                if not receipt:
-                    raise Uncertain("canceled during submission")
-                op["effects"][stage]["observed"] = stamp()
+        pending = op["effects"].get(stage)
+        if (stage in _LINEAR_EFFECTS and pending
+                and pending.get("prepared") is not True and not pending.get("observed")):
+            if stage == "associate":
+                observed = issue["project_id"] == b["project_id"]
+            elif stage == "evidence":
+                observed = t.find_comment(b, uid, op["body"]) == op["comment"]
+            else:
+                observed = state == _LINEAR_TRANSITIONS[stage][0]
+            if observed:
+                pending["observed"] = stamp()
+                self.j.save(op)
+        if stopped:
+            if pending and pending.get("prepared") is True:
+                pending["unsent"] = stamp()
+            elif pending and not pending.get("observed"):
+                raise Uncertain("canceled during submission")
             # Never infer that a previously submitted publication was canceled.
             if op["effects"]:
                 self.j.event(
@@ -594,16 +625,12 @@ class Engine:
                 op,
                 stage,
                 lambda: read()["project_id"] == b["project_id"],
-                lambda: t.set_project(b, uid, expected=issue),
+                lambda: t.set_project(b, uid, expected=issue, before_transport=before_linear_transport),
             )
             return self.advance(op, "started")
         require(issue["project_id"] == b["project_id"])
-        if stage in ("started", "review", "done_write"):
-            role, following = {
-                "started": ("started", "build"),
-                "review": ("review", "push"),
-                "done_write": ("done", "done"),
-            }[stage]
+        if stage in _LINEAR_TRANSITIONS:
+            role, following = _LINEAR_TRANSITIONS[stage]
             if stage == "done_write":
                 self.verify(op, text)
                 require(t.find_comment(b, uid, op["body"]) == op["comment"])
@@ -611,7 +638,8 @@ class Engine:
                 op,
                 stage,
                 lambda: read()["state_id"] == states[role],
-                lambda: t.set_state(b, uid, role, expected=issue),
+                lambda: t.set_state(b, uid, role, expected=issue,
+                                    before_transport=before_linear_transport),
             )
             return self.advance(op, following)
         if stage == "build":
@@ -744,7 +772,8 @@ class Engine:
             stage,
             lambda: t.find_comment(b, uid, op["body"]),
             lambda: t.add_comment(
-                b, uid, op["body"], expected=issue, comment_id=op["comment"]
+                b, uid, op["body"], expected=issue, comment_id=op["comment"],
+                before_transport=before_linear_transport,
             ),
         )
         require(observed == op["comment"])
