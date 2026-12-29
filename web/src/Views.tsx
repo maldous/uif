@@ -32,10 +32,12 @@ function label(value: string) {
 
 const evidenceLabels: Record<string, ViewMessage | undefined> = {
   attempt: "attempt", at: "at", bytes: "bytes", count: "count", created: "created", day: "day",
-  enrolled: "enrolled", error: "error", issue: "issue", last_sync: "lastSync", level: "level",
+  debug: "debug", enrolled: "enrolled", error: "error", first_seen: "firstSeen", info: "info",
+  issue: "issue", last_seen: "lastSeen", last_sync: "lastSync", level: "level",
   name: "name", observed_at: "observedAt", operation: "operation", original_operation: "originalOperation",
   outcome: "outcome", reading: "reading", reason: "reason", release: "release", repository: "repository",
-  retry_at: "retryAt", samples: "samples", seq: "seq", stage: "stage", state: "state", total: "total", value: "value",
+  retry_at: "retryAt", samples: "samples", seq: "seq", stage: "stage", state: "state", total: "total",
+  value: "value", warning: "warning",
 }
 
 function evidenceLabel(field: string) {
@@ -181,14 +183,15 @@ function ReadPanel({ call, name, title }: { call: Call; name: string; title: Vie
   </Panel>
 }
 
-function Input({ name, title, required, hint, type = "text", min, max, value }: {
-  name: string; title: ViewMessage; required?: boolean; hint?: ViewMessage; type?: string; min?: number; max?: number; value?: string | number
+function Input({ name, title, required, hint, type = "text", min, max, pattern, value }: {
+  name: string; title: ViewMessage; required?: boolean; hint?: ViewMessage; type?: string;
+  min?: number; max?: number; pattern?: string; value?: string | number
 }) {
   const id = useId()
   const hintId = hint ? `${id}-hint` : undefined
   return <div className="ops-field">
     <label htmlFor={id}>{viewText(title)}</label>
-    <input id={id} name={name} type={type} required={required} min={min} max={max} defaultValue={value} aria-describedby={hintId} />
+    <input id={id} name={name} type={type} required={required} min={min} max={max} pattern={pattern} defaultValue={value} aria-describedby={hintId} />
     {hint && <small id={hintId}>{viewText(hint)}</small>}
   </div>
 }
@@ -564,7 +567,61 @@ function localInputTime(value: unknown) {
   return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16)
 }
 
-function History({ call }: { call: Call }) {
+function ReleaseEvidence({ title, value }: { title: ViewMessage; value: unknown }) {
+  const { release, first_seen, last_seen, total, levels, incidents } = object(value)
+  const groups = rows(incidents)
+  return <section>
+    <h3>{viewText(title)}</h3>
+    <FieldsList value={{ release, ...(typeof total === "number" && { first_seen, last_seen, total, ...object(levels) }) }} />
+    {typeof total !== "number" && <p className="ops-notice">{viewText("releaseUnobserved")}</p>}
+    {groups.length > 0 && <>
+      <h4>{viewText("releaseIncidents")}</h4>
+      <RecordTable items={groups} columns={["level", "stage", "outcome", "total"]} />
+    </>}
+  </section>
+}
+
+function ReleaseComparison({ call, demo }: { call: Call; demo: boolean }) {
+  const comparison = useRequest(call)
+  const [sameRelease, setSameRelease] = useState(false)
+  const { baseline, candidate } = object(comparison.data)
+
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const fields = formFields(event.currentTarget)
+    if (fields.baseline_release === fields.candidate_release) {
+      comparison.clear()
+      setSameRelease(true)
+      return
+    }
+    void comparison.run("compare_history_releases", fields)
+  }
+
+  return <Panel title="compareRecordedReleases">
+    {demo ? <p className="ops-notice">{viewText("releaseComparisonDemo")}</p> : <>
+      <p className="ops-notice">{viewText("releaseComparisonScope")}</p>
+      <p className="ops-notice"><a href="#activity">{viewText("findReleaseInActivity")}</a></p>
+      <form className="ops-form" onSubmit={submit} onChange={() => setSameRelease(false)}>
+        <div className="ops-grid">
+          <Input name="baseline_release" title="baselineRelease" hint="releaseRevisionHelp" pattern="[0-9a-f]{40}" required />
+          <Input name="candidate_release" title="candidateRelease" hint="releaseRevisionHelp" pattern="[0-9a-f]{40}" required />
+        </div>
+        <button className="button ops-primary" disabled={comparison.pending}>{viewText("compareReleases")}</button>
+      </form>
+      {sameRelease && <p className="ops-error" role="alert">{viewText("compareDistinctReleases")}</p>}
+      <Feedback request={comparison} />
+      {comparison.data !== undefined && <div>
+        <p className="ops-notice" role="status">{viewText("releaseComparisonReady")}</p>
+        <div className="ops-split">
+          <ReleaseEvidence title="baselineRelease" value={baseline} />
+          <ReleaseEvidence title="candidateRelease" value={candidate} />
+        </div>
+      </div>}
+    </>}
+  </Panel>
+}
+
+function History({ call, demo }: { call: Call; demo: boolean }) {
   const operations = useRead(call, "list_operations")
   const timeline = useRequest(call)
   const history = useRead(call, "get_history")
@@ -586,6 +643,7 @@ function History({ call }: { call: Call }) {
         <Input name="outcome" title="eventSequenceOrOutcome" hint="errorOutcomeHelp" required />
       </Lookup>
     </div>
+    <ReleaseComparison call={call} demo={demo} />
     <Panel title="historySummary">
       <Feedback request={history} />
       {history.data !== undefined && <FieldsList value={summary} />}
@@ -819,7 +877,7 @@ export default function Views({ page, call, role, demo = false }: { page: string
     case "linear": content = <Linear call={call} canConfirm={canConfirm} />; break
     case "github": content = <Source call={call} />; break
     case "activity": content = <Activity call={call} demo={demo} />; break
-    case "history": content = <History call={call} />; break
+    case "history": content = <History call={call} demo={demo} />; break
     case "chat": content = <Conversation call={call} />; break
     case "admin": content = <Admin call={call} canConfirm={canConfirm} />; break
     case "providers": content = <ReadPanel call={call} name="get_provider_capacity" title="providerCapacity" />; break

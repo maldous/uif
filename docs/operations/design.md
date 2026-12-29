@@ -14,12 +14,14 @@ The workbench demonstration contains representative records. Unsupported lookups
 
 ## Impeccable review
 
-Use the official [Impeccable](https://github.com/pbakaus/impeccable) Codex skill 4.13.22 reviewed at upstream commit `627cccb231eb9d83bd38ef8bcdbbae0fca7d3048`. The review used engine 0.1.57 and the project-local launcher. Read [Product](../../PRODUCT.md) and [Design](../../DESIGN.md). The workbench uses the Operate brief in .impeccable/surfaces. The showcase uses a separate editorial treatment. The project configuration leaves detector rules enabled.
+Use the official [Impeccable](https://github.com/pbakaus/impeccable) Codex skill 4.13.22 reviewed at upstream commit `627cccb231eb9d83bd38ef8bcdbbae0fca7d3048`. The review used engine 0.1.57 and the project-local launcher. Read [Product](../../PRODUCT.md) and [Design](../../DESIGN.md). The workbench uses the Operate brief in .impeccable/surfaces. The showcase uses a separate editorial treatment. The project configuration selects the code-first workflow and leaves detector rules enabled. Use the actual React components and UIF briefs for fixture layout, critique and polish on both surfaces. Check the configured launcher with doctor before inspecting rendered UI.
 
 From an isolated checkout with the pinned skill present, run the following with a disposable fixture. Supply the locally served replay URL in UIF_PREVIEW. Keep the helper's private boot response out of logs, screenshots and release artefacts.
 
 ```sh
 im=.agents/skills/impeccable/scripts/impeccable
+if [ ! -x "$im" ]; then im="$HOME/.agents/skills/impeccable/scripts/impeccable"; fi
+"$im" doctor --target web/src/main.tsx --json
 "$im" context --target web/src/main.tsx --command polish --focus web
 "$im" detect --json --changed
 "$im" measure align "$UIF_PREVIEW" --viewport 1440x980 --json

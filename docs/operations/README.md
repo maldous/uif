@@ -2,6 +2,8 @@
 
 Use this guide to investigate a finding, follow the original work and test whether a change helped. The service owner holds rollout and publication authority. The [delivery ledger](ledger.json) distinguishes source qualification from live acceptance.
 
+See [release and UAT evidence](uat.md), [desktop host qualification](desktop-qualification.md) and [continuity under contention](continuity.md) for the checks that can run in isolation.
+
 ## Investigate a change in health
 
 1. In the authenticated workbench, check Overview for the release, scan time and unavailable sources. Open **Health checks**. Select a finding to get its private fragment link. Record the ID, observation time, release and relevant operation. A copy of this reference can be used by another authorised observer. Keep it out of public reports.

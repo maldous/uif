@@ -33,6 +33,7 @@ _READ = {
 }
 _READ.update(
     get_project_status=dict(project=str),
+    compare_history_releases=dict(baseline_release=str, candidate_release=str),
     get_health_report=dict(finding=str | None),
     get_operation_timeline=dict(operation=str),
     get_issue_status=dict(issue=str),
@@ -457,6 +458,8 @@ class Core:
             return self.controls.audit()
         if name == "get_history":
             return self.history.summary()
+        if name == "compare_history_releases":
+            return self.history.compare_releases(**args)
         if name == "search_logs":
             return self.history.search(**args)
         if name == "inspect_error":

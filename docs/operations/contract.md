@@ -9,7 +9,7 @@ Clients use POST /api/v1/{name} with a JSON object of named parameters and recei
 | Group | Names and inputs |
 |---|---|
 | Runtime | get_system_status(), get_health_report(finding?), get_admin_catalog() (human administrator only), list_projects(), get_project_status(project), list_operations(), get_operation_timeline(operation), get_issue_status(issue), get_provider_capacity(), get_configuration_summary(), get_audit_history() |
-| History | search_logs(query?, level?, operation?, after?, limit?, since?, until?, stage?, outcome?), inspect_error(outcome), get_history(), get_integrations() |
+| History | search_logs(query?, level?, operation?, after?, limit?, since?, until?, stage?, outcome?), inspect_error(outcome), get_history(), compare_history_releases(baseline_release,candidate_release) (private listener), get_integrations() |
 | Source | get_pull_request(number), get_workflow_results(), get_deployment_evidence(), inspect_diff(base,head), get_file_history(head,path), list_files(head,path?), read_file(head,path), get_acceptance() |
 | Proposals | prepare_issue(project,title,description,priority?,dependencies?,parent?,labels?,acceptance?,destination?,qualification?), prepare_configuration_change(debug_minutes), prepare_repair(operation), request_reconciliation(operation), pause_delivery(), drain_delivery(), resume_authorized_delivery(), restart_uif(), shutdown_uif() |
 | Confirmation | submit_confirmed_issue(confirmation), apply_confirmed_configuration(confirmation), execute_confirmed_repair(confirmation), confirm_action(confirmation) |
