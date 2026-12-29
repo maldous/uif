@@ -1,195 +1,101 @@
 # Operating procedure
 
-Read [project scope](project-integration.md), [product qualification](stock-products.md)
-and [live acceptance](operations/business-as-usual.md). Project eligibility alone
-does not establish runtime readiness.
+Use this guide with [AGENTS.md](../AGENTS.md) and the [recovery checklist](white-room/startup-and-recovery.md). The service has no built-in production enrollment. Commission only from accepted source on the assigned Linux account. Preserve existing owners, unresolved effects, protected evidence and all operational holds.
 
-## Native UIF pickup
+## Source and checks
 
-Native Linear eligibility is standing permission for work in the authorized
-UIF team and project. Select eligible `Ready` work directly. `Todo` records
-unstarted work and does not dispatch it. Use up to 64 concurrent issues
-across the authorized portfolio within actual resource and provider limits. No label is required. Verify the issue UUID,
-scope, assignment, dependencies, holds and prior outcomes. Respect explicit
-stops, existing ownership and unresolved effects. No separate per-ticket
-grant, plan, profile, manual checkout or Git settings are required.
+Use an independent clone of the canonical GitHub repository. Confirm the current integration branch and full source identity. Run the [offline checks](../README.md#check-a-clean-checkout) with the distribution Python 3.12, Git, Bubblewrap, systemd and GitHub CLI. The App broker requires Python cryptography. Record exact tool versions with each qualification. Avoid interactive shell startup. A partially injected Git configuration is a launch defect. The unit and Git children use explicit clean environments.
 
-At each pickup fetch fresh `develop` from the verified UIF remote. Start the
-issue's feature branch in a clean isolated worktree at that commit. Preserve
-existing branches and dirty work. Use the [sandboxed workflow](local-inference.md#scoped-worktrees)
-and check the result against the issue. Recheck scope, ownership and holds
-before publication. Keep each issue in `In Review` through destination
-verification and settlement. Independent issues can proceed in their own
-worktrees. Serialize conflicting effects and recheck the base after every
-merge. Never publish a stale candidate. Reassess new work from live Linear. Standing permission does not override publication or release
-controls or authorize work in other projects.
+Use feature branches from current develop. Keep stacked bases intact. Changes from main enter develop before release promotion by a separately scoped PR. Preserve both histories and review the release delta. Never infer a release from integration. GitHub is the source and review destination. Linear is the only work tracker.
 
-### Author an ordinary source issue
+Keep strict up-to-date checks, resolved threads, PRs, deletion and force-update protections. Verify the GitGuardian app identity. Observe a real successful pull request run of the [engineering workflow](../.github/workflows/offline-qualification.yml) and verify its app, numeric workflow ID, path and trusted Git blob. Bind the final engineering check to its trusted integration before enabling the publisher. Check all effective rules and bypass actors. Use an administrator's verified ruleset ID and update timestamp for any independently observed empty bypass list. Invalidate that evidence whenever the rules change. No routine approval count is needed.
 
-Before creating a record, check the project's existing issues and prior outcomes.
-If an issue already covers the outcome, correct its scope or missing fields there.
-Create a linked issue only for genuinely missing work. Link any prior operation
-on the issue, name its owner and state which evidence is still outstanding
-(for example, the merged revision at the destination). Never use a new record
-to repeat an unresolved effect; reconcile it with the original owner.
+## Build and install
 
-Example for a fresh issue on the installed ordinary uif-included route in the
-UIF project: keep the accountable owner named in the issue context below, but
-leave assignee and delegate empty for this route. Its protected publisher requires
-both fields to be empty. Other project routes may require an explicit authorized
-assignee; verify that route's requirements and never apply this unassigned rule
-across projects or remove an existing owner to force pickup. Record dependencies
-in Linear.
-
-```text
-Repository: maldous/uif
-Delivery mode: implementation
-Requested tracked files: docs/operating-procedure.md
-
-On current develop, add one example under Client checks showing how to
-inspect a pull request's base branch. Verify the example against a known
-pull request, run the documentation checks and confirm the merged page
-on develop. No dependencies, holds or prior operations apply in this example.
-Accountable owner: the issue creator, named here for follow-through; do not set
-an assignee or delegate for this fresh ordinary uif-included issue.
-```
-
-For the separate uif-exact-owner route, the authorized owner must match the issue creator, assignee and publishing viewer, with no delegate. List exact paths in Requested tracked files under docs, src/uif or tests, and identify each intended new regular file explicitly.
-
-After creation, copy the issue UUID from Linear and look it up by that UUID.
-Confirm the returned identifier, team, project, creator, assignee and delegate
-match the intended record and route requirements. The human-readable `UIF-…`
-identifier is not the UUID. List actual dependencies and holds rather than
-assuming there are none. Before moving work to `Ready`, verify the project,
-creator, assignment requirements and dependencies. Creating the issue grants
-neither dispatch nor publication authority: `Todo` does not dispatch, and
-`Ready` pickup still requires the live eligibility checks above. Automatic pickup
-is not verified publication: check the protected publisher's requirements and
-confirm the published destination separately. Keep coordination requests separate:
-name the decision and its destination instead of requesting tracked edits.
-
-For fresh ordinary owner-scoped implementation work, use exactly one of each
-of the three declarations in the example above. The repository must match
-the enrolled destination. List only authorized tracked paths. A mention in
-prose, a repository root or an inferred companion test cannot supply scope.
-
-If a declaration is missing, check the original operation, issue history and
-current owner before editing. When no work has started and the outcome is
-unchanged, correct the issue in place using verified facts. Link a successor
-only for a distinct outcome. A link alone does not justify closing the
-original. If an earlier effect is uncertain, preserve its owner and receipts
-and reconcile it at the destination before any retry or replacement.
-
-### Author a report-only issue
-
-A report has a separate intake contract. Verify the project's enrolled report
-route, current report grant and route-specific assignment requirements; a source
-grant alone cannot authorize a report. Existing ownership, prior-operation
-safeguards and project holds still apply. This example grants no new permissions.
-Replace the placeholders with two identified public commit revisions and their
-source links before marking the issue ready; branch names alone are not pins.
-
-```text
-Repository: maldous/aldous-info-platform
-Delivery mode: report-only
-
-Compare public revision <BASE_COMMIT_SHA> (<BASE_PUBLIC_SOURCE_URL>) with
-public revision <TARGET_COMMIT_SHA> (<TARGET_PUBLIC_SOURCE_URL>), read-only.
-Report the source differences with evidence tied to each revision.
-Report destination: a comment on this originating Linear issue, identified by
-its verified issue UUID. Verify the delivered comment on that same issue.
-Before comparison, verify that both exact revisions are accessible to the
-authorized worker. Missing or inaccessible revisions, evidence or destination
-inputs stay unresolved; identify the gap rather than infer a comparison result.
-```
-
-This report example requests no tracked edits. Do not substitute a coordination
-request for the report contract or infer report eligibility from repository access.
-
-## Exact document replacements
-
-Use this only after the tracker adapter, launcher and publisher all support
-exact document v1. Keep the issue in Todo while any reader is unqualified.
-The format applies to a single existing tracked UTF-8 file on a qualified
-ordinary source route. Ownership, repository and path checks still apply.
-
-From the reviewed base, save the exact range being replaced and the desired
-replacement in separate local files outside the checkout. Include line endings.
-For insertion, use a unique neighbouring passage as the old range and include
-that passage in the replacement. For deletion, use an empty replacement.
-Keep review instructions and worker reporting guidance out of both files.
+From a clean reviewed checkout, compare HEAD with a fresh authenticated develop read. Preserve the old release, current unit and journal first. Verify the toolchain, contract, ownership and configured resource limits. A candidate can be packaged under an isolated prefix for qualification without enabling the service.
 
 ```sh
-python3 tools/delivery/document_edit.py "$base_file" "$old_range" "$replacement"
+umask 077
+revision=$(git rev-parse HEAD)
+prefix="$HOME/.local/lib/uif"
+/usr/bin/python3 -I -B tools/package.py "$prefix" "$revision"
+/usr/bin/python3 -I -B "$prefix/$revision/uif.pyz" version
+systemd-analyze --user verify "$prefix/$revision/uif.service"
 ```
 
-The command reads three files without editing them. It refuses an absent,
-empty or repeated range. Review the intended edit, then put the single output
-line below the requested tracked file in the owner-authored description.
-Provide the intended edit separately from the checks. The two hashes bind
-the complete original and resulting files, including otherwise invisible
-whitespace. Verify the saved description before admission. If the file
-changes, review the new base and edit together. Never derive the expected
-hash from a worker result to make a failed check pass.
+Compare the printed tree and file hashes against a second build in an empty directory. For a first authorized installation with no existing pointer or unit, create the private directories and links below. Existing installations use the upgrade procedure.
 
-## Client checks
+```sh
+mkdir -p "$HOME/.config/systemd/user" "$HOME/.config/uif"
+ln -s "$revision" "$prefix/current"
+install -m 600 "$prefix/current/uif.service" "$HOME/.config/systemd/user/uif.service"
+systemctl --user daemon-reload
+```
 
-Use `codex --version` and `codex login status` to check the local client.
-Neither proves funding. For a known pull request inspect
-`gh pr view NUMBER --repo maldous/uif --json headRefOid,baseRefName,reviews,statusCheckRollup,mergeCommit`.
+Install policy guidance separately, using a new clean, reviewed checkout at the accepted revision. Follow the [instruction installer procedure](agents/startup-template.md). Preserve the previous installation and verify the pointer, instruction discovery and consumer independently.
 
-## Publication checks
+## Enrollment and credential custody
 
-Review is advisory. Never wait for a reviewer, model, response, approval or
-GitHub approval count. Assess available findings against the current change.
-Fix confirmed defects and rerun affected checks. Explain dismissed findings
-and verify discussions are resolved. Do not mark a discussion resolved just
-to unblock a merge. Handle late findings against the actual published state.
+Store configuration under `~/.config/uif` with directory mode 0700 and personal regular files of mode 0600 or 0400. Never commit or log credentials. The user manager supplies read-only credential snapshots. Rotate through the same owner and revalidate the running consumer.
 
-The standing UIF rules on `develop` and `main` require zero approvals and a
-strict GitGuardian check from GitHub App `46505`. Verify the current rules,
-check source and terminal results on the exact candidate. Inspect review
-threads separately from the PR summary. Confirm the branch is up to date,
-all applicable checks pass, required threads are resolved and the publisher
-has permission. Recheck the base and head after every change and bind merge
-to the expected head. Never bypass protections or substitute a similarly
-named status. Verify the merged revision and actual destination before
-recording settlement. Verify any required release, deployment and runtime
-acceptance separately before closing the issue.
+| File | Required values |
+| --- | --- |
+| `linear` | Authorized team-scoped Linear API key with permission to read issues, workflow, projects, users, relations and comments and to update authorized issues and add evidence. |
+| `github` | Private GitHub App signing PEM. The App must be installed only on the authorized repository. |
+| `github-app.json` | Numeric `app_id`, `installation_id`, `repository_id` and strings `slug`, `owner`, `repository`. |
+| `delivery.json` | The deployment settings below. |
+| `binding.json` | Generated by enrollment. Never copy a different workspace's binding. |
+| `~/.local/state/uif-openrouter/openrouter.key` | Existing public-source Free account key with zero credit limit including BYOK. |
 
-[PR #352](https://github.com/maldous/uif/pull/352) reconciled `main` into
-`develop` at `ebe5191ed79cd7d68bd29c8dec4a39e0d942ce3b`. That receipt covers
-the source merge only.
+The App requires contents and pull requests write with actions, checks and metadata read. The broker signs at the trusted boundary and renews short-lived tokens in memory. Never use the signing key as an API token. Workers receive neither the signing key nor bearer tokens.
 
-## Interruption and rollback
+Prepare `delivery.json` from current owner-approved settings, using native identities and observed GitHub API values. Keep all values outside Git.
 
-- Check if the service is stopped or running with paused intake
-- Verify worker status to confirm active processing
-- Match the running process and executable digest to the release, verify the loaded workflow, launcher and backend, then record the proposed revision and last verified rollback target
-- Confirm pending operations survive restart
-- Reconcile uncertain push by referencing the original state before retry
+- `selectors` contains `workspace_key`, `team_key`, `project_name`, `viewer_id` and the sorted list `creator_ids`. Verify the approved human creator, workspace and viewer independently. Enrollment reads the eight workflow states and resolves immutable IDs.
+- `scope_terms` identifies the shared project when no project was supplied. `other_scopes` identifies sibling and held work. `hold_labels` names operative stops and `deferred` lists provider model exclusions. Preserve actual account restrictions. Do not use an empty selector or a placeholder as authority.
+- `hosted_public_scope` confirms all eligible input can be processed by the enrolled public-source provider. `exclusive_custody` must be true only when the prior service, outstanding effects and publication ownership have been reconciled.
+- `publisher` contains `repository`, `repository_id`, `base_branch`, `actor` (the App slug with the bot suffix), and `checks`. Each check requires `context` and numeric `app_id`. The engineering check also requires `workflow_id`, `workflow_path` and `workflow_blob_sha`. The optional `ruleset_witnesses` list binds `ruleset_id`, `updated_at` and the observed `bypass_actors` array.
 
-Check the issue-specific publication unit and its original run in the
-publication log. A held operation reports failure. A successful unit exit
-can mean the issue no longer matched, so verify the destination and the
-linked Linear outcome before reporting completion.
+Use the same executable for setup and runtime.
 
-Read the product's native status, Linear history, GitHub head and destination
-before retrying. Keep uncertain work with its original owner. Stop new admission
-through native controls if a grant, account, budget or project binding changes.
-Do not claim restart safety until a real interruption was reconciled without
-a duplicate effect. Preserve evidence through any rollback.
+```sh
+app="$HOME/.local/lib/uif/current/uif.pyz"
+/usr/bin/python3 -I -B "$app" enroll
+/usr/bin/python3 -I -B "$app" github
+/usr/bin/python3 -I -B "$app" probe
+/usr/bin/python3 -I -B "$app" check
+```
 
-During outages keep authorized offline checks moving. Preserve queued work
-and original receipts. If access, capacity or zero additional cost cannot be
-verified, withhold dependent requests, including retries and fallback. Keep
-local inference disabled, including manual fallback.
-Refresh remote evidence before any dependent publication or settlement.
+Review the resulting enrollment against native Linear and compare publisher metadata with the accepted repository. The probe sends a public synthetic tool request after checking price and eligibility. Check performs read-only destination checks and a provider probe. It cannot demonstrate a successful publication or a live Linear update.
 
-For a product evaluation, discard only unused isolated downloads after
-recording their hashes. Keep standing branch protections in force.
-For an authorized rollback, pause intake, reconcile in-flight work, verify
-data-format compatibility and restore only the last verified release with
-its exact settings and any matching tested integration. If none exists,
-leave admission closed. Never restore previously removed automation. Recheck
-all grants, holds, destination state and original receipts before resuming.
+## Activation and commissioning
+
+Verify user linger, journal location, resource headroom, absence of competing controllers and all pre-existing effects. Use the existing owner's supported retirement process. Unknown effects remain with their original owner. Never disable unrelated units. Only after successful isolated qualification and exclusive handover, activate once and start the unit.
+
+```sh
+/usr/bin/python3 -I -B "$app" activate
+systemctl --user enable --now uif.service
+systemctl --user status uif.service
+/usr/bin/python3 -I -B "$app" status
+journalctl --user -u uif.service --since today
+```
+
+Activation refuses an existing journal. Preserve the original database on every restart. Confirm one persistent MainPID, the matching executable and unit hashes, successful advancing intake and no historical admission. Confirm real pickup latency against the server creation time. The target is under 60 seconds during normal operation. A 25-second idle poll interval does not guarantee that result during builds or throttling.
+
+Triage, Backlog and Todo enter automatic classification. In Progress denotes owned implementation. In Review covers checks, publication and destination verification. Native blockers are rechecked. Canceled and Duplicate stop further writes. Keep merge-to-Done automation disabled. Confirm the exact acceptance comment and state on the original UUID before releasing the operation.
+
+Observe two genuinely new owner-submitted requests without manual dispatch or completion. Verify authentication, issue association, source, protected checks, merge, applicable installation, evidence, Done, release and next pickup. Separately observe an authorized interruption, logout and cold boot. A fixture, active unit or merged PR cannot qualify those stages.
+
+## Diagnostics, upgrade and rollback
+
+Inspect `status` for generation, cursor, active UUIDs, stages, retry times, provider evidence and errors. Use journald for bounded operational logs and the private SQLite state for original intents. Restrict journal backups to private storage and use SQLite's online backup interface. Verify integrity and restoration to an independent location. Preserve pending effects across a rollback.
+
+On authentication, throttle or account exhaustion, verify the original grant and wait for eligible capacity. Reconcile any uncertain write by its original identity. An exact-head conditional merge may resume on the same original PR after fresh checks. Never blindly replay a push, PR, tracker mutation or comment. Investigate scope drift and unsupported deployments with the owning project. Preserve In Review through any missing acceptance proof.
+
+Before an authorized upgrade, verify the release and previous artifact, schema compatibility, outstanding intents, user unit and draining status. Switch the release pointer atomically under exclusive control. Reload and restart only the owned service after any unit change. Validate source, PID, health, useful polling and original-operation continuity. If these checks fail, preserve all receipts, close admission and restore the last compatible release under its original authority. Never initialize a new journal to recover a missing or damaged one.
+
+## Destination limits
+
+Only set `service_release` to true for an authorized service rollout after validating its publisher, restart, resource and rollback contracts. Default to false while qualifying. A service release uses the exact accepted merge, the installed trusted packager and an unchanged user unit. It checks the candidate zip in isolation, records previous and desired artifacts, then switches the release pointer. The service exits with status 75 so the same user manager starts the successor. The successor must verify the running program, active unit, original operation, successful poll, destination and rollback before settlement. If the successor cannot start, the previous pointer is the recovery reference. No automatic rollback is assumed.
+
+A request needing a different site, release channel, or installed instruction bundle stays held before publication until that destination has a trusted adapter. The instruction installer supports the separate authorized operator procedure. Do not infer external deployment from a source merge.

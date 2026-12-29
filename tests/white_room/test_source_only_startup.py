@@ -1,9 +1,13 @@
 import unittest
 from datetime import datetime, timezone
-import json
-from pathlib import Path
 
 from tools.white_room.check import digest, evaluate
+
+if __package__:
+    from .fixture_identities import MAIN_KEY, REPOSITORY
+else:
+    from fixture_identities import MAIN_KEY, REPOSITORY
+
 
 NOW = datetime(2026, 11, 9, 12, tzinfo=timezone.utc)
 STAMP = NOW.isoformat()
@@ -12,9 +16,9 @@ class TestSourceOnlyStartup(unittest.TestCase):
     def setUp(self):
         self.contract = {
             'version': 1,
-            'projects': {'uif': {'repository': 'maldous/uif', 'discovery_complete': {'foo': True, 'cloud': True}}},
+            'projects': {'uif': {'repository': REPOSITORY, 'discovery_complete': {'foo': True, 'cloud': True}}},
             'requirements': [
-                {'id': 'github', 'profiles': ['cloud'], 'projects': ['uif'], 'expected': {'repository': 'maldous/uif'}, 'max_age_seconds': 300},
+                {'id': 'github', 'profiles': ['cloud'], 'projects': ['uif'], 'expected': {'repository': REPOSITORY}, 'max_age_seconds': 300},
             ]
         }
         self.evidence = {
@@ -23,13 +27,13 @@ class TestSourceOnlyStartup(unittest.TestCase):
             'project': 'uif',
             'profile': 'cloud',
             'observations': [
-                {'id': 'github', 'state': 'compliant', 'actual': {'repository': 'maldous/uif'}, 'source': 'synthetic:github', 'observed_at': STAMP}
+                {'id': 'github', 'state': 'compliant', 'actual': {'repository': REPOSITORY}, 'source': 'synthetic:github', 'observed_at': STAMP}
             ],
             'recovery': {
-                'repository': 'maldous/uif',
+                'repository': REPOSITORY,
                 'accepted_commit': 'a' * 40,
                 'selected_commit': 'a' * 40,
-                'issue': 'UIF-1511',
+                'issue': MAIN_KEY,
                 'owner': 'test-user',
                 'ownership_epoch': 1,
                 'authoritative_owner': 'test-user',
@@ -46,8 +50,8 @@ class TestSourceOnlyStartup(unittest.TestCase):
                     'remote_verified': True,
                     'commit': 'a' * 40,
                     'source': 'synthetic:remote',
-                    'repository': 'maldous/uif',
-                    'issue': 'UIF-1511',
+                    'repository': REPOSITORY,
+                    'issue': MAIN_KEY,
                     'owner': 'test-user',
                     'ownership_epoch': 1,
                     'observed_at': STAMP

@@ -7,7 +7,7 @@ name = "uif-operating-controls"
 version = "2.1.0"
 requires-python = ">=3.12"
 dependencies = []
-description = "UIF project metadata and white-room recovery evidence"
+description = "UIF project autonomous delivery and recovery controls"
 
 [tool.setuptools]
 packages = ["uif", "uif.white_room"]

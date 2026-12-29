@@ -11,15 +11,16 @@ Use the linked sources for scope, exceptions and approval requirements.
 ## Start here
 
 - [UIF project instructions](../../AGENTS.md) — read first
-- [UIF shared infrastructure](../../README.md) — orientation
-- [Documentation index](../../docs/documentation-map.md) — consult for scope
+- [UIF autonomous delivery](../../README.md) — orientation
 - [UIF shared worker policy](../../docs/agents/uif-worker-policy.md) — consult for scope
 - [Skills, plugins and execution capabilities](../../docs/agents/skills-and-plugins.md) — consult for scope
 - [Maintaining the instruction index](../../docs/agents/documentation-standard.md) — consult for scope
-- [UIF startup and recovery](../../docs/white-room/startup-and-recovery.md) — consult for scope
+- [UIF white-room startup and recovery](../../docs/white-room/startup-and-recovery.md) — consult for scope
 - [Operating procedure](../../docs/operating-procedure.md) — consult for scope
 - [Delivery continuation](../../docs/agents/delivery-continuation.md) — consult for scope
+- [Architecture](../../docs/architecture.md) — consult for scope
+- [Product qualification](../../docs/stock-products.md) — consult for scope
 
 ## Current decisions
 
-- [ADR 0001: Separate UIF foundation repository](../../docs/adr/0001-foundation-repository.md) — Status: current scoped foundation decision, clarified 12 November 2026 against UIF source 8fa48aa56ab1383f7b4df267fbd1da47f7996071.
+- [ADR 0001: Separate UIF foundation repository](../../docs/adr/0001-foundation-repository.md) — Status: current scoped foundation decision.

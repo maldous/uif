@@ -1,23 +1,20 @@
 # Local documentation checks
 
-With Node 24 and Python 3.12, run `npm ci --ignore-scripts` in this directory.
-Run `node node_modules/agnix/install.js` for the pinned native binary and
-verify its checksum. Install Lychee 0.24.2 from its upstream release and check
-the archive against the release digest. Put lychee and node_modules/.bin on PATH.
-MADR supplies the decision template. ADR Manager is an optional editor.
-Do not connect private repositories to an external editor without permission.
+Run from the UIF checkout with Python 3.12 and Git.
 
-Run `bash check.sh /path/to/checkout` here. The generator checks role, repository,
-policy digest, guide paths, ADR IDs and rendered output. Markdown and offline
-links cover the generated index. Agent diagnostics are advisory while reviewed.
-Run `python3 -B -m unittest discover` here to test the generator.
-See the [standard](../../../docs/agents/documentation-standard.md).
+```sh
+bash tools/agents/docs/check.sh .
+python3 -B -m unittest discover -s tools/agents/docs
+```
 
-## Search a reviewed revision
+The first command verifies the role, repository, policy digest, guide paths,
+decision records and rendered index. It also checks local documentation links
+and Markdown fragments offline. Stage new paths before running it so they are
+visible to the Git-backed index. See the
+[instruction index standard](../../../docs/agents/documentation-standard.md).
 
-Run
-`python3 search.py /path/to/checkout "environment-owned"` here.
-The first record identifies the governing root instructions regardless of
-query rank. Check nested rules for the selected path. Each supporting match
-includes the source status and verified hash. Only catalogued Git blobs are
-read during search. Keep results within the repository audience.
+For a bounded search of the catalogued source at the current committed revision,
+run `python3 -B tools/agents/docs/search.py . "environment-owned"`. It returns the
+root instructions first and then matching guides with their source hashes.
+Check applicable nested instructions before acting. Keep results within the
+repository audience.

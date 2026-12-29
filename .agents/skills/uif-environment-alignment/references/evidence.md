@@ -1,7 +1,8 @@
 # Scoped evidence matrix
 
-Bind the selected existing issue, role, executor, operation and source before
-collecting evidence. A record may cover only one operation or executor; do not
+Bind the role, executor, operation and source before collecting evidence. Use
+the selected existing issue for delivery and the authorized assignment for
+source-only reconstruction. A record may cover only one operation or executor; do not
 carry another host's paths, authentication or toolchain into it as verified facts.
 
 | Category | Useful real evidence | Limit or scoped failure |

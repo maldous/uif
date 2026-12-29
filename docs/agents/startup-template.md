@@ -2,9 +2,18 @@
 
 Verify the selected environment's reviewed bundle, including the installed
 policy version, manifest, SHA-256 and source revision. Compare with the
-[source policy](uif-worker-policy.md) and report any discrepancy. Source 2.1.0
-and the previously installed 2.0.1 are separate records. Do not substitute
-either digest for the other or infer installation from publication.
+[source policy](uif-worker-policy.md) and report any discrepancy. Verify source and installation independently.
+
+For an authorized pointer update, run the
+[installer](../../tools/agents/install_policy_bundle.py) from the exact clean
+reviewed checkout as the startup file owner. Supply the absolute paths to
+`--bundle` and `--startup`, the full reviewed `--source-commit` and the current
+file digest as `--expected-preimage-sha256`. Review the dry-run output and
+apply through the same command with `--apply` once the change is authorized.
+Read back the resulting startup pointer and verify source, digest, profile
+and actual instruction discovery in the consuming environment. Preserve
+immutable installations. A pointer update alone establishes no runtime
+readiness.
 
 Complete the applicable fields from current evidence. Supply only relevant
 context and accessible references, keeping secrets and private material in
@@ -21,9 +30,10 @@ their original custody.
 | Recovery | Original operation IDs, accepted results, pending or uncertain effects, custody references and first unaccepted stage |
 | Result | Focused checks, exact evidence, limitations and next action on the existing issue |
 
-Native Linear is the sole live intake. Preserve historical identities and
-reconcile uncertain outcomes before retry. Verify ownership again before
-mutation. Keep project-specific pauses in force. Continue unaffected work
+Native Linear is the sole live intake. For UIF use only the active verified
+enrollment for new intake. Preserve historical identities for custody and
+reconcile uncertain original effects before retry. Verify ownership again
+before mutation. Keep project-specific pauses in force. Continue unaffected work
 when a needed capability is unavailable. Keep Cloud infrastructure outside
 the five-product delivery matrix.
 
@@ -62,5 +72,5 @@ suitable for the task within current instructions. Preserve existing sessions.
 Record requested settings separately from effective settings shown in the
 product receipt. Mark unreported settings unverified. Do not start a session
 solely to prove a preference. Verify the exact result before integration and
-assess any advisory findings. Never wait for a response, reviewer model
-or approval. Verify trusted checks, resolved threads and publication rights.
+assess actual findings. Apply binding repository controls and verify trusted
+checks, review-thread disposition and publication rights.

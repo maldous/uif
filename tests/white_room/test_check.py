@@ -1,4 +1,3 @@
-import copy
 import json
 import subprocess
 import sys
@@ -6,6 +5,12 @@ import tempfile
 import unittest
 from datetime import datetime, timezone
 from pathlib import Path
+
+if __package__:
+    from .fixture_identities import MAIN_KEY, REPOSITORY
+else:
+    from fixture_identities import MAIN_KEY, REPOSITORY
+
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'tools' / 'white_room'))
@@ -17,12 +22,12 @@ STAMP = NOW.isoformat()
 
 class Recovery(unittest.TestCase):
     def setUp(self):
-        self.contract = {'version':1,'projects':{'uif':{'repository':'maldous/uif','discovery_complete':{'foo':True,'cloud':True}}},'requirements':[
-            {'id':'github','profiles':['foo','cloud'],'projects':['uif'],'expected':{'repository':'maldous/uif'},'max_age_seconds':300},
-            {'id':'windmill','profiles':['foo'],'projects':['uif'],'expected':{'tool':'foo_root_jobs','workspace':'offmenu'},'max_age_seconds':300}]}
+        self.contract = {'version':1,'projects':{'uif':{'repository':REPOSITORY,'discovery_complete':{'foo':True,'cloud':True}}},'requirements':[
+            {'id':'github','profiles':['foo','cloud'],'projects':['uif'],'expected':{'repository':REPOSITORY},'max_age_seconds':300},
+            {'id':'host-probe','profiles':['foo'],'projects':['uif'],'expected':{'tool':'storage-probe','target':'fixture-storage'},'max_age_seconds':300}]}
         self.evidence = {'version':1,'contract_sha256':digest(self.contract),'project':'uif','profile':'cloud', 'observations':[
-            {'id':'github','state':'compliant','actual':{'repository':'maldous/uif'},'source':'synthetic:github','observed_at':STAMP}],
-            'recovery':{'repository':'maldous/uif','accepted_commit':'a'*40,'selected_commit':'a'*40,'issue':'UIF-247','owner':'cloud-b','ownership_epoch':2,'authoritative_owner':'cloud-b','authoritative_epoch':2,'remote_read_at':STAMP,'ownership_expires_at':'2026-11-09T12:05:00+00:00','workspace_isolated':True,'recoverable_work_preserved':True,'pending_operations':[],'checkpoint':{'disposition':'none','absence_verified':True},'previous_owner_fenced':True,'superseded':False,'published_checkpoint':{'remote_verified':True,'commit':'a'*40,'source':'synthetic:remote','repository':'maldous/uif','issue':'UIF-247','owner':'cloud-b','ownership_epoch':2,'observed_at':STAMP}}}
+            {'id':'github','state':'compliant','actual':{'repository':REPOSITORY},'source':'synthetic:github','observed_at':STAMP}],
+            'recovery':{'repository':REPOSITORY,'accepted_commit':'a'*40,'selected_commit':'a'*40,'issue':MAIN_KEY,'owner':'cloud-b','ownership_epoch':2,'authoritative_owner':'cloud-b','authoritative_epoch':2,'remote_read_at':STAMP,'ownership_expires_at':'2026-11-09T12:05:00+00:00','workspace_isolated':True,'recoverable_work_preserved':True,'pending_operations':[],'checkpoint':{'disposition':'none','absence_verified':True},'previous_owner_fenced':True,'superseded':False,'published_checkpoint':{'remote_verified':True,'commit':'a'*40,'source':'synthetic:remote','repository':REPOSITORY,'issue':MAIN_KEY,'owner':'cloud-b','ownership_epoch':2,'observed_at':STAMP}}}
     def run_check(self):
         return evaluate(self.contract,self.evidence,self.evidence['profile'],'uif',NOW)
     def assertBlocked(self):
@@ -31,9 +36,9 @@ class Recovery(unittest.TestCase):
         result=self.run_check(); self.assertTrue(result['preflight_passed']); self.assertFalse(result['execution_authorized']); self.assertFalse(result['runtime_readiness_verified'])
     def test_foo_requires_its_dependencies(self):
         self.evidence['profile']='foo'; self.assertBlocked()
-    def test_renamed_windmill_refused(self):
+    def test_renamed_host_probe_refused(self):
         self.evidence['profile']='foo'
-        self.evidence['observations'].append({'id':'windmill','state':'compliant','actual':{'tool':'renamed_root','workspace':'offmenu'},'source':'synthetic:mcp','observed_at':STAMP})
+        self.evidence['observations'].append({'id':'host-probe','state':'compliant','actual':{'tool':'renamed-probe','target':'fixture-storage'},'source':'synthetic:mcp','observed_at':STAMP})
         self.assertBlocked()
     def test_unknown_requirements_refused(self):
         self.contract['projects']['uif']['discovery_complete']['cloud']=False
@@ -53,12 +58,12 @@ class Recovery(unittest.TestCase):
     def test_dirty_work_must_be_preserved(self):
         self.evidence['recovery']['recoverable_work_preserved']=False; self.assertBlocked()
     def test_stale_graph_schema(self):
-        self.evidence['recovery']['checkpoint']={'disposition':'resume','commit':'a'*40,'issue':'UIF-247','owner':'cloud-b','epoch':2,'compatibility_verified':False,'receipt_source':'synthetic:checkpoint'}; self.assertBlocked()
+        self.evidence['recovery']['checkpoint']={'disposition':'resume','commit':'a'*40,'issue':MAIN_KEY,'owner':'cloud-b','epoch':2,'compatibility_verified':False,'receipt_source':'synthetic:checkpoint'}; self.assertBlocked()
     def test_bound_checkpoint_resume(self):
-        self.evidence['recovery']['checkpoint']={'disposition':'resume','commit':'a'*40,'issue':'UIF-247','owner':'cloud-b','epoch':2,'compatibility_verified':True,'receipt_source':'synthetic:checkpoint'}
+        self.evidence['recovery']['checkpoint']={'disposition':'resume','commit':'a'*40,'issue':MAIN_KEY,'owner':'cloud-b','epoch':2,'compatibility_verified':True,'receipt_source':'synthetic:checkpoint'}
         self.assertTrue(self.run_check()['preflight_passed'])
     def test_checkpoint_epoch_type_drift_refused(self):
-        self.evidence['recovery']['checkpoint']={'disposition':'resume','commit':'a'*40,'issue':'UIF-247','owner':'cloud-b','epoch':2.0,'compatibility_verified':True,'receipt_source':'synthetic:checkpoint'}
+        self.evidence['recovery']['checkpoint']={'disposition':'resume','commit':'a'*40,'issue':MAIN_KEY,'owner':'cloud-b','epoch':2.0,'compatibility_verified':True,'receipt_source':'synthetic:checkpoint'}
         self.assertBlocked()
     def test_missing_recovery_refused(self):
         del self.evidence['recovery']; self.assertBlocked()
@@ -92,7 +97,7 @@ class Recovery(unittest.TestCase):
         self.assertFalse(result()['preflight_passed'])
 
     def test_wrong_project_rejected(self):
-        self.evidence['project']='offmenu'; self.assertBlocked()
+        self.evidence['project']='other'; self.assertBlocked()
     def test_type_drift_refused(self):
         self.contract['requirements'][0]['expected']={'enabled':True}
         self.evidence['contract_sha256']=digest(self.contract)
@@ -144,9 +149,12 @@ class Recovery(unittest.TestCase):
         with self.assertRaises(ValueError): self.run_check()
     def test_repository_contract_deliberately_incomplete(self):
         contract=json.loads((ROOT/'config/white-room.json').read_text())
-        self.evidence['observations']=[]
-        result=evaluate(contract,self.evidence,'cloud','uif',NOW)
+        self.evidence['observations'] = []
+        self.evidence['contract_sha256'] = digest(contract)
+        result = evaluate(contract, self.evidence, 'cloud', 'uif', NOW)
         self.assertFalse(result['preflight_passed'])
+        self.assertIn({'id': 'discovery', 'state': 'unknown',
+                       'reason': 'applicable dependency discovery is incomplete'}, result['checks'])
 
 class Inventory(unittest.TestCase):
     def test_read_only_dirty_checkout_and_declaration_discovery(self):

@@ -7,6 +7,13 @@ from pathlib import Path
 import re
 import sys
 import unittest
+from uuid import uuid4
+
+
+if __package__:
+    from .fixture_identities import BLOCKER_KEY, CROSS_TEAM_KEY, MAIN_KEY, OTHER_REPOSITORY, REPOSITORY
+else:
+    from fixture_identities import BLOCKER_KEY, CROSS_TEAM_KEY, MAIN_KEY, OTHER_REPOSITORY, REPOSITORY
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -14,10 +21,10 @@ sys.path.insert(0, str(ROOT / "tools" / "white_room"))
 from remote_evidence import ProjectScope, Target, reconstruct
 
 
-TEAM = "12345678-1234-1234-1234-123456789abc"
-WORKSPACE = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
-PROJECT = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"
-ISSUE_UUID = "cccccccc-cccc-cccc-cccc-cccccccccccc"
+TEAM = str(uuid4())
+WORKSPACE = str(uuid4())
+PROJECT = str(uuid4())
+ISSUE_UUID = str(uuid4())
 NOW = datetime(2026, 12, 27, tzinfo=timezone.utc)
 
 
@@ -30,7 +37,7 @@ class ScopedReader:
             "github.commit": {"sha": commit, "tree": {"sha": "b" * 40}},
             "github.pr": {
                 "number": 1, "merged": True, "state": "closed", "merge_commit_sha": commit,
-                "base": {"repo": {"full_name": "maldous/uif"}, "ref": "develop", "sha": "b" * 40},
+                "base": {"repo": {"full_name": REPOSITORY}, "ref": "develop", "sha": "b" * 40},
                 "head": {"sha": commit},
             },
             "github.compare": {
@@ -38,7 +45,7 @@ class ScopedReader:
                 "merge_base_commit": {"sha": commit}, "commits": [],
             },
             "linear.issue": {
-                "id": "UIF-1632", "uuid": ISSUE_UUID, "workspaceId": WORKSPACE,
+                "id": MAIN_KEY, "uuid": ISSUE_UUID, "workspaceId": WORKSPACE,
                 "teamId": TEAM, "projectId": PROJECT, "assigneeId": None,
                 "statusType": "backlog", "title": "Synthetic", "description": "Synthetic only",
                 "updatedAt": NOW.isoformat(), "relations": {"blockedBy": []},
@@ -53,22 +60,22 @@ class ScopedReader:
 class SharedProjectIssueIdentityTests(unittest.TestCase):
     def setUp(self):
         self.scope = ProjectScope(
-            "maldous/uif", "develop", "uif", "cloud", WORKSPACE, TEAM,
-            PROJECT, "UIF",
+            REPOSITORY, "develop", "uif", "cloud", WORKSPACE, TEAM,
+            PROJECT,
         )
         self.target = Target(
-            "d" * 64, "a" * 40, "UIF-1632", TEAM, PROJECT, 1,
-            scope=self.scope, issue_uuid=ISSUE_UUID,
+            "d" * 64, "a" * 40, MAIN_KEY, TEAM, PROJECT, 1,
+            REPOSITORY, "develop", "uif", "cloud", self.scope, ISSUE_UUID,
         )
 
     def test_explicit_scope_rejects_each_cross_project_or_issue_substitution(self):
         variants = (
-            {"repository": "maldous/offmenu"},
+            {"repository": OTHER_REPOSITORY},
             {"ref": "main"},
-            {"project": "offmenu"},
+            {"project": "other"},
             {"profile": "foo"},
-            {"linear_team_id": "dddddddd-dddd-dddd-dddd-dddddddddddd"},
-            {"linear_project_id": "eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee"},
+            {"linear_team_id": str(uuid4())},
+            {"linear_project_id": str(uuid4())},
             {"issue_uuid": None},
         )
         self.target.validate()
@@ -79,8 +86,8 @@ class SharedProjectIssueIdentityTests(unittest.TestCase):
 
     def test_observed_linear_identity_rejects_issue_or_uuid_substitution(self):
         for change in (
-            {"issue": "UIF-1633"},
-            {"issue_uuid": "ffffffff-ffff-ffff-ffff-ffffffffffff"},
+            {"issue": BLOCKER_KEY},
+            {"issue_uuid": str(uuid4())},
         ):
             with self.subTest(change=change):
                 result = reconstruct(replace(self.target, **change), ScopedReader(), lambda: NOW)
@@ -88,31 +95,42 @@ class SharedProjectIssueIdentityTests(unittest.TestCase):
                 self.assertEqual(result["observations"], [])
                 self.assertEqual(result["failed_read_kind"], "linear.issue")
 
-    def test_legacy_unscoped_target_is_not_a_generic_cross_project_exception(self):
-        Target("d" * 64, "a" * 40, "UIF-1632", TEAM, None, 1).validate()
-        for change in (
-            {"repository": "maldous/offmenu"},
-            {"project": "offmenu"},
-            {"ref": "main"},
-            {"profile": "foo"},
-            {"issue": "OFF-1"},
-        ):
-            with self.subTest(change=change):
-                with self.assertRaises(ValueError):
-                    replace(Target("d" * 64, "a" * 40, "UIF-1632", TEAM, None, 1), **change).validate()
+    def test_unscoped_target_is_refused_before_read(self):
+        reader = ScopedReader()
+        reader.responses.clear()
+        with self.assertRaisesRegex(ValueError, 'reviewed scope required'):
+            reconstruct(replace(self.target, scope=None), reader, lambda: NOW)
+
+    def test_independent_enrollment_with_reused_display_key(self):
+        reader = ScopedReader()
+        workspace, team, project, issue = (str(uuid4()) for _ in range(4))
+        scope = ProjectScope(OTHER_REPOSITORY, 'develop', 'other', 'cloud', workspace, team, project)
+        target = replace(self.target, scope=scope, repository=OTHER_REPOSITORY, project='other',
+                         linear_team_id=team, linear_project_id=project, issue_uuid=issue)
+        reader.responses['github.pr']['base']['repo']['full_name'] = OTHER_REPOSITORY
+        reader.responses['linear.issue'].update(workspaceId=workspace, teamId=team, projectId=project, uuid=issue)
+        original = reconstruct(self.target, ScopedReader(), lambda: NOW)
+        alternate = reconstruct(target, reader, lambda: NOW)
+        self.assertEqual(original['status'], 'observed')
+        self.assertEqual(alternate['status'], 'observed')
+        self.assertEqual(original['work']['id'], alternate['work']['id'])
+        self.assertNotEqual(original['work']['uuid'], alternate['work']['uuid'])
+        reader.responses['linear.issue']['id'] = CROSS_TEAM_KEY
+        alternate_key = reconstruct(replace(target, issue=CROSS_TEAM_KEY), reader, lambda: NOW)
+        self.assertEqual(alternate_key['status'], 'observed')
+        reader.responses['linear.issue']['id'] = target.issue
+        reader.responses['linear.issue']['workspaceId'] = self.scope.workspace_id
+        self.assertEqual(reconstruct(target, reader, lambda: NOW)['status'], 'inconclusive')
+
 
 class GenericRuntimeIsolationTests(unittest.TestCase):
     def test_active_core_has_no_retired_validator_or_literal_issue_branches(self):
         """Retired integrations remain inert unless a separate adapter owns them."""
         issue_identifier = re.compile(r"(?<![A-Za-z0-9-])[A-Z][A-Z0-9]{1,31}-[1-9][0-9]*(?![A-Za-z0-9])")
         retired = ("offmenu_native_validation", "tools.delivery.windmill")
-        delivery = ROOT / "tools" / "delivery"
-        publisher = delivery / "protected-publisher"
-        paths = [*sorted((ROOT / "src" / "uif").rglob("*.py")),
-                 delivery / "local" / "opencode",
-                 delivery / "gateway" / "external_free.py", delivery / "gateway" / "quota.py",
-                 publisher / "finish-document", publisher / "publish-document",
-                 *sorted(p for p in publisher.glob("*.py") if not p.name.startswith("test_"))]
+        paths = sorted((ROOT / "src" / "uif").rglob("*.py"))
+        paths.extend(sorted((ROOT / "tools" / "white_room").rglob("*.py")))
+        self.assertTrue(paths)
         for path in paths:
             with self.subTest(path=path.name):
                 source = path.read_text(encoding="utf-8")
@@ -124,8 +142,7 @@ class GenericRuntimeIsolationTests(unittest.TestCase):
                     elif isinstance(node, ast.ImportFrom) and node.module:
                         imports.append(node.module)
                 self.assertFalse(any(value.startswith(retired) for value in imports))
-                # Historical descriptions can mention issues. Executable choices
-                # must use current authority, never a named pilot.
+                # Runtime choices must use the supplied enrollment.
                 for node in ast.walk(tree):
                     if isinstance(node, (ast.If, ast.IfExp, ast.While, ast.Compare,
                                          ast.Dict, ast.Set, ast.Match)):

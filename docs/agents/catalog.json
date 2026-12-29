@@ -5,13 +5,14 @@
   "policy": "2.1.0",
   "boundary": "This index supplements AGENTS.md. Follow its startup instructions to verify the policy manifest and environment profile. Installation, acknowledgement and execution require separate evidence.",
   "guides": {
-    "documentation-map": "docs/documentation-map.md",
     "uif-worker-policy": "docs/agents/uif-worker-policy.md",
     "skills-and-plugins": "docs/agents/skills-and-plugins.md",
     "documentation-standard": "docs/agents/documentation-standard.md",
     "startup-and-recovery": "docs/white-room/startup-and-recovery.md",
     "operating-procedure": "docs/operating-procedure.md",
-    "continuation": "docs/agents/delivery-continuation.md"
+    "continuation": "docs/agents/delivery-continuation.md",
+    "architecture": "docs/architecture.md",
+    "qualification": "docs/stock-products.md"
   },
   "current_decisions": [
     "0001"
