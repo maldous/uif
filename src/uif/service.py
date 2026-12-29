@@ -1,10 +1,12 @@
 """Entrypoint for the installed zip application. No implicit activation."""
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 from hashlib import sha256
 import json
 import os
 from pathlib import Path
+import resource
 import signal
 import socket
 import sqlite3
@@ -132,6 +134,8 @@ def configuration():
             and bool(items)
             and all(isinstance(x, str) and bool(x.strip()) for x in items)
         )
+    for flag in ("debug", "exclusive_custody", "service_release"):
+        require(type(settings.get(flag, False)) is bool)
     policy = settings["publisher"].copy()
     policy["checks"] = tuple(TrustedCheck(**v) for v in policy["checks"])
     from .publisher import RulesetWitness
@@ -179,7 +183,7 @@ def run(command):
         ).probe()
         return dict(provider="verified public tool response")
     settings, policy = configuration()
-    if command in ("github", "check", "activate", "serve"):
+    if command in ("github", "check", "activate", "serve", "reconfigure"):
         from .github_app import GitHubApp
 
         app = GitHubApp(
@@ -218,6 +222,20 @@ def run(command):
             record,
         )
 
+    if command == "reconfigure":
+        require(settings["exclusive_custody"] is True)
+        exclusive()
+        previous = json.loads(read(CONFIG / "delivery.previous.json"))
+        previous["binding"] = binding
+        tracker.validate(binding)
+        publisher._repository(write=True)
+        publisher._rules()
+        journal = Journal(ROOT, previous)
+        try:
+            journal.reconfigure(previous, settings)
+            return dict(generation=journal.generation, configuration=journal.key)
+        finally:
+            journal.close()
     if command in ("check", "activate"):
         tracker.validate(binding)
         publisher._repository(write=True)
@@ -242,9 +260,8 @@ def run(command):
         finally:
             journal.close()
     stop = Event()
-    for sig in (signal.SIGTERM, signal.SIGINT):
-        signal.signal(sig, lambda *_: stop.set())
     journal = Journal(ROOT, settings)
+    executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="build")
     engine = Engine(
         journal,
         settings,
@@ -252,7 +269,15 @@ def run(command):
         publisher,
         Build(journal, publisher, provider),
         Rollout(journal, source, publisher, settings.get("service_release")),
+        executor=executor,
     )
+
+    def shutdown(*_):
+        stop.set()
+        engine.revoke()
+
+    for sig in (signal.SIGTERM, signal.SIGINT):
+        signal.signal(sig, shutdown)
     try:
         journal.event(
             {}, stage="startup", outcome="running", source=source, pid=os.getpid()
@@ -289,10 +314,13 @@ def run(command):
                     stage="poll",
                     outcome="success",
                     seconds=round(time.monotonic() - start, 3),
+                    peak_rss_kib=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss,
+                    cpu_seconds=round(time.process_time(), 3),
                     source=source,
                     pid=os.getpid(),
                 )
             except Exception as error:
+                engine.revoke()
                 failures += 1
                 journal.event(
                     {},
@@ -302,6 +330,8 @@ def run(command):
                 )
             stop.wait(min(600, 25 * 2 ** min(failures, 5)))
     finally:
+        engine.revoke()
+        executor.shutdown(wait=True, cancel_futures=True)
         journal.close()
 
 
@@ -317,6 +347,7 @@ def main():
             "enroll",
             "check",
             "activate",
+            "reconfigure",
             "serve",
         ),
     )

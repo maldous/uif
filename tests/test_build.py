@@ -8,7 +8,7 @@ import unittest
 from unittest.mock import patch, Mock
 from uuid import uuid4
 
-from uif.build import Build, contract, destination, git, resources
+from uif.build import Build, _scope, contract, destination, git, request_hold, resources
 from uif.engine import Hold
 from uif.release import package
 from uif.rollout import replace_link
@@ -28,6 +28,67 @@ class BuildTest(unittest.TestCase):
         git(self.source, "add", ".")
         git(self.source, "commit", "-m", "fixture")
         self.base = git(self.source, "rev-parse", "HEAD")
+
+    def test_only_new_file_never_exposes_unrelated_sources(self):
+        (self.source / "docs").mkdir()
+        files = ["README.md", "src/uif/__init__.py", "src/uif/engine.py"]
+        for task, expected in (
+            ("Only create docs/intro.md.", {"docs/intro.md"}),
+            ("Edit README.md and create `docs/intro.md`.", {"README.md", "docs/intro.md"}),
+            ("Repository: example/project\nRequested tracked files: **README.md**\n"
+             "New file: docs/intro.md", {"README.md", "docs/intro.md"}),
+            ("Fix `src/uif/engine.py` only", {"src/uif/engine.py"}),
+        ):
+            with self.subTest(task=task):
+                self.assertFalse(request_hold(task))
+                self.assertEqual(_scope(self.source, files, task), expected)
+        self.assertEqual(_scope(self.source, files, "Improve request handling"), set(files))
+        for task in ("Only update docs/missing.md", "Create missing/path.md"):
+            with self.subTest(task=task), self.assertRaises(Hold):
+                _scope(self.source, files, task)
+
+    def test_request_holds_precede_any_provider_or_checkout(self):
+        for task in (
+            "Only create ../outside.md", "Update README.md and .github/workflows/candidate.yml",
+            "Update systemd/uif.service", "Create .env", "Edit docs/*.md",
+            "Requested tracked files: TBD", "Change docs/ only", "Edit README.md.bak",
+            "Hold until further notice", "Holds: pending review", "Deferred for next month",
+            "Implementation authority: none", "No implementation authority granted",
+            "Do not implement yet", "Do not make any changes", "Don’t start this work",
+            "Analysis only", "Read-only investigation", "Status: on hold",
+            "Send an email to the team", "Update README.md and email Alice",
+            "Delivery destination: Slack", "Please post to Slack", "Email me the results",
+            "Publish to npm", "Upload an artifact", "Deploy the documentation",
+            "Edit README.md but not src/uif/engine.py",
+            "Update README.md only, using src/uif/engine.py as a reference",
+            "Update README.md after I approve this request",
+            "Draft a plan for revising README.md without making changes",
+            "Update README.md and share the result in Slack",
+            "No push, no PR, no merge. Update README.md",
+            "Update README.md. Required installation on Foo.",
+            "Update README.md. Must be installed on Foo before completion.",
+        ):
+            with self.subTest(task=task):
+                self.assertTrue(request_hold(task))
+                with patch("uif.build.resources") as prepare, self.assertRaises(Hold):
+                    Build(Mock(), Mock(), Mock())({}, task)
+                prepare.assert_not_called()
+
+    def test_ordinary_source_requests_remain_eligible(self):
+        for task in (
+            "Improve email address validation",
+            "Update the README.md in maldous/uif",
+            "Add regression coverage for missing artifact digests during recovery.",
+            "Fix the deployment receipt parser and test it.",
+            "New file: docs/intro.md\nHold: none\nDestination: GitHub",
+            "Only create docs/intro.md. Do not edit any other files.",
+            "Repository: example/project\nDelivery mode: implementation\n"
+            "Requested tracked files: README.md\nNo dependencies, holds or prior operations apply.",
+            "Update README.md and publish to GitHub.",
+        ):
+            with self.subTest(task=task):
+                self.assertFalse(request_hold(task))
+                self.assertEqual(contract(task, ["README.md"]), "source")
 
     def test_pressure_stops_build(self):
         with self.assertRaises(Hold):
@@ -78,6 +139,47 @@ class BuildTest(unittest.TestCase):
         path.chmod(0o644)
         with self.assertRaises(Hold):
             read(path)
+
+    def test_revision_preserves_prior_head_but_uses_reviewed_tree_on_new_base(self):
+        operation = str(uuid4())
+        branch = "feature/delivery-" + operation
+        git(self.source, "switch", "-c", branch)
+        (self.source / "README.md").write_text("previous candidate")
+        git(self.source, "commit", "-am", "previous")
+        prior = dict(operation_id=operation, repository="synthetic-owner/fixture",
+                     branch=branch, base_branch="develop", base_sha=self.base,
+                     candidate_sha=git(self.source, "rev-parse", "HEAD"),
+                     candidate_tree=git(self.source, "rev-parse", "HEAD^{tree}"))
+        git(self.source, "switch", "develop")
+        (self.source / "new.txt").write_text("accepted base")
+        git(self.source, "add", "new.txt")
+        git(self.source, "commit", "-m", "develop advanced")
+        base = git(self.source, "rev-parse", "HEAD")
+
+        def clone_local(root, *args):
+            if args[0] == "clone":
+                return git(root, "clone", "--no-local", "--single-branch", "--", str(self.source), ".")
+            return git(root, *args)
+        pub = Mock()
+        pub.policy.repository = prior["repository"]
+        pub.policy.base_branch = "develop"
+        pub.base_tip.return_value = base
+        provider = Mock()
+        provider.return_value.ask.side_effect = [
+            {"edits": [{"path": "README.md", "old": "original", "new": "revised"}]},
+            {"findings": []},
+        ]
+        with (patch("uif.build.git", side_effect=clone_local),
+              patch("uif.build.resources"), patch("uif.build.qualify", return_value=None)):
+            result = Build(Mock(root=self.root), pub, provider)(
+                dict(op=operation, attempt=2, prior=prior), "Correct README.md text")
+        work = Path(result["checkout"])
+        self.assertEqual(git(work, "rev-parse", "HEAD^1"), base)
+        self.assertEqual(git(work, "rev-parse", "HEAD^2"), prior["candidate_sha"])
+        self.assertEqual(git(work, "rev-parse", "HEAD^{tree}"), result["target"]["candidate_tree"])
+        self.assertEqual((work / "README.md").read_text(), "revised\n")
+        self.assertEqual((work / "new.txt").read_text(), "accepted base")
+        self.assertEqual(git(work, "status", "--porcelain"), "")
 
     def test_git_candidate_requires_actual_reviewed_diff(self):
         def clone_local(root, *args):

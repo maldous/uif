@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
 import json
@@ -52,7 +53,7 @@ query($owner: String!, $name: String!, $number: Int!, $cursor: String, $userAuth
     nameWithOwner
     viewerPermission @include(if: $userAuth)
     pullRequest(number: $number) {
-      number url headRefOid baseRefOid state isDraft reviewDecision
+      number url headRefName headRefOid baseRefName baseRefOid state isDraft reviewDecision
       reviewThreads(first: 100, after: $cursor) {
         nodes { id isResolved }
         pageInfo { hasNextPage endCursor }
@@ -168,6 +169,7 @@ class Publication:
     candidate_sha: str
     candidate_tree: str
     operation_id: str
+    previous_sha: str | None = None
 
     def __post_init__(self) -> None:
         try:
@@ -180,6 +182,12 @@ class Publication:
                  "Publication requires a unique, operation-bound feature branch")
         _require(_sha(self.base_sha) != _sha(self.candidate_sha), "Candidate must differ from the base")
         _sha(self.candidate_tree)
+        if self.previous_sha is not None:
+            _require(_sha(self.previous_sha) not in {self.base_sha, self.candidate_sha},
+                     "A branch revision needs a distinct previous candidate")
+
+    def parents(self) -> list[str]:
+        return [self.base_sha] if self.previous_sha is None else [self.base_sha, self.previous_sha]
 
 
 @dataclass(frozen=True)
@@ -253,12 +261,17 @@ class GitHubPublisher:
         return env
 
     def _run(self, command: list[str], *, action: str, payload: dict | None = None,
-             authenticated: bool = False, remote_mutation: bool = False) -> str:
+             authenticated: bool = False, remote_mutation: bool = False,
+             before_submit: Callable[[], None] | None = None) -> str:
         error_type = PublicationUncertain if remote_mutation else PublicationUnavailable
         env = self._environment(authenticated=authenticated)
+        request_body = json.dumps(payload) if payload is not None else ""
+        # A guard failure proves this invocation never submitted the remote write.
+        if before_submit is not None:
+            before_submit()
         try:
             result = subprocess.run(
-                command, input=json.dumps(payload) if payload is not None else "",
+                command, input=request_body,
                 capture_output=True, text=True, encoding="utf-8", errors="replace",
                 timeout=self._timeout, env=env, cwd="/",
                 check=False,
@@ -276,7 +289,7 @@ class GitHubPublisher:
         return result.stdout
 
     def _api(self, path: str, *, method: str = "GET", payload: dict | None = None,
-             paginate: bool = False) -> object:
+             paginate: bool = False, before_submit: Callable[[], None] | None = None) -> object:
         command = [self._gh, "api", path, "--hostname", "github.com", "--method", method,
                    "--header", "Accept: application/vnd.github+json"]
         if paginate:
@@ -285,7 +298,8 @@ class GitHubPublisher:
             command.extend(("--input", "-"))
         mutation = method != "GET" and path != "graphql"
         raw = self._run(command, action="GitHub mutation" if mutation else "GitHub read",
-                        payload=payload, authenticated=True, remote_mutation=mutation)
+                        payload=payload, authenticated=True, remote_mutation=mutation,
+                        before_submit=before_submit)
         try:
             return json.loads(raw)
         except ValueError:
@@ -337,7 +351,7 @@ class GitHubPublisher:
         self._repository()
         return self._base_tip()
 
-    def _branch(self, target: Publication) -> str | None:
+    def _ref_tip(self, target: Publication) -> str | None:
         path = quote(target.branch, safe="/")
         ref = f"refs/heads/{target.branch}"
         rows = self._pages(f"{self._repo_path}/git/matching-refs/heads/{path}?per_page=100")
@@ -349,14 +363,27 @@ class GitHubPublisher:
         if not rows:
             return None
         obj = _object(rows[0].get("object"))
-        _require(obj.get("type") == "commit" and obj.get("sha") == target.candidate_sha,
-                 "Feature branch points at a different candidate")
+        _require(obj.get("type") == "commit", "Feature branch does not point to a Git commit")
         return _sha(obj.get("sha"))
+
+    def _branch(self, target: Publication) -> str | None:
+        observed = self._ref_tip(target)
+        _require(observed in (None, target.candidate_sha), "Feature branch points at a different candidate")
+        return observed
 
     def lookup_branch(self, target: Publication) -> str | None:
         self._target(target)
         self._repository()
         return self._branch(target)
+
+    def revision_branch(self, target: Publication) -> str:
+        self._target(target)
+        _require(target.previous_sha is not None, "Branch revision has no previous candidate")
+        self._repository()
+        observed = self._ref_tip(target)
+        _require(observed in (target.previous_sha, target.candidate_sha),
+                 "Original feature branch is absent or points at an unrelated candidate")
+        return observed
 
     def _commit(self, sha: str, tree: str, parents: list[str]) -> None:
         commit = _object(self._api(f"{self._repo_path}/git/commits/{sha}"))
@@ -367,16 +394,21 @@ class GitHubPublisher:
     def _git_local(self, directory: Path, *args: str) -> str:
         return self._run([self._git, "-C", str(directory), *args], action="Local Git preparation")
 
-    def push_branch(self, target: Publication, checkout: Path) -> None:
+    def push_branch(self, target: Publication, checkout: Path, *, before_submit: Callable[[], None]) -> None:
+        _require(callable(before_submit), "GitHub branch publication requires a final authority guard")
         self._target(target)
         self._repository(write=True)
         _require(self._base_tip() == target.base_sha, "Integration base changed before branch publication")
-        _require(self._branch(target) is None, "Feature branch already exists; reconcile the original push")
+        observed = self._ref_tip(target)
+        if target.previous_sha is None:
+            _require(observed is None, "Feature branch already exists; reconcile the original push")
+        else:
+            _require(observed == target.previous_sha, "Original feature branch changed before revision")
         try:
             checkout = checkout.resolve(strict=True)
         except OSError:
             raise PublicationUnavailable("Coordinator checkout is unavailable") from None
-        expected = target.candidate_sha + " " + target.base_sha
+        expected = " ".join((target.candidate_sha, *target.parents()))
         commit = self._git_local(checkout, "rev-list", "--parents", "-n", "1", target.candidate_sha).strip()
         tree = self._git_local(checkout, "rev-parse", "--verify", f"{target.candidate_sha}^{{tree}}").strip()
         _require(commit == expected and tree == target.candidate_tree,
@@ -400,17 +432,21 @@ class GitHubPublisher:
             self._git_local(staging, "-c", "protocol.file.allow=always", "fetch", "--quiet", "--no-tags",
                             "--no-recurse-submodules", "--no-write-fetch-head", "--",
                             checkout.as_uri(), target.candidate_sha)
+            if target.previous_sha is not None:
+                staged = self._git_local(staging, "rev-list", "--parents", "-n", "1", target.candidate_sha).strip()
+                _require(staged == expected, "Staged branch revision does not fast-forward the original candidate")
             _require(self._base_tip() == target.base_sha, "Integration base changed during branch preparation")
             ref = f"refs/heads/{target.branch}"
+            expected_tip = target.previous_sha or ""
             helper = _APP_GIT_HELPER if self._app_auth else f"!{shlex.quote(self._gh)} auth git-credential"
             self._run([
                 self._git, "-C", directory, "-c", f"core.hooksPath={os.devnull}",
                 "-c", "credential.helper=", "-c", f"credential.helper={helper}",
                 "-c", "http.followRedirects=false", "-c", "protocol.allow=never",
                 "-c", "protocol.https.allow=always", "push", "--no-verify", "--no-follow-tags",
-                "--recurse-submodules=no", f"--force-with-lease={ref}:", "--",
+                "--recurse-submodules=no", f"--force-with-lease={ref}:{expected_tip}", "--",
                 f"https://github.com/{target.repository}.git", f"{target.candidate_sha}:{ref}",
-            ], action="GitHub branch push", authenticated=True, remote_mutation=True)
+            ], action="GitHub branch push", authenticated=True, remote_mutation=True, before_submit=before_submit)
 
     @staticmethod
     def _marker(target: Publication) -> str:
@@ -463,14 +499,15 @@ class GitHubPublisher:
         observed = self._find_pr(target)
         return observed[0] if observed else None
 
-    def create_pr(self, target: Publication, title: str, body: str) -> None:
+    def create_pr(self, target: Publication, title: str, body: str, *, before_submit: Callable[[], None]) -> None:
+        _require(callable(before_submit), "GitHub pull request creation requires a final authority guard")
         self._target(target)
         self._repository(write=True)
         _require(isinstance(title, str) and bool(title.strip()) and isinstance(body, str)
                  and _MARKER not in body, "Invalid publication pull request title or description")
         _require(self._base_tip() == target.base_sha, "Integration base changed before pull request creation")
         _require(self._branch(target) == target.candidate_sha, "Candidate feature branch is unavailable")
-        self._commit(target.candidate_sha, target.candidate_tree, [target.base_sha])
+        self._commit(target.candidate_sha, target.candidate_tree, target.parents())
         for binding in self.policy.checks:
             if binding.workflow_id is not None:
                 self._workflow_source(target, binding)
@@ -478,7 +515,7 @@ class GitHubPublisher:
         self._api(f"{self._repo_path}/pulls", method="POST", payload={
             "title": title, "body": f"{body.rstrip()}\n\n{self._marker(target)}",
             "head": target.branch, "base": target.base_branch, "draft": False,
-        })
+        }, before_submit=before_submit)
 
     def _original_pr(self, target: Publication, pr_number: int) -> tuple[PullRequest, dict]:
         _require(_positive_int(pr_number), "Invalid original pull request number")
@@ -486,6 +523,22 @@ class GitHubPublisher:
         _require(item is not None and item[0].number == pr_number,
                  "Original pull request is missing or replaced")
         return item
+
+    def check_revision(self, original: Publication, number: int | None) -> None:
+        self._target(original)
+        self._repository(write=True)
+        _require(self._branch(original) == original.candidate_sha,
+                 "Original feature branch is unavailable for revision")
+        self._commit(original.candidate_sha, original.candidate_tree, original.parents())
+        if number is None:
+            _require(self._find_pr(original) is None, "Original branch already has a pull request")
+            return
+        pr, _ = self._original_pr(original, number)
+        _require(not pr.merged, "Original pull request has already merged")
+        self._conversations(original, pr, None)
+        latest = _object(self._api(f"{self._repo_path}/pulls/{number}"))
+        _require(self._pull(original, latest) == pr,
+                 "Original pull request changed while checking revision authority")
 
     def _rules(self) -> list[int]:
         branch = quote(self.policy.base_branch, safe="")
@@ -549,7 +602,7 @@ class GitHubPublisher:
                 _require(rule in declared, "An effective rule changed during verification")
         return sorted(rulesets)
 
-    def _conversations(self, target: Publication, pr: PullRequest) -> None:
+    def _conversations(self, target: Publication, pr: PullRequest, base_sha: str | None) -> None:
         owner, name = target.repository.split("/", 1)
         variables = {"owner": owner, "name": name, "number": pr.number, "cursor": None,
                      "userAuth": not self._app_auth}
@@ -570,8 +623,9 @@ class GitHubPublisher:
                          "Authenticated viewer lacks verified GitHub publication permission")
             pull = _object(repo.get("pullRequest"))
             _require(pull.get("number") == pr.number and pull.get("url") == pr.url
+                     and pull.get("headRefName") == target.branch and pull.get("baseRefName") == target.base_branch
                      and pull.get("headRefOid") == target.candidate_sha
-                     and pull.get("baseRefOid") == target.base_sha and pull.get("state") == "OPEN"
+                     and (base_sha is None or pull.get("baseRefOid") == base_sha) and pull.get("state") == "OPEN"
                      and pull.get("isDraft") is False,
                      "Pull request source or state changed while inspecting conversations")
             _require("reviewDecision" in pull and pull["reviewDecision"] in {None, "APPROVED", "REVIEW_REQUIRED"},
@@ -681,7 +735,7 @@ class GitHubPublisher:
         self._repository(write=True)
         _require(self._base_tip() == target.base_sha, "Integration base changed before merge")
         _require(self._branch(target) == target.candidate_sha, "Feature branch disappeared before merge")
-        self._commit(target.candidate_sha, target.candidate_tree, [target.base_sha])
+        self._commit(target.candidate_sha, target.candidate_tree, target.parents())
         pr, raw = self._original_pr(target, pr_number)
         _require(not pr.merged and _object(raw.get("base")).get("sha") == target.base_sha,
                  "Original pull request was merged or its integration base changed")
@@ -692,7 +746,7 @@ class GitHubPublisher:
         test_merge = _sha(raw.get("merge_commit_sha"))
         self._commit(test_merge, target.candidate_tree, [target.base_sha, target.candidate_sha])
         checks = self._checks(target, test_merge)
-        self._conversations(target, pr)
+        self._conversations(target, pr, target.base_sha)
         _require(self._rules() == rulesets, "Effective rulesets changed during verification")
         latest = _object(self._api(f"{self._repo_path}/pulls/{pr.number}"))
         _require(self._pull(target, latest) == pr and latest.get("merge_commit_sha") == test_merge
@@ -707,13 +761,15 @@ class GitHubPublisher:
                 "base_sha": target.base_sha, "test_merge_sha": test_merge, "ruleset_ids": rulesets,
                 "checks": checks, "reviewer": review.reviewer}
 
-    def merge_pr(self, target: Publication, pr_number: int, review: ReviewEvidence) -> None:
+    def merge_pr(self, target: Publication, pr_number: int, review: ReviewEvidence, *,
+                 before_submit: Callable[[], None]) -> None:
+        _require(callable(before_submit), "GitHub merge requires a final authority guard")
         self.preflight(target, pr_number, review)
-        # Strict, non-bypassable checks and the verified single parent bind the base.
+        # Strict, non-bypassable checks and the verified candidate parents bind the base.
         # The merge endpoint atomically checks the independently pinned head.
         result = self._api(f"{self._repo_path}/pulls/{pr_number}/merge", method="PUT", payload={
             "sha": target.candidate_sha, "merge_method": "merge",
-        })
+        }, before_submit=before_submit)
         if not isinstance(result, dict) or result.get("merged") is not True:
             raise PublicationUncertain("GitHub merge mutation requires original pull request readback")
 
