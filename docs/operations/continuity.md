@@ -15,6 +15,8 @@ PYTHONPATH=src python3 -m unittest discover -s tests -p test_ops_continuity.py -
 PYTHONPATH=src python3 tools/operations/continuity.py
 ```
 
+For the metrics tracked here, `stale_reads` counts only the subset of `concurrent_reads` whose results were marked stale during the check; a rejected request is a different outcome and does not contribute to `stale_reads`, even though it would otherwise qualify as a stale response.
+
 Four readers issue 100 requests across 100 coordinator-style commits. The midpoint must show exactly the fiftieth write. Readers must observe nondecreasing counters, the final count must include every commit, and an interrupted event stream must resume at the next sequence number in under two seconds. Observe the distribution of read latency and compare baseline and loaded writes across runs. An individual reader failure aborts the peer barriers and reaches the caller. Save the first exception class and status privately. Never include request headers or session values.
 
 In addition to normal load, use disposable exclusive locks to test contention. Hold the first concurrent write briefly, then beyond the entire budget. The short case must return the actual status after release. A warm fixture must count stale results, verify fresh initial, midpoint and final counters and surface unavailability without a secondary barrier delay once the two-second maximum is exceeded. Keep the test separate from genuine intake, rollout and recovery evidence. A successful fixture does not establish that a live build meets its poll target.
