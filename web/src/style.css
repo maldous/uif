@@ -1178,3 +1178,307 @@ thead th {
     grid-template-columns: repeat(auto-fit, minmax(128px, 1fr));
   }
 }
+
+.mobile-brand,
+.mobile-dock,
+.overview-switcher,
+.header-launch-slot:empty,
+.dock-launch-slot:empty,
+.launch-label-short {
+  display: none;
+}
+.topbar-controls {
+  margin-inline-start: auto;
+}
+
+.overview-title {
+  margin-block-end: 12px;
+}
+.overview-title h1 {
+  font-size: clamp(1.6rem, 2.8vw, 2.65rem);
+  letter-spacing: -0.035em;
+}
+.overview-observation {
+  justify-content: space-between;
+  gap: 8px 18px;
+  min-height: 44px;
+  padding-block: 8px;
+  margin-block-end: calc(var(--gap) - 4px);
+}
+.overview-priorities {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding-inline: clamp(14px, 1.6vw, 24px);
+}
+.overview-priorities .overview-delivery .section-block {
+  margin-block-start: 12px;
+}
+.overview-priorities .overview-outcomes {
+  margin-block-start: 14px;
+}
+.overview-priorities .overview-signals + .overview-trend .event-plot {
+  margin-block-start: 14px;
+}
+.overview-journal-data {
+  margin-block-start: var(--gap);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+  padding: 0 14px;
+}
+.overview-journal-data summary {
+  padding-block: 12px;
+  cursor: pointer;
+  font-weight: 600;
+}
+.overview-journal-data details[open] {
+  padding-block-end: 12px;
+}
+.overview-journal-data .table-wrap {
+  margin-block-start: 10px;
+  max-block-size: 268px;
+}
+
+@media (max-width: 1050px) {
+  :root {
+    --mobile-dock-size: calc(62px + env(safe-area-inset-bottom, 0px));
+    scroll-padding-block-end: calc(var(--mobile-dock-size) + 12px);
+  }
+  .app-shell {
+    padding-block-end: var(--mobile-dock-size);
+  }
+  .sidebar {
+    overflow: visible;
+    z-index: 5;
+  }
+  .sidebar .rail-top,
+  .topbar .current-view {
+    display: none;
+  }
+  .mobile-brand {
+    display: block;
+    min-inline-size: 0;
+  }
+  .mobile-brand .brand {
+    line-height: 1.15;
+  }
+  .mobile-brand .brand svg {
+    flex: none;
+    inline-size: 28px;
+    block-size: 28px;
+  }
+  .topbar {
+    min-height: 56px;
+    padding-block: 5px;
+  }
+  .mobile-settings {
+    min-height: 44px;
+  }
+  .sidebar.open nav {
+    position: fixed;
+    inset-inline: 0;
+    inset-block-end: var(--mobile-dock-size);
+    max-block-size: calc(100dvh - var(--mobile-dock-size) - 16px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    background: var(--rail);
+    border-block-start: 1px solid #5d787e;
+    border-start-start-radius: 14px;
+    border-start-end-radius: 14px;
+    box-shadow: 0 -12px 28px #081c3129;
+    padding: 0 var(--gutter) 14px;
+  }
+  .mobile-dock {
+    position: fixed;
+    z-index: 6;
+    inset-inline: 0;
+    inset-block-end: 0;
+    min-block-size: var(--mobile-dock-size);
+    padding: 4px max(5px, env(safe-area-inset-right, 0px))
+      env(safe-area-inset-bottom, 0px) max(5px, env(safe-area-inset-left, 0px));
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    align-items: stretch;
+    background: var(--rail);
+    border-block-start: 1px solid #5d787e;
+    color: #e5f1f2;
+    --focus: #8ddcca;
+  }
+  .mobile-dock:has(.uif-ask-launch) {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+  .dock-launch-slot > button {
+    width: 100%;
+    height: 100%;
+  }
+  .mobile-dock span {
+    min-inline-size: 0;
+    max-inline-size: 100%;
+    display: block;
+    overflow-wrap: anywhere;
+  }
+  .mobile-dock .launch-label-short {
+    display: none;
+  }
+  .mobile-dock :is(a, button) {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    min-block-size: 52px;
+    min-inline-size: 0;
+    padding: 3px;
+    border: 0;
+    border-radius: 6px;
+    text-align: center;
+    color: inherit;
+    background: transparent;
+    text-decoration: none;
+    font-size: 0.72rem;
+    font-weight: 600;
+    line-height: 1.1;
+  }
+  .mobile-dock :is(a, button) svg {
+    flex: none;
+    width: 20px;
+    height: 20px;
+  }
+  .mobile-dock :is([aria-current="page"], [aria-expanded="true"]) {
+    background: #28534f;
+    color: #fff;
+  }
+  .mobile-dock :is([aria-current="page"], [aria-expanded="true"]) svg {
+    color: #91ebd4;
+  }
+  .mobile-dock :focus-visible {
+    outline-offset: -3px;
+  }
+  :fullscreen .wall-display {
+    padding-block-end: 0;
+  }
+  :fullscreen .wall-display .mobile-dock {
+    display: none;
+  }
+}
+
+@media (max-width: 820px) {
+  .overview-priorities {
+    margin-block-start: 0;
+    margin-inline: 0;
+    gap: 0;
+  }
+  .overview-priorities > * + * {
+    border: 0;
+  }
+  .overview-switcher {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 3px;
+    margin-block: var(--gap) 10px;
+    padding: 4px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--surface);
+  }
+  .overview-switcher button {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    min-inline-size: 0;
+    min-block-size: 44px;
+    padding: 5px;
+    border-radius: 6px;
+    color: var(--muted);
+    text-align: center;
+    line-height: 1.2;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+  }
+  .overview-switcher svg {
+    width: 16px;
+    height: 16px;
+    flex: none;
+  }
+  .overview-switcher button[aria-pressed="true"] {
+    background: var(--tint);
+    color: var(--teal);
+    box-shadow: inset 0 0 0 1px var(--teal);
+  }
+  .overview-priorities[data-panel="delivery"] :is(.overview-signals, .overview-outcomes),
+  .overview-priorities[data-panel="signals"] :is(.overview-delivery, .overview-outcomes, .overview-trend),
+  .overview-priorities[data-panel="outcomes"] :is(.overview-delivery, .overview-signals),
+  .overview-journal-data:not([data-panel="outcomes"]) {
+    display: none;
+  }
+  .overview-priorities[data-panel="outcomes"] .overview-outcomes {
+    margin-block-start: 0;
+    border-block-start: 0;
+  }
+  .overview-priorities[data-panel="outcomes"] .overview-trend .event-plot {
+    margin-block-start: 12px;
+  }
+}
+
+@media (max-width: 540px) {
+  .main-content:has(.overview-title) {
+    padding-block-start: 16px;
+  }
+  .overview-title {
+    margin-block-end: 10px;
+    flex-wrap: nowrap;
+    align-items: start;
+    gap: 8px;
+  }
+  .overview-title .quiet-button {
+    flex: none;
+    gap: 5px;
+    padding-inline: 9px;
+    font-size: 0.8125rem;
+  }
+  .overview-title p,
+  .overview-observation {
+    font-size: 0.78rem;
+  }
+  .overview-observation {
+    justify-content: start;
+    column-gap: 10px;
+    min-height: 0;
+    margin-block-end: 10px;
+  }
+  .overview-observation > span {
+    flex-basis: 100%;
+  }
+  .overview-switcher button {
+    font-size: 0.8rem;
+  }
+}
+@media (max-width: 360px) {
+  .mobile-dock .launch-label {
+    display: none;
+  }
+  .mobile-dock .launch-label-short {
+    display: block;
+  }
+  .mobile-dock :is(a, button) {
+    font-size: 0.69rem;
+  }
+  .overview-switcher button svg {
+    display: none;
+  }
+  .overview-title {
+    flex-wrap: wrap;
+  }
+}
+
+@media (forced-colors: active) {
+  .overview-switcher button[aria-pressed="true"],
+  .mobile-dock :is([aria-current="page"], [aria-expanded="true"]) {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+}
+@media (max-width: 540px) {
+  :root[dir="rtl"] { --mobile-dock-size: calc(82px + env(safe-area-inset-bottom, 0px)); }
+}

@@ -12,7 +12,75 @@ from starlette.exceptions import HTTPException
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 
-from uif.ops_auth import CONFIRMATIONS, permitted
+from uif.ops_auth import ADMIN_OPERATIONS, permitted
+from uif.ops_validation import CHECKS, check_inputs, validation_tool
+
+# Each entry has a bounded target in the coordinator or an enrolled read source.
+# New core operations do not automatically become MCP tools.
+_READS = frozenset(
+    {
+        "get_system_status",
+        "list_projects",
+        "get_project_status",
+        "list_operations",
+        "get_provider_capacity",
+        "get_history",
+        "compare_history_releases",
+        "get_health_report",
+        "get_operation_timeline",
+        "get_issue_status",
+        "search_logs",
+        "inspect_error",
+        "get_integrations",
+        "get_workflow_results",
+        "get_deployment_evidence",
+        "get_acceptance",
+        "get_pull_request",
+        "inspect_diff",
+        "list_files",
+        "read_file",
+        "get_file_history",
+    }
+)
+
+
+def _allowed(actor: dict, name: str) -> bool:
+    return (
+        name not in ADMIN_OPERATIONS
+        and (
+            name in _READS
+            or (
+                name == "ask"
+                and (not actor.get("remote") or actor.get("local_guide") is True)
+            )
+        )
+        and permitted(actor, name)
+    )
+
+
+def _validation_allowed(request: Request, actor: dict, name: str) -> bool:
+    return (
+        name in CHECKS
+        and actor.get("role") == "admin"
+        and actor.get("human") is False
+        and not actor.get("remote")
+        and name in actor["scopes"]
+        and request.client is not None
+        and request.client.host == "127.0.0.1"
+        and request.url.hostname in {"127.0.0.1", "localhost"}
+    )
+
+
+def _annotations(name: str) -> types.ToolAnnotations:
+    # Private ask may advance a conversation and send evidence to a provider.
+    read = name in _READS
+    return types.ToolAnnotations(
+        readOnlyHint=read,
+        destructiveHint=False,
+        idempotentHint=read,
+        openWorldHint=not read,
+    )
+
 
 _PRIVATE_REQUEST = ContextVar("uif_operations_mcp_request", default=False)
 _SDK_LOGS = (
@@ -28,30 +96,104 @@ _SDK_LOGS = (
 class OperationsMCP:
     """A stateless endpoint checks the active bearer on every request and tool call."""
 
-    def __init__(self, models, machine_actor, invoke, *, hosts, origins, max_body):
+    def __init__(
+        self,
+        models,
+        machine_actor,
+        invoke,
+        *,
+        hosts,
+        origins,
+        max_body,
+        private_validation=False,
+        drafts=None,
+        requests=None,
+        invoke_request=None,
+    ):
         self._machine_actor = machine_actor
         server = Server("UIF Operations", version="1.0.0")
 
+        def scoped_names(actor, binding):
+            if (
+                binding
+                and actor
+                and actor.get("remote") is True
+                and actor.get("actor") == "morgan"
+                and actor.get("role") == "operator"
+                and actor.get("human") is False
+            ):
+                return set(binding.names).intersection(actor["scopes"])
+            return set()
+
         @server.list_tools()
         async def list_tools() -> list[types.Tool]:
-            actor = await machine_actor(server.request_context.request)
+            request = server.request_context.request
+            actor = await machine_actor(request)
             if actor is None:
                 return []
-            return [
-                types.Tool(
-                    name=name,
-                    description=name.replace("_", " ").capitalize(),
-                    inputSchema=model.model_json_schema(),
+            return (
+                [
+                    types.Tool(
+                        name=name,
+                        description=name.replace("_", " ").capitalize(),
+                        inputSchema=model.model_json_schema(),
+                        annotations=_annotations(name),
+                    )
+                    for name, model in models.items()
+                    if _allowed(actor, name)
+                ]
+                + [
+                    validation_tool(name, models)
+                    for name in CHECKS
+                    if private_validation and _validation_allowed(request, actor, name)
+                ]
+                + (
+                    [
+                        tool
+                        for tool in requests.tools()
+                        if tool.name in scoped_names(actor, requests)
+                    ]
+                    if requests
+                    else []
                 )
-                for name, model in models.items()
-                if name not in CONFIRMATIONS and permitted(actor, name)
-            ]
+                + (
+                    [
+                        tool
+                        for tool in drafts.tools()
+                        if tool.name in scoped_names(actor, drafts)
+                    ]
+                    if drafts
+                    else []
+                )
+            )
 
         @server.call_tool(validate_input=False)
         async def call_tool(name: str, arguments: dict) -> dict | types.CallToolResult:
             # The shared dispatcher validates strict types and suppresses raw input in errors.
-            actor = await machine_actor(server.request_context.request)
-            if actor is None or name in CONFIRMATIONS or not permitted(actor, name):
+            request = server.request_context.request
+            actor = await machine_actor(request)
+            if name in scoped_names(actor, requests):
+                try:
+                    return await invoke_request(name, arguments)
+                except Exception:
+                    return self._error(
+                        "Owner request unavailable. Check scope and reuse the original request ID on retry."
+                    )
+            if name in scoped_names(actor, drafts):
+                try:
+                    return drafts.compose(name, arguments)
+                except (ValueError, TypeError, OverflowError, RecursionError):
+                    return self._error("Invalid UIF draft inputs")
+            if (
+                actor is not None
+                and private_validation
+                and _validation_allowed(request, actor, name)
+            ):
+                try:
+                    return check_inputs(name, arguments)
+                except (ValueError, TypeError, OverflowError, RecursionError):
+                    return self._error("Invalid operation inputs")
+            if actor is None or name not in models or not _allowed(actor, name):
                 return self._error("Operation is outside the machine token's scope")
             try:
                 return await invoke(actor, name, arguments)

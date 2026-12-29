@@ -4,6 +4,7 @@ import json
 import threading
 import unittest
 from contextlib import contextmanager
+from dataclasses import replace
 from unittest.mock import Mock, patch
 
 from uif.ops_chat import Admission, Answer, Chat, Rejected, Route, openrouter_free_route
@@ -236,6 +237,211 @@ class ChatTests(unittest.TestCase):
         self.assertEqual(len(results), 1)
         self.assertEqual(results[0]["state"], "answered")
         candidate.complete.assert_called_once()
+
+    def test_fresh_route_is_pinned_by_identity_not_callback_object(self):
+        original, refreshed = route(), route()
+        preferred = route("preferred")
+        discover = Mock(side_effect=[(original,), (preferred, refreshed)])
+        chat = Chat(discover=discover)
+
+        first = self.ask(chat)
+        second = self.ask(chat, "Continue", first["session"])
+
+        self.assertEqual(second["route"], "primary")
+        self.assertFalse(second["provider_changed"])
+        self.assertEqual(
+            [request.args for request in discover.call_args_list], [("test-scope",)] * 2
+        )
+        original.complete.assert_called_once()
+        refreshed.complete.assert_called_once()
+        preferred.complete.assert_not_called()
+        self.assertEqual(
+            refreshed.complete.call_args.args[0].summary[0].answer, REPLY.answer
+        )
+
+    def test_changed_identity_does_not_inherit_pin(self):
+        original = route()
+        replacement = replace(route(), model="new-model")
+        preferred = route("preferred")
+        chat = Chat(
+            discover=Mock(
+                side_effect=[(original,), (preferred, replacement), (replacement,)]
+            )
+        )
+
+        first = self.ask(chat)
+        second = self.ask(chat, "Continue", first["session"])
+        self.assertEqual(second["route"], "preferred")
+        self.assertTrue(second["provider_changed"])
+        replacement.complete.assert_not_called()
+        third = self.ask(chat, "Keep going", first["session"])
+        self.assertEqual(third["model"], "new-model")
+        self.assertTrue(third["provider_changed"])
+        original.complete.assert_called_once()
+
+    def test_confirmed_decline_moves_to_other_account_and_preserves_grounding(self):
+        original = route(account="shared")
+        declined = route(
+            account="shared", complete=Mock(side_effect=Rejected("throttled"))
+        )
+        same_account = route("same-account", account="shared")
+        alternate = route("alternate")
+        discover = Mock(side_effect=[(original,), (same_account, alternate, declined)])
+        chat = Chat(discover=discover)
+
+        first = self.ask(chat)
+        second = self.ask(chat, "Continue", first["session"])
+
+        self.assertEqual(second["route"], "alternate")
+        self.assertEqual(second["previous_provider"], "Fixture primary")
+        self.assertTrue(second["provider_changed"])
+        declined.complete.assert_called_once()
+        same_account.verify.assert_not_called()
+        self.assertEqual(
+            alternate.complete.call_args.args[0].summary[0].answer, REPLY.answer
+        )
+
+    def test_automatic_switch_restricts_context_to_current_approved_evidence(self):
+        original = route(private=True)
+        unavailable = route(
+            private=True, verify=Mock(return_value=Admission("disabled"))
+        )
+        public = route("public")
+        chat = Chat(discover=Mock(side_effect=[(original,), (unavailable, public)]))
+
+        first = self.ask(chat)
+        second = self.ask(chat, "Continue", first["session"])
+
+        self.assertEqual(second["route"], "public")
+        prompt = public.complete.call_args.args[0]
+        self.assertEqual(prompt.summary, ())
+        self.assertNotIn("Private fixture value", repr(prompt))
+
+    def test_explicit_choice_and_safe_decline_cannot_bypass_budget(self):
+        unavailable = route(complete=Mock(side_effect=Rejected("exhausted")))
+        backup = route("backup")
+        for selected, status in (("primary", "exhausted"), (None, "budget_exhausted")):
+            with self.subTest(selected=selected):
+                chat = Chat(
+                    discover=lambda project: (unavailable, backup), requests_per_hour=1
+                )
+                self.assertEqual(self.ask(chat, route=selected)["state"], status)
+        backup.verify.assert_not_called()
+
+    def test_uncertain_billed_and_invalid_results_never_switch(self):
+        for complete, expected in (
+            (Mock(side_effect=TimeoutError("private diagnostic")), "uncertain"),
+            (Mock(return_value=replace(REPLY, cost=1)), "unexpected_billing"),
+            (
+                Mock(return_value=replace(REPLY, references=("unbound",))),
+                "insufficient_evidence",
+            ),
+        ):
+            with self.subTest(expected=expected):
+                primary = route(complete=complete)
+                backup = route("backup")
+                discover = Mock(return_value=(primary, backup))
+                chat = Chat(discover=discover)
+                result = self.ask(chat)
+                self.assertEqual(result["state"], expected)
+                self.assertNotIn("private diagnostic", repr(result))
+                if expected == "uncertain":
+                    self.assertEqual(
+                        self.ask(chat, route="backup")["state"], "uncertain"
+                    )
+                    discover.assert_called_once()
+                backup.complete.assert_not_called()
+
+    def test_reservation_teardown_decline_after_completion_is_uncertain(self):
+        @contextmanager
+        def reserve(account):
+            self.assertEqual(account, OpenRouter.account)
+            yield True
+            raise Rejected("busy")
+
+        delivery = route(account=OpenRouter.account)
+        backup = route("backup")
+        discover = lambda project: (delivery, backup)
+        result = self.ask(Chat(discover=discover))
+        self.assertEqual(result["route"], "backup")
+        delivery.verify.assert_not_called()
+        backup.complete.reset_mock()
+
+        result = self.ask(Chat(discover=discover, reserve=reserve))
+        self.assertEqual(result["state"], "uncertain")
+        delivery.complete.assert_called_once()
+        backup.complete.assert_not_called()
+
+    def test_failed_discovery_uses_static_routes_and_never_uses_stale_routes(self):
+        original = route()
+        backup = route("static")
+        discover = Mock(
+            side_effect=[(original,), RuntimeError("private discovery failure"), ()]
+        )
+        chat = Chat((backup,), discover=discover)
+        first = self.ask(chat)
+        second = self.ask(chat, "Continue", first["session"])
+        self.assertEqual(second["route"], "static")
+        self.assertTrue(second["provider_changed"])
+        self.assertEqual(self.ask(chat, route="primary")["state"], "ineligible")
+        original.complete.assert_called_once()
+        backup.complete.assert_called_once()
+
+    def test_discovery_is_bounded_and_static_names_are_reserved(self):
+        dynamic = route()
+        for bad in ([], (dynamic, dynamic), (None,), (dynamic,) * 17):
+            with self.subTest(bad=bad):
+                self.assertEqual(
+                    self.ask(Chat(discover=Mock(return_value=bad)))["state"], "unknown"
+                )
+        dynamic.approve.assert_not_called()
+        static = route()
+        result = self.ask(Chat((static,), discover=lambda project: (dynamic,)))
+        self.assertEqual(result["state"], "answered")
+        static.complete.assert_called_once()
+        dynamic.complete.assert_not_called()
+
+    def test_discovery_requires_evidence_session_and_remaining_budget(self):
+        discover = Mock(return_value=(route(),))
+        chat = Chat(discover=discover, requests_per_hour=1)
+        self.assertEqual(self.ask(chat, evidence={})["state"], "insufficient_evidence")
+        discover.assert_not_called()
+        first = self.ask(chat)
+        self.assertEqual(
+            self.ask(chat, "Continue", first["session"])["state"], "budget_exhausted"
+        )
+        with self.assertRaises(LookupError):
+            chat.ask(
+                "different-actor",
+                "test-scope",
+                "New question",
+                EVIDENCE,
+                first["session"],
+            )
+        discover.assert_called_once_with("test-scope")
+
+    def test_fresh_alias_cannot_race_an_active_account(self):
+        active, release = threading.Event(), threading.Event()
+
+        def complete(prompt):
+            active.set()
+            self.assertTrue(release.wait(2))
+            return REPLY
+
+        first = route(account="shared", complete=complete)
+        alias = route("alias", account="shared")
+        chat = Chat(discover=Mock(side_effect=[(first,), (alias,)]))
+        outcomes = []
+        worker = threading.Thread(target=lambda: outcomes.append(self.ask(chat)))
+        worker.start()
+        try:
+            self.assertTrue(active.wait(2))
+            self.assertEqual(self.ask(chat, "Different question")["state"], "busy")
+        finally:
+            release.set()
+            worker.join(2)
+        self.assertEqual([result["state"] for result in outcomes], ["answered"])
+        alias.approve.assert_not_called()
 
 
 class OpenRouterFreeTests(unittest.TestCase):

@@ -46,3 +46,36 @@ host installation and fixture environment before repeating the test in fresh
 temporary homes. Keep actual desktop discovery, signed-in conversation and
 recovery acceptance separate. Follow the [field guide](README.md) with the
 responsible owner for those checks.
+
+## Validate all command inputs locally
+
+The validation set combines the Operations contract and administrative
+definitions, counting shared names once. Each `validate_<name>` tool checks
+one input shape. It returns no input values, credential, approval or live
+target data. Success sets `inputs_valid` to true and leaves
+`target_verified`, `authorized` and `executed` false. Supply synthetic
+examples only. Confirmation checks accept the literal
+`synthetic-confirmation-only`. They cannot consume an approval.
+
+Use the reviewed source with the pinned Operations dependencies and a local
+CPython 3.12 interpreter. Run both host checks from the repository root.
+
+```sh
+PYTHONPATH=src python3 -B tools/operations/validate_capabilities.py bundled
+PYTHONPATH=src python3 -B tools/operations/validate_capabilities.py standalone
+```
+
+Each run starts a temporary loopback fixture with an isolated journal and
+a five-minute validation grant. Both discovery and calls check the admin
+machine role, exact validator scope, loopback peer and loopback hostname.
+The fixture checks valid and malformed arguments, rejects raw command
+calls, verifies revocation and removes its temporary home. The public
+listener does not register validators.
+
+For a separate local conversation, `tools/operations/validation_stdio.py`
+offers only these pure checks on standard input and output. It needs no
+credential or connection to a running coordinator. Scope it to the dedicated
+validation workspace. Verify the actual conversation can discover and invoke
+the tools after loading that workspace. The observer's live read grant and
+the validation workspace are separate. Neither one can grant administrative
+execution or prove an operational change.

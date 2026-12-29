@@ -40,7 +40,7 @@ credentials have separate identities and exact capability scopes. This build den
 human administrator with separate authority could confirm after commissioning.
 
 Machine tokens using `ask` need `get_system_status`, `list_operations`,
-`get_provider_capacity` and `search_logs` to assemble evidence.
+`get_provider_capacity` and `search_logs` to assemble evidence. Machine requests receive local guidance only. Only an authenticated private browser session can submit a question to an approved model. No guest or remote connector can invoke inference.
 
 ## HTTP and CLI
 
@@ -73,7 +73,7 @@ during streaming.
 
 Use an official MCP Python SDK v1 Streamable HTTP client with the private
 `/mcp` URL and a bearer header. Call `initialize` before listing or invoking
-tools. Tools use the same schemas and dispatcher as HTTP. The protocol
+tools. Ordinary MCP tools use the shared HTTP schemas and dispatcher. Administrative operations are excluded from machine MCP discovery and invocation. Private [input validators](desktop-qualification.md) use a separate, effect-free path. The protocol
 endpoint is stateless, so a new connection reinitializes with the current
 token and lists its available tools again. Independently replayable delivery
 events are provided by the event stream.

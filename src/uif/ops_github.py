@@ -114,8 +114,12 @@ class GitHubSource:
         token: Callable[[], str] | None = None,
         request: Callable[[str], object] | None = None,
         deployment_hosts: Collection[str] = (),
+        public_uif: bool = False,
     ):
-        if (token is None) == (request is None):
+        if type(public_uif) is not bool or (public_uif and repository != "maldous/uif"):
+            raise ValueError("Anonymous reads are limited to the public UIF repository")
+        self._public = public_uif
+        if sum((token is not None, request is not None, public_uif)) != 1:
             raise ValueError("Configure exactly one GitHub read transport")
         self.repository = repository_name(repository)
         self._revision = revision
@@ -127,8 +131,8 @@ class GitHubSource:
         self._api = f"https://api.github.com{self._endpoint}"
 
     def _get(self, path: str, end: float) -> object:
-        credential = self._token()
-        if (not isinstance(credential, str) or not credential or not credential.isascii()
+        credential = None if self._public else self._token()
+        if not self._public and (not isinstance(credential, str) or not credential or not credential.isascii()
                 or any(ord(char) <= 32 or ord(char) >= 127 for char in credential)):
             raise RuntimeError("GitHub read credential is unavailable")
         timeout = end - monotonic()
@@ -137,7 +141,8 @@ class GitHubSource:
         connection = HTTPSConnection("api.github.com", timeout=timeout)
         try:
             connection.request("GET", path, headers={
-                "Authorization": f"Bearer {credential}", "User-Agent": "UIF-operations",
+                **({} if self._public else {"Authorization": f"Bearer {credential}"}),
+                "User-Agent": "UIF-operations",
                 "Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28",
             })
             response = connection.getresponse()

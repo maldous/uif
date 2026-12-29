@@ -1,17 +1,43 @@
+---
+name: UIF Operations
+colors:
+  ink: "#152c32"
+  porcelain: "#f3f6f7"
+  teal: "#05685e"
+  vermilion: "#b63722"
+  primary: "#076a5d"
+  focus: "#165dcb"
+typography:
+  body:
+    fontFamily: "DM Sans"
+    fontSize: "0.9rem"
+    fontWeight: 400
+  display:
+    fontFamily: "DM Serif Display"
+    fontWeight: 400
+components:
+  sign-in:
+    backgroundColor: "{colors.primary}"
+    textColor: "#ffffff"
+---
 # UIF Operations design
 
-## Workbench
+## Overview
+Show scan age, release and coordinator state first. Link exceptions to evidence. Separate previews from actions.
 
-Operators need to recognise an exception and follow the original record. Put observation time, release and coordinator status above the delivery register. The register, project inventory and outcomes share one reading column. Health findings, journal activity and provider availability occupy the second. Link findings to their evidence. Keep proposal previews separate from actions and identify unavailable integrations before a user tries them.
+## Colors
+Use teal for selection and vermilion for exceptions. Pair status with text and shape. Keep focus visible in light, dark and forced colours.
 
-Use the open UIF route mark, grouped ink navigation, a porcelain canvas and narrow rules between comparable rows. Use local DM Sans with tabular figures. The standard grid has 24 px gaps, a responsive 24–56 px gutter and a 44 px row rhythm. Teal identifies the current selection. Vermilion draws attention to exceptions. Pair every state with text and a distinct shape. Preserve focus outlines in each theme, including forced colours. Draw charts from source observations and pair them with tables. A dash in the journal strip identifies a day without observations.
+## Typography
+Use local DM Sans with tabular figures. Reserve DM Serif Display for the showcase. Retain font licences.
 
-On small screens let readers open the menu or session controls separately. Restore focus when a menu closes and focus the destination heading after navigation. Fold secondary fields into the expandable record. Make the sign-in action visible above the fold. Allow the wallboard to devote the screen to the current observation. Keep rotation and density under operator control.
+## Layout
+Group navigation by task. Place delivery, projects and outcomes beside health, journal events and capacity. Use 24 px gaps, 24–56 px gutters and a 44 px row rhythm. Keep the mobile sign-in action above the fold.
+
+## Components
+Use local SVG icons. Expand rows for detail. Separate mobile menu and session controls. Restore focus on close and focus headings on navigation. Pair charts with tables. Mark gaps with a dash. Let operators set wallboard density and rotation.
 
 ## Public showcase
+Set guest body text to 1rem. Support touch and keyboard. Label snapshots and replay beside observations. Render React directly. Exclude private evidence and overlays.
 
-Set the editorial headline in local DM Serif Display. Give the lifecycle and the activity record separate sections. A reader can expand each step and inspect the daily values using a keyboard or touch. Keep the replay or verified snapshot label beside the observations. Preserve guest isolation in the markup, data and bundles.
-
-## Resources
-
-The colour tokens and layout breakpoints live in the private and guest stylesheets. The typefaces carry their SIL Open Font Licences under web/src/fonts. Draw the mark and state icons with local SVG paths. Render interface components directly from React. Keep reference screenshots, review reports and temporary development overlays outside both distributions.
+See the [full brief](docs/operations/design.md#interface-brief).

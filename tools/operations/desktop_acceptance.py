@@ -58,7 +58,7 @@ class Host:
                 if response.get("id") == self.sequence:
                     return response
 
-    async def start(self, home):
+    async def start(self, home, scopes=SCOPES):
         response = await self.request(
             "initialize",
             clientInfo={"name": "ops_check", "title": "Operations", "version": "1"},
@@ -79,7 +79,7 @@ class Host:
         )
         servers = [s for s in listing["result"]["data"] if s["name"] == "operations"]
         check(
-            len(servers) == 1 and set(servers[0]["tools"]) == SCOPES,
+            len(servers) == 1 and set(servers[0]["tools"]) == scopes,
             "Unexpected Operations tool scope",
         )
 
@@ -108,7 +108,7 @@ class Host:
 
 
 @asynccontextmanager
-async def connect(executable, port, token):
+async def connect(executable, port, token, *, scopes=SCOPES):
     with TemporaryDirectory(prefix="uif-host-") as temporary:
         home = Path(temporary)
         config = home / ".codex"
@@ -147,7 +147,7 @@ async def connect(executable, port, token):
         )
         try:
             host = Host(process)
-            await host.start(home)
+            await host.start(home, scopes)
             yield host, version
         finally:
             process.stdin.close()

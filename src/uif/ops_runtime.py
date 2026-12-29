@@ -42,7 +42,8 @@ def remote_options(path, revision, local_port):
     )
     config = json.loads(path.read_bytes())
     require(
-        config.keys() == {"release", "port", "issuer", "audience", "origin", "email"}
+        config.keys() - {"draft_tools", "request_tools", "operator_tools"}
+        == {"release", "port", "issuer", "audience", "origin", "email"}
     )
     require(config.pop("release") == revision)
     port = config.pop("port")
@@ -78,8 +79,11 @@ def _failure(stage, exc):
 
 
 def observe(core, stop):
+    from .ops_metrics import SAMPLE_SECONDS, MetricsSampler
+
     failures = 0
     next_sample = 0
+    metrics = MetricsSampler()
     while not stop.is_set():
         try:
             state = core.history.sync(core.journal)
@@ -92,11 +96,17 @@ def observe(core, stop):
                 _failure("history", exc)
         if not failures and not stop.is_set() and time.monotonic() >= next_sample:
             # Sample existing local projections only. Never trigger a provider or workflow.
-            next_sample = time.monotonic() + 30
+            next_sample = time.monotonic() + SAMPLE_SECONDS
             try:
                 core.history.sample_health(core.health())
             except Exception as exc:
                 _failure("health_observation", exc)
+            if not stop.is_set():
+                try:
+                    core.history.sample_metrics(metrics.sample(core))
+                except Exception as exc:  # noqa: BLE001 - Metrics cannot stop the observer.
+                    metrics.reset()
+                    _failure("telemetry_observation", exc)
         stop.wait(0.5 * 2**failures)
 
 
@@ -113,6 +123,7 @@ def run(
     grants=None,
     remote_path=None,
     standby=False,
+    assistant_root=None,
 ):
     from .ops_auth import Auth
     from .ops_chat import Chat
@@ -135,6 +146,10 @@ def run(
         Chat(),
         standby=standby,
     )
+    if not standby and assistant_root is not None:
+        from .ops_inference import configure
+
+        configure(core, assistant_root, stop)
     core.history_error = "starting"
     app = create_app(core, auth, assets, origins)
     watcher = Thread(
@@ -197,6 +212,7 @@ def _launch(config_path, root, revision, project, stop, standby):
             grants=None if standby else ReadGrants(config_path.parent, revision, project),
             standby=standby,
             remote_path=config_path.parent / "operations-remote.json",
+            assistant_root=None if standby else config_path.parent,
         )
     except (Exception, SystemExit) as exc:
         _failure("operations", exc)

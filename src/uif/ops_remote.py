@@ -1,4 +1,4 @@
-"""Dedicated Cloudflare Access origin for read-only Operations MCP."""
+"""Dedicated Cloudflare Access origin for observations and owner correspondence."""
 
 import json
 import re
@@ -18,6 +18,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse
 from starlette.routing import Route
 
+from uif.ops_drafts import Drafts
 from uif.ops_http import (
     MAX_BODY,
     REQUEST_ERRORS,
@@ -129,6 +130,50 @@ _PROJECTIONS = {
     "search_logs": _EVENTS,
     "inspect_error": _EVENT | {"items": [_EVENT]},
     "get_operation_timeline": _EVENTS,
+}
+
+
+_SIDE = dict.fromkeys(["release", "first_seen", "last_seen", "total"]) | {
+    "levels": dict.fromkeys(["debug", "info", "warning", "error"])
+}
+_FILE = dict.fromkeys(["state", "head", "path", "truncated", "reason"])
+_RESULT = dict.fromkeys(["state", "revision", "repository", "truncated", "reason"])
+_OPERATOR = {
+    "list_operations": {"items": [_PROJECTIONS["get_issue_status"]], "truncated": None},
+    "compare_history_releases": {"baseline": _SIDE, "candidate": _SIDE},
+    "get_provider_capacity": {
+        "items": [
+            dict.fromkeys(
+                ["name", "state", "eligible", "observed_at", "supported", "reachable"]
+            )
+        ]
+    },
+    "get_integrations": {
+        "state": None,
+        "items": [dict.fromkeys(["name", "state", "observed_at"])],
+    },
+    "get_acceptance": _RESULT
+    | {"accepted": None, "items": [dict.fromkeys(["criterion", "state"])]},
+    "get_pull_request": _RESULT
+    | dict.fromkeys(
+        ["number", "status", "draft", "merged", "base", "head", "updated_at"]
+    ),
+    "get_workflow_results": _RESULT
+    | {
+        "items": [
+            dict.fromkeys(["id", "kind", "status", "conclusion", "revision", "attempt"])
+        ]
+    },
+    "get_deployment_evidence": _RESULT
+    | {"items": [dict.fromkeys(["id", "status", "revision", "updated_at"])]},
+    "list_files": _FILE | {"items": [dict.fromkeys(["path", "executable"])]},
+    "read_file": _FILE | {"content": None},
+    "get_file_history": _FILE
+    | {"items": [dict.fromkeys(["revision", "committed_at"])]},
+    "inspect_diff": _FILE
+    | {"base": None, "items": [dict.fromkeys(["path", "state", "change", "patch"])]},
+    "ask": dict.fromkeys(["state", "generated", "answer", "partial"])
+    | {"references": [None], "observation": _PROJECTIONS["get_system_status"]},
 }
 
 
@@ -292,10 +337,37 @@ async def _verified(request, config):
 
 def create_remote(core, config: dict) -> Starlette:
     """Create the Access origin for a separate loopback-only listener."""
+    config = config.copy()
+    drafts = (
+        Drafts(config.pop("draft_tools"), core.project, core.revision)
+        if "draft_tools" in config
+        else None
+    )
+    from .ops_requests import Requests
+
+    request_names = config.pop("request_tools", None)
+    extra = config.pop("operator_tools", [])
+    if (
+        type(extra) is not list
+        or any(type(n) is not str or n not in _OPERATOR for n in extra)
+        or len(set(extra)) != len(extra)
+        or (
+            extra
+            and (
+                core.project.get("repository") != "maldous/uif"
+                or core.project.get("enrolled") is not True
+            )
+        )
+    ):
+        raise ValueError("Invalid operator tools")
+    projections = _PROJECTIONS | {n: _OPERATOR[n] for n in extra}
     config = _configuration(config)
+    requests = (
+        Requests(core, config, request_names) if request_names is not None else None
+    )
     hosts = {config["origin"].removeprefix("https://")}
     origins = {config["origin"]}
-    models = _call_models({name: core.specs[name] for name in _PROJECTIONS})
+    models = _call_models({name: core.specs[name] for name in projections})
 
     def stopping():
         return app.state.stop.is_set()
@@ -320,7 +392,10 @@ def create_remote(core, config: dict) -> Starlette:
                 "human": False,
                 "remote": True,
                 "role": "operator",
-                "scopes": sorted(models),
+                "scopes": sorted(models)
+                + (list(drafts.names) if drafts else [])
+                + (list(requests.names) if requests else []),
+                **({"local_guide": True} if "ask" in models else {}),
             }
             if await _verified(request, config)
             else None
@@ -336,10 +411,28 @@ def create_remote(core, config: dict) -> Starlette:
         result = await anyio.to_thread.run_sync(
             call_admitted, actor, name, values, limiter=app.state.work
         )
-        return _project(result, _PROJECTIONS[name])
+        return _project(result, projections[name])
+
+    def record(name, args):
+        if stopping():
+            raise RuntimeError("Stopping")
+        return requests.call(name, args)
+
+    async def invoke_request(name, args):
+        return await anyio.to_thread.run_sync(
+            record, name, args, limiter=app.state.work
+        )
 
     mcp = OperationsMCP(
-        models, machine_actor, invoke, hosts=hosts, origins=origins, max_body=MAX_BODY
+        models,
+        machine_actor,
+        invoke,
+        drafts=drafts,
+        requests=requests,
+        invoke_request=invoke_request,
+        hosts=hosts,
+        origins=origins,
+        max_body=MAX_BODY,
     )
     bounded = RequestLimits(mcp, hosts=hosts, origins=origins, stopping=stopping)
 

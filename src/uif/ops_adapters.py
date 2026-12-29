@@ -84,10 +84,13 @@ class ReadGrants:
             "get_deployment_evidence",
             "get_integrations",
         }:
+            public = config["github"].get("public_uif", False)
+            require(type(public) is bool)
             readers["github"] = GitHubSource(
                 self.project["repository"],
                 lambda: self.revision,
-                token=lambda: _read(self.root, "operations-github-read"),
+                public_uif=public,
+                token=None if public else lambda: _read(self.root, "operations-github-read"),
                 deployment_hosts=config["github"]["deployment_hosts"],
             )
         if "linear" in config and name in {

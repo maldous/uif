@@ -1,5 +1,7 @@
 # Administrative adapter definitions
 
+[Unattended delivery](../operating-procedure.md#unattended-delivery) runs independently of Morgan and the dashboard. Administrative drafts and confirmations are optional interventions outside the delivery loop. Never wait for them to advance eligible work.
+
 The private Operations catalog in `uif.ops_admin` defines the administrative adapters and their typed inputs. Each entry names one accountable owner role, a capability-specific permission, an exact target to resolve, a confirmation boundary, the required readback and a failure or rollback response. The definition reports every adapter as disconnected and unauthorized. Commissioning is a separate decision for each binding under the current owner. An existing read route, dashboard role or catalog entry conveys no execution authority.
 
 ## Confirmation and outcome

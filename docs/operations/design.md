@@ -38,3 +38,29 @@ Run the browser tests with Playwright and axe-core installed in an isolated test
 PYTHONPATH=src python3 tools/operations/qualify.py web/dist "$(git rev-parse HEAD)" --browser "$UIF_PRIVATE_EVIDENCE/private"
 node tools/operations/guest-browser.cjs "$UIF_GUEST_TEST_ORIGIN" "$UIF_PRIVATE_EVIDENCE/guest"
 ```
+
+## Interface brief
+
+### Workbench
+
+Operators need to recognise an exception and follow the original record. Put observation time, release and coordinator status above the delivery register. The register, project inventory and outcomes share one reading column. Health findings, journal activity and provider availability occupy the second. Link findings to their evidence. Keep proposal previews separate from actions and identify unavailable integrations before a user tries them.
+
+Use the open UIF route mark, grouped ink navigation, a porcelain canvas and narrow rules between comparable rows. Use local DM Sans with tabular figures. The standard grid has 24 px gaps, a responsive 24–56 px gutter and a 44 px row rhythm. Teal identifies the current selection. Vermilion draws attention to exceptions. Pair every state with text and a distinct shape. Preserve focus outlines in each theme, including forced colours. Draw charts from source observations and pair them with tables. A dash in the journal strip identifies a day without observations.
+
+On small screens let readers open the menu or session controls separately. Restore focus when a menu closes and focus the destination heading after navigation. Fold secondary fields into the expandable record. Make the sign-in action visible above the fold. Allow the wallboard to devote the screen to the current observation. Keep rotation and density under operator control.
+
+### Public showcase
+
+Set the editorial headline in local DM Serif Display. Give the lifecycle and the activity record separate sections. A reader can expand each step and inspect the daily values using a keyboard or touch. Keep the replay or verified snapshot label beside the observations. Preserve guest isolation in the markup, data and bundles.
+
+### Resources
+
+The colour tokens and layout breakpoints live in the private and guest stylesheets. The typefaces carry their SIL Open Font Licences under web/src/fonts. Draw the mark and state icons with local SVG paths. Render interface components directly from React. Keep reference screenshots, review reports and temporary development overlays outside both distributions.
+
+## Reading System pulse
+
+Select CPU, memory, free disk, poll age, scans or active operations to see a larger trend. Drag across the plot or focus its time control and use arrow keys. All six values follow the same observation. Select the flagged count to step between exceptions. **Latest** resumes the newest sample. Gaps longer than 45 seconds interrupt the plotted line. The sample table includes exact local times and flags.
+
+On a phone, tap **System pulse** to collapse the chart while keeping all readings in view. Choose **Delivery**, **Signals** or **Outcomes** without scrolling through the other two sections. The dock includes the assistant, the project portfolio and the menu. On the wallboard the six readings start collapsed. Select a measure for detail.
+
+In **History**, select a day to separate errors from other observed events. Expand the daily table or the list of flagged system samples for the source values. Provider graphs count a shared quota once per observed account window. Each model still appears in the supporting evidence. These charts use compiled local SVG and CSS. They require no remote scripts or new service.

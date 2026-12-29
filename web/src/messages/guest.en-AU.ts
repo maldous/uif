@@ -17,6 +17,8 @@ export const guestMessages = {
   heroTitle: "From request to reviewed delivery",
   heroDescription:
     "{uif} takes an authorised native {linear} request through reviewed code and checks the requested destination before marking the work complete.",
+  askUif: "Ask {uif}",
+  assistantAccess: "The {uif} assistant is available only when you’re signed in to an account.",
   requestTitle: "Eligible request",
   requestSource: "Native {linear}",
   requestDescription: "{uif} reads native {linear} for eligible work.",

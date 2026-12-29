@@ -106,3 +106,21 @@ across 240 source pages plus an empty terminal poll. Each p95 is measured over
 Reproduce locally with `PYTHONPATH=src python tools/operations/history_benchmark.py`.
 These measurements cover the local read model with synthetic data. Live service
 delivery and end-to-end transport have separate acceptance checks.
+
+## Process measurements and system exceptions
+
+The existing observer samples every 30 seconds after a successful sync. Disk safeguards and source failures can create gaps. A reader never triggers collection. There is no separate timer service. The private history database adds a telemetry table with timestamp and flagged-sample indexes. It holds at most 259,200 samples and prunes on subsequent successful writes at the shorter of configured detail retention and 90 days. The telemetry table is separate from event archives and receipts. An older reader can ignore the added table. Preserve the file with the original observation store on rollback.
+
+Private `get_history` includes up to 120 chronological samples from the last hour in `telemetry` and up to 60 flagged samples in reverse time order across retained history in `telemetry_exceptions`. These fields are excluded from the restricted remote projection and the guest build. Multiple samples can describe one sustained condition. Missing values stay null. A missing or empty series cannot establish health.
+
+| Field | Measurement |
+| --- | --- |
+| at | UTC observation time |
+| cpu_pct | Process CPU seconds divided by elapsed monotonic seconds as a percentage of one core. May exceed 100. First, restarted and long-gap samples have no delta. |
+| rss_bytes | Current Linux process resident pages converted to bytes |
+| disk_free_bytes | Space available on journal storage |
+| poll_age_s | Seconds since the last recorded sync, unavailable during explicit standby |
+| scans, active | Coordinator scan counter and active operations at observation |
+| exceptions | Poll older than 60 seconds, free disk below 1 GiB or a positive host-wide full memory stall average over ten seconds |
+
+Host pressure can originate outside UIF. These measurements cover the coordinator process and journal storage. They do not represent the complete systemd control group or prove causation. To investigate, compare readings at the flagged time, check Health checks, then inspect recorded incidents and original operation timelines before proposing a correction.

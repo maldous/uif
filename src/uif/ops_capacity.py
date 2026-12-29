@@ -47,7 +47,7 @@ _COUNTS = (
 )
 _NUMBER = ("latency_ms", "error_rate", "cost")
 _TIMES = ("observed_at", "last_verified_at", "reset_at", "retry_at")
-_METERS = ("requests", "tokens")
+_METERS = ("requests", "tokens", "percent")
 _DECLARED_FACTS = {"configured", "supported"}
 _ACCOUNT_LABEL = re.compile(r"[a-z0-9][a-z0-9_-]{0,31}")
 
@@ -150,6 +150,8 @@ def _project(name, source):
         (field, _measurement(field, source.get(field)) if observed_at else None)
         for field in _NUMBER
     )
+    if observed_at and name == "Codex/ChatGPT" and type(source.get("ordinary_usage_allowed")) is bool:
+        row["ordinary_usage_allowed"] = source["ordinary_usage_allowed"]
     row["currency"] = _label(source.get("currency"))
     row["capabilities"] = _labels(source.get("capabilities"))
     row["reasoning_levels"] = _labels(source.get("reasoning_levels"))

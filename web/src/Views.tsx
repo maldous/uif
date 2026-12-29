@@ -183,6 +183,38 @@ function ReadPanel({ call, name, title }: { call: Call; name: string; title: Vie
   </Panel>
 }
 
+function ProviderPanel({ call }: { call: Call }) {
+  const [version, refresh] = useState(0)
+  const request = useRead(call, "get_provider_capacity", undefined, version)
+  const seen = new Set<string>()
+  const quotas = rows(request.data).flatMap(provider =>
+    (Array.isArray(provider.quotas) ? provider.quotas : []).flatMap((entry: unknown) => {
+      const quota = object(entry)
+      if (typeof quota.used !== "number" || !Number.isFinite(quota.used) || quota.used < 0 ||
+          typeof quota.limit !== "number" || !Number.isFinite(quota.limit) || quota.limit <= 0 ||
+          typeof quota.observed_at !== "string" || typeof quota.unit !== "string") return []
+      const key = JSON.stringify([provider.name, provider.account_label, quota.window, quota.unit, quota.used, quota.limit, quota.observed_at, quota.reset_at])
+      if (seen.has(key)) return []
+      seen.add(key)
+      return [{ provider, quota, used: quota.used, limit: quota.limit }]
+    }),
+  )
+  return <Panel title="providerCapacity" action={<button className="button" onClick={() => refresh(n => n + 1)}>{viewText("refresh")}</button>}>
+    {quotas.length > 0 && <section className="ops-quota-chart" aria-label={viewText("recordedQuotaUse")}>
+      <h3>{viewText("recordedQuotaUse")}</h3>
+      <p className="ops-notice">{viewText("quotaChartScope")}</p>
+      {quotas.map(({ provider, quota, used, limit }, index) => <div className="ops-quota-row" key={index}>
+        <div><strong dir="auto">{String(provider.name ?? "—")}</strong>{typeof provider.account_label === "string" && <> · <bdi>{provider.account_label}</bdi></>}</div>
+        <div className="ops-quota-meta"><span><bdi>{String(quota.unit)}</bdi>{typeof quota.window === "string" && <> · <bdi>{quota.window}</bdi></>}</span>
+          <span><bdi>{formatNumber.format(used)} / {formatNumber.format(limit)}</bdi></span></div>
+        <div className="ops-quota-track" aria-hidden="true"><span style={{ width: `${Math.min(100, used / limit * 100)}%` }} /></div>
+        <small>{viewText("observedAt")}: {fieldCell("observed_at", quota.observed_at)}</small>
+      </div>)}
+    </section>}
+    <Results request={request} />
+  </Panel>
+}
+
 function Input({ name, title, required, hint, type = "text", min, max, pattern, value }: {
   name: string; title: ViewMessage; required?: boolean; hint?: ViewMessage; type?: string;
   min?: number; max?: number; pattern?: string; value?: string | number
@@ -219,7 +251,7 @@ function Lookup({ call, name, title, action, children, numbers, inline }: {
     void request.run(name, formFields(event.currentTarget, numbers))
   }
   return <Panel title={title} inline={inline}>
-    <form className="ops-form" onSubmit={submit}>
+    <form className="ops-form" onSubmit={submit} onChange={name === "review_uif_draft" ? request.clear : undefined}>
       <div className="ops-grid">{children}</div>
       <button className="button" disabled={request.pending}>{viewText(action)}</button>
     </form>
@@ -522,13 +554,18 @@ function Activity({ call, demo }: { call: Call; demo: boolean }) {
           <label className="ops-field"><span>{viewText("level")}</span><select name="level" defaultValue={String(filters.level ?? "")}>
             <option value="">{viewText("allLevels")}</option><option value="debug">{viewText("debug")}</option><option value="info">{viewText("info")}</option><option value="warning">{viewText("warning")}</option><option value="error">{viewText("error")}</option>
           </select></label>
-          <Input name="operation" title="operationIdentity" hint="operationIdentityHelp" value={String(filters.operation ?? "")} />
-          <Input name="stage" title="stage" value={String(filters.stage ?? "")} />
-          <Input name="outcome" title="outcome" value={String(filters.outcome ?? "")} />
-          <Input name="limit" title="pageSize" type="number" min={1} max={100} value={Number(filters.limit ?? 50)} />
-          <Input name="since" title="fromLocalTime" type="datetime-local" value={localInputTime(filters.since)} />
-          <Input name="until" title="beforeLocalTime" type="datetime-local" value={localInputTime(filters.until)} />
         </div>
+        <details className="ops-details ops-filter-details" open={Boolean(filters.operation || filters.stage || filters.outcome || filters.since || filters.until || (filters.limit && filters.limit !== 50))}>
+          <summary>{viewText("moreFilters")}</summary>
+          <div className="ops-grid ops-grid-three">
+            <Input name="operation" title="operationIdentity" hint="operationIdentityHelp" value={String(filters.operation ?? "")} />
+            <Input name="stage" title="stage" value={String(filters.stage ?? "")} />
+            <Input name="outcome" title="outcome" value={String(filters.outcome ?? "")} />
+            <Input name="limit" title="pageSize" type="number" min={1} max={100} value={Number(filters.limit ?? 50)} />
+            <Input name="since" title="fromLocalTime" type="datetime-local" value={localInputTime(filters.since)} />
+            <Input name="until" title="beforeLocalTime" type="datetime-local" value={localInputTime(filters.until)} />
+          </div>
+        </details>
         <button className="button ops-primary" disabled={search.pending}>{viewText("searchLogs")}</button>
       </form>
       <Feedback request={search} />
@@ -621,12 +658,61 @@ function ReleaseComparison({ call, demo }: { call: Call; demo: boolean }) {
   </Panel>
 }
 
+function HistoryTrend({ value }: { value: unknown }) {
+  const [picked, select] = useState("")
+  const grouped = new Map<string, { total: number; errors: number }>()
+  for (const row of rows(value)) {
+    if (typeof row.day !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(row.day) ||
+        typeof row.total !== "number" || !Number.isFinite(row.total) || row.total < 0 || typeof row.level !== "string") continue
+    const day = grouped.get(row.day) ?? { total: 0, errors: 0 }
+    day.total += row.total
+    if (row.level === "error") day.errors += row.total
+    grouped.set(row.day, day)
+  }
+  const days = [...grouped].sort(([a], [b]) => a.localeCompare(b))
+  if (!days.length) return null
+  const max = Math.max(1, ...days.map(([, counts]) => counts.total))
+  const [day, values] = days.find(([key]) => key === picked) ?? days[days.length - 1]
+  return <figure className="ops-history-chart">
+    <figcaption>{viewText("historyChartCaption")}</figcaption>
+    <p className="ops-chart-key"><span>{viewText("reportedEvents")}</span><span>{viewText("errorEvents")}</span></p>
+    <div className="ops-chart-bars">
+      {days.map(([key, counts]) => <button type="button" key={key} className="ops-chart-column"
+        aria-label={`${key} · ${viewText("reportedEvents")} ${formatNumber.format(counts.total - counts.errors)} · ${viewText("errorEvents")} ${formatNumber.format(counts.errors)}`}
+        aria-pressed={key === day} onClick={() => select(key)}>
+        <span className="ops-chart-bar" style={{ height: `${(counts.total / max) * 100}%` }}>
+          <span className="ops-chart-error" style={{ height: `${counts.total ? (counts.errors / counts.total) * 100 : 0}%` }} />
+        </span>
+      </button>)}
+    </div>
+    <div aria-live="polite" className="ops-chart-readout"><bdi>{day} UTC</bdi> · {viewText("reportedEvents")} {formatNumber.format(values.total - values.errors)} · <span>{viewText("errorEvents")} {formatNumber.format(values.errors)}</span></div>
+    <div className="ops-chart-range"><span><bdi>{days[0][0]}</bdi></span><span><bdi>{days[days.length - 1][0]}</bdi></span></div>
+    <p className="ops-notice">{viewText("historyChartScope")}</p>
+  </figure>
+}
+
 function History({ call, demo }: { call: Call; demo: boolean }) {
   const operations = useRead(call, "list_operations")
   const timeline = useRequest(call)
   const history = useRead(call, "get_history")
-  const { trends, incidents, archives, gaps, archive_state, archive_stats, disk, retention_days, ...summary } = object(history.data)
+  const { trends, incidents, telemetry, telemetry_exceptions, archives, gaps, archive_state, archive_stats, disk, retention_days, ...summary } = object(history.data)
   return <div className="ops-stack">
+    {history.data !== undefined && <div className="ops-split">
+        <Panel title="eventTotalsByDay"><HistoryTrend value={trends} /><details className="ops-details ops-disclosure"><summary>{viewText("dailyEvidenceTable")}</summary><RecordTable items={rows(trends)} columns={["day", "level", "total"]} /></details></Panel>
+      <div className="ops-stack">
+        <Panel title="recentIncidents"><RecordTable items={rows(incidents)} columns={["stage", "outcome", "total"]} /></Panel>
+        <Panel title="flaggedSamples">
+          {Array.isArray(telemetry_exceptions) ? <>
+            <p className="ops-notice">{viewText("sampleScope")}</p>
+            {telemetry_exceptions.length > 0 && <details className="ops-details ops-disclosure">
+              <summary>{viewText("sampleList")} · {formatNumber.format(telemetry_exceptions.length)}</summary>
+              <RecordTable items={rows(telemetry_exceptions)} columns={["at","exceptions","poll_age_s","disk_free_bytes","rss_bytes","cpu_pct"]} />
+            </details>}
+            {!telemetry_exceptions.length && <p>{viewText("noRecordedFlags")}</p>}
+          </> : <p>{viewText("noMetricEvidence")}</p>}
+        </Panel>
+      </div>
+    </div>}
     <Panel title="operations">
       <Feedback request={operations} />
       {operations.data !== undefined && <RecordTable items={rows(operations.data)} columns={["operation", "issue", "stage", "attempt", "error", "retry_at"]}
@@ -649,80 +735,13 @@ function History({ call, demo }: { call: Call; demo: boolean }) {
       {history.data !== undefined && <FieldsList value={summary} />}
     </Panel>
     {history.data !== undefined && <>
-      <div className="ops-split">
-        <Panel title="recentIncidents"><RecordTable items={rows(incidents)} columns={["stage", "outcome", "total"]} /></Panel>
-        <Panel title="eventTotalsByDay"><RecordTable items={rows(trends)} columns={["day", "level", "total"]} /></Panel>
-      </div>
       <Panel title="historyRetention">
-        <FieldsList value={{ retention_days, archive_state, archive_stats, disk }} />
+        <details className="ops-details ops-disclosure"><summary>{viewText("retentionDetails")}</summary><FieldsList value={{ retention_days, archive_state, archive_stats, disk }} /></details>
         <details className="ops-details ops-disclosure"><summary>{viewText("recordedGaps")}</summary><Evidence value={gaps ?? []} /></details>
         <details className="ops-details ops-disclosure"><summary>{viewText("archivedSegments")}</summary><Evidence value={archives ?? []} /></details>
       </Panel>
     </>}
   </div>
-}
-
-function Conversation({ call }: { call: Call }) {
-  const projects = useRead(call, "list_projects")
-  const [turns, setTurns] = useState<{ question: string; answer: unknown }[]>([])
-  const [question, setQuestion] = useState("")
-  const request = useRequest(call)
-  const busy = useRef(false)
-  const scope = useRef<{ project?: string; session?: string }>({})
-
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    if (busy.current) return
-    const { project } = formFields(event.currentTarget)
-    const text = question.trim()
-    if (typeof project !== "string" || !text) return
-    busy.current = true
-    const session = scope.current.project === project ? scope.current.session : undefined
-    try {
-      const data = await request.run("ask", { project, question: text, ...(session ? { session } : {}) })
-      if (data !== undefined) {
-        const currentSession = object(data).session
-        scope.current = { project, session: typeof currentSession === "string" ? currentSession : undefined }
-        setTurns(previous => [...previous, { question: text, answer: data }].slice(-20))
-        setQuestion("")
-      }
-    } finally { busy.current = false }
-  }
-
-  function reset() {
-    request.clear()
-    scope.current = {}
-    setTurns([])
-  }
-
-  return <Panel title="askAboutDeliveryEvidence" action={<button className="button" disabled={request.pending} onClick={reset}>{viewText("newConversation")}</button>}>
-    <p className="ops-notice">{viewText("conversationSourcesHelp")}</p>
-    {turns.map(({ question: prompt, answer }, index) => {
-      const response = object(answer)
-      return <article className="ops-turn" key={index}>
-        <h3 dir="auto">{prompt}</h3>
-        <p className="ops-answer" dir="auto">{typeof response.answer === "string" && response.answer ? response.answer : viewText("noAnswer")}</p>
-        <FieldsList value={Object.fromEntries(Object.entries(response).filter(([key]) => !["answer", "references", "session"].includes(key)))} />
-        <details className="ops-details" open><summary>{viewText("sourceReferences")}</summary><ul>{Array.isArray(response.references) && response.references.map((ref, i) => {
-          const link = new Map([["get_system_status","overview"],["list_operations","history"],["get_provider_capacity","providers"],["search_logs","activity"]]).get(String(ref))
-          return <li key={i}>{link ? <a href={"#"+link}>{label(String(ref))}</a> : label(String(ref))}</li>
-        })}</ul></details>
-      </article>
-    })}
-    <form className="ops-form" onSubmit={submit} onChange={event => {
-      const target = event.target
-      if ((target instanceof HTMLInputElement || target instanceof HTMLSelectElement) && target.name === "project" && !busy.current && scope.current.project && target.value !== scope.current.project) reset()
-    }}>
-      <fieldset disabled={request.pending} className="ops-grid ops-fieldset">
-        <ProjectField projects={projects} />
-        <label className="ops-field"><span>{viewText("question")}</span>
-          <textarea rows={4} value={question} onChange={event => setQuestion(event.target.value)} maxLength={4000} required />
-        </label>
-      </fieldset>
-      <button className="button ops-primary" disabled={request.pending}>{viewText("ask")}</button>
-    </form>
-    <Feedback request={request} />
-  </Panel>
 }
 
 const adminActions: { name: string; confirm: string; title: ViewMessage; previewLabel: ViewMessage; confirmLabel: ViewMessage }[] = [
@@ -775,6 +794,10 @@ function Admin({ call, canConfirm }: { call: Call; canConfirm: boolean }) {
       </Propose>
     </Panel>
     {canConfirm && <ReadPanel name="get_configuration_summary" call={call} title="configurationSummary" />}
+    {canConfirm && <Lookup call={call} name="review_uif_draft" title="reviewUifDraft" action="inspectDraft">
+      <Textarea name="document" title="draftDocument" required />
+      <p className="ops-notice">{viewText("draftNotice")}</p>
+    </Lookup>}
     {canConfirm && <AdminCatalogue call={call} />}
   </div>
 }
@@ -878,9 +901,8 @@ export default function Views({ page, call, role, demo = false }: { page: string
     case "github": content = <Source call={call} />; break
     case "activity": content = <Activity call={call} demo={demo} />; break
     case "history": content = <History call={call} demo={demo} />; break
-    case "chat": content = <Conversation call={call} />; break
     case "admin": content = <Admin call={call} canConfirm={canConfirm} />; break
-    case "providers": content = <ReadPanel call={call} name="get_provider_capacity" title="providerCapacity" />; break
+    case "providers": content = <ProviderPanel call={call} />; break
     case "acceptance": content = <ReadPanel call={call} name="get_acceptance" title="acceptanceEvidence" />; break
     case "integrations": content = <ReadPanel call={call} name="get_integrations" title="connectedSources" />; break
     case "audit": content = canConfirm ? <ReadPanel call={call} name="get_audit_history" title="auditReceipts" /> :

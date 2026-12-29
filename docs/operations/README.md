@@ -1,5 +1,9 @@
 # UIF Operations field guide
 
+[Unattended delivery](../operating-procedure.md#unattended-delivery) runs independently of Morgan and the dashboard. Administrative drafts and confirmations are optional interventions outside the delivery loop. Never wait for them to advance eligible work.
+
+For UIF administration, follow the [Morgan and orchestration dashboard guide](../agents/uif-operations.md) before proposing any control.
+
 Use this guide to investigate a finding, follow the original work and test whether a change helped. The service owner holds rollout and publication authority. The [delivery ledger](ledger.json) distinguishes source qualification from live acceptance.
 
 See [release and UAT evidence](uat.md), [desktop host qualification](desktop-qualification.md) and [continuity under contention](continuity.md) for the checks that can run in isolation.

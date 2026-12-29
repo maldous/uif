@@ -1,5 +1,7 @@
 # Operations controls and recovery
 
+[Unattended delivery](../operating-procedure.md#unattended-delivery) runs independently of Morgan and the dashboard. Administrative drafts and confirmations are optional interventions outside the delivery loop. Never wait for them to advance eligible work.
+
 The read-only deployment returns typed previews without retaining their contents or returning a confirmation token. The browser can display the exact proposed fields, current revision and consequences. Creating a native issue may make it eligible on the next coordinator scan. Preview, confirmation and coordinator execution are separate boundaries.
 
 ## Confirmations and audit

@@ -213,6 +213,27 @@ dd {
   font-size: clamp(1rem, 1.5vw, 1.1875rem);
 }
 
+.guest-assist {
+  margin-block-start: 1.25rem;
+}
+
+.guest-assist summary {
+  inline-size: fit-content;
+  max-inline-size: 100%;
+  padding-inline: .75rem;
+  border: 1px solid var(--guest-control);
+  border-radius: .375rem;
+  background: var(--guest-panel);
+  color: var(--guest-teal);
+  font-size: .875rem;
+  font-weight: 700;
+}
+
+.guest-intro .guest-assist p {
+  margin-block-start: .625rem;
+  font-size: 1rem;
+}
+
 .guest-lifecycle {
   min-inline-size: 0;
   padding: clamp(1rem, 2.8vw, 2rem);
@@ -241,7 +262,8 @@ dd {
 }
 
 .guest-lifecycle summary,
-.guest-values summary {
+.guest-values summary,
+.guest-assist summary {
   display: flex;
   align-items: center;
   gap: .75rem;
@@ -252,12 +274,14 @@ dd {
 }
 
 .guest-lifecycle summary::-webkit-details-marker,
-.guest-values summary::-webkit-details-marker {
+.guest-values summary::-webkit-details-marker,
+.guest-assist summary::-webkit-details-marker {
   display: none;
 }
 
 .guest-lifecycle summary::after,
-.guest-values summary::after {
+.guest-values summary::after,
+.guest-assist summary::after {
   content: "";
   flex: 0 0 auto;
   inline-size: .5rem;
@@ -275,7 +299,8 @@ dd {
 }
 
 .guest-lifecycle details[open] summary::after,
-.guest-values[open] summary::after {
+.guest-values[open] summary::after,
+.guest-assist[open] summary::after {
   transform: rotate(225deg);
 }
 
@@ -541,7 +566,8 @@ dd {
     color: var(--guest-teal);
   }
 
-  .guest-values summary:hover {
+  .guest-values summary:hover,
+  .guest-assist summary:hover {
     text-decoration: underline;
     text-underline-offset: .24em;
   }
