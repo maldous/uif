@@ -11,6 +11,10 @@ observation epoch. Original projected observations remain available and a gap
 marks the rewind. This check can identify a rewrite when the previous cursor
 record still exists and its allowlisted fields changed.
 
+A source lock does not discard or advance the saved cursor. Because the cursor
+is retained, the next successful poll resumes from the last observed sequence and
+checks the prior cursor record before indexing further events.
+
 The history index uses SQLite WAL with built-in FTS5. It uses a private directory
 owned by the existing service account. Indexed fields are the local sequence,
 UTC timestamp, operation UUID, stage, outcome class, level, release revision
