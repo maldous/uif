@@ -77,6 +77,8 @@ conflicting latest verdicts, missing criteria and failed verdicts prevent
 acceptance. Return an unavailable target when authoritative identity is missing.
 Only owner-reviewed receipts belong in this callback.
 
+A missing required criterion is reported as missing, while the absence of a current target is reported as unavailable. Both results leave accepted false.
+
 Network adapters remain optional. The local tests inject native response
 fixtures and build a disposable Git repository. Live repository, credential,
 deployment and UAT qualification belongs to the integration owner.
