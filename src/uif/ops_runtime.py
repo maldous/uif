@@ -1,0 +1,233 @@
+"""Optional listener inside the installed service. Never owns delivery resources."""
+
+from datetime import UTC, datetime
+import json
+from pathlib import Path
+import re
+import site
+import sys
+import time
+from threading import Event, Thread
+
+from .engine import private, require
+
+
+def options(path, revision):
+    private(path.parent)
+    private(path)
+    require(
+        path.is_file() and path.stat().st_nlink == 1 and 0 < path.stat().st_size <= 4096
+    )
+    config = json.loads(path.read_bytes())
+    require(config.keys() == {"release", "manifest", "port", "origins", "read_only"})
+    require(config["read_only"] is True and config["release"] == revision)
+    require(re.fullmatch("[0-9a-f]{64}", config["manifest"]))
+    port = config["port"]
+    require(type(port) is int and 1024 <= port <= 65535)
+    origins = config["origins"]
+    require(isinstance(origins, list) and 1 <= len(origins) <= 4)
+    for origin in origins:
+        require(
+            origin in (f"http://localhost:{port}", f"http://127.0.0.1:{port}")
+            or re.fullmatch(r"https://[a-z0-9-]+\.[a-z0-9-]+\.ts\.net", origin)
+        )
+    return config
+
+
+def remote_options(path, revision, local_port):
+    private(path.parent)
+    private(path)
+    require(
+        path.is_file() and path.stat().st_nlink == 1 and 0 < path.stat().st_size <= 4096
+    )
+    config = json.loads(path.read_bytes())
+    require(
+        config.keys() == {"release", "port", "issuer", "audience", "origin", "email"}
+    )
+    require(config.pop("release") == revision)
+    port = config.pop("port")
+    require(type(port) is int and 1024 <= port <= 65535 and port != local_port)
+    return port, config
+
+
+def _remote(core, path, local_port, stop):
+    try:
+        from .ops_remote import create_remote
+        from .ops_http import serve
+
+        port, options = remote_options(path, core.revision, local_port)
+        app = create_remote(core, options)
+        if not stop.is_set():
+            serve(app, port, stop)
+    except (Exception, SystemExit) as exc:
+        _failure("remote_mcp", exc)
+
+
+def _failure(stage, exc):
+    # No payloads, URLs, paths, exception messages or secrets.
+    print(
+        json.dumps(
+            dict(
+                at=datetime.now(UTC).isoformat(),
+                stage=stage,
+                outcome=type(exc).__name__,
+            )
+        ),
+        flush=True,
+    )
+
+
+def observe(core, stop):
+    failures = 0
+    next_sample = 0
+    while not stop.is_set():
+        try:
+            state = core.history.sync(core.journal)
+            core.history_error = state if state != "observed" else None
+            failures = 0
+        except Exception as exc:
+            failures = min(7, failures + 1)
+            core.history_error = "unavailable"
+            if failures in (1, 4, 6):
+                _failure("history", exc)
+        if not failures and not stop.is_set() and time.monotonic() >= next_sample:
+            # Sample existing local projections only. Never trigger a provider or workflow.
+            next_sample = time.monotonic() + 30
+            try:
+                core.history.sample_health(core.health())
+            except Exception as exc:
+                _failure("health_observation", exc)
+        stop.wait(0.5 * 2**failures)
+
+
+def run(
+    directory,
+    journal,
+    project,
+    revision,
+    assets,
+    port,
+    origins,
+    stop,
+    *,
+    grants=None,
+    remote_path=None,
+):
+    from .ops_auth import Auth
+    from .ops_chat import Chat
+    from .ops_controls import Controls
+    from .ops_core import Core
+    from .ops_history import History
+    from .ops_http import create_app, serve
+    from .ops_sources import Sources
+
+    directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+    private(directory)
+    auth = Auth(directory / "auth")
+    core = Core(
+        journal,
+        revision,
+        project,
+        History(directory / "history"),
+        Controls(directory / "receipts"),
+        grants if grants is not None else Sources(),
+        Chat(),
+    )
+    core.history_error = "starting"
+    app = create_app(core, auth, assets, origins)
+    watcher = Thread(
+        target=observe, args=(core, stop), name="operations-history", daemon=True
+    )
+    watcher.start()
+    remote = None
+    try:
+        if remote_path is not None and remote_path.exists():
+            remote = Thread(
+                target=_remote,
+                args=(core, remote_path, port, stop),
+                name="operations-remote",
+                daemon=True,
+            )
+            remote.start()
+        if not stop.is_set():
+            serve(app, port, stop)
+    finally:
+        stop.set()
+        watcher.join(1)
+        if remote and remote.is_alive():
+            remote.join(7)
+            if remote.is_alive():
+                _failure("remote_shutdown", TimeoutError())
+
+
+def _launch(config_path, root, revision, project, stop):
+    try:
+        from .ops_bundle import verify
+
+        config = options(config_path, revision)
+        bundle = Path.home() / ".local/lib/uif-operations" / revision
+        dependencies, assets = verify(bundle, revision, config["manifest"])
+        require(sys.dont_write_bytecode)
+        if stop.is_set():
+            return
+        # The zip application and standard library retain priority. Never process .pth files.
+        site_paths = set(site.getsitepackages())
+        index = next(
+            (i for i, path in enumerate(sys.path) if path in site_paths), len(sys.path)
+        )
+        if "_cffi_backend" in sys.modules:
+            # The App client has already imported distribution cryptography.
+            import cffi
+
+            cffi.FFI()
+        sys.path.insert(index, str(dependencies))
+        from .ops_adapters import ReadGrants
+
+        run(
+            root.parent / "uif-operations",
+            root / "state.db",
+            project,
+            revision,
+            assets,
+            config["port"],
+            config["origins"],
+            stop,
+            grants=ReadGrants(config_path.parent, revision, project),
+            remote_path=config_path.parent / "operations-remote.json",
+        )
+    except (Exception, SystemExit) as exc:
+        _failure("operations", exc)
+
+
+class Listener:
+    def __init__(self):
+        self.stop = Event()
+        self.thread = None
+
+    def start(self, config_path, root, revision, binding, repository):
+        try:
+            if not config_path.exists() or self.thread is not None:
+                return
+            project = dict(
+                id=binding["project_id"],
+                name=binding["project_name"],
+                enrolled=True,
+                state="enrolled",
+                repository=repository,
+            )
+            self.thread = Thread(
+                target=_launch,
+                args=(config_path, root, revision, project, self.stop),
+                daemon=True,
+                name="operations-http",
+            )
+            self.thread.start()
+        except Exception as exc:
+            _failure("operations", exc)
+
+    def close(self):
+        self.stop.set()
+        if self.thread and self.thread.is_alive():
+            self.thread.join(14)
+            if self.thread.is_alive():
+                _failure("listener_shutdown", TimeoutError())

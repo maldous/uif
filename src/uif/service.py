@@ -260,6 +260,9 @@ def run(command):
             )
         finally:
             journal.close()
+    from .ops_runtime import Listener
+
+    listener = Listener()
     stop = Event()
     journal = Journal(ROOT, settings)
     credentials = os.environ.get("CREDENTIALS_DIRECTORY")
@@ -296,6 +299,10 @@ def run(command):
             if not ready:
                 notify()
                 ready = True
+                listener.start(
+                    CONFIG / "operations.json", ROOT, source["commit"], binding,
+                    policy.repository,
+                )
 
         while not stop.is_set():
             start = time.monotonic()
@@ -337,6 +344,7 @@ def run(command):
             stop.wait(min(600, 25 * 2 ** min(failures, 5)))
     finally:
         engine.revoke()
+        listener.close()
         executor.shutdown(wait=True, cancel_futures=True)
         journal.close()
 

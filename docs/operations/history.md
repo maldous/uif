@@ -1,0 +1,89 @@
+# Operations history
+
+The private history observer reads `state.db` from the existing coordinator journal.
+Each poll fetches at most 500 new source events and checks the previous cursor
+record in one SQLite read-only transaction. The observer closes the source
+connection before indexing or compressing an archive. A locked or unavailable
+source preserves the cursor and reports the interruption. A changed journal
+identity, a missing source range, and malformed or unsupported records produce
+gap markers. A lower source sequence or a changed cursor record starts a new
+observation epoch. Original projected observations remain available and a gap
+marks the rewind. This check can identify a rewrite when the previous cursor
+record still exists and its allowlisted fields changed.
+
+The history index uses SQLite WAL with built-in FTS5. It uses a private directory
+owned by the existing service account. Indexed fields are the local sequence,
+UTC timestamp, operation UUID, stage, outcome class, level, release revision
+when known, and attempt number when known. Stage, outcome, and level use closed
+vocabularies. The source journal retains issue content, effect details, provider
+messages, and other raw fields in its existing custody.
+
+## Read history
+
+- `History.search()` returns at most 100 events oldest first. Use `next_after`
+  for another page. Search terms are literal tokens joined by AND. Exact filters
+  include level, operation UUID, stage, outcome, and UTC time bounds `since`
+  (inclusive) and `until` (exclusive).
+- `History.inspect()` accepts a decimal sequence or a normalized outcome class.
+- `History.events(after)` replays up to 100 records from a saved event id.
+  A gap marker requires a refresh. Use the returned latest observed sequence
+  after refreshing the read model.
+- `History.summary()` provides source observation status and time, the most recent
+  gaps and archive segments, per-level daily counts for 30 UTC calendar days,
+  seven-day error groups by stage and outcome, and disk free space. Gap metadata
+  distinguishes missing journal ranges from unavailable records and replay refreshes.
+- `History.export(**filters)` returns one JSONL page and its continuation cursor.
+
+## Retention and archives
+
+The active index retains 90 days by default. The observer can set
+`History(directory, retention_days=...)` to an integer between 1 and 36,500.
+Each maintenance pass seals up to 500 older records to a private gzip segment. It writes and syncs the compressed file before
+committing the manifest and removing the indexed rows. One interrupted pass may
+leave a file without a manifest entry. A retry can reuse the same verified bytes.
+`History.segment(name)` checks the compressed file length and SHA-256 digest from
+the manifest before returning decoded JSONL. An integrity failure is recorded
+in archive health. The index keeps replay gap and import cursor metadata.
+Administrative receipts are committed separately from event ingestion and remain
+available after event archival. The receipt API binds each receipt identity to
+one action and status. Archive segments stay on disk until handled through the
+existing private storage custody. Projection, import, and archive writes pause
+when free space is under 64 MiB or disk space cannot be read. The observer
+preserves its source cursor and resumes when the reserve is available. Existing
+indexed results and separately recorded administrative receipts remain readable.
+
+## Optional journal import
+
+A local operator with the necessary access can feed an existing journalctl JSONL
+export through standard input.
+
+```bash
+PYTHONPATH=src python tools/operations/history_import.py /path/to/private/history < journal.jsonl
+```
+
+The importer projects the UIF JSON in `MESSAGE` using the same allowlist and uses
+a hash of `__CURSOR` to suppress repeated import of the same journalctl record.
+Use a source-filtered export for the authorized UIF instance and date range.
+SQLite journal observations and journalctl imports have independent identities,
+so overlapping date ranges may count the same occurrence twice. Stream ingestion
+commits bounded pages. An oversized record aborts its current page and leaves
+earlier pages durable.
+
+## Qualification
+
+The deterministic benchmark built an actual SQLite index containing 120,000
+events on Foo with Python 3.12.3 and SQLite 3.45.1. Indexing took 10.338 seconds
+across 240 source pages plus an empty terminal poll. Each p95 is measured over
+200 bounded calls with advancing cursors or varying identities.
+
+| Call | p95 |
+| --- | ---: |
+| Common FTS terms | 0.767 ms |
+| Error FTS with level filter | 0.755 ms |
+| Operation filter | 0.728 ms |
+| Event replay | 0.501 ms |
+| Trends and incident summary | 0.400 ms |
+
+Reproduce locally with `PYTHONPATH=src python tools/operations/history_benchmark.py`.
+These measurements cover the local read model with synthetic data. Live service
+delivery and end-to-end transport have separate acceptance checks.
