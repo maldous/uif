@@ -121,6 +121,20 @@ class ScopeTests(unittest.TestCase):
                 self.assertEqual(contract(text, ["README.md"]), "source")
         self.assertFalse(request_hold("Update README.md only if tests pass."))
 
+    def test_path_words_are_not_deployment_instructions(self):
+        for path, kind in (("src/uif/rollout.py", "service"), ("docs/install.md", "source"),
+                           ("docs/restart.md", "source"), ("docs/deploy.md", "source")):
+            text = f"Correct interruption recovery in `{path}`."
+            with self.subTest(path=path):
+                self.assertFalse(request_hold(text))
+                self.assertEqual(contract(text, [path]), kind)
+                self.assertEqual(contract(text, []), "incomplete")
+                for suffix in (" Install on Foo.", " Then restart the service.",
+                               " Publish to GitHub Pages.", " Also deploy it."):
+                    self.assertTrue(request_hold(text + suffix))
+                    self.assertEqual(contract(text + suffix, [path]), "external")
+                self.assertTrue(request_hold(text + " No push or merge."))
+
     def test_external_targets_never_use_source_contract(self):
         for clause in (
             "Installation on Foo is required.",
