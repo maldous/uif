@@ -131,6 +131,7 @@ class MonitoredWindow(NamedTuple):
     continuations: frozenset[tuple[str, str]] = frozenset()
     first_witness: datetime | None = None
     repositories: frozenset[tuple[str, int]] = frozenset()
+    readback: str | None = None
 
 
 def continues_window(previous, current):
@@ -140,6 +141,7 @@ def continues_window(previous, current):
         and previous[2] <= current[2]
         and getattr(previous, "continuations", ()) == getattr(current, "continuations", ())
         and getattr(previous, "first_witness", None) == getattr(current, "first_witness", None)
+        and getattr(previous, "readback", None) == getattr(current, "readback", None)
         and getattr(previous, "repositories", frozenset()) <= getattr(current, "repositories", frozenset())
     )
 

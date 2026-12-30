@@ -116,6 +116,21 @@ The primary project and publisher remain the default for existing operations.
   selected repository ID, protected develop and exact effective rules. Prove
   current access and the project's own acceptance requirements separately.
   The observation roster and read grants confer no execution rights.
+- The primary publisher retains its GitGuardian and engineering checks.
+  An additional repository with an independently approved Actions-only
+  policy may set `publisher.project_rules_sha256`. Derive it with
+  [project_rules_digest](../src/uif/publisher.py) from the complete raw
+  effective rules on protected `develop`, including the ruleset source
+  fields. Preserve absent keys and all parameters. Verify the active
+  ruleset detail, no bypass, mandatory PR, resolved threads, stale-review
+  dismissal, strict checks and CodeQL at both `all` thresholds.
+  Bind every required context to the Actions App, a registered workflow
+  ID, path and independently reviewed Git blob. Set `purpose` to
+  `engineering` on one check and `security` on another, in distinct
+  workflows. The publisher submits merge commits only. A failed matching
+  push blocks a successful PR check. A push alone cannot qualify the PR.
+  Conflicting associations stop publication. Wait for the exact PR and
+  base or the verified test merge when associations are missing.
 - Use exact public filenames or directory prefixes ending in a slash for
   `paths`. In addition to the primary text formats, a routed profile can
   cover JavaScript, TypeScript, HTML, CSS, Go and Rust source. Authorize
@@ -124,7 +139,14 @@ The primary project and publisher remain the default for existing operations.
   deployment outcomes outside this source-only adapter.
 - `qualification` contains one to eight fixed argument lists. Use
   `["python3", "scripts/check-export.py"]` for a tracked check or
-  `["node", "--test", "tests/example.test.mjs"]` for a tracked test file.
+  `["node", "--test", "tests/example.test.mjs"]` for a tracked Node test.
+  Use `["python3", "--unittest", "tests/test_example.py"]` to select an
+  exact standard-library suite. This profile also supports the reviewed
+  `.github/scripts/tests/test_source_gate.py` layout. It includes imported
+  cases, supports package-relative imports and requires a real passing
+  test. Custom discovery, replacement test runners, expected failures,
+  empty suites and all-skipped suites fail qualification. The test tree,
+  checks, scripts, tools and `.github` inputs stay outside editable scope.
   The [validator](../src/uif/build.py) defines the exact grammar. Compute
   `check_inputs` with `uif.build.check_inputs(work, qualification)` in an
   independently verified clean checkout. It binds the tracked check
@@ -135,6 +157,14 @@ The primary project and publisher remain the default for existing operations.
   all-skipped suites and unsupported reporters fail. Prove the checks cover
   the permitted outcomes and catch a failing case. Changes to the pinned
   inputs need a new owner review before model use.
+
+Before writing the stopped route change, the existing verifier compares
+each route's active workflows and pinned blobs with the protected tip.
+It reads the public Git tree without checking out files, verifies regular
+files and nonempty selected checks, compares the input digest and rereads
+the tip. A mismatch leaves the original journal selection in place.
+This check executes no project code. The build still has to run the
+approved commands on the candidate and pass the protected workflow.
 
 For a current journal use the following commissioning sequence only under
 separate authority for the exact preimage and approved destination.
@@ -314,6 +344,12 @@ while the window is absent. Verify withdrawal of the permit before intake.
    invocation, owner lock, startup sequence, original journal, artifact,
    Operations sidecar, connector and current grants. Require two successive
    matching witnesses, fresh health and independent signed-in observation.
+   For each new interval, including original-only continuation, use the
+   [paired sampler procedure](operations/packaging.md#successor-observation).
+   The service reads the exact target before and after the marked health
+   sample. A partial refresh leaves intake closed until a coherent sample
+   is available. During the interval the original readback remains fixed.
+   The destination witness continues to expire after 60 seconds.
 2. Under separate authority establish UTC opening and expiry. Confirm
    each approved outcome, creator, project and destination. Recheck work
    against native Linear, including the issue history and current owner,

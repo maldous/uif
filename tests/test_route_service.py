@@ -4,6 +4,7 @@ import json
 import unittest
 from contextlib import closing, redirect_stdout
 from copy import deepcopy
+from dataclasses import asdict
 from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 from io import StringIO
@@ -16,7 +17,9 @@ from unittest.mock import Mock, patch
 from cryptography.hazmat.primitives.asymmetric.rsa import RSAPrivateKey
 from test_engine import DeliveryFixtures, git_id, uid
 from test_github_app import PERMISSIONS
+from test_project_protections import ProjectFixture
 from test_routes import publisher
+from test_standby import health_sample
 
 from uif import service
 from uif.engine import Hold, Journal, digest
@@ -134,6 +137,45 @@ class RouteServiceTest(unittest.TestCase):
         with self.assertRaises(Hold):
             service.configuration()
 
+    def test_bound_project_workflows_are_supplemental_only(self):
+        fixture = ProjectFixture()
+        check_policy = self.routes[0]["publisher"]
+        check_policy.update(
+            checks=[asdict(check) for check in fixture.project_checks],
+            project_rules_sha256=fixture.policy.project_rules_sha256,
+        )
+        # The primary engineering producer is the same Actions installation.
+        self.settings["publisher"]["checks"][1]["app_id"] = 15368
+        self.write("delivery.json", self.settings)
+        _, core, routes = self.configured()
+        self.mock_installation_key()
+        (target,) = service.project_publishers(routes, self.metadata, b"synthetic")
+        self.assertIsNone(core.project_rules_sha256)
+        self.assertEqual(target.policy.repository_id, 2)
+        self.assertEqual(target.policy.checks, fixture.project_checks)
+        self.assertEqual(target.policy.project_rules_sha256, fixture.policy.project_rules_sha256)
+        for bad in (check_policy, dict(check_policy, project_rules_sha256=None)):
+            with self.subTest(primary=bad["project_rules_sha256"]):
+                self.write("delivery.json", dict(self.settings, publisher=bad))
+                with self.assertRaises(Hold):
+                    service.configuration()
+
+        for key in ("foreign-owner", "wrong-producer", "missing-digest", "wrong-role"):
+            with self.subTest(case=key):
+                wrong = deepcopy(self.settings)
+                project = wrong["routes"][0]["publisher"]
+                if key == "foreign-owner":
+                    project["repository"] = "other-owner/project-2"
+                elif key == "wrong-producer":
+                    wrong["publisher"]["checks"][1]["app_id"] = 44
+                elif key == "missing-digest":
+                    del project["project_rules_sha256"]
+                else:
+                    project["checks"][0]["purpose"] = "security"
+                self.write("delivery.json", wrong)
+                with self.assertRaises((Hold, PublicationBlocked)):
+                    self.configured()
+
     def test_shared_installation_mints_one_repository_per_project_publisher(self):
         self.routes.append(self.route(3))
         self.write("delivery.json", self.settings)
@@ -244,6 +286,7 @@ class RouteServiceTest(unittest.TestCase):
         self.rule_read = self.enterContext(
             patch.object(GitHubPublisher, "_rules", autospec=True)
         )
+        self.input_read = self.enterContext(patch.object(service, "verify_route_inputs", autospec=True))
         self.enterContext(
             patch.object(
                 GitHubPublisher, "_run", side_effect=AssertionError("unexpected CLI")
@@ -301,6 +344,7 @@ class RouteServiceTest(unittest.TestCase):
             "operations-destination.json",
             dict(target=target, observed_at=self.now.isoformat()),
         )
+        health_sample(self.config, self.source["commit"], self.now)
 
     def test_fenced_serve_requires_current_configuration_and_enrolled_repositories(
         self,
@@ -467,6 +511,24 @@ class RouteServiceTest(unittest.TestCase):
             self.assertEqual(original["id"], issue)
             self.assertNotIn("admission", original)
             self.assertEqual(original["effects"], {})
+
+    def test_project_input_drift_refuses_enrollment_before_journal_change(self):
+        self.source["tree"] = git_id()
+        generation = self.bootstrap()
+        self.offline_service()
+        extra = self.route(3)
+        extra["admit_after"] = (self.now + timedelta(minutes=1)).isoformat()
+        self.write("delivery.previous.json", self.settings)
+        self.write("delivery.json", dict(self.settings, routes=self.routes + [extra]))
+        self.input_read.side_effect = [git_id(), Hold("workflow moved")]
+        with self.assertRaises(Hold):
+            service.run("configure-routes")
+        self.assertEqual(self.input_read.call_count, 2)
+        self.tracker.server_time.assert_not_called()
+        with closing(Journal(self.state, dict(self.settings, binding=self.binding))) as journal:
+            self.assertEqual(journal.generation, generation)
+            self.assertEqual(journal.db.execute("select count(*) from events").fetchone(), (0,))
+        service.openrouter.assert_not_called()
 
     def test_route_change_rechecks_staged_files_after_remote_validation(self):
         self.source["tree"] = git_id()

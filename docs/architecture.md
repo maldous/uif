@@ -82,6 +82,22 @@ pool, admission limit and billing controls cover the entire workload.
 The seven-project [observation roster](white-room/README.md) remains
 independent of the delivery configuration.
 
+Before the owner commits a route, the coordinator matches the protected
+branch tip, active workflow identities and source blobs, and the fixed
+qualification inputs. It reads a temporary Git tree without checking out or
+running project code. The actual build checks the selected inputs again
+against the current base and runs them in isolation against the candidate.
+For a repository with its own approved Actions checks, the publisher pins
+the effective rules, all required contexts and distinct engineering and
+security producers. If a push and pull request supply the same context,
+both must succeed and only the verified pull request supplies merge evidence.
+
+On monitored startup, the local sampler observes the same invocation as
+the deployment witness. An opening needs one coherent current pair and
+the owner's independent two-observation receipt. Rolling authority keeps
+checking the current destination while the two files refresh separately.
+Ordinary operation has no dependency on the optional dashboard.
+
 ## Operating limits
 
 The primary adapter covers public text and Python changes with a bounded edit and review loop. Additional source routes limit edits and disclosure to approved files and bind the applicable checks to their reviewed inputs. Toolchain, product coverage and destination evidence need separate qualification for each route. The only implemented inference account type is OpenRouter Free. Multiple clients of one account share its allowance. No paid fallback or local inference is enabled. Protected workflow changes require the existing trusted bootstrap path. See the [operating procedure](operating-procedure.md) for outstanding installation and recovery checks.

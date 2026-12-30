@@ -433,6 +433,7 @@ class RouteChangeTests(unittest.TestCase):
                 linear_tracker=Mock(return_value=tracker),
                 additional_routes=Mock(return_value=routes),
                 project_publishers=Mock(return_value=(additional, additional)),
+                verify_route_inputs=Mock(),
                 exclusive=Mock(), GitHubPublisher=Mock(return_value=publisher),
             ),
             patch("uif.github_app.GitHubApp"),
@@ -440,6 +441,7 @@ class RouteChangeTests(unittest.TestCase):
         ):
             result = service.run("configure-routes")
             service.exclusive.assert_called_once_with()
+            self.assertEqual(service.verify_route_inputs.call_count, 2)
         self.assertEqual(result["generation"], self.generation)
         tracker.validate.assert_any_call(self.current["binding"])
         for row in routes:
