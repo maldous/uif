@@ -30,7 +30,7 @@ _ORIGIN = """id issue { id } issueImport { id } archived
     fromStateId toStateId fromTeamId toTeamId fromProjectId toProjectId"""
 _COMPLETION = """id issue { id } actor { id } botActor { __typename }
     autoClosed fromStateId toStateId"""
-_COMMENT = "id body issueId user { id } archivedAt"
+_COMMENT = "id body issueId user { id } archivedAt botActor { __typename } onBehalfOf { id }"
 _ROLE_TYPES = {
     "triage": "triage", "backlog": "backlog", "todo": "unstarted", "started": "started",
     "review": "started", "done": "completed", "canceled": "canceled", "duplicate": "duplicate",
@@ -41,6 +41,10 @@ _TRANSITIONS = {"started": _ADMISSION, "review": ("started",), "done": ("review"
 
 class LinearError(RuntimeError):
     """A sanitized Linear transport, authorization, configuration or data error."""
+
+
+class LinearUnauthorized(LinearError):
+    """An authenticated read was refused by the issuer."""
 
 
 class LinearConflict(LinearError):
@@ -174,20 +178,37 @@ def _issue_record(issue):
 
 class LinearClient:
     def __init__(self, token, *, oauth=False, timeout=20, opener=None):
-        token = _string(token, "credential")
-        if not token.isascii() or any(c.isspace() for c in token):
-            raise LinearError("Invalid Linear credential")
-        self._authorization = f"Bearer {token}" if oauth else token
+        self.grant = token if oauth and callable(token) else None
+        self._authorization = None if self.grant is not None else self._header(token, oauth)
         self.stopping = None
         self._timeout = timeout
         self._opener = opener if opener is not None else build_opener(_NoRedirect())
 
+    @staticmethod
+    def _header(token, oauth):
+        token = _string(token, "credential")
+        if not token.isascii() or not token.isprintable() or " " in token:
+            raise LinearError("Invalid Linear credential")
+        return f"Bearer {token}" if oauth else token
+
+    def _unauthorized(self, auth, write, message):
+        # Invalidate only the exact bearer this request sent. Never retry a
+        # business request inline or infer a write was unsent from a denial.
+        if self.grant is not None:
+            self.grant.rejected(auth.removeprefix("Bearer "))
+        error = LinearUncertain if write else LinearUnauthorized
+        raise error(message) from None
+
     def _request(self, document, variables, *, write=False, before_transport=None):
+        if write and self.stopping is not None and self.stopping.is_set():
+            raise LinearConflict("Service stopping before tracker preparation")
+        # A refresh and its identity checks finish before the submission marker.
+        auth = self._authorization if self.grant is None else self._header(self.grant(), True)
         request = Request(
             _ENDPOINT,
             data=json.dumps({"query": document, "variables": variables}).encode(),
             headers={
-                "Authorization": self._authorization,
+                "Authorization": auth,
                 "Content-Type": "application/json",
                 "Accept": "application/json",
                 "Cache-Control": "no-cache",
@@ -210,6 +231,8 @@ class LinearClient:
         except HTTPError as exc:
             status = exc.code
             exc.close()
+            if status == 401:
+                self._unauthorized(auth, write, "Linear HTTP status 401")
             if status == 429 and not write:
                 raise LinearRateLimited("Linear HTTP rate limit") from None
             raise error(f"Linear HTTP status {status}") from None
@@ -225,6 +248,13 @@ class LinearClient:
             raise error("Linear response has an invalid envelope")
         errors = payload.get("errors")
         if errors is not None and errors != []:
+            if payload.get("data") is None and isinstance(errors, list) and all(
+                isinstance(item, dict)
+                and isinstance(item.get("extensions"), dict)
+                and item["extensions"].get("type") == "authentication error"
+                for item in errors
+            ):
+                self._unauthorized(auth, write, "Linear GraphQL authentication declined")
             if not write and isinstance(errors, list) and any(
                 isinstance(item, dict)
                 and isinstance(item.get("extensions"), dict)
@@ -631,7 +661,8 @@ class LinearClient:
         if _field(comment, "issueId") != issue_id:
             raise LinearConflict("Linear comment belongs to another issue")
         if (_field(comment, "body") == body and _field(comment, "archivedAt") is None
-                and _related_id(comment, "user", optional=True) == binding["viewer_id"]):
+                and _related_id(comment, "user", optional=True) == binding["viewer_id"]
+                and _field(comment, "botActor") is None and _field(comment, "onBehalfOf") is None):
             return _id(comment)
         return None
 

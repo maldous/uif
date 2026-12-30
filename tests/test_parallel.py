@@ -1,11 +1,12 @@
 """Exercise the actual coordinator scheduler without external accounts."""
 
+import json
 import os
 import tempfile
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import redirect_stdout
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from io import StringIO
 from threading import Barrier, Event
 from unittest.mock import patch
@@ -13,7 +14,7 @@ from unittest.mock import patch
 from test_engine import DeliveryFixtures
 
 from uif.capacity import SLOTS, SandboxBudget
-from uif.engine import Engine, Journal
+from uif.engine import Engine, Hold, Journal
 from uif.parallel import DeliveryPool
 from uif.worker import _ACCOUNT, CapacityError, _reserve
 
@@ -45,6 +46,14 @@ class ParallelTests(unittest.TestCase):
         for future in list(self.pool.pending.values()):
             future.result(timeout=20)
 
+    def retirements(self):
+        return [
+            json.loads(body)
+            for (body,) in self.j.db.execute(
+                "select data from events where json_extract(data,'$.stage')='lane_retirement' order by seq"
+            )
+        ]
+
     def test_capacity_and_continuing_intake_during_builds(self):
         self.assertEqual(SLOTS, 64)
         ids = [self.fx.add_issue(number=i + 1) for i in range(WIDTH + 1)]
@@ -65,6 +74,7 @@ class ParallelTests(unittest.TestCase):
             self.assertEqual(sum(op["attempt"] for op in active), WIDTH)
             self.assertEqual(active[-1]["stage"], "new")
             self.assertEqual(len({x["op"] for x in active}), WIDTH + 1)
+            canceled = next(op for op in active if op["id"] == ids[0])
             self.fx.issues[ids[0]]["state_id"] = self.fx.binding["states"]["canceled"]
             self.pool.tick()
             self.settle()
@@ -72,6 +82,8 @@ class ParallelTests(unittest.TestCase):
             self.assertEqual(
                 sum(l.running[2].is_set() for l in self.pool.lanes.values()), 1
             )
+            self.assertIn(canceled["op"], self.pool.lanes)
+            self.assertEqual(self.retirements(), [])
         finally:
             release.set()
         self.builds.shutdown()
@@ -86,6 +98,14 @@ class ParallelTests(unittest.TestCase):
         self.assertEqual(
             sum(op["stage"] == "review" for op in self.j.active()), WIDTH - 1
         )
+        retired, = self.retirements()
+        self.assertEqual(retired["operation"], canceled["op"])
+        self.assertEqual(retired["issue"], ids[0])
+        self.assertEqual(retired["attempt"], 1)
+        self.assertEqual(retired["terminal_stage"], "canceled")
+        self.assertNotIn("invocation", retired)
+        self.assertNotIn(canceled["op"], self.pool.lanes)
+        self.assertNotIn(canceled["op"], self.pool.pending)
 
     def test_revised_pr_base_stage_at_capacity(self):
         ids = {self.fx.add_issue(number=i + 1) for i in range(WIDTH)}
@@ -147,6 +167,7 @@ class ParallelTests(unittest.TestCase):
 
     def test_every_stage_at_capacity_with_recovery_and_no_duplicate_submission(self):
         ids = [self.fx.add_issue(number=i + 1, project=False) for i in range(WIDTH)]
+        self.engine.invocation = "a" * 32
         # Synchronize actual stage entries, even the final common-base preflight.
         stages = (
             "new",
@@ -218,6 +239,77 @@ class ParallelTests(unittest.TestCase):
             "done",
         ):
             self.assertEqual(self.fx.mutations[effect], WIDTH, effect)
+        self.assertEqual(self.retirements(), [])
+        event = self.j.event
+
+        def check_eviction(op, **fields):
+            if fields["stage"] == "lane_retirement":
+                self.assertNotIn(op["op"], self.pool.lanes)
+                self.assertNotIn(op["op"], self.pool.pending)
+            return event(op, **fields)
+
+        with patch.object(self.j, "event", side_effect=check_eviction):
+            self.pool.tick()
+            self.pool.tick()
+        retired = self.retirements()
+        self.assertEqual(len(retired), WIDTH)
+        self.assertEqual({row["issue"]: row["operation"] for row in retired}, original)
+        for row in retired:
+            self.assertEqual(row["outcome"], "retired")
+            self.assertEqual(row["terminal_stage"], "done")
+            self.assertEqual(row["generation"], self.j.generation)
+            self.assertEqual(row["attempt"], 1)
+            self.assertEqual(row["invocation"], self.engine.invocation)
+            self.assertEqual(datetime.fromisoformat(row["at"]).tzinfo, UTC)
+
+    def test_reduced_progress_projection_cannot_fail_or_fabricate_retirement(self):
+        with patch.object(self.engine, "progress") as progress:
+            for op in ({"op": "fixture"}, {"op": "fixture", "stage": "done"}):
+                self.assertIsNone(self.pool._advance(self.engine, op))
+                progress.assert_called_with([op])
+        self.assertEqual(self.retirements(), [])
+
+    def test_deferred_nonterminal_lane_eviction_does_not_record_retirement(self):
+        issue = self.fx.add_issue()
+        with patch.object(Engine, "step", side_effect=Hold):
+            self.pool.tick()
+            self.settle()
+        self.pool.revoke()
+        self.pool.tick()
+        active, = self.j.active()
+        self.assertEqual(active["id"], issue)
+        self.assertEqual(active["error"], "Hold")
+        self.assertNotIn(active["op"], self.pool.lanes)
+        self.assertEqual(self.retirements(), [])
+
+    def test_failed_retirement_record_does_not_stop_later_eviction(self):
+        first = self.fx.add_issue(number=1)
+        self.fx.issues[first]["project_id"] = self.fx.binding["team_id"]
+        self.pool.tick()
+        self.settle()
+        self.assertEqual(self.retirements(), [])
+        self.fx.now += timedelta(seconds=1)
+        second = self.fx.add_issue(number=2)
+        self.fx.issues[second]["project_id"] = self.fx.binding["team_id"]
+        event = self.j.event
+
+        def fail_first_retirement(op, **fields):
+            if op.get("id") == first and fields["stage"] == "lane_retirement":
+                raise OSError("fixture journal unavailable")
+            return event(op, **fields)
+
+        with (
+            patch.object(self.j, "event", side_effect=fail_first_retirement),
+            self.assertLogs("uif.parallel", level="WARNING") as logs,
+        ):
+            self.pool.tick()
+            self.settle()
+            self.pool.tick()
+        self.assertIn("Lane retirement evidence unconfirmed", logs.output[0])
+        retired, = self.retirements()
+        self.assertEqual(retired["issue"], second)
+        self.assertEqual(retired["terminal_stage"], "excluded")
+        self.assertFalse(self.pool.lanes)
 
     def test_rate_limit_revokes_work_before_another_effect(self):
         from uif.tracker import LinearRateLimited
@@ -235,6 +327,7 @@ class ParallelTests(unittest.TestCase):
         with self.assertRaises(LinearRateLimited):
             self.pool.tick()
         self.assertFalse(self.fx.mutations)
+        self.assertEqual(self.retirements(), [])
 
     def test_rollout_exit_preserves_another_operation_and_closes_admission(self):
         first = self.fx.add_issue()
@@ -268,6 +361,7 @@ class ParallelTests(unittest.TestCase):
         self.assertEqual(saved["stage"], "build")
         self.assertTrue(saved["effects"]["started"]["observed"])
         self.assertEqual(self.fx.mutations, {"started": 1})
+        self.assertEqual(self.retirements(), [])
         self.j.close()
         self.j = Journal(self.j.root, self.fx.config)
         fx = self.fx

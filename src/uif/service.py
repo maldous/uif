@@ -269,7 +269,10 @@ def service_invocation():
     )
     props = dict(row.split("=", 1) for row in output.splitlines())
     require(props["MainPID"] == str(os.getpid()))
-    return props["InvocationID"]
+    invocation = props["InvocationID"]
+    require(len(invocation) == 32 and all(c in "0123456789abcdef" for c in invocation)
+            and invocation != "0" * 32 and os.environ.get("INVOCATION_ID", invocation) == invocation)
+    return invocation
 
 
 def notify(message=b"READY=1\nSTATUS=Initial authenticated intake complete"):
@@ -284,6 +287,15 @@ def enrollment(settings):
     require(all(binding[k] == v for k, v in settings["selectors"].items()))
     settings["binding"] = binding
     return binding
+
+
+def linear_tracker(value, binding):
+    """A staged app marker selects one verified grant. Never fall back on errors."""
+    if not value.startswith("{"):
+        return LinearClient(value)
+    from .linear_grant import AppGrant
+
+    return LinearClient(AppGrant(ROOT, json.loads(value), binding), oauth=True)
 
 
 def serve_standby(settings, policy, source):
@@ -304,7 +316,8 @@ def serve_standby(settings, policy, source):
         for sig in (signal.SIGTERM, signal.SIGINT):
             signal.signal(sig, shutdown)
         journal.event(
-            {}, stage="startup", outcome="standby", source=source, pid=os.getpid()
+            {}, stage="startup", outcome="standby", source=source, pid=os.getpid(),
+            invocation=service_invocation(),
         )
         listener.start(
             CONFIG / "operations.json", ROOT, source["commit"], binding,
@@ -381,8 +394,10 @@ def run(command):
                 repository=policy.repository,
                 tip=publisher.base_tip(policy.repository, policy.base_branch),
             )
-    tracker = LinearClient(credential("linear"))
+    linear = credential("linear")
     if command == "enroll":
+        require(not linear.startswith("{"))
+        tracker = LinearClient(linear)
         binding = tracker.enroll(state_names=STATES, **settings["selectors"])
         with (CONFIG / "binding.json").open("x") as out:
             json.dump(binding, out)
@@ -390,6 +405,7 @@ def run(command):
             os.fsync(out.fileno())
         return dict(enrolled=True)
     binding = enrollment(settings)
+    tracker = linear_tracker(linear, binding)
 
     if command in ("check", "activate") or not settings.get("startup_fence"):
         require_writer(binding)
@@ -468,12 +484,21 @@ def run(command):
     try:
         fenced = settings.get("startup_fence", False)
         started = datetime.now(UTC)
+        engine.invocation = service_invocation()
         journal.event(
             {}, stage="startup", outcome="running", source=source, pid=os.getpid(),
+            invocation=engine.invocation,
             **({"admission": "fenced"} if fenced else {}),
         )
         ready = False
         failures = 0
+        if fenced:
+            # A closed invocation can expose scoped reads while the tracker or
+            # publisher is unavailable. Only successful checks signal readiness.
+            listener.start(
+                CONFIG / "operations.json", ROOT, source["commit"], binding,
+                policy.repository, monitor_only=True,
+            )
 
         def scanned():
             nonlocal ready
@@ -489,7 +514,7 @@ def run(command):
 
         while not stop.is_set():
             start = time.monotonic()
-            cycle = "poll"
+            cycle = "fenced_preflight" if fenced else "poll"
             try:
                 if not ready:
                     notify(
@@ -506,18 +531,17 @@ def run(command):
                     publisher._rules()
                     if fenced:
                         tracker.validate(binding)
-                        listener.start(
-                            CONFIG / "operations.json", ROOT, source["commit"], binding,
-                            policy.repository, monitor_only=True,
-                        )
                         notify(b"READY=1\nSTATUS=Awaiting authorized monitored intake"
                                if separate_writer(binding) else
                                b"READY=1\nSTATUS=Observation only, Linear transition writer unavailable")
                         ready = True
                 if fenced:
+                    if tracker.grant is not None:
+                        tracker.grant.keep_current()
                     try:
                         require_writer(binding)
                         invocation = service_invocation()
+                        require(invocation == engine.invocation)
 
                         def read_window(invocation=invocation):
                             return monitored_window(
@@ -532,8 +556,7 @@ def run(command):
                         stop.wait(5)
                         continue
                     engine.window = window
-                    if window.continuations:
-                        cycle = "continuation"
+                    cycle = "continuation" if window.continuations else "poll"
 
                     def window_current(window=window, read_window=read_window):
                         try:
@@ -557,12 +580,20 @@ def run(command):
             except Exception as error:
                 pool.revoke()
                 failures += 1
-                journal.event(
-                    {},
-                    stage=cycle,
-                    outcome=type(error).__name__,
-                    action="bounded_backoff",
-                )
+                if cycle == "fenced_preflight":
+                    # There has been no scan. Keep the closed startup as the sole
+                    # journal suffix for pre-effect reversal. systemd retains the
+                    # failure against this invocation even if enrollment is down.
+                    print(json.dumps(dict(at=stamp(), stage="fenced_preflight",
+                                          outcome=type(error).__name__, action="bounded_backoff",
+                                          invocation=engine.invocation)), file=sys.stderr, flush=True)
+                else:
+                    journal.event(
+                        {},
+                        stage=cycle,
+                        outcome=type(error).__name__,
+                        action="bounded_backoff",
+                    )
             stop.wait(min(600, 25 * 2 ** min(failures, 5)))
     finally:
         pool.revoke()

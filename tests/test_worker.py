@@ -161,6 +161,38 @@ class ProviderTests(unittest.TestCase):
             self.assertEqual(provider["max_price"], {"prompt": 0, "completion": 0, "image": 0, "request": 0})
         self.assertEqual(self.events[-1]["tokens"], {"total_tokens": 57})
 
+    def test_probe_and_delivery_disable_account_plugin_defaults(self):
+        connection = Mock()
+        response = connection.getresponse.return_value
+        response.status = 200
+
+        def transport(method, path, body, headers):
+            self.assertEqual((method, path), ("POST", "/api/v1/chat/completions"))
+            reply = self.request("chat/completions", json.loads(body))
+            response.read.return_value = json.dumps(reply).encode()
+
+        def request(path, body=None):
+            if body is None:
+                return self.request(path)
+            return OpenRouter._request(self.router, path, body)
+
+        connection.request.side_effect = transport
+        self.router._request = request
+        with patch("http.client.HTTPSConnection", return_value=connection):
+            self.assertEqual(self.ask(), {"paths": ["read.md"]})
+
+        self.assertEqual(connection.request.call_count, 2)
+        self.assertEqual(
+            [post["tools"][0]["function"]["name"] for post in self.posts],
+            ["record_color", "select_files"],
+        )
+        for post in self.posts:
+            self.assertEqual(post["plugins"], [
+                {"id": "web", "enabled": False},
+                {"id": "file-parser", "enabled": False},
+                {"id": "response-healing", "enabled": False},
+            ])
+
     def test_account_hold_precedes_every_post(self):
         for changes in [
             {"expires_at": "2000-01-01T00:00:00Z"},

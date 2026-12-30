@@ -29,11 +29,24 @@ Fenced observation remains available. Separate account IDs rule out this
 collision. The workspace and runtime owners must still verify exclusive
 control of the transition writer before enabling delivery.
 
+A [dedicated app grant](operating-procedure.md#dedicated-app-writer-and-existing-journal)
+keeps its rotating state in private runtime custody. A stopped writer change
+updates the existing activation key and appends its bound receipt in one
+SQLite transaction. The generation, intake boundary, cursor and historical
+actors stay unchanged. A comment must match the reserved UUID, issue, body
+and enrolled author, with neither a bot nor an on-behalf-of attribution.
+An ambiguous native result retains its original intent for reconciliation.
+
 The coordinator checks native creation and paginated issue history before
 starting work. Visible imports, restoration, earlier execution and moves
 from another team or project prevent fresh admission. Missing origin evidence
 still requires owner verification. A template's dependency prompt supplies
 no authority and asserts no blocker by itself.
+
+The optional `lane_retirement` event marks collection of a terminal lane after
+pending builds drain. A closed window, shutdown or logging failure can delay
+or omit it. Measure actual refill separately from lane count, terminal state
+and destination acceptance.
 
 The first owned stage atomically reserves a digest of workspace, enrolled
 project, repository, title and description. An exact overlapping request
