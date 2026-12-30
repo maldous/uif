@@ -62,9 +62,9 @@ def _remote(core, path, local_port, stop, monitor_only=False):
             options.pop("request_tools", None)
             options.pop("draft_tools", None)
             if "operator_tools" in options:
-                options["operator_tools"] = [
-                    tool for tool in options["operator_tools"] if tool != "ask"
-                ]
+                tools = options["operator_tools"]
+                require(type(tools) is list and tools.count("ask") <= 1)
+                options["operator_tools"] = [tool for tool in tools if tool != "ask"]
         pin = path.with_name("mcp-connector.json")
         try:
             pin.lstat()
@@ -184,6 +184,13 @@ def run(
         None,
         standby=standby,
     )
+    if monitor_only:
+        from .ops_auth import ADMIN_OPERATIONS
+
+        disabled = (ADMIN_OPERATIONS - {"get_configuration_summary"}) | {"ask"}
+        core.specs = {
+            name: spec for name, spec in core.specs.items() if name not in disabled
+        }
     core.history_error = "starting"
     watcher = Thread(
         target=observe, args=(core, stop), name="operations-history", daemon=True
@@ -251,6 +258,7 @@ def _launch(config_path, root, revision, project, stop, standby, monitor_only=Fa
                 config["origins"],
                 stop,
                 standby=standby,
+                monitor_only=monitor_only,
             )
         # The zip application and standard library retain priority. Never process .pth files.
         site_paths = set(site.getsitepackages())

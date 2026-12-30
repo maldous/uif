@@ -6,6 +6,7 @@ from threading import Event
 from time import time
 
 from .capacity import SLOTS
+from .engine import continues_window
 
 
 class DeliveryPool:
@@ -59,7 +60,7 @@ class DeliveryPool:
             self.engine.scan(after_scan)
             self._collect()
             # Never reuse a snapshot taken while a prior writer was active.
-            active = {op["op"]: op for op in self.engine.j.active()}
+            active = {op["op"]: op for op in self.engine.j.active() if self.engine.permits(op)}
             if self.resume_after_scan:
                 self.revoked = Event()
                 self.resume_after_scan = False
@@ -70,7 +71,7 @@ class DeliveryPool:
             for key, lane in tuple(self.lanes.items()):
                 if key in self.pending:
                     continue
-                if key not in active:
+                if key not in active or not continues_window(lane.window, self.engine.window):
                     lane.revoke()
                     if lane.running is None or lane.running[1].done():
                         del self.lanes[key]

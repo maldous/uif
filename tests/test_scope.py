@@ -53,6 +53,18 @@ class ScopeTests(unittest.TestCase):
         self.assertEqual(contract("Update README.md. Optionally update docs/example.md.",
                                   ["README.md"]), "source")
 
+    def test_template_dependency_prompt_cannot_impose_or_lift_a_hold(self):
+        prompt = "Record any permissions, operational holds or pending operations."
+        text = "Clarify recovery instructions in README.md.\n\n## Dependencies and holds\n\n" + prompt
+        self.assertFalse(request_hold(text))
+        self.assertEqual(contract(text, ["README.md"]), "source")
+        for condition in ("Pending approval", "Permission required before delivery",
+                          "On hold", "Do not merge", "Deploy to staging"):
+            with self.subTest(condition=condition):
+                self.assertTrue(request_hold(text + " " + condition))
+                self.assertTrue(request_hold(condition + ". " + text))
+        self.assertTrue(request_hold(text[:-1] + " until approved."))
+
     def test_optional_clause_cannot_waive_an_earlier_edit(self):
         for join in (" and optionally update ", " and if needed, update ",
                      ", optionally update ", " then optionally "):

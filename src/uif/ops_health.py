@@ -111,7 +111,7 @@ def report(status, history, operations, *, signals=(), now=None):
             retry_at = op.get("retry_at")
             overdue = (
                 status.get("state") == "current"
-                and op["error"] != "Hold"
+                and op["error"] not in {"Hold", "DuplicateOutcome"}
                 and type(retry_at) in (int, float)
                 and 0 < retry_at < now.timestamp() - 120
             )

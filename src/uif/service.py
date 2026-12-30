@@ -22,7 +22,10 @@ from .capacity import SLOTS
 from .parallel import DeliveryPool
 from .observability import configured
 from .rollout import Rollout
-from .engine import Engine, Hold, Journal, require, stamp, private, moment
+from .engine import (
+    Engine, Hold, Journal, MonitoredWindow, continues_window, require, require_writer,
+    separate_writer, stamp, private, moment,
+)
 from .publisher import GitHubPublisher, PublisherPolicy, TrustedCheck
 from .tracker import LinearClient
 from .worker import OpenRouter, ProviderPool
@@ -234,14 +237,29 @@ def monitored_window(config, source, policy, generation, invocation, *, started,
             and (start - second).total_seconds() <= 60
             and (start - health).total_seconds() <= 65)
     ids = approval["issues"]
+    if "continuations" in approval:
+        records = approval["continuations"]
+        require(ids == [] and isinstance(records, list) and 1 <= len(records) <= 3)
+        for record in records:
+            require(isinstance(record, dict) and set(record) == {"issue", "operation"}
+                    and all(isinstance(uid, str) and str(UUID(uid)) == uid
+                            for uid in record.values()))
+        pairs = frozenset((r["issue"], r["operation"]) for r in records)
+        require(len({i for i, _ in pairs}) == len({o for _, o in pairs}) == len(records))
+        return MonitoredWindow(start, end, frozenset(), pairs, first)
     require(isinstance(ids, list) and 1 <= len(ids) <= 3
             and all(isinstance(uid, str) and str(UUID(uid)) == uid for uid in ids)
             and len(ids) == len(set(ids)))
-    return start, end, frozenset(ids)
+    return MonitoredWindow(start, end, frozenset(ids), first_witness=first)
 
 
-def continues_window(previous, current):
-    return previous is None or (previous[:2] == current[:2] and previous[2] <= current[2])
+def select_window(previous, current, pool):
+    if not continues_window(previous, current):
+        # A separately witnessed interval can replace an expired one on
+        # this invocation. Captured workers still reject the replacement.
+        require(current.first_witness is not None and previous.end <= current.first_witness)
+        pool.revoke()
+    return current
 
 
 def service_invocation():
@@ -373,6 +391,9 @@ def run(command):
         return dict(enrolled=True)
     binding = enrollment(settings)
 
+    if command in ("check", "activate") or not settings.get("startup_fence"):
+        require_writer(binding)
+
     def provider(record):
         return ProviderPool(
             [openrouter(record, deferred=settings["deferred"])],
@@ -423,14 +444,16 @@ def run(command):
     if credentials:
         journal.reporter = configured(read, Path(credentials), source["commit"])
     executor = ThreadPoolExecutor(max_workers=SLOTS, thread_name_prefix="build")
+    build = Build(journal, publisher, provider)
     engine = Engine(
         journal,
         settings,
         tracker,
         publisher,
-        Build(journal, publisher, provider),
+        build,
         Rollout(journal, source, publisher, settings.get("service_release")),
         executor=executor,
+        cleared_review=build.cleared_review,
     )
 
     engine.stopping = tracker.stopping = publisher.stopping = stop
@@ -444,7 +467,6 @@ def run(command):
         signal.signal(sig, shutdown)
     try:
         fenced = settings.get("startup_fence", False)
-        accepted_window = None
         started = datetime.now(UTC)
         journal.event(
             {}, stage="startup", outcome="running", source=source, pid=os.getpid(),
@@ -467,6 +489,7 @@ def run(command):
 
         while not stop.is_set():
             start = time.monotonic()
+            cycle = "poll"
             try:
                 if not ready:
                     notify(
@@ -487,10 +510,13 @@ def run(command):
                             CONFIG / "operations.json", ROOT, source["commit"], binding,
                             policy.repository, monitor_only=True,
                         )
-                        notify(b"READY=1\nSTATUS=Awaiting authorized monitored intake")
+                        notify(b"READY=1\nSTATUS=Awaiting authorized monitored intake"
+                               if separate_writer(binding) else
+                               b"READY=1\nSTATUS=Observation only, Linear transition writer unavailable")
                         ready = True
                 if fenced:
                     try:
+                        require_writer(binding)
                         invocation = service_invocation()
 
                         def read_window(invocation=invocation):
@@ -499,14 +525,15 @@ def run(command):
                                 invocation, started=started, now=datetime.now(UTC),
                             )
 
-                        window = read_window()
-                        require(continues_window(accepted_window, window))
+                        window = select_window(engine.accepted_window, read_window(), pool)
                     except (Hold, OSError, ValueError, KeyError, TypeError, AttributeError,
                             subprocess.SubprocessError):
                         pool.revoke()
                         stop.wait(5)
                         continue
-                    accepted_window = engine.window = window
+                    engine.window = window
+                    if window.continuations:
+                        cycle = "continuation"
 
                     def window_current(window=window, read_window=read_window):
                         try:
@@ -519,7 +546,7 @@ def run(command):
                 failures = 0
                 journal.event(
                     {},
-                    stage="poll",
+                    stage=cycle,
                     outcome="success",
                     seconds=round(time.monotonic() - start, 3),
                     peak_rss_kib=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss,
@@ -532,7 +559,7 @@ def run(command):
                 failures += 1
                 journal.event(
                     {},
-                    stage="poll",
+                    stage=cycle,
                     outcome=type(error).__name__,
                     action="bounded_backoff",
                 )

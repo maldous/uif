@@ -13,6 +13,7 @@ import re
 import sqlite3
 import time
 import threading
+from typing import NamedTuple
 from uuid import UUID, uuid4
 
 from .publisher import (
@@ -31,7 +32,43 @@ _LINEAR_TRANSITIONS = {
     "review": ("review", "push"),
     "done_write": ("done", "done"),
 }
-_LINEAR_EFFECTS = {"associate", "evidence", *_LINEAR_TRANSITIONS}
+_LINEAR_UPDATES = {"associate", *_LINEAR_TRANSITIONS}
+_LINEAR_EFFECTS = {"evidence", *_LINEAR_UPDATES}
+_INFERENCE_SETTLED = {
+    "inference_denied", "inference_interrupted", "throttled",
+    "tool_response", "tool mismatch", "malformed tool response",
+}
+_INFERENCE_UNRESOLVED = {"inference_intent", "inference_uncertain", "unexpected_billing"}
+_INFERENCE_OUTCOMES = _INFERENCE_UNRESOLVED | _INFERENCE_SETTLED
+_INFERENCE_IDENTITY = ("operation", "issue", "generation", "attempt", "request_id", "stage", "model", "endpoint")
+
+
+def update_receipt(issue, binding, stage):
+    """A matching current value alone cannot identify a submitted issueUpdate."""
+    if stage == "associate":
+        field, target = "project_id", binding["project_id"]
+    else:
+        field, target = "state_id", binding["states"][_LINEAR_TRANSITIONS[stage][0]]
+    if issue[field] == target:
+        receipt = {key: issue[key] for key in ("id", "team_id", field)}
+        if stage == "done_write":
+            require(issue["completed_at"] is not None)
+            receipt["completed_at"] = issue["completed_at"]
+            receipt["completion_event"] = issue.get("completion_event")
+        return receipt
+
+
+def confirms_update(intent, receipt):
+    if not receipt or not intent.get("reply"):
+        return False
+    if "completed_at" not in receipt:
+        return receipt == intent["reply"]
+    # Keep the native event alongside the reply. It must be the same event
+    # on a later read, even after a crash between observation and advance.
+    event = receipt.get("completion_event")
+    if not event or receipt != dict(intent["reply"], completion_event=event):
+        return False
+    return intent.setdefault("completion_event", event) == event
 
 
 class Hold(RuntimeError):
@@ -40,6 +77,30 @@ class Hold(RuntimeError):
 
 class Uncertain(Hold):
     """A submission is possible. Read back the original until confirmed."""
+
+
+class DuplicateOutcome(Hold):
+    """An exact overlapping request already has an original owner."""
+
+
+class TransitionWriterUnavailable(Hold):
+    """A human submitter and the coordinator cannot share transition attribution."""
+
+
+def separate_writer(binding):
+    """Rule out a known identity collision. The owner must still prove sole custody."""
+    viewer, creators = binding.get("viewer_id"), binding.get("creator_ids")
+    return bool(isinstance(viewer, str) and viewer and isinstance(creators, list)
+                and creators and viewer not in creators)
+
+
+def require_writer(binding):
+    if not separate_writer(binding):
+        raise TransitionWriterUnavailable("An independent Linear transition writer is required")
+
+
+class InferenceAccountingPending(Uncertain):
+    """The same operation cannot request more inference while usage is unresolved."""
 
 
 def stamp():
@@ -61,6 +122,48 @@ def moment(value):
     date = datetime.fromisoformat(value)
     require(date.tzinfo is not None)
     return date
+
+
+class MonitoredWindow(NamedTuple):
+    start: datetime
+    end: datetime
+    issues: frozenset[str]
+    continuations: frozenset[tuple[str, str]] = frozenset()
+    first_witness: datetime | None = None
+
+
+def continues_window(previous, current):
+    """Only fresh admission can append named issues within one authorization."""
+    return previous is None or (
+        current is not None and previous[:2] == current[:2]
+        and previous[2] <= current[2]
+        and getattr(previous, "continuations", ()) == getattr(current, "continuations", ())
+        and getattr(previous, "first_witness", None) == getattr(current, "first_witness", None)
+    )
+
+
+def permitted(window, op, generation):
+    """A continuation can only refer to an original admitted under a prior lease."""
+    if window is None:
+        # Changing the service mode cannot extend a monitored owner's grant.
+        return "admission" not in op
+    if getattr(window, "continuations", ()):
+        if (op["id"], op["op"]) not in window.continuations:
+            return False
+        prior = op.get("admission")
+        return bool(
+            prior and prior["generation"] == generation
+            and op.get("owner", generation) == generation
+            and window.first_witness is not None
+            and moment(prior["opens_at"]) <= moment(op["created"])
+            < moment(prior["expires_at"]) <= window.first_witness <= window.start
+        )
+    admission = op.get("admission")
+    return bool(
+        admission and admission["generation"] == generation
+        and window[0] == moment(admission["opens_at"]) <= moment(op["created"])
+        < moment(admission["expires_at"]) == window[1] and op["id"] in window[2]
+    )
 
 
 def private(path):
@@ -181,14 +284,32 @@ class Journal:
         )
 
         def append(db):
+            startup = getattr(self, "_startup_sequence", None)
             with db:
-                db.execute(
+                if event.get("request_id_source") == "local" and event["outcome"] in _INFERENCE_OUTCOMES:
+                    self._inference_event(db, event)
+                inserted = db.execute(
                     "insert into events(at,op,data) values(?,?,?)",
                     (event["at"], event["operation"], json.dumps(event)),
                 )
-                db.execute(
-                    "delete from events where seq <= (select max(seq)-10000 from events)"
-                )
+                if event["operation"] is None and event.get("stage") == "startup":
+                    startup = inserted.lastrowid
+                cutoff = inserted.lastrowid - 10000
+                if cutoff > 0:
+                    # One lookup on the first prune by this journal owner.
+                    # Keep the exact row and sequence for existing observers.
+                    if startup is None:
+                        saved = db.execute("""
+                            select seq from events where op is null and
+                            case when json_valid(data) then json_extract(data,'$.stage') end
+                                = 'startup'
+                            order by seq desc limit 1
+                        """).fetchone()
+                        startup = saved[0] if saved else 0
+                    db.execute(
+                        "delete from events where seq<=? and seq!=?", (cutoff, startup)
+                    )
+            self._startup_sequence = startup
 
         with self.writer, self.connection() as db:
             append(db)
@@ -199,6 +320,59 @@ class Journal:
             except Exception:
                 # The authoritative record is already durable.
                 pass
+
+    def _inference_event(self, db, event):
+        # The operation's write-ahead receipt and rolling event commit together.
+        row = db.execute(
+            "select state,body from operations where id=?",
+            (event["issue"],),
+        ).fetchone()
+        require(row is not None)
+        state, body = row
+        original = json.loads(body)
+        require(
+            original["op"] == event["operation"]
+            and original["owner"] == event["generation"]
+        )
+        pending = original.get("inference_pending")
+        disposition = event["outcome"]
+        if disposition == "inference_intent":
+            require(state == "build" and original["attempt"] == event["attempt"])
+            if pending is not None:
+                raise InferenceAccountingPending("Original inference accounting is unresolved")
+            pending = event
+        else:
+            require(
+                isinstance(pending, dict)
+                and all(pending[key] == event[key] for key in _INFERENCE_IDENTITY)
+            )
+            if disposition == "tool_response":
+                require(type(event.get("cost")) is int and event["cost"] == 0)
+            if disposition in _INFERENCE_SETTLED:
+                pending = None
+            else:
+                pending = {**pending, "outcome": disposition, "outcome_at": event["at"]}
+        if pending is None:
+            db.execute(
+                "update operations set body=json_remove(body,'$.inference_pending') where id=?",
+                (event["issue"],),
+            )
+        else:
+            db.execute(
+                "update operations set body=json_set(body,'$.inference_pending',json(?)) where id=?",
+                (json.dumps(pending), event["issue"]),
+            )
+
+    def require_inference_clear(self, op):
+        with self.connection() as db:
+            row = db.execute(
+                "select json_type(body,'$.inference_pending') from operations "
+                "where id=? and json_extract(body,'$.op')=?",
+                (op["id"], op["op"]),
+            ).fetchone()
+        require(row is not None)
+        if row[0] is not None:
+            raise InferenceAccountingPending("Original inference accounting is unresolved")
 
     def record_build(self, op, result):
         # The build thread records evidence only. The owner advances the operation.
@@ -228,11 +402,47 @@ class Journal:
             return json.loads(row[1])
 
     def save(self, op):
+        # Only a matching inference event owns this field. Stage snapshots can
+        # predate either a new intent or its terminal accounting.
+        body = json.dumps({key: value for key, value in op.items() if key != "inference_pending"})
         with self.writer, self.connection() as db, db:
             db.execute(
-                "update operations set state=?,body=? where id=?",
-                (op["stage"], json.dumps(op), op["id"]),
+                "update operations set state=?,body=case when "
+                "json_type(body,'$.inference_pending') is not null then "
+                "json_set(?,'$.inference_pending',json_extract(body,'$.inference_pending')) "
+                "else ? end where id=?",
+                (op["stage"], body, body, op["id"]),
             )
+
+    def claim(self, op):
+        """Reserve a comparable request in the same transaction as its first stage."""
+        with self.writer, self.connection() as db, db:
+            for (body,) in db.execute(
+                "select body from operations where id<>? and state!='excluded' "
+                "and json_extract(body,'$.request_key')=?",
+                (op["id"], op["request_key"]),
+            ):
+                original = json.loads(body)
+                if original["stage"] == "canceled":
+                    # A canceled tracker issue can still own a published branch,
+                    # open PR, accepted merge or unresolved provider request.
+                    pushed = original["effects"].get("push")
+                    if not (original.get("inference_pending") or original.get("revisions")
+                            or original.get("pr")
+                            or original.get("merged") or (pushed and not pushed.get("prepared"))):
+                        continue
+                if original["stage"] == "done":
+                    finished = original["effects"]["done_write"]["reply"]["completed_at"]
+                    same_batch = op.get("admission") and op["admission"] == original.get("admission")
+                    if not same_batch and moment(op["created"]) > moment(finished):
+                        continue
+                raise DuplicateOutcome("Exact overlapping request already claimed")
+            changed = db.execute(
+                "update operations set state=?,body=? where id=? and state='new' "
+                "and json_extract(body,'$.op')=?",
+                (op["stage"], json.dumps(op), op["id"], op["op"]),
+            )
+            require(changed.rowcount == 1)
 
     def scan(self, client, binding, *, window=None, authorized=lambda: True):
         cutoff, cursor, scans = self.db.execute(
@@ -242,6 +452,20 @@ class Journal:
         require(moment(through) >= moment(cursor))
         if window is not None:
             require(window[0] <= moment(through) < window[1])
+            if getattr(window, "continuations", ()):
+                # No discovery, cursor advancement, or new operations during
+                # reconciliation. Never backfill admission on an old row.
+                require(not window.issues and authorized())
+                for uid, operation in window.continuations:
+                    record = self.db.execute(
+                        "select body from operations where id=?", (uid,)
+                    ).fetchone()
+                    require(record is not None)
+                    op = json.loads(record[0])
+                    require((op["id"], op["op"]) == (uid, operation)
+                            and permitted(window, op, self.generation))
+                require(authorized())
+                return
         # Full reconciliation repairs late visibility. The regular scan overlaps
         # one minute to tolerate reordering across pages and API replicas.
         start = (
@@ -268,10 +492,18 @@ class Journal:
                 ):
                     continue
                 if window is not None and moment(issue["created_at"]) < window[0]:
-                    require(self.db.execute(
-                        "select 1 from operations where id=? and "
-                        "json_extract(body,'$.created')=?", (uid, issue["created_at"])
-                    ).fetchone())
+                    known = self.db.execute(
+                        "select json_extract(body,'$.created') from operations where id=?", (uid,)
+                    ).fetchone()
+                    if known:
+                        require(known[0] == issue["created_at"])
+                    else:
+                        # A positively identified sibling is outside this binding.
+                        # Missing, unbound and enrolled-project rows still fence intake.
+                        project = issue.get("project_id")
+                        require(project and binding.get("project_id")
+                                and str(UUID(project)) == project
+                                and project != binding["project_id"])
                     continue
                 if window is not None and uid not in window[2]:
                     continue
@@ -283,6 +515,11 @@ class Journal:
                     attempt=0,
                     effects={},
                 )
+                if window is not None:
+                    op["admission"] = dict(
+                        generation=self.generation, opens_at=window[0].isoformat(),
+                        expires_at=window[1].isoformat(),
+                    )
                 self.db.execute(
                     "insert or ignore into operations values(?,?,?)",
                     (uid, "new", json.dumps(op)),
@@ -373,13 +610,12 @@ def classify(issue, config):
     require(not request_hold(text, repository=config["publisher"]["repository"]))
     require(not production_scope_requested(text))
     require(len(text.split()) >= 3 and len(text.encode()) <= 16384)
-    require(
-        not re.fullmatch(
-            r"(please\s+)?(fix|change|update|do|review|improve)\s+(it|this|that|something)[.!?\s]*",
-            text,
-            re.I,
-        )
-    )
+    vague = r"(please\s+)?(fix|change|update|do|review|improve)\s+(it|this|that|something)[.!?\s]*"
+    require(not re.fullmatch(vague, text, re.I))
+    if re.fullmatch(vague, issue["title"], re.I):
+        # An unfilled native form adds many words but supplies no outcome.
+        from .scope import template_has_outcome
+        require(template_has_outcome(issue["description"] or ""))
     require(
         not any(
             x.casefold() in {label.casefold() for label in issue["labels"]}
@@ -417,7 +653,8 @@ def classify(issue, config):
 
 class Engine:
     def __init__(
-        self, journal, config, tracker, publisher, build, destination, *, executor=None
+        self, journal, config, tracker, publisher, build, destination, *,
+        executor=None, cleared_review=None,
     ):
         self.j = journal
         require(journal.key == digest(config))
@@ -426,12 +663,14 @@ class Engine:
         self.tracker = tracker
         self.pub = publisher
         self.build = build
+        self.cleared_review = cleared_review
         self.destination = destination
         self.stopping = threading.Event()
         self.cycle_revoked = False
         self.executor = executor
         self.running = None
         self.window = None
+        self.accepted_window = None
         self.window_current = None
         self.wave = threading.Event()
         self.integration = threading.Lock()
@@ -450,7 +689,7 @@ class Engine:
             def is_set(_):
                 return (signal is not None and signal.is_set()) or self.interrupted()
 
-        token = revoked.set(BuildAuthority() if self.window is not None else signal)
+        token = revoked.set(BuildAuthority())
         try:
             require_authority()
             result = self.build(op, text)
@@ -476,6 +715,13 @@ class Engine:
                 return result
         if self.running:
             return None
+        if "inference_pending" in op:
+            try:
+                self.j.require_inference_clear(op)
+            except InferenceAccountingPending:
+                if self.cleared_review is None or self.cleared_review(op, text) is not True:
+                    raise
+            require(not self.interrupted())
         op["attempt"] += 1
         op["building"] = True
         self.j.save(op)
@@ -494,9 +740,14 @@ class Engine:
         return result
 
     def advance(self, op, stage, **updates):
-        op.update(stage=stage, failures=0, retry_at=0, **updates)
-        op.pop("error", None)
-        self.j.save(op)
+        next_op = dict(op, stage=stage, failures=0, retry_at=0, **updates)
+        next_op.pop("error", None)
+        if "request_key" in updates:
+            self.j.claim(next_op)
+        else:
+            self.j.save(next_op)
+        op.clear()
+        op.update(next_op)
         self.j.event(
             op,
             stage=stage,
@@ -520,7 +771,12 @@ class Engine:
                 op["effects"][name] = {"id": str(uuid4()), "intent": stamp(), "prepared": True}
                 self.j.save(op)
             try:
-                write()
+                reply = write()
+                if name in _LINEAR_UPDATES:
+                    # Linear validates success, UUID, team and target before
+                    # returning. Persist the reply before a separate readback.
+                    op["effects"][name]["reply"] = reply
+                    self.j.save(op)
             except LinearUncertain:
                 raise
             except (PublicationNotSubmitted, LinearNotSubmitted):
@@ -544,6 +800,10 @@ class Engine:
                     self.j.save(op)
                 raise
         receipt = read()
+        if name in _LINEAR_UPDATES:
+            # A successful mutation can report a value already set by another
+            # caller. Preserve the reply without credit if identity is shared.
+            require_writer(self.b)
         if (
             resumed_submission
             and name == "merge"
@@ -554,7 +814,8 @@ class Engine:
             # cannot merge twice. No replacement PR, head or intent is created.
             write()
             receipt = read()
-        if not receipt or (name == "evidence" and receipt != op["comment"]):
+        if (not receipt or (name == "evidence" and receipt != op["comment"])
+                or (name in _LINEAR_UPDATES and not confirms_update(op["effects"][name], receipt))):
             # Matching text can block creation but cannot identify our write.
             raise Uncertain(name)
         intent = op["effects"][name]
@@ -578,6 +839,8 @@ class Engine:
                 raise Hold("Original service merge or installation awaits reconciliation")
 
     def step(self, op):
+        require_writer(self.b)
+        require(self.permits(op))
         t, b, p = self.tracker, self.b, self.pub
         uid, stage = op["id"], op["stage"]
 
@@ -669,12 +932,11 @@ class Engine:
         pending = op["effects"].get(stage)
         if (stage in _LINEAR_EFFECTS and pending
                 and pending.get("prepared") is not True and not pending.get("observed")):
-            if stage == "associate":
-                observed = issue["project_id"] == b["project_id"]
-            elif stage == "evidence":
+            if stage == "evidence":
                 observed = t.find_comment(b, uid, op["body"]) == op["comment"]
             else:
-                observed = state == _LINEAR_TRANSITIONS[stage][0]
+                require_writer(b)
+                observed = confirms_update(pending, update_receipt(issue, b, stage))
             if observed:
                 pending["observed"] = stamp()
                 self.j.save(op)
@@ -706,9 +968,16 @@ class Engine:
         )
         if stage == "new":
             require(state in ("triage", "backlog", "todo"))
+            # Exclude presentation keys, assignees and issue UUIDs. Match
+            # literal requests only, preserving case and substantive text.
+            request_key = digest([
+                b["workspace_id"], b["project_id"], self.config["publisher"]["repository"],
+                issue["title"].strip(), (issue["description"] or "").replace("\r\n", "\n").strip(),
+            ])
             return self.advance(
                 op,
                 "associate" if issue["project_id"] is None else "started",
+                request_key=request_key,
                 scope=signature,
                 owner=self.j.generation,
                 comment=str(uuid4()),
@@ -719,7 +988,7 @@ class Engine:
             self.effect(
                 op,
                 stage,
-                lambda: read()["project_id"] == b["project_id"],
+                lambda: update_receipt(read(), b, stage),
                 lambda: t.set_project(b, uid, expected=issue, before_transport=before_linear_transport),
             )
             return self.advance(op, "started")
@@ -732,7 +1001,7 @@ class Engine:
             self.effect(
                 op,
                 stage,
-                lambda: read()["state_id"] == states[role],
+                lambda: update_receipt(read(), b, stage),
                 lambda: t.set_state(b, uid, role, expected=issue,
                                     before_transport=before_linear_transport),
             )
@@ -924,12 +1193,17 @@ class Engine:
         )
         require(observed.merge_sha == op["merged"]["merge_sha"])
 
+        def local_authority():
+            require(not self.interrupted() and op["owner"] == self.j.generation)
+            require(self.permits(op))
+
         def before_switch():
             # Preparation can outlive the authority that permitted the merge.
-            require(not self.interrupted() and op["owner"] == self.j.generation)
+            local_authority()
             self.tracker.validate(self.b)
             require(self.tracker.get_issue(self.b, op["id"]) == issue)
-            require(not self.interrupted())
+            local_authority()
+            return local_authority
 
         if op["contract"] == "service":
             proof = self.destination(op, text, before_switch=before_switch)
@@ -948,6 +1222,7 @@ class Engine:
     def interrupted(self):
         return (
             self.stopping.is_set() or self.cycle_revoked or self.wave.is_set()
+            or not separate_writer(self.b)
             or (self.window is not None and datetime.now(UTC) >= self.window[1])
             or (self.window_current is not None and not self.window_current())
         )
@@ -961,19 +1236,24 @@ class Engine:
     def scan(self, after_scan):
         self.cycle_revoked = False
         try:
+            require_writer(self.b)
             self.tracker.validate(self.b)
-            if self.window is None:
-                self.j.scan(self.tracker, self.b)
-            else:
-                self.j.scan(
-                    self.tracker, self.b, window=self.window,
-                    authorized=lambda: not self.interrupted(),
-                )
+            self.j.scan(
+                self.tracker, self.b, window=self.window,
+                authorized=lambda: not self.interrupted(),
+            )
+            if self.window is not None:
+                # Pin only a server-time and journal-validated selection.
+                # A rejected operation pair must remain correctable.
+                self.accepted_window = self.window
         except Exception:
             self.revoke()
             raise
-        if after_scan:
+        if after_scan and not getattr(self.window, "continuations", ()):
             after_scan()
+
+    def permits(self, op):
+        return separate_writer(self.b) and permitted(self.window, op, self.j.generation)
 
     def progress(self, active):
         if self.running and self.running[1].done():
@@ -990,10 +1270,8 @@ class Engine:
         for op in active:
             if self.interrupted():
                 return
-            window = self.window
-            if window is not None:
-                if not window[0] <= moment(op["created"]) < window[1] or op["id"] not in window[2]:
-                    continue
+            if not self.permits(op):
+                continue
             if op.get("retry_at", 0) > time.time():
                 continue
             try:

@@ -12,7 +12,9 @@ reviewed source, manifest, version and policy digest, and compare with the
 before dependent work. Operate Git and project tools as the checkout owner.
 
 Native Linear supplies live scope, dependencies, owners and acceptance after
-explicit intake authorization. During pre-go-live keep the service in standby.
+explicit intake authorization. Before go-live, retain standby or the exact
+owner-authorized [monitored startup](docs/operating-procedure.md#monitored-startup)
+with admission closed outside the approved window.
 The UIF coordinator only admits genuinely new issues under the active verified
 enrollment. Use immutable runtime identities and the current authorized project
 binding. Reconcile portfolio visibility from native Linear through the existing

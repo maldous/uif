@@ -326,6 +326,26 @@ _WAIVER = re.compile(
     r"no (?:approval|manual review|human approval) (?:is )?(?:required|needed|necessary)",
     re.I,
 )
+_DEPENDENCY_PROMPT = re.compile(
+    r"record any permissions?, operational holds? or pending operations?", re.I
+)
+
+
+def template_has_outcome(description):
+    """Check the outcome of a generic title without counting the form's prompts."""
+    description = description.replace("\r\n", "\n")
+    outcome = re.search(r"(?ims)^##[ \t]+Outcome[ \t]*\n(.*?)(?=^##[ \t]|\Z)", description)
+    if not outcome:
+        # An answered dependency section alone cannot make the form actionable.
+        return not re.search(r"(?im)^##[ \t]+(?:outcome|scope and owner|dependencies and holds|"
+                             r"acceptance|evidence)[ \t]*$", description) and not any(
+            _DEPENDENCY_PROMPT.fullmatch(c) for c in _clauses(description)
+        )
+    prompt = re.compile(
+        r"^(?:who benefits and what|describe (?:expected and observed|the decision,)|"
+        r"record impact,|state the claim,|identify the candidate revision,)", re.I
+    )
+    return any(len(c.split()) >= 4 and not prompt.match(c) for c in _clauses(outcome[1]))
 
 
 def _external(clause):
@@ -387,7 +407,9 @@ def _external(clause):
 def request_hold(text, *, repository=None):
     """Block unsafe edit scopes and delivery beyond the authority of this lane."""
     for clause in _clauses(text):
-        if _WAIVER.fullmatch(clause):
+        # The native template asks the writer to report dependencies. Only
+        # the standalone prompt is neutral. Evaluate every actual condition.
+        if _WAIVER.fullmatch(clause) or _DEPENDENCY_PROMPT.fullmatch(clause):
             continue
         instruction = _OTHER_FILES.sub("", clause)
         if _REMOTE_STOP.search(instruction):

@@ -66,6 +66,7 @@ class Client:
                 (
                     "parent",
                     "archivedAt",
+                    "completedAt",
                     "botActor",
                     "externalUserCreator",
                     "integrationSourceType",

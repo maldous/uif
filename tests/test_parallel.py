@@ -117,6 +117,34 @@ class ParallelTests(unittest.TestCase):
         self.assertEqual(entered, ids)
         self.assertEqual(len(self.fx.prs), WIDTH)
 
+    def test_duplicate_claim_is_atomic_while_distinct_scope_still_builds(self):
+        fx = self.fx
+        ids = [fx.add_issue(number=i + 1) for i in range(3)]
+        for issue in ids:
+            fx.issues[issue]["title"] = "Update the recovery section in README.md"
+        fx.issues[ids[1]]["description"] = fx.issues[ids[0]]["description"]
+        stage = Barrier(3, timeout=10)
+        claim = self.j.claim
+
+        def race(original):
+            stage.wait()
+            return claim(original)
+
+        with patch.object(self.j, "claim", side_effect=race):
+            self.pool.tick()
+            self.settle()
+        for lane in self.pool.lanes.values():
+            if lane.running:
+                lane.running[1].result(timeout=10)
+        collided, = (op for op in self.j.active() if op.get("error") == "DuplicateOutcome")
+        self.assertIn(collided["id"], ids[:2])
+        self.assertEqual(collided["stage"], "new")
+        self.assertEqual(collided["effects"], {})
+        self.assertEqual(collided["attempt"], 0)
+        self.assertEqual(fx.issues[collided["id"]]["state_id"], fx.binding["states"]["todo"])
+        self.assertEqual(set(fx.builds), set(ids) - {collided["id"]})
+        self.assertEqual(fx.mutations, {"started": 2})
+
     def test_every_stage_at_capacity_with_recovery_and_no_duplicate_submission(self):
         ids = [self.fx.add_issue(number=i + 1, project=False) for i in range(WIDTH)]
         # Synchronize actual stage entries, even the final common-base preflight.

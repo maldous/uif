@@ -8,9 +8,41 @@ Enrollment resolves the configured workspace, team, project, authorized creators
 
 The coordinator defaults to standby. It retains journal custody and keeps authorized Operations observers available without polling, dispatching or making delivery writes. Enable intake only after verification and an explicit owner decision.
 
+The separately authorized [monitored startup](operating-procedure.md#monitored-startup)
+opens observation on a running invocation with admission fenced. The owner
+selects a bounded set of fresh issue UUIDs. Expiry and withdrawal stop new
+effects. An explicit continuation can resume only original operation pairs
+admitted under a prior monitored window. It leaves the intake cursor and
+portfolio scan unchanged. On the same invocation a separately authorized
+fresh batch requires new witnesses after the prior expiry. It cannot take
+over earlier operations. Ordinary enabled delivery uses the same journal,
+worker pool and submission guards without a per-issue release file.
+
 With intake enabled, the coordinator reads current identity, authorship, assignment, delegation, terminal disposition, labels, dependencies and project by UUID. It associates only an unambiguous projectless request. Other portfolios stay outside execution. An existing owner, unresolved blocker or hold prevents execution. Native updates use a fresh optimistic comparison. Linear does not provide an atomic ownership lease here. Confirm exclusive delivery custody before activation.
 
 One local lock protects the state directory. Before writing externally the coordinator persists the operation and intent. After interruption it queries the same destination. Never resubmit an unresolved non-idempotent operation. Confirmed state survives interruption. A cancellation stops further writes and retains original evidence. New issues can proceed independently of held records.
+
+Linear reports resulting issue values. A native history actor cannot identify
+which of several clients of the same account changed the issue. A viewer in
+the human creator set therefore disables delivery, including continuation.
+Fenced observation remains available. Separate account IDs rule out this
+collision. The workspace and runtime owners must still verify exclusive
+control of the transition writer before enabling delivery.
+
+The coordinator checks native creation and paginated issue history before
+starting work. Visible imports, restoration, earlier execution and moves
+from another team or project prevent fresh admission. Missing origin evidence
+still requires owner verification. A template's dependency prompt supplies
+no authority and asserts no blocker by itself.
+
+The first owned stage atomically reserves a digest of workspace, enrolled
+project, repository, title and description. An exact overlapping request
+keeps its own UUID and stays at intake while the original progresses. A
+confirmed cancellation with no published work or unresolved inference
+releases the reservation. A later recurrence can run after verified
+completion in a different batch. Review equivalent outcomes with different
+wording and older operations without digests against the authoritative
+systems before commissioning. The coordinator does no fuzzy matching.
 
 ## Trust and acceptance
 
@@ -26,7 +58,7 @@ The current adapter covers public text and Python changes with a bounded edit an
 
 The coordinator shares 64 operation slots across delivery stages. Each operation has one writer. Independent operations can occupy all 64 slots at any stage. Intake continues while builds and publication run. Changes to the shared integration branch and service release pointer remain exclusive. The task limit includes coordinator threads, builds and their child processes. Host headroom, account allowance, rate limits and project holds still constrain useful concurrency.
 
-Each build receives an operation snapshot, reads current public source, prepares a candidate and records build evidence. The operation owner checks the original receipt and rechecks the live issue before consuming a result. A completed build is indexed by operation, attempt and scope in the original journal. Restart reuses that result, subject to the publication checks. An incomplete attempt leaves its checkout in place and the next attempt uses a new directory. A missing inference response records an unknown usage outcome and stops that request. The next attempt must prove a fresh zero-price route and recheck the shared allowance.
+Each build receives an operation snapshot, reads current public source, prepares a candidate and records build evidence. The operation owner checks the original receipt and rechecks the live issue before consuming a result. A completed build is indexed by operation, attempt and scope in the original journal. Restart reuses that result, subject to the publication checks. An incomplete attempt leaves its checkout in place and the next attempt uses a new directory. Unresolved provider accounting holds further inference for the affected operation. When another inference request is authorized, it must prove a fresh zero-price route and recheck the shared allowance.
 
 The GitHub publisher distinguishes a prepared intent from a possible submission. The final guard records the submission boundary after validating live authority. A crash before that boundary permits the same prepared intent to proceed after new checks. Past that boundary, reconcile the original remote result. Only the same exact-head conditional merge may be retried on its original PR. An uncertain tracker write remains held for readback.
 
@@ -46,6 +78,19 @@ A cleared review is also checkpointed. After interruption, reconstruct and check
 
 Linear writes use the same prepared and submitted distinction as publication. The trusted client finishes enrollment, issue, transition and request checks before the journal records the submission boundary. On restart, a prepared write still needs live authorization. Once a write might have reached Linear, reconcile the original issue or exact evidence comment. Older intents without a prepared flag are treated as possible submissions.
 
-For model calls, a local request ID connects the intent to the observed outcome in the operation log. If the process stops with only an intent, provider receipt and usage are unknown. Eligibility must be checked again before any further inference. The local ID gives no authority to infer consumption or receipt from an aggregate quota change.
+For project and workflow updates, save the verified mutation response
+before a separate issue read. Match issue, team and exact target. For Done
+also match the native completion time and one original history entry from
+In Review to Done by the enrolled viewer. Reopening, a different actor
+or ambiguous history prevents attribution. A missing response leaves the
+effect uncertain even when a later read shows the requested state. Evidence
+comments have their own original UUID and can be reconciled after reply loss.
+
+Each new delivery inference intent records its local request ID in the existing operation and the rolling log in one transaction. An unmatched intent or unknown accounting stays with the original operation after log rollover. Correlated terminal evidence can settle that request. Aggregate quota changes establish neither receipt nor usage for the original. While accounting remains unknown, further inference on the affected operation stays held. A compatible cleared review can still resume deterministic work, and unrelated operations use their own admission checks. Before upgrading from a release that recorded intents only in the rolling log, reconcile retained predecessors with their existing owner. Preserve any unresolved older request under its existing hold.
 
 A release switch saves the prior and desired releases and the existing rollback target before replacing links. A failed filesystem sync may leave a replaced link visible. Recovery verifies both artifacts, the original target, the live integration base and the exact link pair before finishing a partially completed switch. If both links already match, it retries the directory sync without repackaging. The running successor must still pass the normal service acceptance checks.
+
+Check the loaded unit before every pointer change and handoff. Preserve
+the latest service startup at its original sequence alongside the newest
+10,000 journal events. A later startup replaces that retention exception.
+Missing older events stay visible as history gaps.

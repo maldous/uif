@@ -174,6 +174,7 @@ class PortfolioTests(unittest.TestCase):
         op = {"op": uid()}
         engine = SimpleNamespace(
             stopping=Event(), running=None, j=SimpleNamespace(active=lambda: [op]),
+            permits=lambda original: original is op, window=None,
             scan=lambda callback: callback(), progress=lambda active: progressed.set(),
             revoke=lambda: None,
         )

@@ -88,8 +88,7 @@
       "repository_binding": [
         "maldous/CircularQuay"
       ],
-      "baseline": "feature/initial-implementation",
-      "baseline_exception": "Use the current PR1 bootstrap source while develop is the empty initialization tree; revalidate before work",
+      "baseline": "develop",
       "product_instructions": "AGENTS.md",
       "operational_policy": "environment-owned",
       "memory": {

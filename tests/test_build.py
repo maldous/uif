@@ -9,7 +9,7 @@ from unittest.mock import patch, Mock
 from uuid import uuid4
 
 from uif.build import Build, _scope, contract, destination, git, request_hold, resources
-from uif.engine import Hold
+from uif.engine import Hold, InferenceAccountingPending
 from uif.worker import CapacityError
 from uif.release import package
 from uif.rollout import replace_link
@@ -219,18 +219,42 @@ class BuildTest(unittest.TestCase):
         provider.return_value.ask.side_effect = [
             {"edits": [{"path": "README.md", "old": "original", "new": "corrected"}]},
             {"findings": []}]
-        build = Build(Mock(root=self.root), pub, provider)
+        journal = Mock(root=self.root)
+        build = Build(journal, pub, provider)
         with (patch("uif.build.git", side_effect=local),
               patch("uif.build.resources"), patch("uif.build.qualify", return_value=None) as check):
             with self.assertRaises(InterruptedError):
                 build(op, "Correct README.md text")
+            self.assertTrue(build.cleared_review(op, "Correct README.md text"))
+            self.assertFalse(build.cleared_review(op, "Replace README.md text"))
+            pub.base_tip.return_value = "a" * 40
+            self.assertFalse(build.cleared_review(op, "Correct README.md text"))
+            pub.base_tip.return_value = self.base
             op["attempt"] = 2
             provider.side_effect = AssertionError("no provider should be needed")
+            journal.require_inference_clear.side_effect = AssertionError("clear checkpoint needs no inference gate")
             result = build(op, "Correct README.md text")
             self.assertEqual(check.call_count, 2)
             self.assertEqual(provider.call_count, 1)
             self.assertEqual(result["target"]["candidate_tree"],
                              git(self.root / op["op"] / "1", "write-tree"))
+
+    def test_pending_accounting_stops_build_before_checkout_or_provider_submission(self):
+        journal, pub, provider = Mock(root=self.root), Mock(), Mock()
+        pub.policy.repository = "synthetic-owner/fixture"
+        pub.policy.base_branch = "develop"
+        pub.base_tip.return_value = self.base
+        op = dict(op=str(uuid4()), attempt=2)
+        (self.root / op["op"]).mkdir(mode=0o700)
+        self.assertFalse(Build(journal, pub, provider).cleared_review(op, "Correct README.md text"))
+        pub.base_tip.assert_not_called()
+        journal.require_inference_clear.side_effect = InferenceAccountingPending()
+        with (patch("uif.build.git") as git_transport, patch("uif.build.resources"),
+              self.assertRaises(InferenceAccountingPending)):
+            Build(journal, pub, provider)(op, "Correct README.md text")
+        journal.require_inference_clear.assert_called_once_with(op)
+        git_transport.assert_not_called()
+        provider.assert_not_called()
 
     def test_restore_after_review_outage_rechecks_identical_tree(self):
         def clone_local(root, *args):

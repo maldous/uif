@@ -7,7 +7,7 @@ import re
 import tempfile
 
 from .build import contract, destination, git, resources, sandbox
-from .deployment import _artifact, verify_service
+from .deployment import _active_unit, _artifact, verify_service
 from .engine import Hold, private, require
 from .publisher import Publication
 from .release import package
@@ -133,7 +133,8 @@ class Rollout:
             return destination(op, text)
         self.preflight()
         revision = op["merged"]["merge_sha"]
-        root = Path.home() / ".local/lib/uif"
+        home = Path.home()
+        root = home / ".local/lib/uif"
         private(root)
         original = self.source["commit"]
         if original == revision:
@@ -196,10 +197,15 @@ class Rollout:
             stopping = getattr(self.pub, "stopping", None)
             require(stopping is None or not stopping.is_set())
             self._verify_merge(op, target)
-            before_switch()
+            # Remote ownership reads may block while the installed unit drifts.
+            # Finish them before the manager read, then recheck the local lease.
+            local_authority = before_switch()
+            require(callable(local_authority))
+            _active_unit(home, root / expected_current, self.source["uif.service"])
             self.preflight()
             require(release_pointer(root, "current") == expected_current)
             require(release_pointer(root, "previous") == expected_previous)
+            local_authority()
             require(stopping is None or not stopping.is_set())
 
         if current == original:
