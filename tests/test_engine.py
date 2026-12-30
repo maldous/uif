@@ -664,6 +664,30 @@ class EngineTests(unittest.TestCase):
         self.assertEqual(done["effects"]["push"]["id"], prepared["id"])
         self.assertEqual(fx.mutations["push"], 1)
 
+    def test_window_withdrawal_during_marker_save_keeps_push_unsent(self):
+        fx = self.fixture
+        self.boot(bootstrap=True)
+        self.tick()
+        issue = fx.add_issue()
+        self.tick()
+        lease = Event()
+        lease.set()
+        self.engine.window_current = lease.is_set
+        save = self.engine.j.save
+
+        def withdraw(op):
+            save(op)
+            if op["effects"].get("push", {}).get("submission_boundary"):
+                lease.clear()
+
+        with patch.object(self.engine.j, "save", side_effect=withdraw):
+            self.tick()
+        pending = self.operation(issue)["effects"]["push"]
+        self.assertTrue(pending["prepared"])
+        self.assertIn("last_non_submission", pending)
+        self.assertNotIn("submission_boundary", pending)
+        self.assertEqual(fx.mutations["push"], 0)
+
     def test_unconfirmed_refresh_survives_another_base_change(self):
         fx = self.fixture
         self.boot(bootstrap=True)

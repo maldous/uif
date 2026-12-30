@@ -1,9 +1,12 @@
 """Exercise the managed entrypoint without production adapters or tracker access."""
 
 from contextlib import ExitStack, redirect_stdout
+from datetime import UTC, datetime, timedelta
+from hashlib import sha256
 from io import StringIO
 import json
 from pathlib import Path
+from types import SimpleNamespace
 from tempfile import TemporaryDirectory
 from threading import Event
 import unittest
@@ -11,8 +14,8 @@ from unittest.mock import Mock, patch
 from uuid import uuid4
 
 from uif import service
-from uif.engine import Hold, Journal
-from uif.worker import UnexpectedBilling
+from uif.engine import Engine, Hold, Journal, digest
+from uif.worker import UnexpectedBilling, WorkerError, require_authority
 
 
 class StandbyTests(unittest.TestCase):
@@ -83,6 +86,149 @@ class StandbyTests(unittest.TestCase):
             with self.subTest(command=command), self.assertRaises(Hold):
                 service.run(command)
         self.credential.assert_not_called()
+
+    def test_running_successor_opens_observation_before_admission(self):
+        previous = self.settings.copy()
+        self.settings.update(intake_enabled=True, startup_fence=True)
+        binding = {"binding": self.binding}
+        journal = Journal(self.state, previous | binding)
+        try:
+            journal.reconfigure(previous | binding, self.settings | binding)
+        finally:
+            journal.close()
+        stop = Mock()
+        stop.is_set.side_effect = [False, False, True]
+        self.credential.side_effect = None
+        self.credential.return_value = "fixture"
+        self.write("github-app.json", {})
+        with ExitStack() as stack:
+            listener = stack.enter_context(patch("uif.ops_runtime.Listener")).return_value
+            stack.enter_context(patch("uif.github_app.GitHubApp"))
+            stack.enter_context(patch.object(service, "Event", return_value=stop))
+            stack.enter_context(patch.object(service.signal, "signal"))
+            stack.enter_context(patch.object(service, "notify"))
+            stack.enter_context(patch.object(service, "Engine"))
+            stack.enter_context(patch.object(service, "GitHubPublisher"))
+            tracker = stack.enter_context(patch.object(service, "LinearClient")).return_value
+            pool = stack.enter_context(patch.object(service, "DeliveryPool")).return_value
+            pool.exit = None
+            stack.enter_context(patch.object(service, "service_invocation", return_value="a" * 32))
+            self.source["uif.pyz"] = "c" * 64
+            service.run("serve")
+        tracker.validate.assert_called_once_with(self.binding)
+        listener.start.assert_called_once()
+        self.assertTrue(listener.start.call_args.kwargs["monitor_only"])
+        pool.tick.assert_not_called()
+        self.assertEqual(service.status(self.state)["activation"][4], 0)
+        self.assertEqual(service.status(self.state)["last_event"]["admission"], "fenced")
+
+    def test_window_requires_same_invocation_and_fresh_receipt(self):
+        now = datetime(2026, 1, 2, tzinfo=UTC)
+        policy = SimpleNamespace(repository="fixture/delivery", base_branch="develop")
+        source = {"commit": "candidate", "uif.pyz": "artifact"}
+        invocation = "a" * 32
+        target = dict(repository=policy.repository, branch="develop", revision="candidate",
+                      artifact="artifact", deployment="foo-" + sha256(invocation.encode()).hexdigest())
+        started = now - timedelta(seconds=35)
+        readback = dict(target=target, first_witness_at=(now - timedelta(seconds=30)).isoformat(),
+                        second_witness_at=now.isoformat(), health_at=now.isoformat(),
+                        signed_in_at=now.isoformat())
+        release = dict(generation=self.generation, target=target, opens_at=now.isoformat(),
+                       issues=[str(uuid4())], readback=readback,
+                       expires_at=(now + timedelta(minutes=10)).isoformat())
+        self.write("operations-window.json", release)
+        self.write("operations-destination.json", dict(observed_at=now.isoformat(), target=target))
+        args = self.config, source, policy, self.generation
+        self.assertEqual(service.monitored_window(*args, invocation, started=started, now=now)[0], now)
+        self.write("operations-window.json", release | {"readback": readback | {"first_witness_at": now.isoformat()}})
+        with self.assertRaises(Hold):
+            service.monitored_window(*args, invocation, started=started, now=now)
+        self.write("operations-window.json", release)
+        with self.assertRaises(Hold):
+            service.monitored_window(*args, "b" * 32, started=now, now=now)
+        with self.assertRaises(Hold):
+            service.monitored_window(*args, invocation, started=now, now=now + timedelta(seconds=61))
+        with self.assertRaises(Hold):
+            service.monitored_window(*args, invocation, started=now + timedelta(seconds=1),
+                                     now=now + timedelta(seconds=2))
+        self.write("operations-window.json", release | {"generation": "other"})
+        with self.assertRaises(Hold):
+            service.monitored_window(*args, invocation, started=now, now=now)
+
+    def test_released_batch_can_only_add_named_refill_within_same_window(self):
+        now = datetime(2026, 1, 2, tzinfo=UTC)
+        end = now + timedelta(hours=1)
+        first, refill = str(uuid4()), str(uuid4())
+        current = now, end, frozenset([first])
+        self.assertTrue(service.continues_window(current, (now, end, frozenset([first, refill]))))
+        self.assertFalse(service.continues_window(current, (now, end, frozenset([refill]))))
+        self.assertFalse(service.continues_window(current, (now, end + timedelta(hours=1), current[2])))
+
+    def test_lease_withdrawal_interrupts_an_inflight_build_before_next_effect(self):
+        now = datetime.now(UTC)
+        config = {"binding": self.binding}
+        journal = Mock(key=digest(config))
+        lease = Event()
+        lease.set()
+
+        def build(op, text):
+            require_authority()
+            lease.clear()
+            require_authority()
+
+        engine = Engine(journal, config, Mock(), Mock(), build, None)
+        engine.window = now, now + timedelta(minutes=5), frozenset()
+        engine.window_current = lease.is_set
+        with self.assertRaisesRegex(WorkerError, "build authority revoked"):
+            engine._build({}, "fixture")
+        journal.record_build.assert_not_called()
+
+    def test_monitor_listener_discards_remote_effect_tools(self):
+        from uif import ops_runtime
+
+        (self.root / "mcp-connector.json").touch()
+        cfg = {"request_tools": ["fixture"], "draft_tools": ["fixture"],
+               "operator_tools": ["ask", "get_deployment_evidence", "get_acceptance"]}
+        core, stop = SimpleNamespace(revision="fixture"), Event()
+        try:
+            from uif import ops_http
+        except ImportError:
+            self.skipTest("Operations dependencies unavailable")
+        with patch.object(ops_runtime, "remote_options", return_value=(3829, cfg)), patch.object(
+            ops_http, "serve",
+        ), patch("uif.ops_connector.create") as create:
+            ops_runtime._remote(core, self.root / "operations-remote.json", 3828, stop, True)
+        create.assert_called_once_with(
+            core, {"operator_tools": ["get_deployment_evidence", "get_acceptance"]}, self.root,
+        )
+
+    def test_window_aborts_on_unreconciled_earlier_issue(self):
+        team = str(uuid4())
+        early = dict(id=str(uuid4()), team_id=team, created_at="2026-01-01T01:00:00+00:00")
+        fresh = dict(id=str(uuid4()), team_id=team, created_at="2026-01-02T01:00:00+00:00")
+        tracker = Mock()
+        tracker.server_time.return_value = "2026-01-02T02:00:00+00:00"
+        tracker.list_created.return_value = [fresh, early]
+        window = (datetime(2026, 1, 2, tzinfo=UTC), datetime(2026, 1, 3, tzinfo=UTC),
+                  frozenset([fresh["id"]]))
+        journal = Journal(self.state, self.settings | {"binding": self.binding})
+        self.addCleanup(journal.close)
+        with self.assertRaises(Hold):
+            journal.scan(tracker, {"team_id": team}, window=window)
+        self.assertEqual(journal.active(), [])
+        tracker.list_created.return_value = [early]
+        journal.scan(tracker, {"team_id": team})
+        tracker.list_created.return_value = [early, fresh]
+        with self.assertRaises(Hold):
+            journal.scan(tracker, {"team_id": team}, window=window, authorized=lambda: False)
+        self.assertEqual({op["id"] for op in journal.active()}, {early["id"]})
+        authorization = iter([True, False])
+        with self.assertRaises(Hold):
+            journal.scan(tracker, {"team_id": team}, window=window,
+                         authorized=lambda: next(authorization))
+        self.assertEqual({op["id"] for op in journal.active()}, {early["id"]})
+        journal.scan(tracker, {"team_id": team}, window=window)
+        self.assertEqual({op["id"] for op in journal.active()}, {early["id"], fresh["id"]})
 
     def test_standby_reconfiguration_preserves_generation_without_adapter_access(self):
         initial = self.settings.copy()
