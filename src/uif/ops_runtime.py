@@ -52,12 +52,19 @@ def remote_options(path, revision, local_port):
     return port, config
 
 
-def _remote(core, path, local_port, stop):
+def _remote(core, path, local_port, stop, monitor_only=False):
     try:
         from .ops_remote import create_remote
         from .ops_http import serve
 
         port, options = remote_options(path, core.revision, local_port)
+        if monitor_only:
+            options.pop("request_tools", None)
+            options.pop("draft_tools", None)
+            if "operator_tools" in options:
+                options["operator_tools"] = [
+                    tool for tool in options["operator_tools"] if tool != "ask"
+                ]
         pin = path.with_name("mcp-connector.json")
         try:
             pin.lstat()
@@ -159,6 +166,7 @@ def run(
     remote_path=None,
     standby=False,
     assistant_root=None,
+    monitor_only=False,
 ):
     from .ops_core import Core
     from .ops_history import History
@@ -190,9 +198,10 @@ def run(
                 from .ops_controls import Controls
                 from .ops_http import create_app, serve
 
-                core.controls = Controls(directory / "receipts")
-                core.chat = Chat()
-                if not standby and assistant_root is not None:
+                if not monitor_only:
+                    core.controls = Controls(directory / "receipts")
+                    core.chat = Chat()
+                if not monitor_only and not standby and assistant_root is not None:
                     from .ops_inference import configure
 
                     configure(core, assistant_root, stop)
@@ -200,7 +209,7 @@ def run(
                 if remote_path is not None and remote_path.exists():
                     remote = Thread(
                         target=_remote,
-                        args=(core, remote_path, port, stop),
+                        args=(core, remote_path, port, stop, monitor_only),
                         name="operations-remote",
                         daemon=True,
                     )
@@ -219,7 +228,7 @@ def run(
                 _failure("remote_shutdown", TimeoutError())
 
 
-def _launch(config_path, root, revision, project, stop, standby):
+def _launch(config_path, root, revision, project, stop, standby, monitor_only=False):
     try:
         from .ops_bundle import verify
 
@@ -271,6 +280,7 @@ def _launch(config_path, root, revision, project, stop, standby):
             standby=standby,
             remote_path=config_path.parent / "operations-remote.json",
             assistant_root=None if standby else config_path.parent,
+            monitor_only=monitor_only,
         )
     except (Exception, SystemExit) as exc:
         _failure("operations", exc)
@@ -281,7 +291,8 @@ class Listener:
         self.stop = Event()
         self.thread = None
 
-    def start(self, config_path, root, revision, binding, repository, *, standby=False):
+    def start(self, config_path, root, revision, binding, repository, *, standby=False,
+              monitor_only=False):
         try:
             if not config_path.exists() or self.thread is not None:
                 return
@@ -294,7 +305,7 @@ class Listener:
             )
             self.thread = Thread(
                 target=_launch,
-                args=(config_path, root, revision, project, self.stop, standby),
+                args=(config_path, root, revision, project, self.stop, standby, monitor_only),
                 daemon=True,
                 name="operations-http",
             )

@@ -122,6 +122,7 @@ class Journal:
             value.pop("service_release", None)
             value.pop("debug", None)
             value.pop("intake_enabled", None)
+            value.pop("startup_fence", None)
             value["publisher"].pop("ruleset_witnesses", None)
             return value
 
@@ -136,7 +137,7 @@ class Journal:
         require(
             all(
                 type(current.get(k, False)) is bool
-                for k in ("debug", "service_release", "intake_enabled")
+                for k in ("debug", "service_release", "intake_enabled", "startup_fence")
             )
         )
         new = digest(current)
@@ -233,22 +234,25 @@ class Journal:
                 (op["stage"], json.dumps(op), op["id"]),
             )
 
-    def scan(self, client, binding):
+    def scan(self, client, binding, *, window=None, authorized=lambda: True):
         cutoff, cursor, scans = self.db.execute(
             "select cutoff,cursor,scans from activation"
         ).fetchone()
         through = client.server_time(binding)
         require(moment(through) >= moment(cursor))
+        if window is not None:
+            require(window[0] <= moment(through) < window[1])
         # Full reconciliation repairs late visibility. The regular scan overlaps
         # one minute to tolerate reordering across pages and API replicas.
         start = (
             cutoff
-            if scans % 30 == 0
+            if window is not None or scans % 30 == 0
             else datetime.fromtimestamp(
                 max(moment(cutoff).timestamp(), moment(cursor).timestamp() - 60), UTC
             ).isoformat()
         )
         issues = client.list_created(binding, start, through)
+        require(authorized())
         with self.writer, self.db:
             for issue in issues:
                 uid = str(UUID(issue["id"]))
@@ -262,6 +266,14 @@ class Journal:
                         "select 1 from excluded where id=?", (uid,)
                     ).fetchone()
                 ):
+                    continue
+                if window is not None and moment(issue["created_at"]) < window[0]:
+                    require(self.db.execute(
+                        "select 1 from operations where id=? and "
+                        "json_extract(body,'$.created')=?", (uid, issue["created_at"])
+                    ).fetchone())
+                    continue
+                if window is not None and uid not in window[2]:
                     continue
                 op = dict(
                     id=uid,
@@ -279,6 +291,7 @@ class Journal:
                 "update activation set cursor=?,last_sync=?,scans=scans+1",
                 (through, stamp()),
             )
+            require(authorized())
 
     def active(self):
         with self.connection() as db:
@@ -418,6 +431,8 @@ class Engine:
         self.cycle_revoked = False
         self.executor = executor
         self.running = None
+        self.window = None
+        self.window_current = None
         self.wave = threading.Event()
         self.integration = threading.Lock()
 
@@ -431,7 +446,11 @@ class Engine:
     def _build(self, op, text, signal=None):
         from .worker import revoked, require_authority
 
-        token = revoked.set(signal)
+        class BuildAuthority:
+            def is_set(_):
+                return (signal is not None and signal.is_set()) or self.interrupted()
+
+        token = revoked.set(BuildAuthority() if self.window is not None else signal)
         try:
             require_authority()
             result = self.build(op, text)
@@ -579,7 +598,7 @@ class Engine:
             if self.interrupted():
                 raise LinearNotSubmitted("Service stopping before tracker submission")
 
-        def before_merge_transport():
+        def before_github_transport():
             # The read-only authority guard already ran. Only journal and
             # shutdown checks may intervene after the final GitHub read.
             require(not self.interrupted())
@@ -596,7 +615,7 @@ class Engine:
             if read() != issue or self.interrupted():
                 raise PublicationBlocked("Issue changed before submission")
             if transport:
-                mark_submission()
+                before_github_transport()
 
         def reconcile_publication():
             # An earlier submission can settle after authority has changed.
@@ -870,7 +889,7 @@ class Engine:
                         review,
                         before_submit=verify_authority_before_merge,
                         on_verified=verified,
-                        before_transport=before_merge_transport,
+                        before_transport=before_github_transport,
                     ),
                 )
             return self.advance(op, "destination", merged=asdict(merged))
@@ -927,7 +946,11 @@ class Engine:
         op["proof"] = proof
 
     def interrupted(self):
-        return self.stopping.is_set() or self.cycle_revoked or self.wave.is_set()
+        return (
+            self.stopping.is_set() or self.cycle_revoked or self.wave.is_set()
+            or (self.window is not None and datetime.now(UTC) >= self.window[1])
+            or (self.window_current is not None and not self.window_current())
+        )
 
     def tick(self, after_scan=None):
         if self.stopping.is_set():
@@ -939,7 +962,13 @@ class Engine:
         self.cycle_revoked = False
         try:
             self.tracker.validate(self.b)
-            self.j.scan(self.tracker, self.b)
+            if self.window is None:
+                self.j.scan(self.tracker, self.b)
+            else:
+                self.j.scan(
+                    self.tracker, self.b, window=self.window,
+                    authorized=lambda: not self.interrupted(),
+                )
         except Exception:
             self.revoke()
             raise
@@ -961,6 +990,10 @@ class Engine:
         for op in active:
             if self.interrupted():
                 return
+            window = self.window
+            if window is not None:
+                if not window[0] <= moment(op["created"]) < window[1] or op["id"] not in window[2]:
+                    continue
             if op.get("retry_at", 0) > time.time():
                 continue
             try:

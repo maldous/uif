@@ -2,6 +2,7 @@
 
 import argparse
 from concurrent.futures import ThreadPoolExecutor
+from datetime import UTC, datetime
 from hashlib import sha256
 import json
 import os
@@ -14,13 +15,14 @@ import subprocess
 import sys
 from threading import Event
 import time
+from uuid import UUID
 
 from .build import Build, resources
 from .capacity import SLOTS
 from .parallel import DeliveryPool
 from .observability import configured
 from .rollout import Rollout
-from .engine import Engine, Journal, require, stamp, private
+from .engine import Engine, Hold, Journal, require, stamp, private, moment
 from .publisher import GitHubPublisher, PublisherPolicy, TrustedCheck
 from .tracker import LinearClient
 from .worker import OpenRouter, ProviderPool
@@ -179,7 +181,7 @@ def configuration():
         require(isinstance(items, list) and all(
             isinstance(item, str) and bool(item.strip()) for item in items
         ))
-    for flag in ("debug", "exclusive_custody", "service_release", "intake_enabled"):
+    for flag in ("debug", "exclusive_custody", "service_release", "intake_enabled", "startup_fence"):
         require(type(settings.get(flag, False)) is bool)
     policy = settings["publisher"].copy()
     policy["checks"] = tuple(TrustedCheck(**v) for v in policy["checks"])
@@ -203,6 +205,53 @@ def configuration():
         )
     )
     return settings, policy
+
+
+def monitored_window(config, source, policy, generation, invocation, *, started, now):
+    """A private owner release must match this invocation and a current witness."""
+    require(len(invocation) == 32 and all(c in "0123456789abcdef" for c in invocation))
+    approval = json.loads(read(config / "operations-window.json"))
+    expected = dict(
+        repository=policy.repository, branch=policy.base_branch,
+        revision=source["commit"], artifact=source["uif.pyz"],
+        deployment="foo-" + sha256(invocation.encode()).hexdigest(),
+    )
+    require(approval["generation"] == generation and approval["target"] == expected)
+    witness = json.loads(read(config / "operations-destination.json"))
+    require(witness["target"] == expected)
+    observed = moment(witness["observed_at"])
+    require(started <= observed and 0 <= (now - observed).total_seconds() <= 60)
+    start, end = moment(approval["opens_at"]), moment(approval["expires_at"])
+    require(started <= start <= now < end)
+    attestation = approval["readback"]
+    require(attestation["target"] == expected)
+    first = moment(attestation["first_witness_at"])
+    second = moment(attestation["second_witness_at"])
+    health = moment(attestation["health_at"])
+    signed_in = moment(attestation["signed_in_at"])
+    require(started <= first < second <= health <= start
+            and second <= signed_in <= start and second <= observed
+            and (start - second).total_seconds() <= 60
+            and (start - health).total_seconds() <= 65)
+    ids = approval["issues"]
+    require(isinstance(ids, list) and 1 <= len(ids) <= 3
+            and all(isinstance(uid, str) and str(UUID(uid)) == uid for uid in ids)
+            and len(ids) == len(set(ids)))
+    return start, end, frozenset(ids)
+
+
+def continues_window(previous, current):
+    return previous is None or (previous[:2] == current[:2] and previous[2] <= current[2])
+
+
+def service_invocation():
+    output = subprocess.check_output(
+        ["/usr/bin/systemctl", "--user", "show", "uif.service", "-p", "MainPID,InvocationID"],
+        text=True, timeout=3,
+    )
+    props = dict(row.split("=", 1) for row in output.splitlines())
+    require(props["MainPID"] == str(os.getpid()))
+    return props["InvocationID"]
 
 
 def notify(message=b"READY=1\nSTATUS=Initial authenticated intake complete"):
@@ -394,8 +443,12 @@ def run(command):
     for sig in (signal.SIGTERM, signal.SIGINT):
         signal.signal(sig, shutdown)
     try:
+        fenced = settings.get("startup_fence", False)
+        accepted_window = None
+        started = datetime.now(UTC)
         journal.event(
-            {}, stage="startup", outcome="running", source=source, pid=os.getpid()
+            {}, stage="startup", outcome="running", source=source, pid=os.getpid(),
+            **({"admission": "fenced"} if fenced else {}),
         )
         ready = False
         failures = 0
@@ -428,6 +481,40 @@ def run(command):
                 if not ready:
                     publisher._repository(write=True)
                     publisher._rules()
+                    if fenced:
+                        tracker.validate(binding)
+                        listener.start(
+                            CONFIG / "operations.json", ROOT, source["commit"], binding,
+                            policy.repository, monitor_only=True,
+                        )
+                        notify(b"READY=1\nSTATUS=Awaiting authorized monitored intake")
+                        ready = True
+                if fenced:
+                    try:
+                        invocation = service_invocation()
+
+                        def read_window(invocation=invocation):
+                            return monitored_window(
+                                CONFIG, source, policy, journal.generation,
+                                invocation, started=started, now=datetime.now(UTC),
+                            )
+
+                        window = read_window()
+                        require(continues_window(accepted_window, window))
+                    except (Hold, OSError, ValueError, KeyError, TypeError, AttributeError,
+                            subprocess.SubprocessError):
+                        pool.revoke()
+                        stop.wait(5)
+                        continue
+                    accepted_window = engine.window = window
+
+                    def window_current(window=window, read_window=read_window):
+                        try:
+                            return continues_window(window, read_window())
+                        except (Hold, OSError, ValueError, KeyError, TypeError, AttributeError):
+                            return False
+
+                    engine.window_current = window_current
                 pool.tick(scanned)
                 failures = 0
                 journal.event(
