@@ -92,6 +92,21 @@ class HistoryTests(unittest.TestCase):
                          {"DuplicateOutcome", "InferenceAccountingPending"})
         self.assertNotIn(SECRET, json.dumps([summary, events]))
 
+    def test_exposes_lane_retirement_and_writer_change_without_private_details(self):
+        append(self.journal,
+               event(1, stage="configuration", outcome="linear_writer_handover", operation=None),
+               event(2, stage="lane_retirement", outcome="retired"),
+               event(3, stage="configuration", outcome="linear_writer_handover_inverse", operation=None))
+        self.assertEqual(self.history.sync(self.journal), "observed")
+        results = self.history.search(stage="lane_retirement", operation=OPERATION)
+        (eviction,) = results["items"]
+        self.assertEqual((eviction["outcome"], eviction["attempt"]), ("retired", 1))
+        self.assertNotIn(SECRET, json.dumps(results))
+        changes = self.history.search(stage="configuration")
+        self.assertEqual({item["outcome"] for item in changes["items"]},
+                         {"linear_writer_handover", "linear_writer_handover_inverse"})
+        self.assertNotIn(SECRET, json.dumps(changes))
+
     def test_live_page_search_gap_health_and_allowlist(self):
         append(
             self.journal,

@@ -1,6 +1,6 @@
 """Exercise the managed entrypoint without production adapters or tracker access."""
 
-from contextlib import ExitStack, redirect_stdout
+from contextlib import ExitStack, redirect_stderr, redirect_stdout
 from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 from io import StringIO
@@ -63,6 +63,7 @@ class StandbyTests(unittest.TestCase):
             stack.enter_context(patch.object(service, "Event", return_value=stop))
             stack.enter_context(patch.object(service.signal, "signal"))
             notify = stack.enter_context(patch.object(service, "notify"))
+            stack.enter_context(patch.object(service, "service_invocation", return_value="c" * 32))
             engine = stack.enter_context(patch.object(service, "Engine"))
             tracker = stack.enter_context(patch.object(service, "LinearClient"))
             service.run("serve")
@@ -79,6 +80,7 @@ class StandbyTests(unittest.TestCase):
         self.assertEqual(report["activation"][0], self.generation)
         self.assertEqual(report["activation"][4], 0)
         self.assertEqual(report["last_event"]["outcome"], "standby")
+        self.assertEqual(report["last_event"]["invocation"], "c" * 32)
         self.assertEqual(report["active"], [])
 
     def test_standby_preflight_is_local_and_enrollment_and_activation_are_held(self):
@@ -104,7 +106,23 @@ class StandbyTests(unittest.TestCase):
         with patch.object(service, "ROOT", self.state):
             self.fenced_start(shared=True)
 
-    def fenced_start(self, *, shared):
+    def test_cold_enrollment_failure_preserves_observation_without_a_poll(self):
+        self.fenced_start(shared=False, unavailable=True)
+
+    def test_manager_invocation_must_match_the_real_process_and_optional_environment(self):
+        with patch.object(service.subprocess, "check_output") as show, patch.dict(service.os.environ, clear=True):
+            pid, invocation = service.os.getpid(), "a" * 32
+            for manager_pid, value in ((pid + 1, invocation), (pid, "0" * 32), (pid, "other")):
+                show.return_value = f"MainPID={manager_pid}\nInvocationID={value}\n"
+                with self.assertRaises(Hold):
+                    service.service_invocation()
+            show.return_value = f"MainPID={pid}\nInvocationID={invocation}\n"
+            self.assertEqual(service.service_invocation(), invocation)
+            service.os.environ["INVOCATION_ID"] = "b" * 32
+            with self.assertRaises(Hold):
+                service.service_invocation()
+
+    def fenced_start(self, *, shared, unavailable=False):
         previous = self.settings.copy()
         self.settings.update(intake_enabled=True, startup_fence=True)
         binding = {"binding": self.binding}
@@ -133,8 +151,26 @@ class StandbyTests(unittest.TestCase):
             pool.exit = None
             stack.enter_context(patch.object(service, "service_invocation", return_value="a" * 32))
             self.source["uif.pyz"] = "c" * 64
+            output = stack.enter_context(redirect_stderr(StringIO()))
+            if unavailable:
+                def deny_once(binding):
+                    listener.start.assert_called_once()
+                    self.assertTrue(listener.start.call_args.kwargs["monitor_only"])
+                    if tracker.validate.call_count == 1:
+                        raise OSError("private diagnostic")
+                tracker.validate.side_effect = deny_once
             service.run("serve")
-        tracker.validate.assert_called_once_with(self.binding)
+        if unavailable:
+            self.assertEqual(tracker.validate.call_count, 2)
+            self.assertNotIn("private diagnostic", output.getvalue())
+            event = json.loads(output.getvalue())
+            self.assertEqual(event["stage"], "fenced_preflight")
+            self.assertEqual(event["outcome"], "OSError")
+            self.assertEqual(event["invocation"], "a" * 32)
+            self.assertEqual(sum(call.args[0].startswith(b"READY=1") for call in notify.call_args_list), 1)
+            self.assertTrue(notify.call_args.args[0].startswith(b"READY=1"))
+        else:
+            tracker.validate.assert_called_once_with(self.binding)
         listener.start.assert_called_once()
         self.assertTrue(listener.start.call_args.kwargs["monitor_only"])
         pool.tick.assert_not_called()
@@ -143,6 +179,7 @@ class StandbyTests(unittest.TestCase):
             self.assertIn(b"Observation only", notify.call_args.args[0])
         self.assertEqual(service.status(self.state)["activation"][4], 0)
         self.assertEqual(service.status(self.state)["last_event"]["admission"], "fenced")
+        self.assertEqual(service.status(self.state)["last_event"]["invocation"], "a" * 32)
 
     def test_window_requires_same_invocation_and_fresh_receipt(self):
         now = datetime(2026, 1, 2, tzinfo=UTC)

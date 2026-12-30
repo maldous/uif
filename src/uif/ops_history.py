@@ -36,6 +36,7 @@ _STAGES = frozenset(
         "startup",
         "poll",
         "continuation",
+        "lane_retirement",
         "new",
         "associate",
         "started",
@@ -62,6 +63,9 @@ _POSITIVE = frozenset(
         "checking",
         "confirmed",
         "original_observed",
+        "retired",
+        "linear_writer_handover",
+        "linear_writer_handover_inverse",
     ]
 )
 _ERRORS = frozenset(
@@ -76,6 +80,7 @@ _ERRORS = frozenset(
         "InferenceUncertain",
         "ReviewExhausted",
         "LinearError",
+        "LinearUnauthorized",
         "LinearConflict",
         "LinearUncertain",
         "LinearRateLimited",

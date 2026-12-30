@@ -62,7 +62,7 @@ Store configuration under `~/.config/uif` with directory mode 0700 and personal 
 
 | File | Required values |
 | --- | --- |
-| `linear` | Authorized team-scoped Linear API key with permission to read issues, workflow, projects, users, relations and comments and to update authorized issues and add evidence. |
+| `linear` | Dedicated team-scoped writer. Use the approved app descriptor below for an existing app enrollment or an independently authorized API key. Verify issue, workflow, project, user, relation and comment reads, authorized updates and evidence permissions. |
 | `github` | Private GitHub App signing PEM. The App must be installed only on the authorized repository. |
 | `github-app.json` | Numeric `app_id`, `installation_id`, `repository_id` and strings `slug`, `owner`, `repository`. |
 | `delivery.json` | The deployment settings below. |
@@ -94,6 +94,62 @@ app="$HOME/.local/lib/uif/current/uif.pyz"
 
 Review the resulting enrollment against native Linear and compare publisher metadata with the accepted repository. The probe sends a public synthetic tool request after checking price and eligibility. Check performs read-only destination checks and a provider probe. It cannot demonstrate a successful publication or a live Linear update.
 
+### Dedicated app writer and existing journal
+
+The Linear owner verifies one private [app actor](https://linear.app/developers/oauth-actor-authorization)
+and one active team. Keep human creation separate. Confirm the exact workspace,
+project, creators and eight workflow states with read-only enrollment checks.
+The grant has only `read`, `issues:create` and `comments:create`. Keep the app
+solely in runtime custody. A shared writer cannot establish who settled an
+issue. App access is independent of Operations read grants.
+
+For an existing enrollment the unit's `linear` input may hold a JSON descriptor
+with exactly `schema`, `client_id`, `viewer_id`, `workspace_id` and `team_id`.
+Use `uif-linear-confidential-pkce-v1` for a confidential authorization-code
+client and `uif-linear-pkce-v1` only for a verified public-client flow. Keep
+the current pair in `~/.local/state/uif/linear-writer/token.json` and the
+confidential client input in the adjacent `client-secret`. The directory
+must be owner-only mode 0700 and these files regular, single-link mode 0600.
+Use the [grant implementation](../src/uif/linear_grant.py) for the exact state
+format. Never use the descriptor for initial `enroll` or fall back to a
+personal credential after an error.
+
+The existing service loop checks renewal five minutes before expiry, including
+while monitored admission is closed. The [issuer's recovery period](https://linear.app/developers/oauth-2-0-authentication#refresh-an-access-token)
+bounds recovery of the original pending refresh. The local limit is 29 minutes
+from first preparation. Preserve that timestamp and the current pair across
+interruptions. Verify each new import while the access token is still valid.
+The service persists the corroborated app, workspace and team in the same
+private state. A replacement requires its own identity check. Never supply
+that receipt manually or renew an unverified expired import. On refusal,
+identity drift, an expired recovery interval or an unusable pending pair,
+hold for owner reconciliation. An authentication error never authorizes
+replaying an issue write. A deliberate standby does no renewal.
+
+A change of writer requires the following bounded procedure using the
+[stopped handover module](../src/uif/writer_handover.py) from the exact
+approved archive. It has no dispatch or service-control entrypoint.
+
+1. Obtain an independent snapshot, existing actor history, separate owner
+   approval and rollback preimages. Check every original operation, effect,
+   build and inference outcome. Only idle, fully reconciled state and
+   untouched attempt-zero holds are supported. Retain the journal prefix.
+2. Keep admission closed and the window absent. Stop the sole idle coordinator
+   under its owner's authority. Confirm stopped manager state, original lock
+   and database inodes, package, unit and exact before and after settings.
+   Only the selector and enrolled viewer may differ. Verify the approved
+   snapshot and generation before the atomic key change and receipt.
+3. Seal the transfer readback before starting the closed successor. Reconcile
+   uncertain results under the observed key and exact event sequence. Repair
+   an interrupted settings pair only against approved preimages while stopped.
+   Never create another journal, remove recovery files or reissue activation.
+4. Bind any closed successor startup to the actual manager invocation, event,
+   PID and release. For an authorized inverse require the original transfer
+   and zero or one matching closed startup with no later event. Read back the
+   inverse under restored settings before any predecessor restart. Additional
+   events require independent reconciliation. Preserve the latest grant state
+   even when restoring the prior service.
+
 ## Activation and commissioning
 
 Verify user linger, journal location, resource headroom, absence of competing controllers and all pre-existing effects. Use the existing owner's supported retirement process. Unknown effects remain with their original owner. Never disable unrelated units. Only after successful isolated qualification and exclusive handover, activate once and start the unit.
@@ -117,6 +173,10 @@ Observe two genuinely new owner-submitted requests without manual dispatch or co
 Inspect `status` for generation, cursor, active UUIDs, stages, retry times, provider evidence and errors. Use journald for bounded operational logs and the private SQLite state for original intents. Restrict journal backups to private storage and use SQLite's online backup interface. Verify integrity and restoration to an independent location. Preserve pending effects across a rollback.
 
 On authentication, throttle or account exhaustion, verify the original grant and wait for eligible capacity. Reconcile any uncertain write by its original identity. An exact-head conditional merge may resume on the same original PR after fresh checks. Never blindly replay a push, PR, tracker mutation or comment. Investigate scope drift and unsupported deployments with the owning project. Preserve In Review through any missing acceptance proof.
+
+The worker explicitly disables web search, file parsing and response healing
+on every model call. Independently verify that account settings permit these
+overrides, zero pricing and a current shared allowance before inference.
 
 Contradictory OpenRouter billing evidence creates `openrouter-billing-hold` in
 the private coordinator state directory. Delivery, the optional Operations
@@ -154,14 +214,21 @@ and an independently verified rollback. Running mode with `startup_fence`
 starts observation before the first scan, suppresses effectful Operations
 tools and waits for a current deployment witness and an explicit owner
 release. An older scan time is expected while admission stays closed.
+Verify the local binding, descriptor, publisher key and manager credential
+inputs before starting. Invalid local inputs can prevent startup. With that
+local setup complete the read-only listener can start before remote enrollment
+checks finish. Confirm manager readiness separately. Failures in the
+pre-scan enrollment loop appear in the service log
+as `fenced_preflight` and leave the intake cursor untouched.
 
 1. Confirm that the release file is absent. Verify the loaded unit, process,
    invocation, owner lock, startup sequence, original journal, artifact,
    Operations sidecar, connector and current grants. Require two successive
    matching witnesses, fresh health and independent signed-in observation.
-2. Under separate authority establish UTC opening and expiry. Recheck work
-   against native Linear, including the issue history and current owner.
-   Resolve unjournaled earlier issues in the enrolled or unknown scope
+2. Under separate authority establish UTC opening and expiry. Confirm
+   each approved outcome, creator, project and destination. Recheck work
+   against native Linear, including the issue history and current owner,
+   as soon as each issue exists. Resolve unjournaled earlier issues in the enrolled or unknown scope
    before opening. An identified sibling cannot grant authority or block
    unrelated fresh work.
 3. The runtime owner installs the reviewed private `operations-window.json`
@@ -173,9 +240,18 @@ release. An older scan time is expected while admission stays closed.
    `second_witness_at`, `health_at` and `signed_in_at`. Follow the
    [service validator](../src/uif/service.py) for time ordering and freshness.
    Keep evidence in owner custody. File contents alone cannot establish it.
-4. For an authorized refill append only named fresh UUIDs in the same
-   interval. The named total remains bounded by three. On expiry or
-   withdrawal preserve the original effects and reconcile possible sends
+4. To observe automatic pickup without a post-creation release, the enrolled
+   human creator can reserve three distinct UUID v4 values before any creation
+   using an authorized [Linear API](https://linear.app/developers/graphql)
+   workflow supporting `IssueCreateInput.id`. Include all three in the one
+   release. Have the creator submit the two genuine independent outcomes
+   during the interval. Verify original native IDs, authorship, scope and
+   history. Submit the third only after verified settlement and capacity
+   release. The coordinator can admit any named eligible issue immediately.
+   The creator controls the timing of the third submission. Reconcile any
+   uncertain creation at its original UUID. A later authorized append in
+   the same interval remains bounded by three and counts as intervention.
+   On expiry or withdrawal preserve the original effects and reconcile possible sends
    directly. Stop any new submission. A withdrawn grant cannot cancel
    transport that already left the process.
 5. After expiry, any further work requires a new explicit authorization.

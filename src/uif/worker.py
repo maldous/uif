@@ -350,6 +350,12 @@ class OpenRouter:
             "messages": messages,
             "tools": [tool],
             "max_tokens": budget,
+            # Omitted plugins can inherit account defaults.
+            "plugins": [
+                {"id": "web", "enabled": False},
+                {"id": "file-parser", "enabled": False},
+                {"id": "response-healing", "enabled": False},
+            ],
             "provider": {
                 "only": [tag],
                 "allow_fallbacks": False,

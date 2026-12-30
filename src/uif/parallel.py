@@ -2,11 +2,15 @@
 
 from concurrent.futures import ThreadPoolExecutor
 from copy import copy
+import logging
 from threading import Event
 from time import time
 
 from .capacity import SLOTS
 from .engine import continues_window
+
+
+_TERMINAL = frozenset(("done", "excluded", "canceled"))
 
 
 class DeliveryPool:
@@ -19,6 +23,7 @@ class DeliveryPool:
         )
         self.lanes = {}
         self.pending = {}
+        self.retiring = {}
         self.revoked = Event()
         self.cursor = None
         self.exit = None
@@ -42,6 +47,24 @@ class DeliveryPool:
         except BaseException:
             lane.wave.set()
             raise
+        # Progress adapters may supply a reduced projection. An optional
+        # diagnostic can only describe a complete terminal operation.
+        fields = ("op", "id", "attempt", "stage")
+        if op.get("stage") in _TERMINAL and all(field in op for field in fields):
+            return {field: op[field] for field in fields}
+
+    def _record_retirement(self, terminal):
+        fields = {"terminal_stage": terminal["stage"]}
+        if invocation := getattr(self.engine, "invocation", None):
+            fields["invocation"] = invocation
+        try:
+            self.engine.j.event(terminal, stage="lane_retirement", outcome="retired", **fields)
+        except Exception as exc:
+            # The slot is already free. Diagnostic failure must not stop delivery.
+            logging.getLogger(__name__).warning(
+                "Lane retirement evidence unconfirmed for %s (%s)",
+                terminal["op"], type(exc).__name__,
+            )
 
     def _collect(self):
         for key, future in tuple(self.pending.items()):
@@ -50,7 +73,13 @@ class DeliveryPool:
                 lane = self.lanes[key]
                 if lane.running is None:
                     del self.lanes[key]
-                future.result()
+                terminal = future.result()
+                if terminal is not None:
+                    if lane.running is None:
+                        self._record_retirement(terminal)
+                    else:
+                        # For example, a canceled operation may still be draining its build.
+                        self.retiring[key] = terminal
 
     def tick(self, after_scan=None):
         if self.engine.stopping.is_set():
@@ -75,6 +104,8 @@ class DeliveryPool:
                     lane.revoke()
                     if lane.running is None or lane.running[1].done():
                         del self.lanes[key]
+                        if terminal := self.retiring.pop(key, None):
+                            self._record_retirement(terminal)
                     continue
                 self._submit(key, lane, active[key])
             keys = list(active)

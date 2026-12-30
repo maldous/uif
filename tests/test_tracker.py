@@ -171,10 +171,12 @@ class LinearFixture:
                 raise URLError("private transport detail")
             return {"issueUpdate": {"success": True, "issue": issue}}
         if operation == "AddEvidence":
+            assert "botActor { __typename }" in query and "onBehalfOf { id }" in query
             values = variables["input"]
             issue = self.issues[values["issueId"]]
             comment = {"id": values.get("id") or uid(), "issueId": issue["id"],
-                       "body": values["body"], "user": self.user(self.viewer), "archivedAt": None}
+                       "body": values["body"], "user": self.user(self.viewer), "archivedAt": None,
+                       "botActor": None, "onBehalfOf": None}
             issue["comments"].append(comment)
             if self.lose_response:
                 raise URLError("private transport detail")
@@ -440,6 +442,25 @@ class TrackerTests(unittest.TestCase):
             self.client.add_comment(self.binding, issue_id, evidence,
                                     expected=expected, comment_id=comment_id)
         self.assertEqual(self.client.find_comment(self.binding, issue_id, evidence), comment_id)
+        self.assertEqual(sum(name == "AddEvidence" for name, _ in api.calls), 1)
+
+    def test_comment_requires_unambiguous_native_writer(self):
+        api = self.api
+        row = api.issue(project=api.project, role="review")
+        issue_id, body = row["id"], "Acceptance receipt"
+        identifier = self.client.add_comment(
+            self.binding, issue_id, body, expected=self.client.get_issue(self.binding, issue_id),
+            comment_id=uid(),
+        )
+        original = row["comments"][0]
+        self.assertEqual(self.client.find_comment(self.binding, issue_id, body), identifier)
+        for field in ("botActor", "onBehalfOf"):
+            with self.subTest(field=field):
+                row["comments"] = [dict(original, **{field: {"id": uid()}})]
+                self.assertIsNone(self.client.find_comment(self.binding, issue_id, body))
+                row["comments"] = [{k: v for k, v in original.items() if k != field}]
+                with self.assertRaises(LinearError):
+                    self.client.find_comment(self.binding, issue_id, body)
         self.assertEqual(sum(name == "AddEvidence" for name, _ in api.calls), 1)
 
     def test_lost_status_response_is_observable_and_never_retried(self):

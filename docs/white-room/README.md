@@ -12,6 +12,12 @@ Use native Linear and the [Morgan operating guide](../agents/uif-operations.md)
 to reconcile the portfolio by project identity. Verify the selected operation
 and its project-specific evidence before relying on a result.
 
+The seven projects below define the observation roster. The startup roles
+cover five projects and the separate Cloud infrastructure assignment.
+Enterprise Calculus retains its proof hold. Record which observations are
+current and check enrollment, protected publication, installed revision
+and acceptance independently for each destination.
+
 | Project | Evidence boundary |
 | --- | --- |
 | UIF | Verify the core service and the independent Operations MCP release in their respective repositories and destinations. |
