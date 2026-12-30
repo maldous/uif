@@ -57,6 +57,49 @@ def credential(name):
     return read(CONFIG / name)
 
 
+def billing_hold_active(root):
+    marker = root / "openrouter-billing-hold"
+    try:
+        marker.lstat()
+    except FileNotFoundError:
+        return False
+    private(root)
+    private(marker)
+    require(marker.is_file() and marker.stat().st_nlink == 1)
+    return True
+
+
+def hold_billing(root):
+    # A dedicated stop in the existing state directory works before activation
+    # and across the coordinator and one-shot preflight processes.
+    root.mkdir(mode=0o700, exist_ok=True)
+    private(root)
+    marker = root / "openrouter-billing-hold"
+    try:
+        fd = os.open(marker, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    except FileExistsError:
+        require(billing_hold_active(root))
+        return
+    with os.fdopen(fd, "w") as receipt:
+        receipt.write(stamp() + "\n")
+        receipt.flush()
+        os.fsync(receipt.fileno())
+    for directory in (root, root.parent):
+        fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        try:
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+
+
+def openrouter(record, *, deferred):
+    return OpenRouter(
+        credential("openrouter"), record, deferred=deferred,
+        on_billing_hold=lambda: hold_billing(ROOT),
+        billing_hold_active=lambda: billing_hold_active(ROOT),
+    )
+
+
 def status(root):
     path = root / "state.db"
     private(root)
@@ -78,6 +121,7 @@ def status(root):
         ]
         return dict(
             activation=activation,
+            billing_hold=billing_hold_active(root),
             active=[
                 {key: op.get(key) for key in ("op", "id", "stage", "error", "retry_at")}
                 for op in active
@@ -229,8 +273,7 @@ def run(command):
     if command == "status":
         return status(ROOT)
     if command == "probe":
-        OpenRouter(
-            credential("openrouter"),
+        openrouter(
             lambda e: print(json.dumps(e)),
             deferred=json.loads(read(CONFIG / "delivery.json"))["deferred"],
         ).probe()
@@ -283,11 +326,7 @@ def run(command):
 
     def provider(record):
         return ProviderPool(
-            [
-                OpenRouter(
-                    credential("openrouter"), record, deferred=settings["deferred"]
-                )
-            ],
+            [openrouter(record, deferred=settings["deferred"])],
             record,
         )
 

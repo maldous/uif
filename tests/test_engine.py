@@ -17,7 +17,7 @@ from urllib.parse import urlunsplit
 from uuid import uuid4
 
 from uif.engine import Engine, Hold, Journal
-from uif.publisher import MergeReceipt, PublicationPending, PullRequest
+from uif.publisher import MergeReceipt, PublicationNotSubmitted, PublicationPending, PullRequest
 from uif.tracker import LinearConflict, LinearRateLimited
 
 
@@ -606,6 +606,64 @@ class EngineTests(unittest.TestCase):
         self.assertEqual(fx.mutations["refresh_base"], 2)
         self.assertEqual(fx.mutations["merge"], 1)
 
+    def test_observed_refresh_survives_restart_and_new_base(self):
+        fx = self.fixture
+        self.boot(bootstrap=True)
+        self.tick()
+        issue = fx.add_issue()
+        fx.checks_pending = True
+        self.tick()
+        self.tick()
+        initial = self.operation(issue)
+        fx.pr_snapshot = fx.integration_tip
+        fx.integration_tip = git_id()
+        self.tick()
+        fx.crash = ("refresh_base", "after")
+        with self.assertRaises(Crash):
+            self.tick()
+        self.boot()
+        # Interrupt after reconciliation persists the original refresh and
+        # before the stage can move to merge.
+        with patch.object(fx, "get_issue", side_effect=Crash):
+            with self.assertRaises(Crash):
+                self.tick()
+        confirmed = self.operation(issue)["effects"]["refresh_base"]
+        self.assertTrue(confirmed["observed"])
+        self.boot()
+        fx.pr_snapshot = fx.integration_tip = git_id()
+        fx.checks_pending = False
+        done = self.finish(issue)
+        self.assertEqual(done["op"], initial["op"])
+        self.assertEqual(done["pr"], initial["pr"])
+        self.assertEqual(done["revisions"][-1]["refresh"], confirmed)
+        self.assertEqual(fx.mutations["refresh_base"], 1)
+        self.assertEqual(fx.mutations["pr"], 1)
+        self.assertEqual(fx.mutations["merge"], 1)
+
+    def test_confirmed_no_launch_preserves_prepared_intent(self):
+        fx = self.fixture
+        self.boot(bootstrap=True)
+        self.tick()
+        issue = fx.add_issue()
+
+        def unavailable(target, checkout, *, before_submit):
+            before_submit()
+            raise PublicationNotSubmitted("fixture executable unavailable")
+
+        self.tick()
+        with patch.object(fx, "push_branch", side_effect=unavailable):
+            self.tick()
+        pending = self.operation(issue)
+        prepared = pending["effects"]["push"]
+        self.assertTrue(prepared["prepared"])
+        self.assertIn("last_non_submission", prepared)
+        self.assertNotIn("submission_boundary", prepared)
+        self.assertEqual(fx.mutations["push"], 0)
+        self.boot()
+        done = self.finish(issue)
+        self.assertEqual(done["effects"]["push"]["id"], prepared["id"])
+        self.assertEqual(fx.mutations["push"], 1)
+
     def test_unconfirmed_refresh_survives_another_base_change(self):
         fx = self.fixture
         self.boot(bootstrap=True)
@@ -785,6 +843,7 @@ class EngineTests(unittest.TestCase):
             return fx.destination(op, text)
 
         self.engine.build = build
+        prepare.preflight = lambda: None
         self.engine.destination = prepare
         self.tick()
         self.tick()
@@ -806,6 +865,53 @@ class EngineTests(unittest.TestCase):
         self.assertEqual(stopped["merged"], held["merged"])
         self.assertEqual(fx.mutations["merge"], 1)
         self.assertEqual(fx.mutations["evidence"] + fx.mutations["done"], 0)
+
+    def test_original_service_merge_reserves_installation_after_restart(self):
+        fx = self.fixture
+        fx.config["service_release"] = True
+        self.boot(bootstrap=True)
+        self.tick()
+        first = fx.add_issue(number=1)
+        second = None
+        deployment_ready = False
+
+        def build(op, text):
+            candidate = fx.build(op, text)
+            if op["id"] in (first, second):
+                return dict(candidate, contract="service", paths=["src/uif/engine.py"])
+            return dict(candidate, contract="source", paths=["README.md"])
+
+        def destination(op, text, *, before_switch=None):
+            if before_switch is not None:
+                before_switch()
+            if op["id"] == first and not deployment_ready:
+                return None
+            return fx.destination(op, text)
+
+        destination.preflight = lambda: None
+        self.engine.build, self.engine.destination = build, destination
+        self.tick()
+        self.tick()
+        original = self.operation(first)
+        self.assertEqual(original["stage"], "destination")
+        self.boot()
+        self.engine.build, self.engine.destination = build, destination
+        second = fx.add_issue(number=2)
+        independent = fx.add_issue(number=3)
+        self.finish(independent)
+        awaiting = self.operation(second)
+        self.assertEqual(awaiting["stage"], "merge")
+        self.assertEqual(fx.mutations["merge"], 2)
+        self.assertNotIn(
+            (awaiting["op"], awaiting["pr"]), fx.merges
+        )
+        self.assertEqual(self.operation(first)["op"], original["op"])
+        deployment_ready = True
+        done = self.finish(first)
+        self.assertEqual(done["merged"], original["merged"])
+        self.finish(second)
+        self.assertEqual(fx.mutations["merge"], 3)
+        self.assertEqual(fx.mutations["done"], 3)
 
     def test_same_body_wrong_comment_does_not_reconcile_lost_write(self):
         fx = self.fixture
@@ -909,7 +1015,7 @@ class EngineTests(unittest.TestCase):
         settled = self.finish(issue)
         self.assertEqual(settled["effects"]["started"]["id"], original_intent["id"])
 
-    def test_shutdown_during_submission_marker_io_keeps_uncertain_intent(self):
+    def test_shutdown_after_submission_marker_but_before_transport_recovers(self):
         fx = self.fixture
         self.boot(bootstrap=True)
         self.tick()
@@ -924,13 +1030,14 @@ class EngineTests(unittest.TestCase):
         with patch.object(self.journal, "save", side_effect=stop_after_marker):
             self.tick()
         intent = self.operation(issue)["effects"]["started"]
-        self.assertIn("submission_boundary", intent)
-        self.assertNotIn("prepared", intent)
+        self.assertTrue(intent["prepared"])
+        self.assertIn("last_non_submission", intent)
+        self.assertNotIn("submission_boundary", intent)
         self.assertFalse(fx.mutations)
         self.boot()
-        self.tick()
-        self.assertEqual(self.operation(issue)["effects"]["started"], intent)
-        self.assertFalse(fx.mutations)
+        settled = self.finish(issue)
+        self.assertEqual(settled["effects"]["started"]["id"], intent["id"])
+        self.assertEqual(fx.mutations["started"], 1)
 
     def test_premerge_interruption_rechecks_and_retries_the_same_conditional_merge(self):
         fx = self.fixture

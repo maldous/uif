@@ -12,6 +12,7 @@ from uuid import uuid4
 
 from uif import service
 from uif.engine import Hold, Journal
+from uif.worker import UnexpectedBilling
 
 
 class StandbyTests(unittest.TestCase):
@@ -93,3 +94,22 @@ class StandbyTests(unittest.TestCase):
         self.assertEqual(receipt["generation"], self.generation)
         self.assertEqual(service.run("check")["generation"], self.generation)
         self.credential.assert_not_called()
+
+    def test_cli_provider_honors_a_durable_billing_hold_before_activation(self):
+        state = self.root / "before-activation"
+        with patch.multiple(service, ROOT=state, credential=Mock(return_value="fixture")):
+            self.assertFalse(service.billing_hold_active(state))
+            first = service.openrouter(lambda _: None, deferred=())
+            with patch("uif.worker._OPENROUTER_BILLING_HOLD", Event()):
+                first.report_billing_hold()
+            raw = (state / "openrouter-billing-hold").read_bytes()
+            service.hold_billing(state)
+            self.assertEqual((state / "openrouter-billing-hold").read_bytes(), raw)
+            with patch("uif.worker._OPENROUTER_BILLING_HOLD", Event()), patch(
+                "uif.worker.http.client.HTTPSConnection"
+            ) as transport:
+                second = service.openrouter(lambda _: None, deferred=())
+                with self.assertRaises(UnexpectedBilling):
+                    second.probe()
+                transport.assert_not_called()
+        self.assertFalse((state / "state.db").exists())

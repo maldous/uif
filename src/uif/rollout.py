@@ -8,16 +8,31 @@ import tempfile
 
 from .build import contract, destination, git, resources, sandbox
 from .deployment import _artifact, verify_service
-from .engine import require, private
+from .engine import Hold, private, require
+from .publisher import Publication
 from .release import package
 
 
-def sync_install(root):
-    fd = os.open(root, os.O_DIRECTORY | os.O_RDONLY)
+class CoordinatedReleaseRequired(Hold):
+    """The existing Operations configuration requires a coordinated release."""
+
+
+def _sync_path(path, flags):
+    fd = os.open(path, flags | os.O_RDONLY | os.O_NOFOLLOW)
     try:
         os.fsync(fd)
     finally:
         os.close(fd)
+
+
+def sync_install(root):
+    _sync_path(root, os.O_DIRECTORY)
+
+
+def _sync_release(directory):
+    for name in ("uif.pyz", "uif.service", "release.json"):
+        _sync_path(directory / name, 0)
+    _sync_path(directory, os.O_DIRECTORY)
 
 
 def replace_link(root, name, revision):
@@ -63,6 +78,33 @@ class Rollout:
         self.pub = publisher
         self.enabled = enabled
 
+    def preflight(self):
+        """Check whether this installer can preserve the configured consumers."""
+        require(self.enabled is True)
+        config = Path.home() / ".config/uif"
+        try:
+            private(config)
+        except FileNotFoundError:
+            return
+        for name in ("operations.json", "operations-remote.json", "sources.json"):
+            try:
+                (config / name).lstat()
+            except FileNotFoundError:
+                continue
+            raise CoordinatedReleaseRequired(
+                "Revision-pinned Operations requires a coordinated release"
+            )
+
+    def _verify_merge(self, op, target):
+        observed = self.pub.lookup_merge(target, op["pr"])
+        require(
+            observed
+            and observed.number == op["pr"]
+            and observed.url == op["url"]
+            and observed.merge_sha == op["merged"]["merge_sha"]
+            and observed.tree == op["merged"]["tree"] == target.candidate_tree
+        )
+
     def reconcile_stopped(self, op):
         """Observe, never switch, after cancellation of a staged release."""
         root = Path.home() / ".local/lib/uif"
@@ -89,7 +131,7 @@ class Rollout:
         require(requested == op["contract"])
         if requested != "service":
             return destination(op, text)
-        require(self.enabled is True)
+        self.preflight()
         revision = op["merged"]["merge_sha"]
         root = Path.home() / ".local/lib/uif"
         private(root)
@@ -100,11 +142,12 @@ class Rollout:
             sync_install(root)
             return verify_service(op, self.source, self.j.root)
         require(op["stage"] == "destination" and not op.get("proof"))
-        target = op["target"]
-        require(op["checks"]["candidate_sha"] == target["candidate_sha"])
-        require(op["checks"]["base_sha"] == target["base_sha"])
+        target = Publication(**op["target"])
+        require(target.operation_id == op["op"])
+        require(op["checks"]["candidate_sha"] == target.candidate_sha)
+        require(op["checks"]["base_sha"] == target.base_sha)
         require(len(op["checks"]["checks"]) >= 2)
-        require(op["merged"]["tree"] == target["candidate_tree"])
+        require(op["merged"]["tree"] == target.candidate_tree)
         verify_artifacts(root, self.source)
 
         current = release_pointer(root, "current")
@@ -112,14 +155,14 @@ class Rollout:
         new_intent = "rollout" not in op
         if new_intent:
             require(current == original)
-            require(self.pub.base_tip(target["repository"], target["base_branch"]) == revision)
+            self._verify_merge(op, target)
             artifact = self.prepare(root, target, revision)
             intent = dict(previous=self.source, desired=artifact, previous_before=previous)
         else:
             intent = op["rollout"]
         artifact = intent["desired"]
         require(intent["previous"] == self.source)
-        require(artifact["commit"] == revision and artifact["tree"] == target["candidate_tree"])
+        require(artifact["commit"] == revision and artifact["tree"] == target.candidate_tree)
         require(artifact["uif.service"] == self.source["uif.service"])
         verify_artifacts(root, artifact)
         if current == revision:
@@ -129,18 +172,32 @@ class Rollout:
             require(previous == original or (
                 "previous_before" in intent and previous == intent["previous_before"]
             ))
-        require(self.pub.base_tip(target["repository"], target["base_branch"]) == revision)
-        if new_intent:
+        if "forward_from" not in intent:
+            if not new_intent:
+                # Older intents kept both artifacts but did not prove forward
+                # ancestry. Recertify the same release before resuming the switch.
+                self._verify_merge(op, target)
+                require(self.prepare(root, target, revision) == artifact)
+            intent["forward_from"] = original
             op["rollout"] = intent
             self.j.save(op)
+        require(intent["forward_from"] == original)
+        if new_intent:
             self.j.event(op, stage="rollout", outcome="prepared", release=artifact)
+
+        # The release and rollback must survive a power loss before either link
+        # can refer to the new installation state.
+        _sync_release(root / original)
+        _sync_release(root / revision)
+        sync_install(root)
 
         def authorize(expected_current, expected_previous):
             require(callable(before_switch))
             stopping = getattr(self.pub, "stopping", None)
             require(stopping is None or not stopping.is_set())
-            require(self.pub.base_tip(target["repository"], target["base_branch"]) == revision)
+            self._verify_merge(op, target)
             before_switch()
+            self.preflight()
             require(release_pointer(root, "current") == expected_current)
             require(release_pointer(root, "previous") == expected_previous)
             require(stopping is None or not stopping.is_set())
@@ -149,12 +206,9 @@ class Rollout:
             if previous != original:
                 authorize(original, previous)
                 replace_link(root, "previous", original)
-            else:
-                sync_install(root)
             authorize(original, original)
             replace_link(root, "current", revision)
         else:
-            sync_install(root)
             authorize(revision, original)
         require(release_pointer(root, "current") == revision)
         require(release_pointer(root, "previous") == original)
@@ -175,14 +229,18 @@ class Rollout:
                 "--no-tags",
                 "--single-branch",
                 "--branch",
-                target["base_branch"],
+                target.base_branch,
                 "--",
-                "https://github.com/" + target["repository"] + ".git",
+                "https://github.com/" + target.repository + ".git",
                 str(checkout),
             )
-            require(
-                git(checkout, "rev-parse", "HEAD^{tree}") == target["candidate_tree"]
-            )
+            # The branch may have accepted newer source work. Install only the
+            # original accepted merge and prove it advances the running release.
+            original = self.source["commit"]
+            require(git(checkout, "merge-base", original, revision) == original)
+            require(git(checkout, "merge-base", revision, "HEAD") == revision)
+            git(checkout, "checkout", "--detach", revision)
+            require(git(checkout, "rev-parse", "HEAD^{tree}") == target.candidate_tree)
             artifact = package(checkout, tmp, revision)
             require(artifact["uif.service"] == self.source["uif.service"])
             require(

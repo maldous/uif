@@ -17,7 +17,10 @@ from uif.worker import (
     InferenceUncertain,
     OpenRouter,
     ProviderPool,
+    UnexpectedBilling,
     WorkerError,
+    hold_openrouter_billing,
+    openrouter_billing_held,
     revoked,
     run_worker,
     safe_path,
@@ -28,6 +31,7 @@ class ProviderTests(unittest.TestCase):
     def setUp(self):
         # Deny network even if code bypasses the fixture.
         self.enterContext(patch("socket.create_connection", side_effect=AssertionError))
+        self.enterContext(patch("uif.worker._OPENROUTER_BILLING_HOLD", threading.Event()))
         self.events = []
         self.router = OpenRouter("test-only", self.events.append, deferred=("held/model",))
         self.account = {
@@ -202,11 +206,89 @@ class ProviderTests(unittest.TestCase):
         self.assertFalse(self.posts)
 
     def test_unexpected_usage_does_not_fall_back(self):
-        self.usage["is_byok"] = True
+        self.usage["cost"] = 1
         self.names.append("fake/b:free")
-        with self.assertRaisesRegex(CapacityError, "billing"):
-            self.ask()
+        on_hold = Mock(side_effect=lambda: self.assertTrue(openrouter_billing_held()))
+        router = OpenRouter("test-only", self.events.append, on_billing_hold=on_hold)
+        router._request = self.request
+        alternate = Mock(account="alternate")
+        alternate.health.return_value = (False, 91)
+        pool = ProviderPool([router, alternate], self.events.append)
+        with self.assertRaisesRegex(UnexpectedBilling, "unexpected billing"):
+            pool.probe()
+        on_hold.assert_called_once_with()
+        alternate.ask.assert_not_called()
+        self.assertEqual(self.events[-1]["outcome"], "unexpected_billing")
+        self.assertEqual(self.events[-1]["request_id"], self.events[-2]["request_id"])
+        self.usage["cost"] = 0
+        fresh = OpenRouter("new-key", self.events.append)
+        fresh._request = Mock(side_effect=AssertionError("provider called while held"))
+        with self.assertRaisesRegex(UnexpectedBilling, "billing hold"):
+            fresh.probe()
+        fresh._request.assert_not_called()
         self.assertEqual(len(self.posts), 1)
+
+    def test_billing_hold_rechecked_after_recording_intent(self):
+        def record(event):
+            self.events.append(event)
+            if event["outcome"] == "inference_intent":
+                hold_openrouter_billing()
+
+        self.router.record = record
+        with self.assertRaisesRegex(UnexpectedBilling, "billing hold"):
+            self.router.probe()
+        self.assertFalse(self.posts)
+        self.assertEqual(self.events[-1]["outcome"], "inference_interrupted")
+        self.assertEqual(self.events[-1]["request_id"], self.events[-2]["request_id"])
+
+    def test_billing_hold_callback_failure_keeps_account_held(self):
+        callback = Mock(side_effect=CapacityError("persistence unavailable"))
+        router = OpenRouter("test-only", self.events.append, on_billing_hold=callback)
+        router._request = self.request
+        self.usage["is_byok"] = True
+        alternate = Mock(account="alternate")
+        alternate.health.return_value = (False, 91)
+        with self.assertRaisesRegex(UnexpectedBilling, "cannot persist"):
+            ProviderPool([router, alternate], self.events.append).probe()
+        callback.assert_called_once_with()
+        alternate.ask.assert_not_called()
+        self.assertTrue(openrouter_billing_held())
+        self.assertEqual(self.events[-1]["outcome"], "unexpected_billing")
+
+    def test_fresh_client_refuses_active_or_unverified_persisted_hold(self):
+        checks = (Mock(return_value=True), Mock(return_value=None), Mock(side_effect=OSError()))
+        for check in checks:
+            with self.subTest(check=check):
+                router = OpenRouter("test-only", self.events.append, billing_hold_active=check)
+                router._request = Mock()
+                with self.assertRaisesRegex(UnexpectedBilling, "billing hold"):
+                    router.probe()
+                check.assert_called_once_with()
+                router._request.assert_not_called()
+        self.assertFalse(openrouter_billing_held())
+
+    def test_persisted_hold_rechecked_immediately_before_delivery_transport(self):
+        active = threading.Event()
+        conn = Mock()
+        router = OpenRouter("test-only", self.events.append, billing_hold_active=active.is_set)
+
+        def connect(*args, **kwargs):
+            active.set()
+            return conn
+
+        def request(path, body=None):
+            if body is not None:
+                return OpenRouter._request(router, path, body)
+            return self.request(path, body)
+
+        router._request = request
+        with patch("http.client.HTTPSConnection", side_effect=connect):
+            with self.assertRaisesRegex(UnexpectedBilling, "billing hold"):
+                router.probe()
+        conn.request.assert_not_called()
+        conn.close.assert_called_once_with()
+        self.assertEqual(self.events[-1]["outcome"], "inference_interrupted")
+        self.assertEqual(self.events[-1]["request_id"], self.events[-2]["request_id"])
 
     def test_local_intent_before_every_transport_links_fresh_terminal_ids(self):
         def observe():
@@ -326,6 +408,7 @@ class ProviderTests(unittest.TestCase):
         self.assertNotIn(self.events[0]["request_id"], str(connection.request.call_args))
         self.assertEqual(self.events[-1]["free_remaining_before"], 8)
         self.assertNotIn("private fixture", str(self.events))
+        self.assertFalse(openrouter_billing_held())
 
     def test_one_throttled_endpoint_does_not_disclose_task(self):
         self.endpoints.append({**self.endpoints[0], "tag": "second"})
@@ -345,6 +428,7 @@ class ProviderTests(unittest.TestCase):
         self.assertEqual(self.events[0]["request_id"], self.events[1]["request_id"])
         self.assertNotEqual(self.events[0]["request_id"], self.events[2]["request_id"])
         self.assertEqual(self.events[-1]["endpoint"], "second")
+        self.assertFalse(openrouter_billing_held())
 
     def test_ambiguous_limit_and_tiny_nonzero_budget_are_not_zero(self):
         connection = Mock()

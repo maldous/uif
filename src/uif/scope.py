@@ -21,6 +21,7 @@ _DENIED = re.compile(
     r"(?:implementation|execution|changes?|edits?|publication) (?:is |are )?(?:not (?:permitted|authori[sz]ed|approved)|forbidden)|"
     r"(?:analysis|planning|plan|triage|discussion|report|research|investigation|review|read)[ -]only|"
     r"only (?:analyse|analyze|investigate|discuss|review|plan|report))\b|"
+    r"^(?:should|shall) we (?:update|change|edit|fix|implement|deploy|publish|add|remove)\b|"
     r"^(?:please )?(?:hold|stop|holds?: (?!none\b))\b|\b(?:hold|stop) (?:this|all|work|implementation|delivery|until)\b",
     re.IGNORECASE | re.MULTILINE,
 )
@@ -58,6 +59,11 @@ _NEGATIVE_EXTERNAL = re.compile(
     r"(?:(?:is|will be) )?(?:required|needed|necessary|requested)",
     re.IGNORECASE,
 )
+_NEGATIVE_DEPLOYMENT = re.compile(
+    r"(?:do not|don['’]t|must not|never) deploy"
+    r"(?: (?:it|this|the changes?))?(?: to (?:production|staging))?",
+    re.IGNORECASE,
+)
 _REFERENCE = re.compile(
     r"\b(?:as (?:an? )?(?:example|reference|guide|context|details)|for (?:reference|context|details)|"
     r"reference(?:d)? (?:only|files?)|read[ -]only|refer to|consult|based on|"
@@ -69,6 +75,12 @@ _REFERENCE = re.compile(
 _AUTHORITY = re.compile(
     r"\b(?:approv\w*|confirm\w*|authori[sz]\w*|consent|permission|sign[ -]?off|"
     r"go[ -]?ahead|green light|(?:human|manual|legal|owner|external) review)\b",
+    re.IGNORECASE,
+)
+_REVIEW_GATE = re.compile(
+    r"\b(?:let me|allow me to) (?:review|see|look at) (?:the )?"
+    r"(?:diff|changes?|pull request|pr) before "
+    r"(?:it lands|(?:you )?(?:land|merge|publish|push))\b",
     re.IGNORECASE,
 )
 _CONDITION = re.compile(
@@ -114,9 +126,11 @@ _SOURCE_DESTINATION = re.compile(
     re.IGNORECASE,
 )
 _PATH_DECLARATION = re.compile(
-    r"^(?:(?:requested|allowed|target|tracked|new)\s+)*(?:files?|paths?)\s*:",
+    r"^(?:(?:requested|allowed|target|tracked|new)[ \t]+)*(?:files?|paths?)[ \t]*:",
     re.IGNORECASE,
 )
+_LIST_MARKER = re.compile(r"^(?:[-+*]|\d+[.)])[ \t]+")
+_FENCE = re.compile(r"^(`{3,}|~{3,})")
 _EXCLUSIVE_EDIT = re.compile(
     r"\b(?:only (?:edit|modify|change|touch|create|update|fix|write)|"
     r"(?:edit|modify|change|touch|create|update|fix|write) only)\b|"
@@ -138,16 +152,67 @@ _REPOSITORY = re.compile(
     r"(?i)\brepository:\s*[\w.-]+/[\w.-]+|"
     r"https?://github\.com/[\w.-]+/[\w.-]+(?=\s|$)"
 )
+_LINEAR_REFERENCE = re.compile(
+    r"^((?:references?|related issue|context):\s*\[[^\[\]]+\])"
+    r"\(https://linear\.app/[\w-]+/issue/[\w-]+-\d+(?:/[\w%-]+)?\)$",
+    re.IGNORECASE | re.ASCII,
+)
 
 
-def _clauses(text):
+def _expand_path_lists(text):
+    lines = []
+    declaration = None
+    fence = None
+    for line in text.splitlines():
+        plain = line.strip().replace("**", "")
+        marker = _FENCE.match(plain)
+        if marker:
+            if fence is None:
+                fence = marker[0]
+            elif marker[0].startswith(fence) and marker.end() == len(plain):
+                fence = None
+        item = _LIST_MARKER.match(plain)
+        if declaration and item:
+            header, replace_header = declaration
+            if replace_header:
+                lines.pop()
+            # Require a path on every item just as on an inline declaration.
+            lines.append(f"{header} {plain[item.end():]}")
+            declaration = header, False
+            continue
+        header = re.sub(r"^#{1,6}[ \t]+", "", plain)
+        declaration = (
+            (header, True)
+            if fence is None
+            and not line.startswith(("    ", "\t"))
+            and _PATH_DECLARATION.fullmatch(header)
+            else None
+        )
+        lines.append(line)
+    return "\n".join(lines)
+
+
+def _clauses(text, *, path_lists=False):
+    if path_lists:
+        text = _expand_path_lists(text)
     cleaned = text.replace("’", "'").replace("**", "").replace("`", "")
     cleaned = re.sub(r"(?im)^\s*holds?:[ \t]*(?:none|no|n/a)\.?[ \t]*$", "", cleaned)
     cleaned = re.sub(r"\b(optionally|if needed|if necessary),\s+", r"\1 ", cleaned, flags=re.I)
     for clause in _CLAUSE_SPLIT.split(cleaned):
         flattened = " ".join(clause.split()).lstrip("-#>* ").strip()
         if flattened:
-            yield flattened
+            # Retain the visible text for the authority and destination checks.
+            yield _LINEAR_REFERENCE.sub(r"\1", flattened)
+
+
+def production_scope_requested(text):
+    """Retain production mentions outside a standalone deployment prohibition."""
+    for clause in _CLAUSE_SPLIT.split(text):
+        if re.search(r"\bproduction\b", clause, re.IGNORECASE):
+            plain = _LIST_MARKER.sub("", clause.strip())
+            if not _NEGATIVE_DEPLOYMENT.fullmatch(plain):
+                return True
+    return False
 
 
 def _path_tokens(clause, repository=None):
@@ -199,7 +264,7 @@ def _named_paths(clauses, repository=None):
 
 
 def _scope(work, files, text, *, repository=None):
-    named, creatable = _named_paths(_clauses(text), repository)
+    named, creatable = _named_paths(_clauses(text, path_lists=True), repository)
     if not named:
         return {path for path in files if safe_path(path)}
     for path in named - set(files):
@@ -233,7 +298,8 @@ _TRANSFER = re.compile(
 _ARTIFACT = re.compile(
     r"\b(?:create|publish|cut|build|make|ship|generate|attach|tag|deliver|issue|"
     r"provide|produce|distribute)\b.{0,80}\b(?:release|tarball|package|artifact|binary|"
-    r"installer|container image|archive|tag|attachment)\b",
+    r"installer|container image|archive|tag|attachment)\b|"
+    r"\battach\b.{1,80}\bto (?:this|the) (?:linear )?(?:issue|ticket)\b",
     re.I,
 )
 _LIVE = re.compile(
@@ -243,6 +309,13 @@ _LIVE = re.compile(
     r"(?:deployed|installed|visible|running|runs|active|live|available)|"
     r"(?:installation|deployment|activation|rollout)(?: is)? (?:needed|necessary|mandatory))\b",
     re.I,
+)
+_TEST_VERIFICATION = re.compile(
+    r"(?:(?:acceptance(?: criteria)?|verification):\s*)?"
+    r"(?:verify|confirm|ensure) (?:that )?(?:the )?"
+    r"(?:example|sample|command|script) (?:runs|works|passes) "
+    r"(?:in|under|with) (?:the )?(?:(?:offline|local|unit|integration|regression) )?(?:tests?|ci)",
+    re.IGNORECASE,
 )
 _DOCUMENT = re.compile(
     r"^(?:explain|describe|document|outline|clarify) (?:how to |the )?"
@@ -268,8 +341,11 @@ def _external(clause):
         part.strip()
         for part in clause.split(",")
         if not _NEGATIVE_EXTERNAL.fullmatch(part.strip())
+        and not _NEGATIVE_DEPLOYMENT.fullmatch(part.strip())
     )
     if not clause:
+        return False
+    if _TEST_VERIFICATION.fullmatch(clause):
         return False
     if _DOCUMENT.match(clause) and not re.search(
         r"\b(?:and|then|also|afterwards)\b", clause, re.I
@@ -310,8 +386,7 @@ def _external(clause):
 
 def request_hold(text, *, repository=None):
     """Block unsafe edit scopes and delivery beyond the authority of this lane."""
-    clauses = tuple(_clauses(text))
-    for clause in clauses:
+    for clause in _clauses(text):
         if _WAIVER.fullmatch(clause):
             continue
         instruction = _OTHER_FILES.sub("", clause)
@@ -325,6 +400,7 @@ def request_hold(text, *, repository=None):
             continue
         if (
             _DENIED.search(instruction)
+            or _REVIEW_GATE.search(instruction)
             or (_AUTHORITY.search(instruction) and _CONDITION.search(instruction))
             or (
                 _EXCLUSIVE_CONDITION.search(instruction)
@@ -335,16 +411,16 @@ def request_hold(text, *, repository=None):
         ):
             return True
     try:
-        named, _ = _named_paths(clauses, repository)
+        named, _ = _named_paths(_clauses(text, path_lists=True), repository)
     except Hold:
         return True
-    return contract("", named) == "mixed"
+    return contract(text, named, repository=repository) == "mixed"
 
 
 def required_paths(text, *, repository=None):
     """Treat named edits as required unless their clause is explicitly optional."""
     required = set()
-    for clause in _clauses(text):
+    for clause in _clauses(text, path_lists=True):
         for part in _SCOPE_JOIN.split(clause):
             if not re.search(
                 r"\b(?:optionally|optional|if (?:needed|necessary))\b", part, re.I
@@ -356,7 +432,8 @@ def required_paths(text, *, repository=None):
 def contract(text, changed, *, repository=None):
     if not required_paths(text, repository=repository) <= set(changed):
         return "incomplete"
-    if any(_external(clause) for clause in _clauses(text)):
+    clauses = tuple(_clauses(text))
+    if any(_external(clause) for clause in clauses):
         return "external"
     service = False
     instructions = False
@@ -365,7 +442,14 @@ def contract(text, changed, *, repository=None):
         instructions |= path == "AGENTS.md" or path.startswith(
             ("docs/agents/", ".agents/")
         )
-    if service and instructions:
+    if service and (
+        instructions
+        or any(
+            _NEGATIVE_EXTERNAL.fullmatch(part) or _NEGATIVE_DEPLOYMENT.fullmatch(part)
+            for clause in clauses
+            for part in map(str.strip, clause.split(","))
+        )
+    ):
         return "mixed"
     if service:
         return "service"

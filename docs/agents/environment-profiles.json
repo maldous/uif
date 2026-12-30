@@ -3,7 +3,7 @@
   "purpose": "Declared operating profiles; not installed capabilities, live status, intake or a scheduler",
   "policy": {
     "id": "uif-worker-policy",
-    "version": "2.1.3",
+    "version": "2.1.4",
     "path": "docs/agents/uif-worker-policy.md",
     "manifest": "docs/agents/uif-worker-policy.json"
   },
@@ -35,8 +35,7 @@
     "primary_interface": "uif-operations-mcp",
     "issue_interface": "native-linear",
     "administration": "individual-owner-commissioned-capabilities",
-    "local_inference_required_for_monitoring_or_deterministic_delivery": false,
-    "windmill": "excluded"
+    "local_inference_required_for_monitoring_or_deterministic_delivery": false
   },
   "local_session_ceiling": 64,
   "resource_accounting": "shared-across-local-sessions-and-mcp-jobs",

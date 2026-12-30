@@ -116,9 +116,27 @@ Inspect `status` for generation, cursor, active UUIDs, stages, retry times, prov
 
 On authentication, throttle or account exhaustion, verify the original grant and wait for eligible capacity. Reconcile any uncertain write by its original identity. An exact-head conditional merge may resume on the same original PR after fresh checks. Never blindly replay a push, PR, tracker mutation or comment. Investigate scope drift and unsupported deployments with the owning project. Preserve In Review through any missing acceptance proof.
 
+Contradictory OpenRouter billing evidence creates `openrouter-billing-hold` in
+the private coordinator state directory. Delivery, the optional Operations
+chat and standalone probes check it immediately before inference. Preserve
+the marker and original request evidence across retries, restarts and release
+changes. The account owner reconciles billing and current zero-price eligibility
+before any separately authorized clearance. Other operations can continue
+through stages that require no inference.
+
 Before an authorized upgrade, verify the release and previous artifact, schema compatibility, outstanding intents, user unit and draining status. Switch the release pointer atomically under exclusive control. Reload and restart only the owned service after any unit change. Validate source, PID, health, useful polling and original-operation continuity. If these checks fail, preserve all receipts, close admission and restore the last compatible release under its original authority. Never initialize a new journal to recover a missing or damaged one. During a Linear freeze, verify that the rollback release supports standby before starting it. An older release without standby can poll and process work.
 
 ## Destination limits
+
+The core-only service installer requires an unchanged unit. A revision-pinned
+Operations installation requires a coordinated core, Operations and connector
+release. The coordinator holds that service outcome before protected
+publication until an applicable installer is available. The standalone
+installer can select the exact accepted merge beneath later protected source
+changes. It verifies the original PR and protected ancestry at each pointer
+change and confirms that the candidate advances the running revision. The
+original service merge reserves the service destination through settlement or
+reconciliation. Independent source work can continue.
 
 Only set `service_release` to true for an authorized service rollout after validating its publisher, restart, resource and rollback contracts. Default to false while qualifying. A service release uses the exact accepted merge, the installed trusted packager and an unchanged user unit. It checks the candidate zip in isolation, records previous and desired artifacts, then switches the release pointer. The service exits with status 75 so the same user manager starts the successor. The successor must verify the running program, active unit, original operation, successful poll, destination and rollback before settlement. If the successor cannot start, the previous pointer is the recovery reference. No automatic rollback is assumed.
 
