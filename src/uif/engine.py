@@ -850,9 +850,13 @@ class Engine:
         def mark_submission():
             intent = op["effects"][stage]
             if intent.get("prepared") is True:
-                intent.pop("prepared")
-                intent["submission_boundary"] = stamp()
-                self.j.save(op)
+                # Transport cannot start until this save returns. Keep defer's
+                # snapshot prepared if the journal write fails before launch.
+                marked = dict(intent, submission_boundary=stamp())
+                del marked["prepared"]
+                effects = {**op["effects"], stage: marked}
+                self.j.save(dict(op, effects=effects))
+                op["effects"] = effects
 
         def before_linear_transport():
             require(not self.interrupted())

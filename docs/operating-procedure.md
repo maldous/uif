@@ -218,6 +218,16 @@ An unfiltered credential roster must contain exactly the enrolled team with no n
 
 ## Reading an interrupted operation
 
-Inspect the original operation and its events before changing any pointer or enrollment. A prepared tracker intent can be resumed by the service after revalidation. A submission boundary without a matching result requires destination readback. Keep an ambiguous effect with the original operation. Model request identifiers are local to this service. Match an inference intent to its terminal event within the retained window. A missing outcome leaves actual usage unknown.
+Inspect the original operation and its events before changing any pointer or
+enrollment. If a journal write fails before the service can submit a tracker
+or publication request, the service can resume a retained prepared intent
+after revalidation. A persisted submission boundary without a matching result
+requires destination readback. A storage error alone cannot establish whether
+the request was sent. Never clear a boundary by hand. Keep an ambiguous effect
+with the original operation.
+
+Model request identifiers are local to this service. Match an inference intent
+to its terminal event within the retained window. A missing outcome leaves
+actual usage unknown.
 
 For a release interruption compare the saved previous and desired manifests and both symlinks before recovery. If a sync failed after replacement, allow the existing service to reconcile its saved switch. A changed base, unexpected link, changed artifact or repeated filesystem error requires investigation. Preserve the journal and both releases. Never mark a rollout accepted from a link or a successful restart alone.
