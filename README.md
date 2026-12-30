@@ -16,3 +16,13 @@ python3 -B -m unittest discover -s tools/agents/docs
 ```
 
 These checks exercise fixtures. Installing a reviewed release, observing unattended intake, and verifying real deliveries and recovery are separate acceptance steps.
+
+On the qualified Linux executor, also run the source-route suite directly
+as the ordinary checkout owner. The command exercises the actual read-only
+Bubblewrap sandbox, including isolation and early-exit cases. The default
+suite runs the fixed synthetic test modules and completion protocol without
+requiring nested namespaces.
+
+```sh
+UIF_TEST_ROUTE_SANDBOX=1 PYTHONPATH=src python3 -B -m unittest discover -s tests -p test_route_unittest.py -v
+```

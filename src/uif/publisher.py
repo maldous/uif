@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
+from hashlib import sha256
 import json
 import os
 from pathlib import Path
@@ -50,6 +51,7 @@ _REPOSITORY = re.compile(r"[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9_][A-Za-z0-9_.-]*"
 _REF_PART = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]*")
 _WORKFLOW = re.compile(r"\.github/workflows/[A-Za-z0-9_.-]+\.ya?ml")
 _USER = re.compile(r"[A-Za-z0-9][A-Za-z0-9-]*(?:\[bot\])?")
+_GITHUB_ACTIONS = 15368
 _REVIEW_QUERY = """
 query($owner: String!, $name: String!, $number: Int!, $cursor: String, $userAuth: Boolean!) {
   viewer @include(if: $userAuth) { login }
@@ -104,6 +106,15 @@ def _positive_int(value: object) -> bool:
     return type(value) is int and value > 0
 
 
+def project_rules_digest(rows: list[dict]) -> str:
+    """Bind every rule field, ignoring only row ordering and JSON formatting."""
+    encoded = sorted(
+        json.dumps(row, sort_keys=True, separators=(",", ":"), allow_nan=False)
+        for row in rows
+    )
+    return sha256(("[" + ",".join(encoded) + "]").encode()).hexdigest()
+
+
 @dataclass(frozen=True)
 class TrustedCheck:
     context: str
@@ -111,6 +122,7 @@ class TrustedCheck:
     workflow_id: int | None = None
     workflow_path: str | None = None
     workflow_blob_sha: str | None = None
+    purpose: str | None = None
 
     def __post_init__(self) -> None:
         _require(isinstance(self.context, str) and bool(self.context.strip())
@@ -120,6 +132,7 @@ class TrustedCheck:
                      and _WORKFLOW.fullmatch(self.workflow_path) is not None,
                      "Invalid trusted workflow binding")
             _sha(self.workflow_blob_sha)
+        _require(self.purpose in (None, "security", "engineering"), "Unsupported project check purpose")
 
 
 @dataclass(frozen=True)
@@ -147,6 +160,7 @@ class PublisherPolicy:
     actor: str
     checks: tuple[TrustedCheck, ...]
     ruleset_witnesses: tuple[RulesetWitness, ...] = ()
+    project_rules_sha256: str | None = None
 
     def __post_init__(self) -> None:
         _require(isinstance(self.repository, str) and _REPOSITORY.fullmatch(self.repository),
@@ -155,13 +169,31 @@ class PublisherPolicy:
                  and isinstance(self.actor, str) and _USER.fullmatch(self.actor),
                  "Invalid publisher destination or identity")
         _require(len(self.checks) >= 2 and all(isinstance(check, TrustedCheck) for check in self.checks)
-                 and len({check.context.casefold() for check in self.checks}) == len(self.checks)
-                 and any(check.workflow_id is not None for check in self.checks)
-                 and any(check.workflow_id is None for check in self.checks),
-                 "Trusted security and engineering check bindings are required")
+                 and len({check.context.casefold() for check in self.checks}) == len(self.checks),
+                 "Unique trusted check bindings are required")
+        if self.project_rules_sha256 is None:
+            _require(all(check.purpose is None for check in self.checks)
+                     and any(check.workflow_id is not None for check in self.checks)
+                     and any(check.workflow_id is None for check in self.checks),
+                     "Trusted security and engineering check bindings are required")
+        else:
+            self._validate_project_policy()
         _require(all(isinstance(row, RulesetWitness) for row in self.ruleset_witnesses)
                  and len({row.ruleset_id for row in self.ruleset_witnesses}) == len(self.ruleset_witnesses),
                  "Ruleset witness identities must be valid and unique")
+
+    def _validate_project_policy(self) -> None:
+        _require(isinstance(self.project_rules_sha256, str)
+                 and re.fullmatch(r"[a-f0-9]{64}", self.project_rules_sha256)
+                 and self.actor.endswith("[bot]") and self.base_branch == "develop",
+                 "A project policy requires an exact rules digest, app actor and develop base")
+        _require(all(check.app_id == _GITHUB_ACTIONS and check.workflow_id is not None
+                     for check in self.checks), "Every project check requires a trusted Actions workflow")
+        roles = [check for check in self.checks if check.purpose is not None]
+        _require(len(roles) == 2 and {check.purpose for check in roles} == {"security", "engineering"}
+                 and len({check.workflow_id for check in roles}) == 2
+                 and len({check.workflow_path for check in roles}) == 2,
+                 "Project policy must pin distinct named security and engineering workflows")
 
 
 @dataclass(frozen=True)
@@ -522,7 +554,7 @@ class GitHubPublisher:
         self._commit(target.candidate_sha, target.candidate_tree, target.parents())
         for binding in self.policy.checks:
             if binding.workflow_id is not None:
-                self._workflow_source(target, binding)
+                self._workflow_blobs(binding, (target.base_sha, target.candidate_sha))
         _require(self._find_pr(target) is None, "Pull request already exists; reconcile the original creation")
         self._api(f"{self._repo_path}/pulls", method="POST", payload={
             "title": title, "body": f"{body.rstrip()}\n\n{self._marker(target)}",
@@ -604,8 +636,18 @@ class GitHubPublisher:
         branch = quote(self.policy.base_branch, safe="")
         rows = self._pages(f"{self._repo_path}/rules/branches/{branch}?per_page=100")
         types = {row.get("type") for row in rows}
-        _require(types == {"deletion", "non_fast_forward", "pull_request", "required_status_checks"},
+        project = self.policy.project_rules_sha256
+        supported = {"deletion", "non_fast_forward", "pull_request", "required_status_checks"}
+        if project is not None:
+            supported.add("code_scanning")
+        _require(types == supported,
                  "Effective branch rules differ from the supported protected merge policy")
+        if project is not None:
+            _require(project_rules_digest(rows) == project, "Effective project protection moved")
+            scanning = [row.get("parameters") for row in rows if row["type"] == "code_scanning"]
+            _require(scanning == [{"code_scanning_tools": [{
+                "tool": "CodeQL", "alerts_threshold": "all", "security_alerts_threshold": "all",
+            }]}], "Project protection requires the strict CodeQL branch rule")
         rulesets: dict[int, list[dict]] = {}
         required_checks: set[tuple[str, int]] = set()
         for row in rows:
@@ -616,6 +658,13 @@ class GitHubPublisher:
             rulesets.setdefault(ruleset_id, []).append(row)
             if row["type"] == "pull_request":
                 parameters = _object(row.get("parameters"))
+                methods = parameters.get("allowed_merge_methods")
+                merge_allowed = methods == ["merge"]
+                if project is not None:
+                    merge_allowed = (isinstance(methods, list) and "merge" in methods
+                                     and all(method in ("merge", "squash", "rebase") for method in methods)
+                                     and len(set(methods)) == len(methods)
+                                     and parameters.get("dismiss_stale_reviews_on_push") is True)
                 _require(type(parameters.get("required_approving_review_count")) is int
                          and parameters["required_approving_review_count"] == 0
                          and parameters.get("required_review_thread_resolution") is True
@@ -623,7 +672,7 @@ class GitHubPublisher:
                          and parameters.get("require_last_push_approval") is False
                          and parameters.get("require_extra_approval_for_unattributed_changes", False) is False
                          and parameters.get("required_reviewers", []) == []
-                         and parameters.get("allowed_merge_methods") == ["merge"],
+                         and merge_allowed,
                          "Pull request protection differs from the enrolled review and merge policy")
             if row["type"] == "required_status_checks":
                 parameters = _object(row.get("parameters"))
@@ -657,9 +706,16 @@ class GitHubPublisher:
                 _require(self._app_auth and witness is not None,
                          "An effective ruleset has no verified empty bypass list")
             declared = _objects(detail.get("rules"))
-            for row in applied:
-                rule = {key: value for key, value in row.items() if not key.startswith("ruleset_")}
-                _require(rule in declared, "An effective rule changed during verification")
+            effective = [
+                {key: value for key, value in row.items() if not key.startswith("ruleset_")}
+                for row in applied
+            ]
+            if project is None:
+                _require(all(rule in declared for rule in effective),
+                         "An effective rule changed during verification")
+            else:
+                _require(project_rules_digest(declared) == project_rules_digest(effective),
+                         "Project ruleset detail differs from its exact effective rules")
         return sorted(rulesets)
 
     def _conversations(self, target: Publication, pr: PullRequest, base_sha: str | None) -> None:
@@ -715,9 +771,24 @@ class GitHubPublisher:
                 latest[login.casefold()] = state
         _require("CHANGES_REQUESTED" not in latest.values(), "Pull request has outstanding requested changes")
 
-    def _workflow_source(self, target: Publication, binding: TrustedCheck) -> None:
+    def verify_project_workflows(self, revision: str) -> None:
+        """Verify the registered producers before committing an additional route."""
+        checked = set()
+        for binding in self.policy.checks:
+            pin = binding.workflow_id, binding.workflow_path, binding.workflow_blob_sha
+            if binding.workflow_id is None or pin in checked:
+                continue
+            workflow = _object(self._api(f"{self._repo_path}/actions/workflows/{binding.workflow_id}"))
+            _require(workflow.get("id") == binding.workflow_id
+                     and workflow.get("path") == binding.workflow_path
+                     and workflow.get("state") == "active",
+                     "The approved project workflow is unavailable or changed")
+            self._workflow_blobs(binding, (_sha(revision),))
+            checked.add(pin)
+
+    def _workflow_blobs(self, binding: TrustedCheck, revisions: tuple[str, ...]) -> None:
         path = quote(binding.workflow_path, safe="/")
-        for sha in (target.base_sha, target.candidate_sha):
+        for sha in revisions:
             content = _object(self._api(f"{self._repo_path}/contents/{path}?ref={sha}"))
             _require(content.get("path") == binding.workflow_path and content.get("type") == "file"
                      and content.get("sha") == binding.workflow_blob_sha,
@@ -752,8 +823,11 @@ class GitHubPublisher:
         return True
 
     def _workflow(self, target: Publication, pr_number: int, test_merge: str,
-                  binding: TrustedCheck, check: dict) -> int:
-        self._workflow_source(target, binding)
+                  binding: TrustedCheck, check: dict) -> tuple[str, int]:
+        revisions = (target.base_sha, target.candidate_sha)
+        if self.policy.project_rules_sha256 is not None:
+            revisions += (test_merge,)
+        self._workflow_blobs(binding, revisions)
         suite_id = _object(check.get("check_suite")).get("id")
         _require(_positive_int(suite_id), "Engineering check has no GitHub Actions suite identity")
         runs = self._pages(f"{self._repo_path}/actions/runs?check_suite_id={suite_id}&per_page=100",
@@ -764,8 +838,12 @@ class GitHubPublisher:
         run = runs[0]
         run_id = run.get("id")
         paths = (binding.workflow_path, f"{binding.workflow_path}@refs/pull/{pr_number}/merge")
+        event = run.get("event")
+        paired_push = (self.policy.project_rules_sha256 is not None and event == "push"
+                       and check["head_sha"] == run.get("head_sha") == target.candidate_sha
+                       and run.get("path") == binding.workflow_path)
         _require(_positive_int(run_id) and run.get("workflow_id") == binding.workflow_id
-                 and run.get("check_suite_id") == suite_id and run.get("event") == "pull_request"
+                 and run.get("check_suite_id") == suite_id and (event == "pull_request" or paired_push)
                  and run.get("head_branch") == target.branch
                  and run.get("head_sha") in (target.candidate_sha, test_merge)
                  and run.get("path") in paths
@@ -774,7 +852,7 @@ class GitHubPublisher:
         run_matches = self._workflow_association(run, target, pr_number)
         check_matches = self._workflow_association(check, target, pr_number)
         tested_merge = test_merge in (run.get("head_sha"), check.get("head_sha"))
-        if not (run_matches or check_matches or tested_merge):
+        if not (paired_push or run_matches or check_matches or tested_merge):
             suite = _object(self._api(f"{self._repo_path}/check-suites/{suite_id}"))
             _require(suite.get("id") == suite_id and _object(suite.get("app")).get("id") == binding.app_id
                      and suite.get("head_branch") == target.branch
@@ -788,7 +866,7 @@ class GitHubPublisher:
             raise PublicationPending("Engineering workflow run is in progress")
         _require(run.get("status") == "completed" and run.get("conclusion") == "success",
                  "Engineering workflow run did not succeed")
-        return run_id
+        return event, run_id
 
     def _checks(self, target: Publication, pr_number: int, test_merge: str) -> list[dict]:
         observations = []
@@ -815,17 +893,37 @@ class GitHubPublisher:
                          and _positive_int(check.get("id")),
                          f"Untrusted source for GitHub check: {binding.context}")
             selected_sha = matching[0][0]
-            selected = [check for sha, check in matching if sha == selected_sha]
-            _require(len(selected) == 1, f"Ambiguous GitHub check: {binding.context}")
-            check = selected[0]
-            if check.get("status") in {"queued", "in_progress", "pending", "requested", "waiting"}:
-                raise PublicationPending(f"Required GitHub check is in progress: {binding.context}")
-            _require(check.get("status") == "completed" and check.get("conclusion") == "success",
-                     f"Required GitHub check did not succeed: {binding.context}")
+            # A project workflow can run on push and pull_request for the
+            # same head, with the latter reported on the test merge or head.
+            # Verify both successes. Only the corroborated PR can qualify.
+            paired = self.policy.project_rules_sha256 is not None
+            selected = [check for sha, check in matching if paired or sha == selected_sha]
+            _require(len(selected) == 1 or (paired and len(selected) == 2
+                     and selected[0]["id"] != selected[1]["id"]),
+                     f"Ambiguous GitHub check: {binding.context}")
+            runs = {}
+            for check in selected:
+                if check.get("status") in {"queued", "in_progress", "pending", "requested", "waiting"}:
+                    raise PublicationPending(f"Required GitHub check is in progress: {binding.context}")
+                _require(check.get("status") == "completed" and check.get("conclusion") == "success",
+                         f"Required GitHub check did not succeed: {binding.context}")
+                if binding.workflow_id is not None:
+                    event, run = self._workflow(target, pr_number, test_merge, binding, check)
+                    _require(event not in runs and all(prior != run for _, prior in runs.values()),
+                             f"Ambiguous GitHub workflow: {binding.context}")
+                    runs[event] = check, run
+            if runs:
+                if "pull_request" not in runs:
+                    raise PublicationPending(f"Pull request check is missing: {binding.context}")
+                check, run = runs["pull_request"]
             observed = {"context": binding.context, "app_id": binding.app_id, "check_id": check["id"],
-                        "sha": selected_sha, "conclusion": "success"}
-            if binding.workflow_id is not None:
-                observed["workflow_run_id"] = self._workflow(target, pr_number, test_merge, binding, check)
+                        "sha": check["head_sha"], "conclusion": "success"}
+            if runs:
+                observed["workflow_run_id"] = run
+            if "push" in runs:
+                push, run_id = runs["push"]
+                observed["push"] = {"check_id": push["id"], "workflow_run_id": run_id,
+                                    "sha": push["head_sha"]}
             evidence.append(observed)
         return evidence
 
@@ -881,6 +979,9 @@ class GitHubPublisher:
             if on_verified is not None:
                 on_verified(evidence)
             before_submit()
+            if self.policy.project_rules_sha256 is not None:
+                _require(self._rules() == evidence["ruleset_ids"],
+                         "Effective project rules changed before merge submission")
             self._confirm_merge_target(target, pr_number, test_merge)
             if before_transport is not None:
                 # Only local interruption checks and the durable marker belong here.

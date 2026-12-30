@@ -12,13 +12,14 @@ import resource
 import signal
 import socket
 import sqlite3
+import stat
 import subprocess
 import sys
 from threading import Event
 import time
 from uuid import UUID
 
-from .build import Build, resources
+from .build import Build, resources, verify_route_inputs
 from .capacity import SLOTS
 from .parallel import DeliveryPool
 from .observability import configured
@@ -176,16 +177,25 @@ def exclusive():
     )
 
 
-def publisher_policy(value):
+def publisher_policy(value, *, supplemental=False):
     from .publisher import RulesetWitness
 
     policy = value.copy()
+    project_rules = "project_rules_sha256" in policy
+    if project_rules:
+        require(supplemental and type(policy["project_rules_sha256"]) is str
+                and re.fullmatch("[0-9a-f]{64}", policy["project_rules_sha256"]))
     policy["checks"] = tuple(TrustedCheck(**v) for v in policy["checks"])
     policy["ruleset_witnesses"] = tuple(
         RulesetWitness(**v) for v in policy.get("ruleset_witnesses", ())
     )
     policy = PublisherPolicy(**policy)
     require(policy.base_branch == "develop")
+    if project_rules:
+        # Only the additional project's own reviewed workflows can satisfy
+        # this profile. PublisherPolicy validates the two distinct purposes.
+        require(all(c.workflow_id for c in policy.checks))
+        return policy
     require(any(c.context == "engineering-qualification" and c.workflow_id for c in policy.checks))
     require(any(c.context == "GitGuardian Security Checks" and not c.workflow_id for c in policy.checks))
     return policy
@@ -223,8 +233,37 @@ def deployment_target(source, policy, invocation):
     )
 
 
+def opening_health(config, witness, now):
+    """A fresh target and its same-cycle health must agree before monitored intake."""
+    fd = os.open(config / "operations-health.json", os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    try:
+        info = os.fstat(fd)
+        require(stat.S_ISREG(info.st_mode) and stat.S_IMODE(info.st_mode) == 0o600
+                and info.st_uid == os.getuid() and info.st_nlink == 1 and 0 < info.st_size < 65536)
+        data = os.read(fd, 65536)
+        require(len(data) == info.st_size and os.getxattr(fd, "user.uif.foo.observation")
+                == sha256(data).hexdigest().encode())
+    finally:
+        os.close(fd)
+    health = json.loads(data)
+    # The observer and its OnSuccess sampler publish separate files. A split
+    # observation is retried on the next closed cycle, never pieced together.
+    require(json.loads(read(config / "operations-destination.json")) == witness)
+    require(health["release"] == witness["target"]["revision"])
+    observed = moment(witness["observed_at"])
+    require(0 <= (now - observed).total_seconds() <= 60)
+    items = health["items"]
+    states = {"foo": "available", "systemd": "current", "deployment": "current"}
+    require(type(items) is list and len(items) == len(states)
+            and {item["kind"]: item["state"] for item in items} == states)
+    for item in items:
+        until = moment(item["valid_until"])
+        require(moment(item["observed_at"]) == observed and now < until
+                and (until - observed).total_seconds() == 65)
+
+
 def monitored_window(config, source, policy, generation, invocation, *, started, now,
-                     enrollment=None):
+                     enrollment=None, previous=None):
     """A private owner release must match this invocation and a current witness."""
     expected = deployment_target(source, policy, invocation)
     approval = json.loads(read(config / "operations-window.json"))
@@ -247,6 +286,9 @@ def monitored_window(config, source, policy, generation, invocation, *, started,
             and second <= signed_in <= start and second <= observed
             and (start - second).total_seconds() <= 60
             and (start - health).total_seconds() <= 65)
+    readback = digest(attestation)
+    if previous is None or previous[:2] != (start, end) or previous.readback != readback:
+        opening_health(config, witness, now)
     ids = approval["issues"]
     if "continuations" in approval:
         records = approval["continuations"]
@@ -258,7 +300,7 @@ def monitored_window(config, source, policy, generation, invocation, *, started,
                             for uid in record.values()))
         pairs = frozenset((r["issue"], r["operation"]) for r in records)
         require(len({i for i, _ in pairs}) == len({o for _, o in pairs}) == len(records))
-        return MonitoredWindow(start, end, frozenset(), pairs, first)
+        return MonitoredWindow(start, end, frozenset(), pairs, first, readback=readback)
     require(isinstance(ids, list) and 1 <= len(ids) <= 3
             and all(isinstance(uid, str) and str(UUID(uid)) == uid for uid in ids)
             and len(ids) == len(set(ids)))
@@ -269,7 +311,7 @@ def monitored_window(config, source, policy, generation, invocation, *, started,
     else:
         require(not repositories)
     return MonitoredWindow(start, end, frozenset(ids), first_witness=first,
-                           repositories=frozenset(repositories.items()))
+                           repositories=frozenset(repositories.items()), readback=readback)
 
 
 def select_window(previous, current, pool):
@@ -339,9 +381,12 @@ def additional_routes(settings):
         validate_paths(row["paths"])
         require(isinstance(row["check_inputs"], str)
                 and re.fullmatch("[0-9a-f]{64}", row["check_inputs"]))
-        policy = publisher_policy(row["publisher"])
-        require(all(c.app_id == app_ids[c.context] for c in policy.checks
-                    if c.context in ("GitGuardian Security Checks", "engineering-qualification")))
+        policy = publisher_policy(row["publisher"], supplemental=True)
+        if "project_rules_sha256" in row["publisher"]:
+            require(all(c.app_id == app_ids["engineering-qualification"] for c in policy.checks))
+        else:
+            require(all(c.app_id == app_ids[c.context] for c in policy.checks
+                        if c.context in ("GitGuardian Security Checks", "engineering-qualification")))
         require(policy.actor == primary["actor"] and policy.repository_id not in ids
                 and policy.repository.casefold() not in names
                 and policy.repository.split("/")[0] == primary["repository"].split("/")[0])
@@ -368,7 +413,7 @@ def project_publishers(routes, metadata, pem):
 
     publishers = []
     for route in routes:
-        policy = publisher_policy(route["publisher"])
+        policy = publisher_policy(route["publisher"], supplemental=True)
         app = GitHubApp(dict(metadata, repository=policy.repository,
                              repository_id=policy.repository_id), pem, policy)
         publishers.append(GitHubPublisher(policy, gh="/usr/bin/gh", git="/usr/bin/git", token=app))
@@ -518,6 +563,7 @@ def run(command):
             tracker.validate(route["binding"])
             target._repository(write=True)
             target._rules()
+            verify_route_inputs(route, target)
 
     if command in ("check", "activate") or not settings.get("startup_fence"):
         require_writer(binding)
@@ -739,16 +785,17 @@ def run(command):
                         invocation = service_invocation()
                         require(invocation == engine.invocation)
 
-                        def read_window(invocation=invocation):
+                        def read_window(previous, invocation=invocation):
                             release_window = monitored_window(
                                 CONFIG, source, policy, journal.generation,
                                 invocation, started=started, now=datetime.now(UTC),
-                                enrollment=portfolio_enrollment,
+                                enrollment=portfolio_enrollment, previous=previous,
                             )
                             require(release_window.continuations or "inference_routes" in settings)
                             return release_window
 
-                        window = select_window(engine.accepted_window, read_window(), pool)
+                        accepted = engine.accepted_window
+                        window = select_window(accepted, read_window(accepted), pool)
                     except (Hold, OSError, ValueError, KeyError, TypeError, AttributeError,
                             subprocess.SubprocessError):
                         pool.revoke()
@@ -759,7 +806,7 @@ def run(command):
 
                     def window_current(window=window, read_window=read_window):
                         try:
-                            return continues_window(window, read_window())
+                            return continues_window(window, read_window(window))
                         except (Hold, OSError, ValueError, KeyError, TypeError, AttributeError):
                             return False
 

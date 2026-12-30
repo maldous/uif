@@ -6,7 +6,9 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 from uuid import uuid4
 
-from uif.build import Build, _NODE_REPORTER, check_inputs, git, validate_paths, validate_qualification
+from uif.build import (
+    Build, _NODE_REPORTER, check_inputs, git, validate_paths, validate_qualification, verify_route_inputs,
+)
 from uif.engine import Hold, digest
 from uif.scope import request_hold
 from uif.worker import safe_path
@@ -66,6 +68,30 @@ class RouteBuildTest(unittest.TestCase):
         self.enterContext(patch("uif.build.git", side_effect=self.clone_local))
         self.enterContext(patch("uif.build.resources"))
         return self.enterContext(patch("uif.build.sandbox", return_value=True))
+
+    def test_pre_enrollment_checks_pinned_tree_without_running_it(self):
+        def clone(root, *args):
+            if args[0] == "clone":
+                self.assertIn("--no-checkout", args)
+                return git(root, *args[:-2], self.source.as_uri(), ".")
+            self.assertFalse((root / "tests").exists())
+            return git(root, *args)
+
+        route = {"qualification": self.qualification, "check_inputs": self.inputs}
+        with patch("uif.build.git", side_effect=clone), patch("uif.build.resources"), \
+                patch("uif.build.sandbox", side_effect=AssertionError("unexpected execution")):
+            tip = self.publisher.base_tip.return_value
+            self.assertEqual(verify_route_inputs(route, self.publisher), tip)
+            self.publisher.verify_project_workflows.assert_called_once_with(tip)
+            with self.assertRaises(Hold):
+                verify_route_inputs(dict(route, check_inputs="0" * 64), self.publisher)
+            with self.assertRaises(Hold):
+                verify_route_inputs(dict(route, qualification=[["python3", "tests/check-missing.py"]]),
+                                    self.publisher)
+            self.publisher.base_tip.side_effect = [tip, "a" * 40]
+            with self.assertRaises(Hold):
+                verify_route_inputs(route, self.publisher)
+        self.provider.assert_not_called()
 
     def test_configuration_accepts_only_fixed_commands_and_narrow_paths(self):
         node = ["node", "--test", "checks/readme.test.mjs"]

@@ -5,6 +5,7 @@ from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 from io import StringIO
 import json
+import os
 from pathlib import Path
 from types import SimpleNamespace
 from tempfile import TemporaryDirectory
@@ -16,6 +17,21 @@ from uuid import uuid4
 from uif import service
 from uif.engine import Engine, Hold, Journal, MonitoredWindow, digest
 from uif.worker import UnexpectedBilling, WorkerError, require_authority
+
+
+def health_sample(config, release, observed, *, change=None):
+    sample = {"release": release, "items": [
+        {"kind": name, "state": value, "observed_at": observed.isoformat(),
+         "valid_until": (observed + timedelta(seconds=65)).isoformat()}
+        for name, value in (("foo", "available"), ("systemd", "current"), ("deployment", "current"))
+    ]}
+    if change is not None:
+        change(sample["items"])
+    path = config / "operations-health.json"
+    path.write_text(json.dumps(sample))
+    path.chmod(0o600)
+    os.setxattr(path, "user.uif.foo.observation", sha256(path.read_bytes()).hexdigest().encode())
+    return path
 
 
 class StandbyTests(unittest.TestCase):
@@ -198,7 +214,16 @@ class StandbyTests(unittest.TestCase):
         self.write("operations-window.json", release)
         self.write("operations-destination.json", dict(observed_at=now.isoformat(), target=target))
         args = self.config, source, policy, self.generation
-        self.assertEqual(service.monitored_window(*args, invocation, started=started, now=now)[0], now)
+        with self.assertRaises(FileNotFoundError):
+            service.monitored_window(*args, invocation, started=started, now=now)
+        path = health_sample(self.config, source["commit"], now)
+        lease = service.monitored_window(*args, invocation, started=started, now=now)
+        self.assertEqual(lease[0], now)
+        path.unlink()
+        # The two scheduled observer files can roll separately mid-build.
+        self.assertEqual(lease, service.monitored_window(*args, invocation, started=started,
+                                                        now=now, previous=lease))
+        health_sample(self.config, source["commit"], now)
         self.write("operations-window.json", release | {"readback": readback | {"first_witness_at": now.isoformat()}})
         with self.assertRaises(Hold):
             service.monitored_window(*args, invocation, started=started, now=now)
@@ -213,6 +238,41 @@ class StandbyTests(unittest.TestCase):
         self.write("operations-window.json", release | {"generation": "other"})
         with self.assertRaises(Hold):
             service.monitored_window(*args, invocation, started=now, now=now)
+
+    def test_opening_requires_stable_marked_same_cycle_health(self):
+        now = datetime.now(UTC)
+        target = {"revision": "candidate", "deployment": "current"}
+        witness = dict(target=target, observed_at=now.isoformat())
+        self.write("operations-destination.json", witness)
+
+        def verify():
+            service.opening_health(self.config, witness, now)
+
+        for change in (
+            lambda rows: rows.pop(),
+            lambda rows: rows[0].update(kind="deployment"),
+            lambda rows: rows[2].update(state="unknown"),
+            lambda rows: rows[0].update(observed_at=(now - timedelta(seconds=1)).isoformat()),
+            lambda rows: rows[1].update(valid_until=(now + timedelta(hours=1)).isoformat()),
+        ):
+            health_sample(self.config, "candidate", now, change=change)
+            with self.assertRaises(Hold):
+                verify()
+        health_sample(self.config, "predecessor", now)
+        with self.assertRaises(Hold):
+            verify()
+        path = health_sample(self.config, "candidate", now)
+        verify()
+        self.write("operations-destination.json", dict(witness, observed_at=(now + timedelta(seconds=1)).isoformat()))
+        with self.assertRaises(Hold):
+            verify()
+        self.write("operations-destination.json", witness)
+        path.write_bytes(path.read_bytes() + b" ")
+        with self.assertRaises(Hold):
+            verify()
+        os.removexattr(path, "user.uif.foo.observation")
+        with self.assertRaises(OSError):
+            verify()
 
     def test_released_batch_can_only_add_named_refill_within_same_window(self):
         now = datetime(2026, 1, 2, tzinfo=UTC)
@@ -247,6 +307,9 @@ class StandbyTests(unittest.TestCase):
             return service.monitored_window(self.config, source, policy, self.generation,
                                             invocation, started=started, now=now)
 
+        with self.assertRaises(FileNotFoundError):
+            read()
+        health_sample(self.config, source["commit"], now)
         lease = read()
         self.assertEqual(lease.continuations, {(pair["issue"], pair["operation"])})
         pool = Mock()

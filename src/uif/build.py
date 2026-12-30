@@ -73,12 +73,12 @@ def git(root, *args):
     ).stdout.rstrip("\n")
 
 
-def sandbox(root, *command):
+def sandbox(root, *command, confirm_tests=False):
     with sandboxes.admit(require_authority):
-        return _sandbox(root, *command)
+        return _sandbox(root, *command, confirm_tests=confirm_tests)
 
 
-def _sandbox(root, *command):
+def _sandbox(root, *command, confirm_tests=False):
     # The .git directory here is a disposable anonymous HTTPS clone. There is
     # no service home, credential mount, writable checkout or host network.
     args = [
@@ -128,18 +128,23 @@ def _sandbox(root, *command):
         GIT_CONFIG_GLOBAL="/dev/null",
         GIT_TERMINAL_PROMPT="0",
     )
-    return (
-        subprocess.run(
-            args,
-            cwd="/",
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            env=env,
-            timeout=180,
-        ).returncode
-        == 0
-    )
+    return _check_command(args, cwd="/", env=env, confirm_tests=confirm_tests)
+
+
+def _check_command(args, *, cwd, env, confirm_tests):
+    def run(output):
+        return subprocess.run(
+            args, cwd=cwd, env=env, timeout=180, stdin=subprocess.DEVNULL,
+            stdout=output, stderr=subprocess.DEVNULL,
+        ).returncode == 0
+
+    if not confirm_tests:
+        return run(subprocess.DEVNULL)
+    # A process status alone cannot distinguish early exit from completion.
+    # Reserve a bounded channel for the runner before importing the suite.
+    receive, send = os.pipe2(os.O_CLOEXEC | os.O_NONBLOCK)
+    with os.fdopen(receive, "rb", buffering=0) as reader, os.fdopen(send, "wb") as writer:
+        return run(writer) and reader.read(len(_COMPLETED) + 1) == _COMPLETED
 
 
 def qualify(root):
@@ -199,6 +204,72 @@ export default async function* (source) {
 """, safe="")
 
 
+_UNITTEST_PATH = re.compile(
+    r"tests/(?:[a-zA-Z_][a-zA-Z0-9_]*/)*test_[a-zA-Z0-9_]+\.py"
+)
+_UNITTEST_CQ = ".github/scripts/tests/test_source_gate.py"
+_UNITTEST_COMPANIONS = frozenset({"tests", "checks", "tools", "scripts", ".github"})
+_COMPLETED = b"unittest-complete"
+# Keep the runner in UIF. Never infer acceptance from candidate stdout or a
+# successful process exit before unittest has reported an actual passing test.
+_UNITTEST_RUNNER = """
+import os
+completion = os.dup(1)
+os.dup2(2, 1)
+from importlib import import_module
+from pathlib import Path
+import sys
+import unittest
+
+case_type = unittest.TestCase
+case_hooks = ("run", "__call__", "_callSetUp", "_callTestMethod",
+              "_callTearDown", "_callCleanup", "doCleanups")
+case_methods = {name: getattr(case_type, name) for name in case_hooks}
+loader = unittest.TestLoader()
+
+class Result(unittest.TestResult):
+    passed = 0
+
+    def addSuccess(self, test):
+        super().addSuccess(test)
+        self.passed += 1
+
+path = Path.cwd() / sys.argv[1]
+if path.resolve(strict=True) != path:
+    raise SystemExit(1)
+os.environ.pop("PYTHONPATH", None)
+root = path.parent
+while root != Path.cwd() and root.name.isidentifier() and (root / "__init__.py").is_file():
+    root = root.parent
+sys.path.append(str(root))
+module = import_module(".".join(path.relative_to(root).with_suffix("").parts))
+if Path(module.__file__) != path or hasattr(module, "load_tests"):
+    raise SystemExit(1)
+
+# Standard module loading includes imported TestCase classes. Dropping them
+# could make a mixed suite pass while one of its selected cases fails.
+for name in dir(module):
+    cls = getattr(module, name)
+    if not isinstance(cls, type) or not issubclass(cls, case_type):
+        continue
+    if any(getattr(cls, name) is not method for name, method in case_methods.items()):
+        raise SystemExit(1)
+
+suite = loader.loadTestsFromModule(module)
+result = Result()
+suite.run(result)
+if not result.wasSuccessful() or not result.passed or result.shouldStop or result.expectedFailures:
+    raise SystemExit(1)
+""" + f"""
+os.write(completion, {_COMPLETED!r})
+os.close(completion)
+"""
+
+
+def _unittest_profile(argv):
+    return tuple(argv[:-1]) == ("python3", "--unittest")
+
+
 def validate_qualification(value):
     """Validate a private source route's fixed argv, with no shell or free-form code."""
     if not isinstance(value, list) or not 1 <= len(value) <= 8:
@@ -214,10 +285,12 @@ def validate_qualification(value):
             path.rsplit("/", 1)[-1]
         )
         node = argv[:-1] == ["node", "--test"] and path.endswith(".test.mjs")
+        discovered = _unittest_profile(argv) and (
+            path == _UNITTEST_CQ or _UNITTEST_PATH.fullmatch(path)
+        )
         if (
-            not (python or node)
-            or len(path) > 240
-            or not _HARNESS_PATH.fullmatch(path)
+            len(path) > 240
+            or not (discovered or ((python or node) and _HARNESS_PATH.fullmatch(path)))
             or argv in commands
         ):
             raise ValueError("unsupported route qualification command")
@@ -242,7 +315,10 @@ def validate_paths(value):
 
 
 def _harness(qualification):
-    return {command[-1].split("/", 1)[0] for command in qualification}
+    roots = {command[-1].split("/", 1)[0] for command in qualification}
+    if any(_unittest_profile(argv) for argv in qualification):
+        roots.update(_UNITTEST_COMPANIONS)
+    return roots
 
 
 def check_inputs(work, qualification):
@@ -253,6 +329,32 @@ def check_inputs(work, qualification):
         name = row.split("\t", 1)[1]
         return name.split("/", 1)[0] in roots or name.rsplit("/", 1)[-1] in _HARNESS_INPUTS
     return digest([row for row in entries if selected(row)])
+
+
+def verify_route_inputs(route, publisher):
+    """Verify the actual branch and pinned inputs without running project code."""
+    policy = publisher.policy
+    repo, branch = policy.repository, policy.base_branch
+    revision = publisher.base_tip(repo, branch)
+    publisher.verify_project_workflows(revision)
+    profile = validate_qualification(route["qualification"])
+    require(all(os.access(_ROUTE_TOOLS[command[0]], os.X_OK) for command in profile))
+    with tempfile.TemporaryDirectory() as directory:
+        work = Path(directory)
+        resources(work)
+        git(work, "clone", "--no-checkout", "--single-branch", "--depth=1", "--no-tags",
+            "--filter=blob:none", "--branch", branch, "--", "https://github.com/" + repo + ".git", ".")
+        require(git(work, "rev-parse", "HEAD") == revision)
+        require(check_inputs(work, profile) == route["check_inputs"])
+        # Match the regular-file requirement used in the actual worker.
+        rows = git(work, "ls-tree", "-rz", "--full-tree", "HEAD").rstrip("\0").split("\0")
+        require(all(row.startswith(("100644 blob ", "100755 blob ")) for row in rows))
+        entries = {row.split("\t", 1)[1] for row in rows}
+        for command in profile:
+            name = command[-1]
+            require(name in entries and int(git(work, "cat-file", "-s", "HEAD:" + name)) > 0)
+    require(publisher.base_tip(repo, branch) == revision)
+    return revision
 
 
 def route_path(path, paths, qualification):
@@ -355,13 +457,18 @@ class Build:
     def _qualify_route(self, work, op, tree):
         for index, argv in enumerate(self.qualification, start=1):
             require_authority()
-            if argv[0] == "python3":
+            if _unittest_profile(argv):
+                command = (_ROUTE_TOOLS["python3"], "-I", "-S", "-B", "-c",
+                           _UNITTEST_RUNNER, argv[-1])
+                passed = sandbox(work, *command, confirm_tests=True)
+            elif argv[0] == "python3":
                 # Exclude PYTHONPATH and site startup, retaining the reviewed
                 # check directory so its tracked helper imports can resolve.
                 command = (_ROUTE_TOOLS["python3"], "-E", "-S", "-B", argv[-1])
+                passed = sandbox(work, *command)
             else:
                 command = (_ROUTE_TOOLS["node"], "--test", _NODE_REPORTER, "--", argv[-1])
-            passed = sandbox(work, *command)
+                passed = sandbox(work, *command)
             self.j.event(
                 op, stage="route_check", tree=tree, profile=self.profile,
                 check=index, outcome="verified" if passed else "RouteCheckFailed",

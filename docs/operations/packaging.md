@@ -40,3 +40,36 @@ Use the approved detached digest. For qualification, use a private staging paren
 The installer verifies each staged file before publishing the new revision directory. It rejects unexpected files, conflicting contents, links, loose permissions and an existing destination. The runtime verifies the installed manifest and content again before loading libraries or assets, without processing site `.pth` files.
 
 The install command only prepares files. Under separately authorized rollout, the owner selects the sidecar with the matching `release` and `manifest` fields in the owner-only `~/.config/uif/operations.json`. Keep the previous zipapp, sidecar revision directory and detached digest. A separately authorized rollback selects the previous release and restores its matching operations configuration. A failed sidecar installation leaves the previous directory available. With no operations configuration the default service loads no sidecar.
+
+## Successor observation
+
+Keep the existing observer and sampler in Operations custody. Before an
+authorized selection, retain private hashes of both helpers, the exact old
+target, old PID, unit, connector, sidecar, gateway assets and source grants.
+Validate the protected commit, tree, core, matched manifest, dependency
+digest and rollback independently. Verify the previous health file and
+its marker before placing that file in owner custody for the transition.
+An expired sample for another revision can block the sampler.
+
+Use the [pure sampler renderer](../../src/uif/ops_binding.py) with the
+verified old bytes and hash. Supply the original and new five-field
+targets, old and new observer bytes, actual manager PIDs and unchanged unit
+digest. It verifies the literal mapping regardless of key order and
+replaces only the target values, observer pin and PID. It runs no helper
+and writes no files. Rehearse both directions before the authorized stop.
+After startup derive the actual deployment from the new invocation, verify
+the startup event, original journal and lock, then render again. Rollback
+uses the restored release's new invocation and PID. Never reuse the prior
+witness or carry forward an acceptance row across deployments.
+
+Before [monitored intake](../operating-procedure.md#monitored-startup),
+require two scheduled refreshes and an independent signed-in read after
+the second. The exact-target witness must be at most 60 seconds old.
+The owner-only, single-link `operations-health.json` must have mode
+`0600` and its `user.uif.foo.observation` marker must equal the SHA-256
+of the exact bytes. Check the same release and one row each for
+`foo=available`, `systemd=current` and `deployment=current`. Each row must
+share the witness time and its 65-second validity must still be current.
+Read the target again to exclude a split refresh. Preserve the private
+readbacks. The renderer and health sample alone establish no consumer
+acceptance or permission to open intake.
