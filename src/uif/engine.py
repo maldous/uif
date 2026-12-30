@@ -1,7 +1,7 @@
 """A single owner advances immutable Linear operations through verified effects."""
 
 from dataclasses import asdict
-from datetime import datetime, UTC
+from datetime import datetime, timedelta, UTC
 from contextlib import closing, contextmanager
 from copy import deepcopy
 import fcntl
@@ -130,6 +130,7 @@ class MonitoredWindow(NamedTuple):
     issues: frozenset[str]
     continuations: frozenset[tuple[str, str]] = frozenset()
     first_witness: datetime | None = None
+    repositories: frozenset[tuple[str, int]] = frozenset()
 
 
 def continues_window(previous, current):
@@ -139,6 +140,7 @@ def continues_window(previous, current):
         and previous[2] <= current[2]
         and getattr(previous, "continuations", ()) == getattr(current, "continuations", ())
         and getattr(previous, "first_witness", None) == getattr(current, "first_witness", None)
+        and getattr(previous, "repositories", frozenset()) <= getattr(current, "repositories", frozenset())
     )
 
 
@@ -163,6 +165,7 @@ def permitted(window, op, generation):
         admission and admission["generation"] == generation
         and window[0] == moment(admission["opens_at"]) <= moment(op["created"])
         < moment(admission["expires_at"]) == window[1] and op["id"] in window[2]
+        and admission.get("repository_id") == dict(getattr(window, "repositories", ())).get(op["id"])
     )
 
 
@@ -217,7 +220,7 @@ class Journal:
             self.db.close()
         self.lock.close()
 
-    def reconfigure(self, previous, current):
+    def reconfigure(self, previous, current, *, route_clock=None, before_commit=None):
         """Explicit offline migration of operational settings, never identity."""
 
         def invariant(config):
@@ -231,6 +234,16 @@ class Journal:
 
         require(self.key == digest(previous))
         old, new_invariants = invariant(previous), invariant(current)
+        if current.get("routes") or current.get("inference_routes"):
+            if current.get("startup_fence") or not current.get("intake_enabled"):
+                require("ordinary_after" not in current)
+                old.pop("ordinary_after", None)
+            elif previous.get("startup_fence") or not previous.get("intake_enabled"):
+                # A flag change cannot backfill the monitored period. Only a
+                # verified normal cutover can supply a fresh server boundary.
+                require(route_clock is not None and "ordinary_after" in current and before_commit)
+                require(moment(current["ordinary_after"]) >= moment(route_clock) + timedelta(seconds=1))
+                new_invariants.pop("ordinary_after")
         if current.get("intake_enabled") is not True:
             # Retire obsolete routing lists without altering identities.
             for key in ("scope_terms", "other_scopes"):
@@ -246,8 +259,11 @@ class Journal:
         new = digest(current)
         require(new != self.key)
         with self.db:
+            if before_commit is not None:
+                self.db.execute("begin immediate")
+                before_commit()
             changed = self.db.execute(
-                "update activation set key=? where key=?", (new, self.key)
+                "update activation set key=? where key=? and generation=?", (new, self.key, self.generation)
             )
             require(changed.rowcount == 1)
             self.event(
@@ -444,12 +460,16 @@ class Journal:
             )
             require(changed.rowcount == 1)
 
-    def scan(self, client, binding, *, window=None, authorized=lambda: True):
+    def scan(self, client, binding, *, window=None, authorized=lambda: True, routes=(),
+             ordinary_after=None):
         cutoff, cursor, scans = self.db.execute(
             "select cutoff,cursor,scans from activation"
         ).fetchone()
         through = client.server_time(binding)
         require(moment(through) >= moment(cursor))
+        if ordinary_after is not None:
+            require(window is None and moment(through) >= moment(ordinary_after))
+            cutoff = max(cutoff, ordinary_after, key=moment)
         if window is not None:
             require(window[0] <= moment(through) < window[1])
             if getattr(window, "continuations", ()):
@@ -503,7 +523,10 @@ class Journal:
                         project = issue.get("project_id")
                         require(project and binding.get("project_id")
                                 and str(UUID(project)) == project
-                                and project != binding["project_id"])
+                                and project != binding["project_id"]
+                                and not any(project == r["project_id"] and
+                                            moment(issue["created_at"]) > moment(r["admit_after"])
+                                            for r in routes))
                     continue
                 if window is not None and uid not in window[2]:
                     continue
@@ -515,11 +538,17 @@ class Journal:
                     attempt=0,
                     effects={},
                 )
+                if routes:
+                    # The first observed project is immutable for initial routing.
+                    # Older journal entries remain on the original binding.
+                    op["origin_project"] = issue["project_id"]
                 if window is not None:
                     op["admission"] = dict(
                         generation=self.generation, opens_at=window[0].isoformat(),
                         expires_at=window[1].isoformat(),
                     )
+                    if routes:
+                        op["admission"]["repository_id"] = dict(window.repositories)[uid]
                 self.db.execute(
                     "insert or ignore into operations values(?,?,?)",
                     (uid, "new", json.dumps(op)),
@@ -604,10 +633,14 @@ def classify(issue, config):
     require(issue["assignee_id"] is None and issue["delegate_id"] is None)
     require(not issue["parent_id"] and not issue["blocked_by"])
     text = issue["title"] + "\n\n" + (issue["description"] or "")
-    from .build import request_hold
+    from .build import request_hold, require_source
     from .scope import production_scope_requested
 
-    require(not request_hold(text, repository=config["publisher"]["repository"]))
+    repository = config["publisher"]["repository"]
+    routed = "qualification" in config
+    require(not request_hold(text, repository=repository, routed=routed))
+    if routed:
+        require_source(text, repository, config["paths"], config["qualification"])
     require(not production_scope_requested(text))
     require(len(text.split()) >= 3 and len(text.encode()) <= 16384)
     vague = r"(please\s+)?(fix|change|update|do|review|improve)\s+(it|this|that|something)[.!?\s]*"
@@ -651,10 +684,16 @@ def classify(issue, config):
     return text
 
 
+class Route(NamedTuple):
+    config: dict
+    publisher: object
+    build: object
+
+
 class Engine:
     def __init__(
         self, journal, config, tracker, publisher, build, destination, *,
-        executor=None, cleared_review=None,
+        executor=None, cleared_review=None, routes=(),
     ):
         self.j = journal
         require(journal.key == digest(config))
@@ -665,6 +704,8 @@ class Engine:
         self.build = build
         self.cleared_review = cleared_review
         self.destination = destination
+        self.routes = tuple(routes)
+        require(len(self.routes) == len(config.get("routes", ())))
         self.stopping = threading.Event()
         self.cycle_revoked = False
         self.executor = executor
@@ -674,6 +715,49 @@ class Engine:
         self.window_current = None
         self.wave = threading.Event()
         self.integration = threading.Lock()
+        self.route_locks = {r.config["publisher"]["repository_id"]: threading.Lock()
+                            for r in self.routes}
+
+    def _route(self, op):
+        """Earlier operations stay on the established primary binding."""
+        primary = Route(self.config, self.pub, self.build)
+        if "origin_project" not in op:
+            require("repository_id" not in op)
+            return primary
+        matches = [route for route in (primary, *self.routes)
+                   if route.config["publisher"]["repository_id"] == op["repository_id"]]
+        require(len(matches) == 1)
+        route = matches[0]
+        require(op["origin_project"] in (None, route.config["binding"]["project_id"]))
+        if route is not primary:
+            require(moment(op["created"]) > moment(route.config["admit_after"]))
+        return route
+
+    def _new_route(self, op):
+        """A native project selects a unique route. Ambiguity needs an explicit declaration."""
+        primary = Route(self.config, self.pub, self.build)
+        require(not op["effects"] and not op["attempt"] and "repository_id" not in op)
+        project = op["origin_project"]
+        choices = [route for route in (primary, *self.routes)
+                   if project in (None, route.config["binding"]["project_id"])
+                   and (route is primary or moment(op["created"]) > moment(route.config["admit_after"]))]
+        if not choices:
+            return None, None
+        if project is None or len(choices) > 1:
+            issue = self.tracker.get_issue(choices[0].config["binding"], op["id"])
+            require(issue["id"] == op["id"] and issue["project_id"] == project
+                    and issue["created_at"] == op["created"])
+            text = issue["title"] + "\n\n" + (issue["description"] or "")
+            matches = []
+            for route in choices:
+                try:
+                    if routing(text, route.config):
+                        matches.append(route)
+                except Hold:
+                    continue
+            require(len(matches) == 1)
+            return matches[0], issue
+        return choices[0], None
 
     def revoke(self, op=None):
         if op is None:
@@ -692,7 +776,7 @@ class Engine:
         token = revoked.set(BuildAuthority())
         try:
             require_authority()
-            result = self.build(op, text)
+            result = self._route(op).build(op, text)
             require_authority()
             self.j.record_build(op, result)
             return result
@@ -719,7 +803,9 @@ class Engine:
             try:
                 self.j.require_inference_clear(op)
             except InferenceAccountingPending:
-                if self.cleared_review is None or self.cleared_review(op, text) is not True:
+                route = self._route(op)
+                cleared = self.cleared_review if route.config is self.config else route.build.cleared_review
+                if cleared is None or cleared(op, text) is not True:
                     raise
             require(not self.interrupted())
         op["attempt"] += 1
@@ -841,8 +927,37 @@ class Engine:
     def step(self, op):
         require_writer(self.b)
         require(self.permits(op))
-        t, b, p = self.tracker, self.b, self.pub
+        initial = None
+        if op["stage"] == "new" and "origin_project" in op:
+            route, initial = self._new_route(op)
+            if route is None:
+                return self.advance(op, "excluded")
+        else:
+            route = self._route(op)
+        config, p, _ = route
+        t, b = self.tracker, config["binding"]
         uid, stage = op["id"], op["stage"]
+        if "origin_project" in op:
+            require_writer(b)
+            if "admission" in op:
+                require(config["publisher"]["repository_id"] == op["admission"]["repository_id"])
+            if "target" in op:
+                target = op["target"]
+                require(target["operation_id"] == op["op"]
+                        and target["repository"] == config["publisher"]["repository"]
+                        and target["base_branch"] == config["publisher"]["base_branch"])
+            if config is not self.config:
+                require("rollout" not in op)
+                if "target" in op:
+                    from .build import route_path
+
+                    profile = digest([config["qualification"], config["paths"], config["check_inputs"]])
+                    require(op["contract"] == "source"
+                            and op.get("paths") and all(
+                                route_path(path, config["paths"], config["qualification"])
+                                for path in op["paths"])
+                            and op["qualification"] == dict(tree=op["target"]["candidate_tree"],
+                                                           profile=profile))
 
         def read():
             return t.get_issue(b, uid)
@@ -926,6 +1041,9 @@ class Engine:
         reconcile_publication()
         issue = read()
         require(issue["id"] == uid and issue["created_at"] == op["created"])
+        require(initial is None or initial == issue)
+        if stage == "new" and "origin_project" in op:
+            require(issue["project_id"] == op["origin_project"])
         states = b["states"]
         state = next((k for k, v in states.items() if v == issue["state_id"]), None)
         stopped = state in ("canceled", "duplicate") or issue["archived"] or op.get("stopped")
@@ -966,16 +1084,23 @@ class Engine:
             return self.advance(op, "canceled")
         if stage == "new" and issue["project_id"] not in (None, b["project_id"]):
             return self.advance(op, "excluded")
-        text = classify(issue, self.config)
+        text = classify(issue, config)
         signature = digest(
             [uid, issue["creator_id"], issue["created_at"], text, issue["labels"]]
         )
         if stage == "new":
             require(state in ("triage", "backlog", "todo"))
+            pin = {}
+            if "origin_project" in op:
+                t.validate(b)
+                p._repository(write=True)
+                p._rules()
+                require(read() == issue and not self.interrupted())
+                pin["repository_id"] = config["publisher"]["repository_id"]
             # Exclude presentation keys, assignees and issue UUIDs. Match
             # literal requests only, preserving case and substantive text.
             request_key = digest([
-                b["workspace_id"], b["project_id"], self.config["publisher"]["repository"],
+                b["workspace_id"], b["project_id"], config["publisher"]["repository"],
                 issue["title"].strip(), (issue["description"] or "").replace("\r\n", "\n").strip(),
             ])
             return self.advance(
@@ -985,6 +1110,7 @@ class Engine:
                 scope=signature,
                 owner=self.j.generation,
                 comment=str(uuid4()),
+                **pin,
             )
         require(op["scope"] == signature and op["owner"] == self.j.generation)
         if stage == "associate":
@@ -1012,6 +1138,9 @@ class Engine:
             return self.advance(op, following)
         if stage == "build":
             require(state == ("review" if op.get("rebuild") else "started"))
+            if self.routes and not self.running:
+                t.validate(b)
+                require(read() == issue and not self.interrupted())
             result = self._candidate(op, text)
             if result is None:
                 return
@@ -1052,7 +1181,7 @@ class Engine:
                     op["contract"] == "source"
                     or (
                         op["contract"] == "service"
-                        and self.config.get("service_release") is True
+                        and config.get("service_release") is True
                     )
                 )
                 if op["contract"] == "service" and (not intent or unsent):
@@ -1149,7 +1278,7 @@ class Engine:
                 require(read() == issue)
             # Read-only preflight can overlap. Serialize only the exact
             # conditional merge and reconciliation on the shared base.
-            with self.integration:
+            with self.route_locks.get(op.get("repository_id"), self.integration):
                 if self.interrupted():
                     return
                 merged = self.effect(
@@ -1189,7 +1318,7 @@ class Engine:
 
     def verify(self, op, text, issue):
         target = Publication(**op["target"])
-        observed = self.pub.lookup_merge(target, op["pr"])
+        observed = self._route(op).publisher.lookup_merge(target, op["pr"])
         require(
             observed
             and observed.tree == target.candidate_tree
@@ -1241,10 +1370,15 @@ class Engine:
         self.cycle_revoked = False
         try:
             require_writer(self.b)
-            self.tracker.validate(self.b)
+            if self.routes:
+                self.tracker.validate_team(self.b)
+            else:
+                self.tracker.validate(self.b)
             self.j.scan(
                 self.tracker, self.b, window=self.window,
                 authorized=lambda: not self.interrupted(),
+                **(dict(routes=self.config.get("routes", ()), ordinary_after=self.config.get("ordinary_after"))
+                   if self.routes or "ordinary_after" in self.config else {}),
             )
             if self.window is not None:
                 # Pin only a server-time and journal-validated selection.
@@ -1285,7 +1419,7 @@ class Engine:
                     if self.interrupted():
                         return
                     previous = op["stage"]
-                    # All lanes share one integration branch and release pointer.
+                    # Only the primary repository owns the release pointer.
                     exclusive = (
                         op.get("contract") == "service" and previous in
                         ("destination", "evidence", "done_write")

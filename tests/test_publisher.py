@@ -54,7 +54,8 @@ class GitHubFixture(GitHubPublisher):
                                  (self.security, self.engineering))
         super().__init__(policy, gh="/bin/true", git="git", token="qualification-token")
         self.repository = {"full_name": self.destination, "id": policy.repository_id}
-        self.metadata = {**self.repository, "allow_merge_commit": True, "archived": False, "disabled": False,
+        self.metadata = {**self.repository, "private": False, "visibility": "public",
+                         "allow_merge_commit": True, "archived": False, "disabled": False,
                          "permissions": {"push": True}}
         self.number = 42
         self.url = f"https://github.com/{self.destination}/pull/{self.number}"
@@ -301,6 +302,14 @@ class PublisherTest(unittest.TestCase):
             github.merge_pr(github.target, github.number, github.review, before_submit=initial,
                             before_transport=stop)
         self.assertFalse(github.mutations)
+
+    def test_repository_read_refuses_unknown_conflicting_and_nonpublic_source(self):
+        for private, visibility in ((True, "public"), (False, "internal"),
+                                    (True, "private"), (None, "public"), (False, None)):
+            github = GitHubFixture()
+            github.metadata.update(private=private, visibility=visibility)
+            with self.subTest(private=private, visibility=visibility), self.assertRaises(PublicationBlocked):
+                github.base_tip(github.destination, "develop")
 
     def test_retarget_during_linear_guard_is_blocked_before_merge_put(self):
         github = self.github

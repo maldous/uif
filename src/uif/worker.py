@@ -53,6 +53,38 @@ class _Unavailable(Exception):
     """Try another endpoint after fresh discovery."""
 
 
+_FREE_MODEL = re.compile(r"[\w.-]+/[\w.-]+:free", re.ASCII)
+_PROVIDER_TAG = re.compile(r"[a-zA-Z0-9._/-]+")
+_LEGACY_ROUTES = object()
+_MAX_FREE_PRICE = {"prompt": 0, "completion": 0, "request": 0, "image": 0}
+
+
+def _disabled_plugins():
+    # Omitted plugins can inherit account defaults.
+    return [{"id": name, "enabled": False} for name in ("web", "file-parser", "response-healing")]
+
+
+def _approved_routes(value):
+    if value is _LEGACY_ROUTES:
+        return None
+    if not isinstance(value, (list, tuple)) or not value:
+        raise CapacityError("missing approved provider routes")
+    routes = set()
+    for pair in value:
+        if not isinstance(pair, (list, tuple)) or len(pair) != 2:
+            raise CapacityError("invalid approved provider route")
+        model, tag = pair
+        if (
+            not isinstance(model, str) or not _FREE_MODEL.fullmatch(model)
+            or set(model.removesuffix(":free").split("/")) & {".", ".."}
+            or not isinstance(tag, str) or not _PROVIDER_TAG.fullmatch(tag)
+            or set(tag.split("/")) & {"", ".", ".."} or (model, tag) in routes
+        ):
+            raise CapacityError("invalid approved provider route")
+        routes.add((model, tag))
+    return frozenset(routes)
+
+
 def _zero(value):
     return type(value) in (float, int, Decimal) and value == 0
 
@@ -208,11 +240,14 @@ class OpenRouter:
     account = "openrouter-free"
 
     def __init__(
-        self, key, record, *, deferred=(), on_billing_hold=None, billing_hold_active=None
+        self, key, record, *, deferred=(), on_billing_hold=None, billing_hold_active=None,
+        route_allowlist=_LEGACY_ROUTES,
     ):
         if not isinstance(key, str) or not key or not key.isascii() or not key.isprintable():
             raise CapacityError("missing provider credential")
         self._key = key
+        self._route_allowlist = _approved_routes(route_allowlist)
+        self._provider_names = {}
         self.record = record
         self._on_billing_hold = on_billing_hold
         self._billing_hold_active = billing_hold_active
@@ -243,12 +278,52 @@ class OpenRouter:
         if self.billing_hold_active():
             raise UnexpectedBilling("OpenRouter billing hold")
 
+    def approved_endpoint(self, name, tag, tags):
+        # A bare provider tag can select variants. Check the entire endpoint
+        # catalogue, including rows we would not independently select.
+        return self._route_allowlist is None or (
+            (name, tag) in self._route_allowlist and tags.count(tag) == 1
+            and not any(isinstance(other, str) and other.startswith(tag + "/") for other in tags)
+        )
+
+    def restrict_chat(self, payload):
+        if self._route_allowlist is None:
+            return payload
+        if not isinstance(payload, dict) or not isinstance(payload.get("provider"), dict):
+            raise CapacityError("invalid provider request")
+        routing = payload["provider"].copy()
+        if "order" in routing and routing.pop("order") != routing.get("only"):
+            raise CapacityError("conflicting provider order")
+        return {"plugins": _disabled_plugins(), **payload, "provider": routing}
+
+    def _require_approved_payload(self, path, payload):
+        if self._route_allowlist is None:
+            return
+        if not isinstance(payload, dict) or not isinstance(routing := payload.get("provider"), dict):
+            raise CapacityError("invalid provider request")
+        model = payload.get("model")
+        only = routing.get("only")
+        prices = routing.get("max_price")
+        if (
+            path != "chat/completions" or "models" in payload or "service_tier" in payload
+            or not isinstance(model, str) or not isinstance(only, list) or len(only) != 1
+            or not isinstance(only[0], str) or (model, only[0]) not in self._route_allowlist
+            or routing.get("allow_fallbacks") is not False or "order" in routing
+            or routing.get("require_parameters") is not True
+            or payload.get("plugins") != _disabled_plugins()
+            or any(item["enabled"] is not False for item in payload["plugins"])
+            or not isinstance(prices, dict) or prices.keys() != _MAX_FREE_PRICE.keys()
+            or not all(_zero(price) for price in prices.values())
+        ):
+            raise CapacityError("provider request outside approved routes")
+
     def _request(self, path, payload=None):
         conn = http.client.HTTPSConnection("openrouter.ai", timeout=90)
         try:
             require_authority()
             if payload is not None:
                 self._require_billing_clear()
+                self._require_approved_payload(path, payload)
             conn.request(
                 "POST" if payload else "GET",
                 "/api/v1/" + path,
@@ -301,17 +376,19 @@ class OpenRouter:
         rows = self._request("models/user")["data"]
         now = time.monotonic()
         models = {}
+        approved_models = {model for model, _ in self._route_allowlist or ()}
         for row in rows:
             if not _suitable(row, window):
                 continue
             name = row.get("id")
             if (
                 isinstance(name, str)
-                and re.fullmatch(r"[\w.-]+/[\w.-]+:free", name, re.ASCII)
+                and _FREE_MODEL.fullmatch(name)
                 and name.split("/")[0] not in (".", "..")
                 and name.removesuffix(":free") not in self.deferred
                 and name not in self.deferred
                 and row.get("canonical_slug") not in self.deferred
+                and (self._route_allowlist is None or name in approved_models)
             ):
                 models[name] = "reasoning" in row["supported_parameters"]
 
@@ -330,13 +407,24 @@ class OpenRouter:
             except (_Unavailable, KeyError, TypeError):
                 continue
             routes = []
+            tags = [row.get("tag") for row in data["endpoints"] if isinstance(row, dict)]
             for row in data["endpoints"]:
                 if not _suitable(row, window) or type(row.get("status")) is not int or row["status"]:
                     continue
                 tag = row.get("tag")
-                if not isinstance(tag, str) or not re.fullmatch(r"[a-zA-Z0-9._/-]+", tag):
+                if not isinstance(tag, str) or not _PROVIDER_TAG.fullmatch(tag):
                     continue
                 route = name, tag
+                if not self.approved_endpoint(name, tag, tags):
+                    continue
+                if self._route_allowlist is not None:
+                    provider = row.get("provider_name")
+                    if (row.get("model_id", name) not in (name, name.removesuffix(":free"))
+                            or not isinstance(provider, str) or not 0 < len(provider) <= 100
+                            or provider.strip() != provider or not provider.isprintable()
+                            or self._provider_names.setdefault(route, provider) != provider):
+                        self.qualified.pop(route, None)
+                        continue
                 if route not in excluded and self.cooldown.get(route, 0) <= now:
                     routes.append(route)
             if routes:
@@ -350,17 +438,12 @@ class OpenRouter:
             "messages": messages,
             "tools": [tool],
             "max_tokens": budget,
-            # Omitted plugins can inherit account defaults.
-            "plugins": [
-                {"id": "web", "enabled": False},
-                {"id": "file-parser", "enabled": False},
-                {"id": "response-healing", "enabled": False},
-            ],
+            "plugins": _disabled_plugins(),
             "provider": {
                 "only": [tag],
                 "allow_fallbacks": False,
                 "require_parameters": True,
-                "max_price": {"prompt": 0, "completion": 0, "request": 0, "image": 0},
+                "max_price": _MAX_FREE_PRICE.copy(),
             },
         }
         with _reserve(self._allowance) as remaining:
@@ -415,6 +498,15 @@ class OpenRouter:
             finally:
                 record("unexpected_billing")
             raise UnexpectedBilling("unexpected billing evidence")
+        if self._route_allowlist is not None and (
+            route not in self._provider_names or result.get("provider") != self._provider_names[route]
+            or result.get("model") != name
+        ):
+            # Usage is known, but an unrelated acknowledgement cannot prove
+            # this route qualified. Never disclose task input on that basis.
+            self.qualified.pop(route, None)
+            record("tool mismatch", cost=0, action="verify_provider_identity")
+            raise CapacityError("provider response differs from the selected endpoint")
         try:
             (choice,) = result["choices"]
             (call,) = choice["message"]["tool_calls"]
@@ -486,15 +578,19 @@ class OpenRouter:
             raise CapacityError("invalid eligibility evidence") from None
 
 
-def safe_path(path: str) -> bool:
+_DEFAULT_SUFFIXES = frozenset(("py", "md", "txt", "toml", "rst", "json"))
+_PROJECT_SUFFIXES = _DEFAULT_SUFFIXES | {"js", "jsx", "mjs", "ts", "tsx", "html", "css", "go", "rs"}
+
+
+def safe_path(path: str, *, routed=False) -> bool:
     """Lexical filter only. Caller additionally verifies disclosure and edit authority."""
     return (
         isinstance(path, str)
         and len(path) <= 240
+        and path.rsplit(".", 1)[-1] in (_PROJECT_SUFFIXES if routed else _DEFAULT_SUFFIXES)
         and re.fullmatch(
-            r"(?:[a-zA-Z0-9_][\w.-]*/)*[a-zA-Z0-9_][\w.-]*\.(py|md|txt|toml|rst|json)", path, re.ASCII
-        )
-        is not None
+            r"(?:[a-zA-Z0-9_][\w.-]*/)*[a-zA-Z0-9_][\w.-]*\.[a-z]+", path, re.ASCII
+        ) is not None
         and not re.search(
             r"(^|[/._-])(secrets?|credentials?|tokens?|auth|private|passwords?)([/._-]|$)",
             path,
@@ -691,6 +787,7 @@ def run_worker(
     operation=None,
     checkpoint=None,
     restore=None,
+    routed=False,
 ) -> list[str]:
     """Return checked, reviewed changes. Never authorize publication.
 
@@ -702,7 +799,7 @@ def run_worker(
     if (
         not task.strip()
         or not 1 <= len(paths) <= 512
-        or not all(map(safe_path, paths))
+        or not all(safe_path(path, routed=routed) for path in paths)
         or len(task.encode()) > 16_384
         or len(feedback.encode()) > 8192
     ):

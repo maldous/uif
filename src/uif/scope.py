@@ -236,7 +236,7 @@ def _path_tokens(clause, repository=None):
             yield token
 
 
-def _named_paths(clauses, repository=None):
+def _named_paths(clauses, repository=None, *, routed=False):
     named = set()
     creatable = set()
     narrow = False
@@ -254,7 +254,7 @@ def _named_paths(clauses, repository=None):
                 # Names in references and exclusions are never editable. Hold
                 # the request rather than silently dropping ambiguous intent.
                 require(not _REFERENCE.search(part))
-                require(all(safe_path(path) for path in paths))
+                require(all(safe_path(path, routed=routed) for path in paths))
                 named.update(paths)
                 if _CREATION.search(part):
                     creatable.update(paths)
@@ -263,10 +263,10 @@ def _named_paths(clauses, repository=None):
     return named, creatable
 
 
-def _scope(work, files, text, *, repository=None):
-    named, creatable = _named_paths(_clauses(text, path_lists=True), repository)
+def _scope(work, files, text, *, repository=None, routed=False):
+    named, creatable = _named_paths(_clauses(text, path_lists=True), repository, routed=routed)
     if not named:
-        return {path for path in files if safe_path(path)}
+        return {path for path in files if safe_path(path, routed=routed)}
     for path in named - set(files):
         require(path in creatable)
         require((work / path).parent.is_dir() and not (work / path).exists())
@@ -354,7 +354,7 @@ def _external(clause):
     # and destinations. Scope and required-path checks use the original text.
     clause = re.sub(
         r"(?<![\w./-])[\w./-]+\.[a-zA-Z]+(?![\w./-])",
-        lambda match: "file" if safe_path(match[0]) else match[0],
+        lambda match: "file" if safe_path(match[0], routed=True) else match[0],
         clause,
     )
     clause = ", ".join(
@@ -404,7 +404,7 @@ def _external(clause):
     ) or any(match["target"].rstrip(".").lower() != "develop" for match in targets)
 
 
-def request_hold(text, *, repository=None):
+def request_hold(text, *, repository=None, routed=False):
     """Block unsafe edit scopes and delivery beyond the authority of this lane."""
     for clause in _clauses(text):
         # The native template asks the writer to report dependencies. Only
@@ -433,7 +433,7 @@ def request_hold(text, *, repository=None):
         ):
             return True
     try:
-        named, _ = _named_paths(_clauses(text, path_lists=True), repository)
+        named, _ = _named_paths(_clauses(text, path_lists=True), repository, routed=routed)
     except Hold:
         return True
     return contract(text, named, repository=repository) == "mixed"

@@ -1,20 +1,28 @@
 """Prepare clean public source and execute only fixed commands without host access."""
 
-from dataclasses import asdict
 import json
 import os
-import tempfile
-from pathlib import Path
 import re
 import shutil
 import subprocess
+import tempfile
 import time
+from dataclasses import asdict
+from pathlib import Path
+from urllib.parse import quote
 
 from .capacity import sandboxes
 from .engine import Hold, digest, private, require
 from .publisher import Publication
-from .worker import run_worker, require_authority
-from .scope import _scope, contract, request_hold
+from .scope import (
+    _clauses,
+    _named_paths,
+    _scope,
+    contract,
+    production_scope_requested,
+    request_hold,
+)
+from .worker import require_authority, run_worker, safe_path
 
 
 def resources(root, memory=None):
@@ -161,6 +169,109 @@ def qualify(root):
     return None
 
 
+_HARNESS_PATH = re.compile(
+    r"(?:tests|checks|tools|scripts)/(?:[a-zA-Z0-9_][\w.-]*/)*[a-zA-Z0-9_][\w.-]*",
+    re.ASCII,
+)
+_PYTHON_CHECK = re.compile(r"(?:check|lint|verify)(?:[_.-][\w.-]+)?\.py", re.ASCII)
+_HARNESS_INPUTS = frozenset(
+    {
+        "conftest.py", "pyproject.toml", "setup.cfg", "setup.py", "pytest.ini",
+        "tox.ini", "uv.lock", "Pipfile", "Pipfile.lock", "requirements.txt",
+        "requirements-dev.txt", "constraints.txt", "package.json", "package-lock.json",
+        "npm-shrinkwrap.json", "yarn.lock", "pnpm-lock.yaml", "tsconfig.json", "jsconfig.json",
+        "Cargo.toml", "Cargo.lock", "go.mod", "go.sum", "go.work", "build.rs",
+    }
+)
+_ROUTE_TOOLS = {"python3": "/usr/bin/python3", "node": "/usr/bin/node"}
+# Node can count a file containing no tests as a passing wrapper. Use the
+# file-specific runner summary. Never parse an untrusted test's stdout.
+_NODE_REPORTER = "--test-reporter=data:text/javascript," + quote("""
+export default async function* (source) {
+    let passed = false;
+    for await (const {type, data} of source) {
+        if (type === 'test:summary' && typeof data?.file === 'string' && data.file.length > 0 &&
+            data.success === true && Number.isSafeInteger(data.counts?.passed) &&
+            data.counts.passed > 0) passed = true;
+    }
+    if (!passed) process.exitCode = 1;
+}
+""", safe="")
+
+
+def validate_qualification(value):
+    """Validate a private source route's fixed argv, with no shell or free-form code."""
+    if not isinstance(value, list) or not 1 <= len(value) <= 8:
+        raise ValueError("invalid route qualification")
+    commands = []
+    for argv in value:
+        if not isinstance(argv, list) or not 2 <= len(argv) <= 3 or not all(
+            isinstance(arg, str) for arg in argv
+        ):
+            raise ValueError("invalid route qualification command")
+        path = argv[-1]
+        python = argv[:-1] == ["python3"] and _PYTHON_CHECK.fullmatch(
+            path.rsplit("/", 1)[-1]
+        )
+        node = argv[:-1] == ["node", "--test"] and path.endswith(".test.mjs")
+        if (
+            not (python or node)
+            or len(path) > 240
+            or not _HARNESS_PATH.fullmatch(path)
+            or argv in commands
+        ):
+            raise ValueError("unsupported route qualification command")
+        commands.append(argv.copy())
+    return commands
+
+
+def validate_paths(value):
+    """Validate exact files or directory prefixes admitted by the existing worker."""
+    if not isinstance(value, list) or not 1 <= len(value) <= 128:
+        raise ValueError("invalid route paths")
+    paths = []
+    for path in value:
+        if (
+            not isinstance(path, str)
+            or not safe_path(path + "check.py" if path.endswith("/") else path, routed=True)
+            or path in paths
+        ):
+            raise ValueError("invalid route path")
+        paths.append(path)
+    return paths
+
+
+def _harness(qualification):
+    return {command[-1].split("/", 1)[0] for command in qualification}
+
+
+def check_inputs(work, qualification):
+    """Bind the protected check roots and build manifests independently of product edits."""
+    roots = _harness(qualification)
+    entries = git(work, "ls-tree", "-rz", "--full-tree", "HEAD").rstrip("\0").split("\0")
+    def selected(row):
+        name = row.split("\t", 1)[1]
+        return name.split("/", 1)[0] in roots or name.rsplit("/", 1)[-1] in _HARNESS_INPUTS
+    return digest([row for row in entries if selected(row)])
+
+
+def route_path(path, paths, qualification):
+    return (
+        safe_path(path, routed=True)
+        and contract("", [path]) == "source"
+        and path.rsplit("/", 1)[-1] not in _HARNESS_INPUTS
+        and path.split("/", 1)[0] not in _harness(qualification)
+        and any(path.startswith(entry) if entry.endswith("/") else path == entry for entry in paths)
+    )
+
+
+def require_source(text, repo, paths, qualification):
+    named, _ = _named_paths(_clauses(text, path_lists=True), repo, routed=True)
+    require(contract(text, named, repository=repo) == "source"
+            and not production_scope_requested(text)
+            and all(route_path(path, paths, qualification) for path in named))
+
+
 class ReviewExhausted(Hold):
     """The current base and task exhausted the bounded review budget."""
 
@@ -168,19 +279,15 @@ class ReviewExhausted(Hold):
 class ReviewCheckpoint:
     """Private evidence for one operation and one exact review input."""
 
-    def __init__(self, directory, op, repository, base, text):
+    def __init__(self, directory, op, repository, base, text, *, route=None):
         private(directory)
-        self.binding = digest(
-            [
-                op["op"],
-                op.get("owner"),
-                op.get("scope"),
-                repository,
-                base,
-                text,
-                op.get("prior"),
-            ]
-        )
+        binding = [
+            op["op"], op.get("owner"), op.get("scope"), repository, base, text,
+            op.get("prior"),
+        ]
+        if route is not None:
+            binding.append(route)
+        self.binding = digest(binding)
         self.path = directory / ("review-" + self.binding + ".json")
         self.tree = None
 
@@ -220,10 +327,48 @@ class ReviewCheckpoint:
 
 
 class Build:
-    def __init__(self, journal, publisher, provider):
+    def __init__(self, journal, publisher, provider, *, qualification=None, paths=None, inputs=None):
         self.j = journal
         self.pub = publisher
         self.provider = provider
+        if any(v is not None for v in (qualification, paths, inputs)):
+            if not isinstance(inputs, str) or not re.fullmatch("[0-9a-f]{64}", inputs):
+                raise ValueError("missing route check inputs")
+            if qualification is None or paths is None:
+                raise ValueError("route qualification and paths must be supplied together")
+        self.qualification = (
+            tuple(map(tuple, validate_qualification(qualification)))
+            if qualification is not None
+            else None
+        )
+        self.paths = tuple(validate_paths(paths)) if paths is not None else None
+        self.inputs = inputs
+        self.route = [self.qualification, self.paths, inputs] if inputs is not None else None
+        self.profile = digest(self.route) if self.route is not None else None
+
+    def _route_path(self, path):
+        return route_path(path, self.paths, self.qualification)
+
+    def _route_scope(self, text, repo):
+        require_source(text, repo, self.paths, self.qualification)
+
+    def _qualify_route(self, work, op, tree):
+        for index, argv in enumerate(self.qualification, start=1):
+            require_authority()
+            if argv[0] == "python3":
+                # Exclude PYTHONPATH and site startup, retaining the reviewed
+                # check directory so its tracked helper imports can resolve.
+                command = (_ROUTE_TOOLS["python3"], "-E", "-S", "-B", argv[-1])
+            else:
+                command = (_ROUTE_TOOLS["node"], "--test", _NODE_REPORTER, "--", argv[-1])
+            passed = sandbox(work, *command)
+            self.j.event(
+                op, stage="route_check", tree=tree, profile=self.profile,
+                check=index, outcome="verified" if passed else "RouteCheckFailed",
+            )
+            if not passed:
+                return f"route check {index} failed"
+        return None
 
     def cleared_review(self, op, text):
         directory = self.j.root / op["op"]
@@ -233,20 +378,29 @@ class Build:
         if not any(directory.glob("review-*.json")):
             return False
         policy = self.pub.policy
+        if self.route is not None:
+            self._route_scope(text, policy.repository)
         sha = self.pub.base_tip(policy.repository, policy.base_branch)
-        saved = ReviewCheckpoint(directory, op, policy.repository, sha, text).restore()
+        saved = ReviewCheckpoint(
+            directory, op, policy.repository, sha, text, route=self.route,
+        ).restore()
         return saved is not None and saved["stage"] == "clear"
 
     def __call__(self, op, text):
         policy = self.pub.policy
         repo, base = policy.repository, policy.base_branch
-        require(not request_hold(text, repository=repo))
+        require(not request_hold(text, repository=repo, routed=self.route is not None))
+        if self.route is not None:
+            self._route_scope(text, repo)
+            require(all(
+                os.access(_ROUTE_TOOLS[argv[0]], os.X_OK) for argv in self.qualification
+            ))
         resources(self.j.root)
         sha = self.pub.base_tip(repo, base)
         work = self.j.root / op["op"] / str(op["attempt"])
         work.parent.mkdir(exist_ok=True, mode=0o700)
         private(work.parent)
-        checkpoint = ReviewCheckpoint(work.parent, op, repo, sha, text)
+        checkpoint = ReviewCheckpoint(work.parent, op, repo, sha, text, route=self.route)
         saved = checkpoint.restore()
         if saved and saved["stage"] == "correct" and saved["attempt"] >= 3:
             raise ReviewExhausted("Open findings at the correction limit")
@@ -277,7 +431,14 @@ class Build:
         require(
             all(not (work / f).is_symlink() and (work / f).is_file() for f in files)
         )
-        paths = _scope(work, files, text, repository=repo)
+        paths = _scope(work, files, text, repository=repo, routed=self.route is not None)
+        if self.route is not None:
+            require(check_inputs(work, self.qualification) == self.inputs)
+            require(all(
+                argv[-1] in files and (work / argv[-1]).stat().st_size > 0
+                for argv in self.qualification
+            ))
+            paths = {path for path in paths if self._route_path(path)}
         require(paths)
         router = None
         if needs_inference:
@@ -295,7 +456,17 @@ class Build:
             if saved is not None and not checks:
                 require(tree == checkpoint.tree)
             start = time.monotonic()
-            error = qualify(work)
+            if self.route is None:
+                error = qualify(work)
+            else:
+                staged = git(work, "diff", "--cached", "--name-only", "--no-renames", "-z")
+                changed = set(staged.rstrip("\0").split("\0"))
+                require(changed <= paths)
+                error = (
+                    self._qualify_route(work, op, tree)
+                    if contract(text, changed, repository=repo) == "source"
+                    else "required source paths were not changed"
+                )
             checks.append((tree, error))
             self.j.event(
                 op,
@@ -325,6 +496,7 @@ class Build:
             operation=op["op"],
             checkpoint=record,
             restore=saved,
+            routed=self.route is not None,
         )
         # A model answer alone is never a check result.
         require(changed and set(changed) <= paths and checks and checks[-1][1] is None)
@@ -338,6 +510,9 @@ class Build:
         staged = git(work, "diff", "--cached", "--name-only", "--no-renames", "-z")
         require(sorted(staged.rstrip("\0").split("\0")) == sorted(changed))
         require(git(work, "write-tree") == checks[-1][0])
+        acceptance = contract(text, changed, repository=repo)
+        if self.route is not None:
+            require(acceptance == "source" and all(map(self._route_path, changed)))
         git(work, "diff", "--cached", "--check")
         message = "Implement verified delivery " + op["op"]
         previous = None
@@ -378,13 +553,16 @@ class Build:
             op["op"],
             previous_sha=previous,
         )
-        return dict(
-            checkout=str(work),
-            target=asdict(target),
-            reviewer="bounded-tool-review",
-            contract=contract(text, changed, repository=repo),
-            paths=changed,
-        )
+        result = {
+            "checkout": str(work),
+            "target": asdict(target),
+            "reviewer": "bounded-tool-review",
+            "contract": acceptance,
+            "paths": changed,
+        }
+        if self.route is not None:
+            result["qualification"] = {"tree": target.candidate_tree, "profile": self.profile}
+        return result
 
 
 def destination(op, text):

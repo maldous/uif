@@ -162,12 +162,17 @@ class Core:
         *,
         capacity=None,
         standby=False,
+        enrollments=(),
     ):
         self.journal, self.revision = journal, revision
         self.project, self.history = project, history
         self.controls, self.sources, self.chat = controls, sources, chat
         self.capacity = capacity
         self.standby = standby
+        self.enrollments = tuple(
+            {key: route[key] for key in ("id", "name", "repository")}
+            for route in enrollments
+        )
         self.availability = None
         self.effects = False
         self.history_error = None
@@ -293,11 +298,22 @@ class Core:
             )
         return dict(items=items, truncated=len(rows) > 100)
 
-    def _enrolled_project(self, result):
-        project = dict(self.project | result, enrolled=True, repository=self.project["repository"])
-        repository = self.project["repository"]
-        project["repositories"] = sorted(set(project.get("repositories", [])) | {repository})
-        portfolio_known = "membership" in result
+    def _bound_projects(self):
+        projects = {self.project["id"]: dict(self.project)}
+        for route in self.enrollments:
+            bound = projects.setdefault(route["id"], dict(route, enrolled=True, state="enrolled"))
+            bound["repositories"] = sorted(
+                set(bound.get("repositories", [])) | {bound["repository"], route["repository"]}
+            )
+        return projects
+
+    def _enrolled_project(self, bound, result):
+        repository = bound["repository"]
+        project = dict(bound | result, enrolled=True, repository=repository)
+        repositories = set(project.get("repositories", [])) | {repository}
+        if self.enrollments:
+            repositories.update(bound.get("repositories", []))
+        project["repositories"] = sorted(repositories)
         project["membership"] = result.get("membership", "unknown")
         if self.standby:
             eligibility = "standby"
@@ -305,7 +321,8 @@ class Core:
             eligibility = "held"
         else:
             eligibility = "unverified"
-            if portfolio_known:
+            # The legacy status describes the primary scheduler only.
+            if not self.enrollments and "membership" in result:
                 try:
                     if self.status()["state"] == "current":
                         eligibility = "subject_to_issue_checks"
@@ -320,27 +337,44 @@ class Core:
         except (RuntimeError, LookupError):
             result = dict(items=[], state="unavailable")
         # Discovery supplies read evidence. The coordinator binding supplies enrollment.
-        items = [dict(p, enrolled=False) for p in result["items"] if p["id"] != self.project["id"]]
-        matched = next((p for p in result["items"] if p["id"] == self.project["id"]), None)
-        enrolled = (
-            self._enrolled_project(matched) if matched else dict(self.project, state="unknown")
-        )
+        bound = self._bound_projects()
+        matched, items = {}, []
+        for project in result["items"]:
+            if project["id"] in bound:
+                matched.setdefault(project["id"], project)
+            else:
+                visible = dict(project, enrolled=False)
+                if self.enrollments:
+                    visible["delivery_eligibility"] = "unenrolled"
+                items.append(visible)
+        enrolled = []
+        for uid, project in bound.items():
+            observed = matched.get(uid)
+            if observed:
+                enrolled.append(self._enrolled_project(project, observed))
+            elif self.enrollments:
+                enrolled.append(self._enrolled_project(project, {"state": "unknown"}))
+            else:
+                enrolled.append(dict(project, state="unknown"))
+        remaining = max(128 - len(enrolled), 0)
         return dict(
-            result, items=[enrolled, *items[:127]], truncated=len(items) > 127,
+            result, items=[*enrolled, *items[:remaining]], truncated=len(items) > remaining,
             intake_inventory=scan_status(self._read),
         )
 
     def project_status(self, uid):
+        bound = self._bound_projects().get(uid)
         try:
             result = self.sources.call("get_project_status", {"project": uid})
         except (RuntimeError, LookupError):
-            if uid == self.project["id"]:
-                return self._enrolled_project({"state": "unknown"})
+            if bound is not None:
+                return self._enrolled_project(bound, {"state": "unknown"})
             raise
-        if uid == self.project["id"]:
-            return self._enrolled_project(result)
-        if result.get("id") != uid:
+        default_id = uid if bound is not None and not self.enrollments else None
+        if result.get("id", default_id) != uid:
             raise LookupError("Unknown project")
+        if bound is not None:
+            return self._enrolled_project(bound, result)
         return dict(result, enrolled=False, delivery_eligibility="unenrolled")
 
     def providers(self):

@@ -37,6 +37,7 @@ _STAGES = frozenset(
         "poll",
         "continuation",
         "lane_retirement",
+        "route_check",
         "new",
         "associate",
         "started",
@@ -79,6 +80,7 @@ _ERRORS = frozenset(
         "CapacityError",
         "InferenceUncertain",
         "ReviewExhausted",
+        "RouteCheckFailed",
         "LinearError",
         "LinearUnauthorized",
         "LinearConflict",
@@ -99,7 +101,8 @@ _ERRORS = frozenset(
     ]
 )
 _JOURNAL_OUTCOMES = _POSITIVE | _ERRORS | {"stopped_reconcile_original", "unknown"}
-_OUTCOMES = _JOURNAL_OUTCOMES | {"gap", "standby"}
+_ROUTE_CHANGES = frozenset({"routes_added", "routes_reversed"})
+_OUTCOMES = _JOURNAL_OUTCOMES | _ROUTE_CHANGES | {"gap", "standby"}
 _LEVELS = {"debug", "info", "warning", "error"}
 _ACTIONS = frozenset(
     [
@@ -633,7 +636,8 @@ class History:
                         if sequence > cursor + 1:
                             self._gap(conn, "journal_missing", cursor + 1, sequence - 1)
                             release = None
-                        event = _event(at, operation, _json(payload), release)
+                        data = _json(payload)
+                        event = _event(at, operation, data, release)
                         if event is None:
                             self._gap(conn, "event_unavailable", sequence, sequence)
                             release = None
@@ -641,8 +645,16 @@ class History:
                             key = sha256(
                                 f"{current}:{epoch}:{sequence}".encode()
                             ).hexdigest()
-                            self._insert(conn, event, key)
                             release = event[5]
+                            # Stopped configuration receipts describe their own
+                            # executable. They do not change the running release.
+                            # Keep the shared source anchor in the predecessor's
+                            # format so an inverse cannot look like a rewind.
+                            if event[2] == "configuration" and _membership(data.get("outcome"), _ROUTE_CHANGES):
+                                bound = data.get("release")
+                                revision = _release(bound.get("commit")) if isinstance(bound, dict) else None
+                                event = (*event[:3], data["outcome"], "info", revision, event[6])
+                            self._insert(conn, event, key)
                         cursor = sequence
                     conn.execute(
                         "insert or replace into source(slot,identity,cursor,release,epoch,anchor,standby_anchor) "

@@ -43,7 +43,7 @@ def remote_options(path, revision, local_port):
     )
     config = json.loads(path.read_bytes())
     require(
-        config.keys() - {"draft_tools", "request_tools", "operator_tools"}
+        config.keys() - {"draft_tools", "request_tools", "operator_tools", "qualification"}
         == {"release", "port", "issuer", "audience", "origin", "email"}
     )
     require(config.pop("release") == revision)
@@ -52,14 +52,55 @@ def remote_options(path, revision, local_port):
     return port, config
 
 
-def _remote(core, path, local_port, stop, monitor_only=False):
+def _qualification(core, path, local_port, port, granted, stop, target):
+    """Narrow an existing signed grant to an owner-named, inert regression."""
+    from .ops_requests import TOOLS, identifier
+    from .route_change import _closed
+
+    names = granted.get("request_tools")
+    require(type(names) is list and set(names) == TOOLS.keys() and len(names) == len(TOOLS))
+    # The coordinator binds the loaded artifact and manager-verified invocation.
+    require(type(target) is dict and target.keys() == {
+        "repository", "branch", "revision", "artifact", "deployment"
+    })
+    require(target["repository"] == core.project["repository"]
+            and target["revision"] == core.revision)
+
+    def authorize(action, nonce):
+        # The owner fills the permit only after witnessing this invocation.
+        # Re-read it inside the inbox transaction, including after lock waits.
+        current_port, current = remote_options(path, core.revision, local_port)
+        permit = current.pop("qualification", None)
+        require(current_port == port and current == granted and type(permit) is dict)
+        require(permit.keys() == {"deployment", "expires", "requests"})
+        ids = permit["requests"]
+        require(type(ids) is dict and ids.keys() == TOOLS.keys())
+        require(len({identifier(value) for value in ids.values()}) == len(ids))
+        require(ids.get("request_" + action) == nonce)
+        require(target == core.sources._config()["acceptance"]["target"]
+                and target["deployment"] == permit["deployment"]
+                and core.sources._target(target) == target)
+        _closed(path.parent / "operations-window.json")
+        require(not stop.is_set() and datetime.fromisoformat(permit["expires"]) > datetime.now(UTC))
+
+    return target["deployment"], authorize
+
+
+def _remote(core, path, local_port, stop, monitor_only=False, *, target=None):
     try:
         from .ops_remote import create_remote
         from .ops_http import serve
 
         port, options = remote_options(path, core.revision, local_port)
+        restricted = {}
+        if "qualification" in options:
+            require(monitor_only and type(options.pop("qualification")) is dict)
+            restricted["qualification"] = _qualification(
+                core, path, local_port, port, options.copy(), stop, target
+            )
         if monitor_only:
-            options.pop("request_tools", None)
+            if not restricted:
+                options.pop("request_tools", None)
             options.pop("draft_tools", None)
             if "operator_tools" in options:
                 tools = options["operator_tools"]
@@ -70,12 +111,13 @@ def _remote(core, path, local_port, stop, monitor_only=False):
             pin.lstat()
         except FileNotFoundError:
             # Once installed, loss of the pin must not select the legacy route.
+            require(not restricted)
             require(not os.path.lexists(Path.home() / ".local/lib/uif-mcp"))
             app = create_remote(core, options)
         else:
             from .ops_connector import create
 
-            app = create(core, options, path.parent)
+            app = create(core, options, path.parent, **restricted)
         if not stop.is_set():
             serve(app, port, stop)
     except (Exception, SystemExit) as exc:
@@ -167,6 +209,8 @@ def run(
     standby=False,
     assistant_root=None,
     monitor_only=False,
+    enrollments=(),
+    target=None,
 ):
     from .ops_core import Core
     from .ops_history import History
@@ -183,6 +227,7 @@ def run(
         grants if grants is not None else Sources(),
         None,
         standby=standby,
+        enrollments=enrollments,
     )
     if monitor_only:
         from .ops_auth import ADMIN_OPERATIONS
@@ -217,6 +262,7 @@ def run(
                     remote = Thread(
                         target=_remote,
                         args=(core, remote_path, port, stop, monitor_only),
+                        kwargs={"target": target},
                         name="operations-remote",
                         daemon=True,
                     )
@@ -235,7 +281,8 @@ def run(
                 _failure("remote_shutdown", TimeoutError())
 
 
-def _launch(config_path, root, revision, project, stop, standby, monitor_only=False):
+def _launch(config_path, root, revision, project, stop, standby, monitor_only=False, *,
+            enrollments=(), target=None):
     try:
         from .ops_bundle import verify
 
@@ -259,6 +306,7 @@ def _launch(config_path, root, revision, project, stop, standby, monitor_only=Fa
                 stop,
                 standby=standby,
                 monitor_only=monitor_only,
+                enrollments=enrollments,
             )
         # The zip application and standard library retain priority. Never process .pth files.
         site_paths = set(site.getsitepackages())
@@ -289,6 +337,8 @@ def _launch(config_path, root, revision, project, stop, standby, monitor_only=Fa
             remote_path=config_path.parent / "operations-remote.json",
             assistant_root=None if standby else config_path.parent,
             monitor_only=monitor_only,
+            enrollments=enrollments,
+            target=target,
         )
     except (Exception, SystemExit) as exc:
         _failure("operations", exc)
@@ -300,7 +350,7 @@ class Listener:
         self.thread = None
 
     def start(self, config_path, root, revision, binding, repository, *, standby=False,
-              monitor_only=False):
+              monitor_only=False, enrollments=(), target=None):
         try:
             if not config_path.exists() or self.thread is not None:
                 return
@@ -314,6 +364,7 @@ class Listener:
             self.thread = Thread(
                 target=_launch,
                 args=(config_path, root, revision, project, self.stop, standby, monitor_only),
+                kwargs={"enrollments": enrollments, "target": target},
                 daemon=True,
                 name="operations-http",
             )

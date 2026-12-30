@@ -7,6 +7,7 @@ from hashlib import sha256
 import json
 import os
 from pathlib import Path
+import re
 import resource
 import signal
 import socket
@@ -23,12 +24,12 @@ from .parallel import DeliveryPool
 from .observability import configured
 from .rollout import Rollout
 from .engine import (
-    Engine, Hold, Journal, MonitoredWindow, continues_window, require, require_writer,
-    separate_writer, stamp, private, moment,
+    Engine, Hold, Journal, MonitoredWindow, Route, continues_window, require, require_writer,
+    separate_writer, stamp, private, moment, digest,
 )
 from .publisher import GitHubPublisher, PublisherPolicy, TrustedCheck
 from .tracker import LinearClient
-from .worker import OpenRouter, ProviderPool
+from .worker import OpenRouter, ProviderPool, _LEGACY_ROUTES, _approved_routes
 
 
 HOME = Path.home()
@@ -97,9 +98,9 @@ def hold_billing(root):
             os.close(fd)
 
 
-def openrouter(record, *, deferred):
+def openrouter(record, *, deferred, route_allowlist=_LEGACY_ROUTES):
     return OpenRouter(
-        credential("openrouter"), record, deferred=deferred,
+        credential("openrouter"), record, deferred=deferred, route_allowlist=route_allowlist,
         on_billing_hold=lambda: hold_billing(ROOT),
         billing_hold_active=lambda: billing_hold_active(ROOT),
     )
@@ -175,9 +176,26 @@ def exclusive():
     )
 
 
+def publisher_policy(value):
+    from .publisher import RulesetWitness
+
+    policy = value.copy()
+    policy["checks"] = tuple(TrustedCheck(**v) for v in policy["checks"])
+    policy["ruleset_witnesses"] = tuple(
+        RulesetWitness(**v) for v in policy.get("ruleset_witnesses", ())
+    )
+    policy = PublisherPolicy(**policy)
+    require(policy.base_branch == "develop")
+    require(any(c.context == "engineering-qualification" and c.workflow_id for c in policy.checks))
+    require(any(c.context == "GitGuardian Security Checks" and not c.workflow_id for c in policy.checks))
+    return policy
+
+
 def configuration():
     private(CONFIG)
     settings = json.loads(read(CONFIG / "delivery.json"))
+    if "inference_routes" in settings:
+        _approved_routes(settings["inference_routes"])
     require(settings["hosted_public_scope"] is True)
     for name in ("hold_labels", "deferred"):
         items = settings[name]
@@ -186,40 +204,33 @@ def configuration():
         ))
     for flag in ("debug", "exclusive_custody", "service_release", "intake_enabled", "startup_fence"):
         require(type(settings.get(flag, False)) is bool)
-    policy = settings["publisher"].copy()
-    policy["checks"] = tuple(TrustedCheck(**v) for v in policy["checks"])
-    from .publisher import RulesetWitness
-
-    policy["ruleset_witnesses"] = tuple(
-        RulesetWitness(**v) for v in policy.get("ruleset_witnesses", ())
-    )
-    policy = PublisherPolicy(**policy)
-    require(policy.base_branch == "develop")
-    require(
-        any(
-            c.context == "engineering-qualification" and c.workflow_id
-            for c in policy.checks
-        )
-    )
-    require(
-        any(
-            c.context == "GitGuardian Security Checks" and not c.workflow_id
-            for c in policy.checks
-        )
-    )
-    return settings, policy
+    if ((settings.get("routes") or settings.get("inference_routes"))
+            and settings.get("intake_enabled") and not settings.get("startup_fence")):
+        require("ordinary_after" in settings)
+        moment(settings["ordinary_after"])
+    else:
+        require("ordinary_after" not in settings)
+    return settings, publisher_policy(settings["publisher"])
 
 
-def monitored_window(config, source, policy, generation, invocation, *, started, now):
-    """A private owner release must match this invocation and a current witness."""
+def deployment_target(source, policy, invocation):
+    """Derive one exact target from the verified archive and manager identity."""
     require(len(invocation) == 32 and all(c in "0123456789abcdef" for c in invocation))
-    approval = json.loads(read(config / "operations-window.json"))
-    expected = dict(
+    return dict(
         repository=policy.repository, branch=policy.base_branch,
         revision=source["commit"], artifact=source["uif.pyz"],
         deployment="foo-" + sha256(invocation.encode()).hexdigest(),
     )
+
+
+def monitored_window(config, source, policy, generation, invocation, *, started, now,
+                     enrollment=None):
+    """A private owner release must match this invocation and a current witness."""
+    expected = deployment_target(source, policy, invocation)
+    approval = json.loads(read(config / "operations-window.json"))
     require(approval["generation"] == generation and approval["target"] == expected)
+    if enrollment:
+        require(approval.get("configuration") == enrollment[0])
     witness = json.loads(read(config / "operations-destination.json"))
     require(witness["target"] == expected)
     observed = moment(witness["observed_at"])
@@ -239,6 +250,7 @@ def monitored_window(config, source, policy, generation, invocation, *, started,
     ids = approval["issues"]
     if "continuations" in approval:
         records = approval["continuations"]
+        require("repositories" not in approval)
         require(ids == [] and isinstance(records, list) and 1 <= len(records) <= 3)
         for record in records:
             require(isinstance(record, dict) and set(record) == {"issue", "operation"}
@@ -250,7 +262,14 @@ def monitored_window(config, source, policy, generation, invocation, *, started,
     require(isinstance(ids, list) and 1 <= len(ids) <= 3
             and all(isinstance(uid, str) and str(UUID(uid)) == uid for uid in ids)
             and len(ids) == len(set(ids)))
-    return MonitoredWindow(start, end, frozenset(ids), first_witness=first)
+    repositories = approval.get("repositories", {})
+    if enrollment:
+        require(isinstance(repositories, dict) and set(repositories) == set(ids)
+                and all(type(value) is int and value in enrollment[1] for value in repositories.values()))
+    else:
+        require(not repositories)
+    return MonitoredWindow(start, end, frozenset(ids), first_witness=first,
+                           repositories=frozenset(repositories.items()))
 
 
 def select_window(previous, current, pool):
@@ -289,6 +308,73 @@ def enrollment(settings):
     return binding
 
 
+def additional_routes(settings):
+    """Derive only the reviewed project and repository variations on this enrollment."""
+    if "routes" not in settings:
+        return ()
+    from .build import validate_paths, validate_qualification
+
+    entries = settings["routes"]
+    require(type(entries) is list and 1 <= len(entries) < 128)
+    binding, primary = settings["binding"], settings["publisher"]
+    require_writer(binding)
+    ids = {primary["repository_id"]}
+    names = {primary["repository"].casefold()}
+    projects = {binding["project_id"]: binding["project_name"]}
+    app_ids = {c.context: c.app_id for c in publisher_policy(primary).checks}
+    routes = []
+    for row in entries:
+        require(type(row) is dict and row.keys() == {
+            "project_id", "project_name", "creator_ids", "admit_after",
+            "publisher", "qualification", "paths", "check_inputs",
+        })
+        uid, name, creators = row["project_id"], row["project_name"], row["creator_ids"]
+        require(str(UUID(uid)) == uid and isinstance(name, str) and name and name.strip() == name)
+        require(projects.setdefault(uid, name) == name
+                and len({v.casefold() for v in projects.values()}) == len(projects))
+        require(type(creators) is list and creators and creators == sorted(set(creators))
+                and set(creators) <= set(binding["creator_ids"]))
+        moment(row["admit_after"])
+        validate_qualification(row["qualification"])
+        validate_paths(row["paths"])
+        require(isinstance(row["check_inputs"], str)
+                and re.fullmatch("[0-9a-f]{64}", row["check_inputs"]))
+        policy = publisher_policy(row["publisher"])
+        require(all(c.app_id == app_ids[c.context] for c in policy.checks
+                    if c.context in ("GitGuardian Security Checks", "engineering-qualification")))
+        require(policy.actor == primary["actor"] and policy.repository_id not in ids
+                and policy.repository.casefold() not in names
+                and policy.repository.split("/")[0] == primary["repository"].split("/")[0])
+        ids.add(policy.repository_id)
+        names.add(policy.repository.casefold())
+        routes.append(dict(row, binding=dict(binding, project_id=uid, project_name=name,
+                                              creator_ids=creators),
+                           hold_labels=settings["hold_labels"], service_release=False))
+    return tuple(routes)
+
+
+def observer_options(routes):
+    if not routes:
+        return {}
+    return dict(enrollments=tuple(
+        dict(id=r["project_id"], name=r["project_name"], repository=r["publisher"]["repository"])
+        for r in routes
+    ))
+
+
+def project_publishers(routes, metadata, pem):
+    """One private App and selected installation. Every token stays single-repository."""
+    from .github_app import GitHubApp
+
+    publishers = []
+    for route in routes:
+        policy = publisher_policy(route["publisher"])
+        app = GitHubApp(dict(metadata, repository=policy.repository,
+                             repository_id=policy.repository_id), pem, policy)
+        publishers.append(GitHubPublisher(policy, gh="/usr/bin/gh", git="/usr/bin/git", token=app))
+    return publishers
+
+
 def linear_tracker(value, binding):
     """A staged app marker selects one verified grant. Never fall back on errors."""
     if not value.startswith("{"):
@@ -305,6 +391,7 @@ def serve_standby(settings, policy, source):
     require(settings["exclusive_custody"] is True)
     exclusive()
     binding = enrollment(settings)
+    routes = additional_routes(settings)
     journal = Journal(ROOT, settings)
     listener = Listener()
     stop = Event()
@@ -321,7 +408,7 @@ def serve_standby(settings, policy, source):
         )
         listener.start(
             CONFIG / "operations.json", ROOT, source["commit"], binding,
-            policy.repository, standby=True,
+            policy.repository, standby=True, **observer_options(routes),
         )
         notify(b"READY=1\nSTATUS=Standby, Linear intake and delivery disabled")
         stop.wait()
@@ -330,7 +417,7 @@ def serve_standby(settings, policy, source):
         journal.close()
 
 
-def reconfigure(settings):
+def reconfigure(settings, *, route_clock=None):
     require(settings["exclusive_custody"] is True)
     exclusive()
     binding = enrollment(settings)
@@ -338,7 +425,21 @@ def reconfigure(settings):
     previous["binding"] = binding
     journal = Journal(ROOT, previous)
     try:
-        journal.reconfigure(previous, settings)
+        guard = None
+        if route_clock is not None:
+            from .route_change import _closed, _stopped
+            from .writer_handover import _journal_custody
+
+            custody = _journal_custody(journal)
+
+            def guard():
+                _stopped()
+                require(_journal_custody(journal) == custody)
+                require(json.loads(read(CONFIG / "binding.json")) == binding)
+                require(configuration()[0] == {k: v for k, v in settings.items() if k != "binding"})
+                _closed(CONFIG / "operations-window.json")
+
+        journal.reconfigure(previous, settings, route_clock=route_clock, before_commit=guard)
         return dict(generation=journal.generation, configuration=journal.key)
     finally:
         journal.close()
@@ -353,9 +454,11 @@ def run(command):
     if command == "status":
         return status(ROOT)
     if command == "probe":
+        settings = json.loads(read(CONFIG / "delivery.json"))
+        _approved_routes(settings.get("inference_routes"))
         openrouter(
             lambda e: print(json.dumps(e)),
-            deferred=json.loads(read(CONFIG / "delivery.json"))["deferred"],
+            deferred=settings["deferred"], route_allowlist=settings["inference_routes"],
         ).probe()
         return dict(provider="verified public tool response")
     settings, policy = configuration()
@@ -377,14 +480,12 @@ def run(command):
         # Enrollment and activation can reach the tracker. Require explicit
         # authorization even when called independently of the service.
         require(command == "github")
-    if command in ("github", "check", "activate", "serve", "reconfigure"):
+    if command in ("github", "check", "activate", "serve", "reconfigure", "configure-routes"):
         from .github_app import GitHubApp
 
-        app = GitHubApp(
-            json.loads(read(CONFIG / "github-app.json")),
-            credential("github").encode(),
-            policy,
-        )
+        metadata = json.loads(read(CONFIG / "github-app.json"))
+        signing_key = credential("github").encode()
+        app = GitHubApp(metadata, signing_key, policy)
         publisher = GitHubPublisher(
             policy, gh="/usr/bin/gh", git="/usr/bin/git", token=app
         )
@@ -406,25 +507,88 @@ def run(command):
         return dict(enrolled=True)
     binding = enrollment(settings)
     tracker = linear_tracker(linear, binding)
+    routes = additional_routes(settings)
+    publishers = project_publishers(routes, metadata, signing_key)
+    del signing_key
+    if routes:
+        require(tracker.grant is not None)
+
+    def verify_projects():
+        for route, target in zip(routes, publishers, strict=True):
+            tracker.validate(route["binding"])
+            target._repository(write=True)
+            target._rules()
 
     if command in ("check", "activate") or not settings.get("startup_fence"):
         require_writer(binding)
+        require("inference_routes" in settings)
 
     def provider(record):
         return ProviderPool(
-            [openrouter(record, deferred=settings["deferred"])],
+            [openrouter(record, deferred=settings["deferred"],
+                        route_allowlist=settings.get("inference_routes"))],
             record,
         )
 
     if command == "reconfigure":
+        if not settings.get("startup_fence"):
+            from .route_change import _closed, _stopped
+
+            _stopped()
+            _closed(CONFIG / "operations-window.json")
         tracker.validate(binding)
         publisher._repository(write=True)
         publisher._rules()
+        if not settings.get("startup_fence"):
+            verify_projects()
+            return reconfigure(settings, route_clock=tracker.server_time(binding))
         return reconfigure(settings)
+    if command == "configure-routes":
+        from .route_change import change
+
+        require(tracker.grant is not None)
+        exclusive()
+        previous_text = read(CONFIG / "delivery.previous.json")
+        previous = json.loads(previous_text)
+        previous["binding"] = binding
+        journal = Journal(ROOT, previous)
+        try:
+            def verify():
+                tracker.validate(binding)
+                publisher._repository(write=True)
+                publisher._rules()
+                verify_projects()
+                return tracker.server_time(binding)
+
+            def startup_receipt():
+                try:
+                    receipt = json.loads(read(CONFIG / "route-startup.json"))
+                except FileNotFoundError:
+                    return None
+                require(isinstance(receipt, dict))
+                return receipt
+
+            startup = startup_receipt()
+
+            def recheck():
+                # Re-read local inputs under the stopped journal transaction.
+                # No remote calls belong inside that transaction.
+                require(release() == source)
+                require(read(CONFIG / "delivery.previous.json") == previous_text)
+                latest, _ = configuration()
+                require(enrollment(latest) == binding and digest(latest) == digest(settings))
+                require(digest(json.loads(read(CONFIG / "github-app.json"))) == digest(metadata))
+                require(digest(startup_receipt()) == digest(startup))
+
+            return change(journal, previous, settings, CONFIG / "operations-window.json", verify,
+                          release=source, before_commit=recheck, startup=startup)
+        finally:
+            journal.close()
     if command in ("check", "activate"):
         tracker.validate(binding)
         publisher._repository(write=True)
         publisher._rules()
+        verify_projects()
         tip = publisher.base_tip(policy.repository, policy.base_branch)
         require(tip == source["commit"])
         provider(lambda e: print(json.dumps(e))).probe()
@@ -461,6 +625,11 @@ def run(command):
         journal.reporter = configured(read, Path(credentials), source["commit"])
     executor = ThreadPoolExecutor(max_workers=SLOTS, thread_name_prefix="build")
     build = Build(journal, publisher, provider)
+    deliveries = tuple(
+        Route(route, target, Build(journal, target, provider, qualification=route["qualification"],
+                                   paths=route["paths"], inputs=route["check_inputs"]))
+        for route, target in zip(routes, publishers, strict=True)
+    )
     engine = Engine(
         journal,
         settings,
@@ -470,9 +639,15 @@ def run(command):
         Rollout(journal, source, publisher, settings.get("service_release")),
         executor=executor,
         cleared_review=build.cleared_review,
+        routes=deliveries,
     )
 
     engine.stopping = tracker.stopping = publisher.stopping = stop
+    portfolio_enrollment = None
+    if routes:
+        portfolio_enrollment = (journal.key, {policy.repository_id, *engine.route_locks})
+    for target in publishers:
+        target.stopping = stop
     pool = DeliveryPool(engine)
 
     def shutdown(*_):
@@ -498,7 +673,22 @@ def run(command):
             listener.start(
                 CONFIG / "operations.json", ROOT, source["commit"], binding,
                 policy.repository, monitor_only=True,
+                target=deployment_target(source, policy, engine.invocation),
+                **observer_options(routes),
             )
+        else:
+            from .route_change import _closed
+
+            def ordinary_current():
+                # Scans and in-flight lanes share the same authority checks.
+                # Never let an ordinary pass consume a monitored window.
+                try:
+                    _closed(CONFIG / "operations-window.json")
+                except (Hold, OSError):
+                    return False
+                return True
+
+            engine.window_current = ordinary_current
 
         def scanned():
             nonlocal ready
@@ -507,7 +697,7 @@ def run(command):
                 ready = True
                 listener.start(
                     CONFIG / "operations.json", ROOT, source["commit"], binding,
-                    policy.repository,
+                    policy.repository, **observer_options(routes),
                 )
             if not stop.is_set():
                 portfolio.scanned()
@@ -526,11 +716,17 @@ def run(command):
                     == {k: v for k, v in settings.items() if k != "binding"}
                 )
                 require(json.loads(read(CONFIG / "binding.json")) == binding)
+                if not fenced:
+                    require(ordinary_current())
                 if not ready:
-                    publisher._repository(write=True)
-                    publisher._rules()
+                    if not routes:
+                        publisher._repository(write=True)
+                        publisher._rules()
                     if fenced:
-                        tracker.validate(binding)
+                        if routes:
+                            tracker.validate_team(binding)
+                        else:
+                            tracker.validate(binding)
                         notify(b"READY=1\nSTATUS=Awaiting authorized monitored intake"
                                if separate_writer(binding) else
                                b"READY=1\nSTATUS=Observation only, Linear transition writer unavailable")
@@ -544,10 +740,13 @@ def run(command):
                         require(invocation == engine.invocation)
 
                         def read_window(invocation=invocation):
-                            return monitored_window(
+                            release_window = monitored_window(
                                 CONFIG, source, policy, journal.generation,
                                 invocation, started=started, now=datetime.now(UTC),
+                                enrollment=portfolio_enrollment,
                             )
+                            require(release_window.continuations or "inference_routes" in settings)
+                            return release_window
 
                         window = select_window(engine.accepted_window, read_window(), pool)
                     except (Hold, OSError, ValueError, KeyError, TypeError, AttributeError,
@@ -619,6 +818,7 @@ def main():
             "check",
             "activate",
             "reconfigure",
+            "configure-routes",
             "serve",
         ),
     )

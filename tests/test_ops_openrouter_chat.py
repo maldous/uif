@@ -154,6 +154,8 @@ class DiscoveryTests(unittest.TestCase):
         (body,) = self.posts
         self.assertEqual(body["provider"]["only"], ["fixture/free"])
         self.assertIs(body["provider"]["allow_fallbacks"], False)
+        self.assertEqual(body["provider"]["order"], ["fixture/free"])
+        self.assertNotIn("plugins", body)
         self.assertEqual(set(body["provider"]["max_price"].values()), {0})
         self.assertNotIn("tools", body)
         self.assertNotIn(PRIVATE.text, repr(body))
@@ -164,6 +166,59 @@ class DiscoveryTests(unittest.TestCase):
         self.assertNotIn("requests_remaining", observation)
         self.assertNotIn(PROMPT.question, repr(observation))
         self.assertNotIn("fixture-only", repr(observation))
+
+    def test_approved_policy_selects_only_approved_pair_and_disables_paid_defaults(self):
+        model, tag = self.model["id"], self.endpoint["tag"]
+        client = OpenRouter("fixture-only", Mock(), route_allowlist=[[model, tag]])
+        adapter = OpenRouterChat(client)
+        self.inventory = [
+            {**self.model, "id": f"fixture/{i}:free"} for i in range(5)
+        ] + [self.model]
+        self.endpoints.append({**self.endpoint, "tag": "fixture/unapproved"})
+        (route,) = adapter.discover("test")
+        self.assertEqual(route.complete(PROMPT).answer, "Published.")
+        self.assertEqual(
+            {path for path in self.calls if path.endswith("/endpoints")},
+            {f"/api/v1/models/{model}/endpoints"},
+        )
+        (body,) = self.posts
+        self.assertEqual(body["model"], model)
+        self.assertEqual(body["provider"], {
+            "only": [tag], "allow_fallbacks": False, "require_parameters": True,
+            "max_price": dict(prompt=0, completion=0, request=0, image=0),
+        })
+        self.assertEqual(body["plugins"], [
+            {"id": "web", "enabled": False},
+            {"id": "file-parser", "enabled": False},
+            {"id": "response-healing", "enabled": False},
+        ])
+        self.assertNotIn("tools", body)
+
+        restrict = client.restrict_chat
+
+        def change_endpoint(payload):
+            restricted = restrict(payload)
+            restricted["provider"]["only"] = ["fixture/unapproved"]
+            return restricted
+
+        with (
+            patch.object(client, "restrict_chat", side_effect=change_endpoint),
+            self.assertRaisesRegex(Rejected, "ineligible"),
+        ):
+            route.complete(PROMPT)
+        self.assertEqual(len(self.posts), 1)
+
+    def test_approved_policy_rejects_catalog_duplicates_and_prefix_at_completion(self):
+        model, tag = self.model["id"], self.endpoint["tag"]
+        client = OpenRouter("fixture-only", Mock(), route_allowlist=[[model, tag]])
+        adapter = OpenRouterChat(client)
+        (route,) = adapter.discover("test")
+        for tag_in_catalog in (tag, tag + "/variant"):
+            with self.subTest(tag=tag_in_catalog):
+                self.endpoints = [self.endpoint, {**self.endpoint, "tag": tag_in_catalog}]
+                with self.assertRaisesRegex(Rejected, "ineligible"):
+                    route.complete(PROMPT)
+        self.assertEqual(self.posts, [])
 
     def test_delivery_occupancy_never_waits_or_contacts_provider(self):
         (route,) = self.adapter.discover("test")

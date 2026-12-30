@@ -184,6 +184,10 @@ def snapshot(db, previous, current, *, handover_id, release):
 
 def _custody(journal, stopped, window_absent):
     require(stopped is True and window_absent is True and not journal.db.in_transaction)
+    return _journal_custody(journal)
+
+
+def _journal_custody(journal):
     private(journal.root)
     lock = journal.root / "owner.lock"
     database = journal.root / "state.db"
