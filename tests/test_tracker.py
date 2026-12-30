@@ -276,6 +276,15 @@ class TrackerTests(unittest.TestCase):
             self.client.validate(self.binding)
         self.assertEqual(api.calls, [("EnrollTeams", {})])
 
+    def test_team_check_is_independent_of_a_single_unavailable_project(self):
+        self.api.project = uid()
+        self.client.validate_team(self.binding)
+        with self.assertRaises(LinearConflict):
+            self.client.validate(self.binding)
+        self.api.team_has_next_page = True
+        with self.assertRaises(LinearConflict):
+            self.client.validate_team(self.binding)
+
     def test_roster_drift_blocks_intake_and_existing_issue_reads(self):
         api = self.api
         row = api.issue()

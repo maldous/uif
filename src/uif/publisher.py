@@ -338,6 +338,8 @@ class GitHubPublisher:
     def _repository(self, *, write: bool = False) -> None:
         repo = _object(self._api(self._repo_path))
         _require(self._same_repo(repo), "GitHub repository identity mismatch")
+        _require(repo.get("private") is False and repo.get("visibility") == "public",
+                 "Delivery requires verified public source")
         if write:
             _require(repo.get("allow_merge_commit") is True and repo.get("archived") is False
                      and repo.get("disabled") is False,

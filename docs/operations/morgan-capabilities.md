@@ -34,6 +34,12 @@ The candidate adds optional before_gap to get_history and an independently grant
 
 ## Owner correspondence
 
+The input table describes the ordinary profile. In a separately approved
+[fenced qualification](remote.md#fenced-qualification), each request must
+use its named UUID4 and `qualification_only` must be true. The default
+monitor omits this namespace. Historical results do not qualify a new
+invocation.
+
 All 29 entries use ops_requests and ops_admin. Each requires the specific request tool grant and the enrolled project. The permission below belongs to the downstream owner action. Every qualification pair returned a reference and matching inert status. Live execution remains unverified for every row. Reopen the original reference after uncertainty. Reuse the same request ID and identical inputs if the reference is missing. Stop on conflict, denial or missing authority. Verify the destination before recording completion.
 
 | Request | Inputs | Owner and effect permission | Target | Destination verification | Recovery |

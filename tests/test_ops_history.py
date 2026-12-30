@@ -107,6 +107,52 @@ class HistoryTests(unittest.TestCase):
                          {"linear_writer_handover", "linear_writer_handover_inverse"})
         self.assertNotIn(SECRET, json.dumps(changes))
 
+    def test_route_checks_and_configuration_keep_their_disposition_and_no_private_details(self):
+        append(self.journal,
+               event(1, stage="configuration", outcome="routes_added", operation=None),
+               event(2, stage="configuration", outcome="routes_reversed", operation=None),
+               event(3, stage="route_check", outcome="verified"),
+               event(4, stage="route_check", outcome="RouteCheckFailed"))
+        self.assertEqual(self.history.sync(self.journal), "observed")
+        checks = self.history.search(stage="route_check", operation=OPERATION)
+        self.assertEqual({(item["outcome"], item["level"]) for item in checks["items"]},
+                         {("verified", "info"), ("RouteCheckFailed", "error")})
+        changes = self.history.search(stage="configuration")
+        self.assertEqual({item["outcome"] for item in changes["items"]},
+                         {"routes_added", "routes_reversed"})
+        self.assertEqual(self.history.summary()["gaps"], [])
+        self.assertNotIn(SECRET, json.dumps([changes, checks]))
+
+    def test_stopped_change_projects_its_own_release_without_moving_the_running_checkpoint(self):
+        successor = "b" * 40
+        append(self.journal, event(1, stage="startup", outcome="running", operation=None))
+
+        def change(seq, action, commit):
+            data = dict(stage="configuration", outcome=action,
+                        release={"commit": commit, "other": SECRET})
+            return seq, NOW.isoformat(), None, json.dumps(data)
+
+        for seq, action in ((2, "routes_added"), (3, "routes_reversed")):
+            row = change(seq, action, successor)
+            append(self.journal, row)
+            self.assertEqual(self.history.sync(self.journal), "observed")
+            with closing(sqlite3.connect(self.history.db)) as db:
+                self.assertEqual(
+                    db.execute("select release,anchor,standby_anchor,epoch from source").fetchone(),
+                    (RELEASE, History._anchor(change(seq, "unknown", successor)), None, 0),
+                )
+            (receipt,) = self.history.search(outcome=action)["items"]
+            self.assertEqual((receipt["release"], receipt["level"]), (successor, "info"))
+            self.assertNotIn(SECRET, json.dumps(receipt))
+        append(self.journal, event(4), change(5, "routes_added", SECRET),
+               event(6, stage="startup", outcome="running", operation=None, release=successor),
+               event(7))
+        self.history.sync(self.journal)
+        self.assertEqual(self.history.summary()["gaps"], [])
+        self.assertEqual([r["release"] for r in self.history.search(stage="build")["items"]],
+                         [RELEASE, successor])
+        self.assertIsNone(self.history.search(outcome="routes_added")["items"][-1]["release"])
+
     def test_live_page_search_gap_health_and_allowlist(self):
         append(
             self.journal,

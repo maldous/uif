@@ -155,7 +155,11 @@ def configure(core, root, stop):
             require(settings["hosted_public_scope"] is True)
             deferred = settings["deferred"]
             require(type(deferred) is list and all(type(x) is str for x in deferred))
-            client = openrouter(lambda _: None, deferred=deferred)
+            route_policy = (
+                {"route_allowlist": settings["inference_routes"]}
+                if "inference_routes" in settings else {}
+            )
+            client = openrouter(lambda _: None, deferred=deferred, **route_policy)
             adapters.append(
                 OpenRouterChat(
                     client, floor=grant["reserve_requests"], approved=still_allowed
@@ -176,6 +180,8 @@ def configure(core, root, stop):
                 if (
                     current.get("hosted_public_scope") is not True
                     or current.get("deferred") != deferred
+                    or ("inference_routes" in current) != bool(route_policy)
+                    or current.get("inference_routes") != route_policy.get("route_allowlist")
                 ):
                     return False
             return True

@@ -10,7 +10,7 @@ from time import time
 from uuid import UUID, uuid4
 
 from .ops_admin import DEFINITIONS, Capability
-from .ops_controls import Controls
+from .ops_controls import Controls, private_file
 
 # Pin reviewed actions. New catalog entries require a separate decision.
 from .ops_drafts import DRAFTS
@@ -49,8 +49,9 @@ def identifier(value):
 
 
 class Inbox:
-    def __init__(self, controls):
+    def __init__(self, controls, *, authorize=None):
         self.controls = controls
+        self.authorize = authorize
         with controls._db(write=True) as db:
             db.execute("""CREATE TABLE IF NOT EXISTS owner_requests(
                 id TEXT PRIMARY KEY, principal TEXT NOT NULL, project TEXT NOT NULL,
@@ -68,6 +69,8 @@ class Inbox:
         values = dict(arguments)
         nonce = identifier(values.pop("request_id"))
         exercise = values.pop("qualification_only", False)
+        if self.authorize is not None and exercise is not True:
+            raise ValueError("Inert qualification required")
         if type(exercise) is not bool or values.get("project", "UIF") != "UIF":
             raise ValueError("Invalid scope")
         definition.validate(values)
@@ -76,6 +79,8 @@ class Inbox:
             raise ValueError("Request too large")
         action = definition.capability.value
         with self.controls._db(write=True) as db:
+            if self.authorize is not None:
+                self.authorize(action, nonce)
             row = db.execute(
                 "SELECT * FROM owner_requests WHERE principal=? AND project=? AND nonce=?",
                 (principal, project, nonce),
@@ -121,19 +126,23 @@ class Inbox:
                     "qualification" if exercise else "requested",
                 ),
             )
+            if self.authorize is not None:
+                self.authorize(action, nonce)
             return ref
 
     def status(self, principal, project, ref):
         with self.controls._db() as db:
             row = db.execute(
-                """SELECT r.id,r.action,r.state,r.revision,EXISTS(
+                """SELECT r.id,r.action,r.state,r.revision,r.nonce,EXISTS(
                     SELECT 1 FROM owner_reports p JOIN owner_archive_observations a USING(receipt)
                     WHERE p.id=r.id AND p.state=r.state AND p.state<>'submitted') AS archive_observed
                 FROM owner_requests r WHERE r.id=? AND r.principal=? AND r.project=?""",
                 (identifier(ref), principal, project),
             ).fetchone()
-            if not row:
+            if not row or (self.authorize is not None and row["state"] != "qualification"):
                 raise ValueError("Unknown reference")
+            if self.authorize is not None:
+                self.authorize(row["action"], row["nonce"])
             return {
                 "reference": row["id"],
                 "capability": row["action"],
@@ -217,7 +226,7 @@ class Inbox:
 
 
 class Requests:
-    def __init__(self, core, config, names):
+    def __init__(self, core, config, names, *, qualification=None):
         if (
             type(names) is not list
             or not names
@@ -229,10 +238,22 @@ class Requests:
         ):
             raise ValueError("Invalid owner request binding")
         self.names = tuple(names) + (STATUS,)
+        controls = core.controls
+        authorize = None
+        if qualification is not None:
+            deployment, authorize = qualification
+            if controls is not None or core.standby or not callable(authorize):
+                raise ValueError("Invalid qualification scope")
+            # Keep the existing database private to this inbox. Never attach
+            # controls to the monitor or reuse another invocation's records.
+            directory = core.history.root.parent / "receipts"
+            os.close(private_file(directory / "controls.db", os.O_RDONLY))
+            controls = Controls(directory)
+            config = dict(config, deployment=deployment)
         self.principal = sha256(canonical(config).encode()).hexdigest()
         self.project = str(UUID(core.project["id"]))
         self.revision = core.revision
-        self.inbox = Inbox(core.controls)
+        self.inbox = Inbox(controls, authorize=authorize)
 
     def tools(self):
         from mcp import types
@@ -261,6 +282,10 @@ class Requests:
                 )
                 required = ["request_id"] + [k for k, v in d.fields if not v.optional]
                 description = f"Request private owner review of {d.capability.value} for UIF. Never include secrets. No approval or execution."
+                if self.inbox.authorize is not None:
+                    fields["qualification_only"]["const"] = True
+                    required.append("qualification_only")
+                    description = f"Record the authorized inert qualification of {d.capability.value}. No owner work or execution."
             yield types.Tool(
                 name=name,
                 description=description,
@@ -289,7 +314,10 @@ class Requests:
             ref = self.inbox.submit(
                 self.principal, self.project, self.revision, TOOLS[name], args
             )
-        return self.inbox.status(self.principal, self.project, ref)
+        result = self.inbox.status(self.principal, self.project, ref)
+        if self.inbox.authorize is not None and result["release"] != self.revision:
+            raise ValueError("Unknown reference")
+        return result
 
 
 def main():

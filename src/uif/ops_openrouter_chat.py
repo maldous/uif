@@ -75,6 +75,8 @@ def _distinct(rows, field):
 
 
 def _models(client, rows, window):
+    allowlist = client._route_allowlist
+    approved_models = None if allowlist is None else {model for model, _ in allowlist}
     for row in _distinct(rows, "id"):
         model = row["id"]
         architecture = row.get("architecture")
@@ -84,6 +86,7 @@ def _models(client, rows, window):
         inputs = architecture.get("input_modalities")
         if (
             _MODEL.fullmatch(model)
+            and (approved_models is None or model in approved_models)
             and not {".", ".."}.intersection(model.removesuffix(":free").split("/"))
             and model not in client.deferred
             and model.removesuffix(":free") not in client.deferred
@@ -101,7 +104,13 @@ def _endpoints(client, model, data, window):
     name = model["id"]
     if data["id"] != name:
         raise Rejected("ineligible")
-    for row in _distinct(data["endpoints"], "tag"):
+    rows = data["endpoints"]
+    endpoints = _distinct(rows, "tag")
+    tags = (
+        None if client._route_allowlist is None
+        else [row.get("tag") for row in rows if isinstance(row, dict)]
+    )
+    for row in endpoints:
         tag = row["tag"]
         provider = row.get("provider_name")
         prompt_limit = row.get("max_prompt_tokens")
@@ -117,6 +126,7 @@ def _endpoints(client, model, data, window):
             )
             and _TAG.fullmatch(tag)
             and not {".", ".."}.intersection(tag.split("/"))
+            and (tags is None or client.approved_endpoint(name, tag, tags))
             and _label(provider)
             and row.get("model_id", name) in (name, name.removesuffix(":free"))
             and _suitable(row, window)
@@ -158,6 +168,12 @@ class _Read(OpenRouter):
         )
         if time.monotonic() >= deadline or self.client.account != OpenRouter.account:
             raise Rejected("unknown")
+        if sending and self.client._route_allowlist is not None:
+            try:
+                payload = self.client.restrict_chat(payload)
+                self.client._require_approved_payload(path, payload)
+            except CapacityError:
+                raise Rejected("ineligible") from None
         body = json.dumps(payload).encode() if sending else None
         headers = {
             "Authorization": "Bearer " + self.client._key,

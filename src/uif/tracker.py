@@ -413,6 +413,10 @@ class LinearClient:
                        creator_ids=creators)
         return binding
 
+    def validate_team(self, binding):
+        """Check shared intake identity without granting any project authority."""
+        self._query("EnrollTeams", "", "", {}, binding, check_team=True)
+
     def validate(self, binding):
         """Recheck the live enrollment without silently accepting changed UUIDs."""
         observed = self._resolve_enrollment(

@@ -94,6 +94,92 @@ app="$HOME/.local/lib/uif/current/uif.pyz"
 
 Review the resulting enrollment against native Linear and compare publisher metadata with the accepted repository. The probe sends a public synthetic tool request after checking price and eligibility. Check performs read-only destination checks and a provider probe. It cannot demonstrate a successful publication or a live Linear update.
 
+### Project and inference routes
+
+The owner maintains these settings in private `delivery.json`. Keep the original
+workspace, team, app writer, workflow states, journal and selected GitHub App.
+The primary project and publisher remain the default for existing operations.
+
+- Set `inference_routes` to a nonempty list of exact pairs. Each pair contains
+  a full model ID ending in `:free` and one provider endpoint tag. Approve
+  the pair against the actual account, model, endpoint and disclosure scope.
+  Reject ambiguous provider tags, alternate providers, implicit paid options,
+  absent allowance, nonzero pricing or unsettled usage. The explicit probe,
+  active checks and delivery use this list. The optional assistant also honors
+  it under its separate grant. Older configurations can start closed for
+  observation. They need approved pairs before fresh delivery.
+- Omit `routes` until a project and its publisher are commissioned. Each
+  additional entry needs `project_id`, `project_name`, sorted `creator_ids`
+  within the approved roster, a future UTC `admit_after`, `publisher`,
+  `paths`, `qualification` and `check_inputs`. Use one entry per repository.
+  Require the same owner, actor and trusted check producers, individually
+  selected repository ID, protected develop and exact effective rules. Prove
+  current access and the project's own acceptance requirements separately.
+  The observation roster and read grants confer no execution rights.
+- Use exact public filenames or directory prefixes ending in a slash for
+  `paths`. In addition to the primary text formats, a routed profile can
+  cover JavaScript, TypeScript, HTML, CSS, Go and Rust source. Authorize
+  only paths covered by the reviewed checks. Keep proof, operational data,
+  check inputs, instruction installation, workflow changes, release and
+  deployment outcomes outside this source-only adapter.
+- `qualification` contains one to eight fixed argument lists. Use
+  `["python3", "scripts/check-export.py"]` for a tracked check or
+  `["node", "--test", "tests/example.test.mjs"]` for a tracked test file.
+  The [validator](../src/uif/build.py) defines the exact grammar. Compute
+  `check_inputs` with `uif.build.check_inputs(work, qualification)` in an
+  independently verified clean checkout. It binds the tracked check
+  directories and recognized build manifests. Verify every external helper
+  and the toolchain separately on the target executor. Python checks return
+  success by exit code. The Node runner also requires a successful summary
+  for the specified file with at least one passing test. Empty suites,
+  all-skipped suites and unsupported reporters fail. Prove the checks cover
+  the permitted outcomes and catch a failing case. Changes to the pinned
+  inputs need a new owner review before model use.
+
+For a current journal use the following commissioning sequence only under
+separate authority for the exact preimage and approved destination.
+
+1. Close admission, drain, stop the sole unit and verify the original lock,
+   journal, backup, grants, release and absence of a window. Both settings
+   must have intake enabled, the startup fence on and service release off.
+   Preserve the exact old settings as `delivery.previous.json`. Append only
+   approved entries to either list in `delivery.json`. Confirm
+   `route-startup.json` is absent. This procedure needs the complete
+   event prefix, with a last sequence at most 9,996. The stopped journal
+   check rejects retained monitored admission or rollout markers, even on
+   completed work. If those conditions fail, keep the originals and refer
+   the change to the journal owner for a separately reviewed migration.
+2. Use the reviewed successor's `configure-routes` command under owner
+   custody. This verifies the stopped state, originals, remote bindings and
+   native server time before changing the activation key and recording the
+   event in one transaction. Use a project boundary at least one second
+   beyond the observed server clock. It preserves generation, cursor and
+   originals. Keep the release, settings, app metadata, binding and witness
+   unchanged throughout the transaction. Read back the key and event before
+   any startup.
+3. If the result is uncertain, inspect the original first. To reverse the
+   exact committed change, stop closed, verify the unchanged original and
+   exchange the two settings under the same owner. Use the same release and
+   journal inodes. If a single fenced startup followed the original change,
+   independently verify the invocation, release, startup and closed admission.
+   Store the result of `uif.writer_handover.startup_witness(db, seq, invocation)`
+   as the private `route-startup.json` in the configuration directory. Leave
+   this file absent when there was no startup. Run `configure-routes` again
+   and verify the restored key and inverse event before restoring the old
+   selection. A scan, further startup, unsettled effect or different journal
+   state requires original-owner reconciliation.
+4. Prove the matched running successor and fresh observer evidence. For
+   separately approved ordinary intake, supply a fresh `ordinary_after`
+   with the fence change through `reconfigure`. Keep the unit stopped and
+   the owner window absent through the transaction. Use a time at least one
+   second beyond the verified server clock. Allow enough time to finish
+   the switch. The approved server timestamp is the creation boundary.
+   If startup is delayed, later creations remain eligible. Reopening
+   preserves the original cutoff and excludes all creations through the
+   approved boundary. It never extends an expired monitored authorization.
+   An unexpected owner window during ordinary operation stops admission
+   and progress at the next authority check.
+
 ### Dedicated app writer and existing journal
 
 The Linear owner verifies one private [app actor](https://linear.app/developers/oauth-actor-authorization)
@@ -216,10 +302,13 @@ tools and waits for a current deployment witness and an explicit owner
 release. An older scan time is expected while admission stays closed.
 Verify the local binding, descriptor, publisher key and manager credential
 inputs before starting. Invalid local inputs can prevent startup. With that
-local setup complete the read-only listener can start before remote enrollment
+local setup complete the observation listener can start before remote enrollment
 checks finish. Confirm manager readiness separately. Failures in the
 pre-scan enrollment loop appear in the service log
 as `fenced_preflight` and leave the intake cursor untouched.
+
+Complete any separately approved [inert correspondence regression](operations/remote.md#fenced-qualification)
+while the window is absent. Verify withdrawal of the permit before intake.
 
 1. Confirm that the release file is absent. Verify the loaded unit, process,
    invocation, owner lock, startup sequence, original journal, artifact,
@@ -240,6 +329,10 @@ as `fenced_preflight` and leave the intake cursor untouched.
    `second_witness_at`, `health_at` and `signed_in_at`. Follow the
    [service validator](../src/uif/service.py) for time ordering and freshness.
    Keep evidence in owner custody. File contents alone cannot establish it.
+   With additional project routes, include the exact activation key as
+   `configuration` and map each approved UUID to its numeric repository ID
+   in `repositories`. A continuation uses only the original issue and
+   operation pairs and retains the original repository binding.
 4. To observe automatic pickup without a post-creation release, the enrolled
    human creator can reserve three distinct UUID v4 values before any creation
    using an authorized [Linear API](https://linear.app/developers/graphql)

@@ -79,7 +79,7 @@ def load(pin, root, dependencies):
     return record, module
 
 
-def backend(core, config):
+def backend(core, config, *, qualification=None):
     """Bind only the existing machine scope. The host retains private state."""
     from .ops_auth import permitted
     from .ops_drafts import Drafts
@@ -108,7 +108,7 @@ def backend(core, config):
 
     def requests(origin, selected):
         require(origin == identity and selected == config.get("request_tools"))
-        inbox = Requests(core, identity, selected)
+        inbox = Requests(core, identity, selected, qualification=qualification)
         return SimpleNamespace(names=inbox.names, tools=inbox.tools, call=inbox.call)
 
     def drafts(selected):
@@ -126,7 +126,7 @@ def backend(core, config):
     )
 
 
-def create(core, config, directory):
+def create(core, config, directory, *, qualification=None):
     from .ops_bundle import parse_manifest, MAX_MANIFEST
     from .ops_runtime import options
 
@@ -141,6 +141,6 @@ def create(core, config, directory):
         home / ".local/lib/uif-mcp",
         dependency_digest(files),
     )
-    app = module.create_remote(backend(core, config), config)
+    app = module.create_remote(backend(core, config, qualification=qualification), config)
     print(json.dumps(dict(stage="mcp_connector_loaded", **record)), flush=True)
     return app

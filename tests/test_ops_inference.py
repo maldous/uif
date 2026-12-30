@@ -202,6 +202,34 @@ class InferenceConfigurationTests(unittest.TestCase):
         self.assertFalse(self.ask()["generated"])
         self.assertEqual(self.provider.calls, [])
 
+    def test_later_route_policy_addition_disables_legacy_chat(self):
+        self.assertTrue(configure(self.core, self.config, self.stop))
+        self.write_private(
+            self.delivery,
+            json.dumps({"hosted_public_scope": True, "deferred": [],
+                        "inference_routes": [["fixture/model:free", "fixture/free"]]}),
+        )
+        self.assertFalse(self.ask()["generated"])
+        self.assertEqual(self.provider.calls, [])
+
+    def test_removing_route_policy_after_final_quota_read_prevents_post(self):
+        settings = {"hosted_public_scope": True, "deferred": []}
+        self.write_private(
+            self.delivery,
+            json.dumps(settings | {"inference_routes": [["fixture/model:free", "fixture/free"]]}),
+        )
+        self.assertTrue(configure(self.core, self.config, self.stop))
+
+        def remove_policy(path):
+            if path == KEY and self.provider.calls.count(KEY) == 3:
+                self.write_private(self.delivery, json.dumps(settings))
+
+        with self.intercept_provider_response(remove_policy):
+            self.assertFalse(self.ask()["generated"])
+        self.assertEqual(self.provider.calls.count(KEY), 3)
+        self.assertEqual(self.provider.calls[-1], KEY)
+        self.assertEqual(self.provider.posts, [])
+
     def test_live_grant_revocation_interrupts_discovery_before_other_adapters(self):
         self.write_grant(codex_metadata=True)
         self.assertTrue(configure(self.core, self.config, self.stop))

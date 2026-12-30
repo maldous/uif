@@ -16,6 +16,12 @@ intentional closure. Confirm it with the runtime owner before classifying
 an intake incident. A source deployment list and the verified running
 installation are separate observations.
 
+During an explicitly commissioned [fenced qualification](../operations/remote.md#fenced-qualification),
+only the named inert pairs can use the existing correspondence store.
+Verify this invocation's signed grant, exact release and private records.
+Leave the qualification permit empty during delivery. Normal monitoring
+requires no request submission.
+
 Search for `continuation` to follow a separately authorized original after its
 window closes. A continuation leaves the intake cursor unchanged. Require
 a later successful `poll` for fresh intake evidence. A `DuplicateOutcome`

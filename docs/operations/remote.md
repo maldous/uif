@@ -103,7 +103,42 @@ consumes it and no authority or permission is transferred. A new release
 requires fresh review. Retained status is scoped to the origin identity and
 enrolled project. Removing the request list disables remote tracking too.
 
-The private nonprivileged Foo owner can use the following commands from an
+### Fenced qualification
+
+The monitor normally suppresses all correspondence. For a separately
+authorized regression, the Operations owner may enable the following
+restricted profile on the pinned connector. It records inert rows in the
+existing private inbox. It cannot create work for an owner, open intake,
+start assistant inference or enable browser controls.
+
+1. With intake fenced, keep the approved signed identity and all 29 existing
+   `request_tools` grants. Add an empty `qualification` object to the
+   private `operations-remote.json` before the matched start. Keep the
+   original database. Verify the new invocation, deployed bytes, listener,
+   grant and independently refreshed target. An empty object permits
+   discovery and denies submissions and status lookups.
+2. Only for that authorized invocation, atomically replace the empty object
+   with exactly `deployment`, `expires` and `requests`. Use the witnessed
+   deployment identifier, an explicit UTC expiry, and a map from each
+   granted request name to its own fresh UUID4. Keep the rest of the file
+   unchanged and the complete compact JSON within 4,096 bytes. Keep the
+   monitored intake window absent.
+3. Verify the signed-in schema requires `qualification_only` to be true.
+   Each named pair must return the same reference, capability and release,
+   with state `qualification`, source `manual_owner_review` and
+   `execution_authority` false. Independently verify the private records,
+   including zero owner reports. Hold any mismatch or uncertain response
+   for reconciliation against the original ID. Reuse no earlier evidence.
+4. Restore the empty object before any intake window. That withdraws both
+   qualification calls and scoped status reads. On a later ordinary start,
+   remove the profile and explicitly review the remaining grants first.
+   Removing `qualification` while retaining the request list would allow
+   ordinary owner correspondence outside the fence.
+
+### Private owner review
+
+Keep qualification rows out of owner review. The private nonprivileged
+Foo owner can use the following commands from an
 independent shell with the verified package on the Python import path, even
 when the listener stops. Set PYTHONPATH to the absolute path of the retained
 uif.pyz. Keep the original Controls database and preserve it across rollback.

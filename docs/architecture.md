@@ -63,9 +63,28 @@ The enrolled provider receives approved public scope and selected file contents.
 
 The publisher binds the head, base, GitHub repository, App, rulesets, check provenance, workflow blob, run, review threads and merge parents. The GitHub source contract requires a merged tree and confirmed integration ancestry. Other contracts require a verified installation, consumer or external destination. Missing proof keeps the issue In Review. The service records an evidence comment and reads it back before setting Done. A failed settlement preserves the original delivery.
 
+## One coordinator across enrolled projects
+
+The [route configuration](operating-procedure.md#project-and-inference-routes)
+adds destinations to the existing team scan. Each row binds an immutable
+project to one public repository under the same GitHub account. A project
+with several destinations needs one unambiguous repository declaration.
+The first observed project, creation time and selected repository stay
+with the operation through rebuilds, readback and settlement. Earlier
+operations retain the primary binding. A project failure stays with its
+work. Losing the shared team or writer identity stops all new effects.
+
+The account, installation, grant and workflow rules remain independently
+verified. The publisher asks for a token scoped to one repository at a
+time. Each repository serializes its own merges. Only the primary route
+can own the coordinator's service destination. The same journal, build
+pool, admission limit and billing controls cover the entire workload.
+The seven-project [observation roster](white-room/README.md) remains
+independent of the delivery configuration.
+
 ## Operating limits
 
-The current adapter covers public text and Python changes with a bounded edit and review loop. The only implemented inference account type is OpenRouter Free. Multiple clients of one account share its allowance. No paid fallback or local inference is enabled. Protected workflow changes require the existing trusted bootstrap path. See the [operating procedure](operating-procedure.md) for outstanding installation and recovery checks.
+The primary adapter covers public text and Python changes with a bounded edit and review loop. Additional source routes limit edits and disclosure to approved files and bind the applicable checks to their reviewed inputs. Toolchain, product coverage and destination evidence need separate qualification for each route. The only implemented inference account type is OpenRouter Free. Multiple clients of one account share its allowance. No paid fallback or local inference is enabled. Protected workflow changes require the existing trusted bootstrap path. See the [operating procedure](operating-procedure.md) for outstanding installation and recovery checks.
 
 ## Bounded work and restart
 
