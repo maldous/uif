@@ -1,6 +1,6 @@
 # Skills, plugins and execution capabilities
 
-This is the source policy 2.1.3 capability map, not an installation manifest. Discover
+This is the source policy 2.1.4 capability map, not an installation manifest. Discover
 actual tools and granted scopes in each environment; names in a registry or a
 skill do not prove availability, authorization, deployment or successful work.
 Load only the relevant skill and contained references for the selected task.
@@ -13,7 +13,7 @@ Load only the relevant skill and contained references for the selected task.
 | Native Linear | Sole live issue intake, dependencies, scope, acceptance and durable coordination. Read immutable workspace/project/issue identity; verify current ownership separately. |
 | UIF Operations MCP | Primary Morgan operational interface. Discover the actual catalogue and project scope. Read the [Morgan guide](uif-operations.md) and [tool capability matrix](../operations/morgan-capabilities.md). |
 | Sentry | Coverage across the authorized portfolio using existing organizations and project identities. Verify observed ingestion, fresh scoped queries and approved alert delivery separately. |
-| Commissioned Foo host operations | Verify the actual caller, supported schema, action-specific grant and terminal receipt. Bind the operation to its intended user, host, project and source. Windmill is excluded for Morgan. |
+| Commissioned Foo host operations | Verify the actual caller, supported schema, action-specific grant and terminal receipt. Bind the operation to its intended user, host, project and source. |
 | Foo Codex controls | Use only the supported session-control interface actually exposed to its authorized owner. MCP shell execution is not an implied grant to create/resume sessions. |
 | Assistant collaboration | Use only when authorized for bounded work or independent review of an exact candidate. Preserve existing roles and ownership. |
 

@@ -16,6 +16,7 @@ from uif.publisher import (
     GitHubPublisher,
     Publication,
     PublicationBlocked,
+    PublicationNotSubmitted,
     PublicationPending,
     PublicationUnavailable,
     PublicationUncertain,
@@ -287,7 +288,7 @@ class PublisherTest(unittest.TestCase):
             github.merge_pr(github.target, github.number, github.review, before_submit=deny)
         self.assertEqual(len(checks_at_guard), 1)
 
-    def test_final_tracker_revocation_after_destination_read_prevents_submission(self):
+    def test_local_transport_guard_can_stop_after_final_github_read(self):
         github = self.github
         steps = []
         def initial():
@@ -303,12 +304,15 @@ class PublisherTest(unittest.TestCase):
 
     def test_retarget_during_linear_guard_is_blocked_before_merge_put(self):
         github = self.github
+        marked = []
 
         def retarget():
             github.pr["base"]["ref"] = "other-protected-branch"
 
         with self.assertRaisesRegex(PublicationBlocked, "base repository/branch changed"):
-            github.merge_pr(github.target, github.number, github.review, before_submit=retarget)
+            github.merge_pr(github.target, github.number, github.review, before_submit=retarget,
+                            before_transport=lambda: marked.append(True))
+        self.assertFalse(marked)
         self.assertEqual(github.mutations, [])
 
     def test_merge_evidence_callback_precedes_tracker_guard_and_cannot_replace_test_merge_pin(self):
@@ -323,9 +327,20 @@ class PublisherTest(unittest.TestCase):
         def tracker():
             self.assertEqual(observed, ["checks"])
             observed.append("tracker")
+            github.calls.append(("tracker", "verified", None))
 
-        github.merge_pr(github.target, github.number, github.review, before_submit=tracker, on_verified=verified)
-        self.assertEqual(observed, ["checks", "tracker"])
+        def mark():
+            self.assertEqual(github.calls[-3:], [
+                ("tracker", "verified", None),
+                ("GET", f"{github._repo_path}/branches/develop", None),
+                ("GET", f"{github._repo_path}/pulls/{github.number}", None),
+            ])
+            self.assertFalse(github.mutations)
+            observed.append("marker")
+
+        github.merge_pr(github.target, github.number, github.review, before_submit=tracker,
+                        on_verified=verified, before_transport=mark)
+        self.assertEqual(observed, ["checks", "tracker", "marker"])
         self.assertEqual(github.mutations, [
             ("PUT", f"/pulls/{github.number}/merge", {"sha": github.candidate, "merge_method": "merge"}),
         ])
@@ -836,7 +851,7 @@ class PublisherTest(unittest.TestCase):
         client.stopping = Event()
         response = subprocess.CompletedProcess([], 0, '{"merged": true}', "")
         with patch("uif.publisher.subprocess.run", return_value=response) as cli:
-            with self.assertRaisesRegex(PublicationUnavailable, "stopping before remote submission"):
+            with self.assertRaisesRegex(PublicationNotSubmitted, "stopping before remote submission"):
                 client._api(f"{github._repo_path}/pulls/{github.number}/merge", method="PUT",
                             payload={"sha": github.candidate}, before_submit=client.stopping.set)
             cli.assert_not_called()
@@ -857,6 +872,31 @@ class PublisherTest(unittest.TestCase):
             self.assertIn("github.com", args[0])
             self.assertEqual(kwargs["cwd"], "/")
             self.assertEqual(json.loads(kwargs["input"]), {"body": "synthetic"})
+
+    def test_missing_local_cli_after_submission_marker_is_definitely_unsent(self):
+        github = self.github
+        client = GitHubPublisher(github.policy, gh="/bin/true")
+        marked = []
+        with TemporaryDirectory() as directory:
+            client._gh = str(Path(directory) / "missing-gh")
+            with self.assertRaisesRegex(PublicationNotSubmitted, "could not launch its local CLI") as failure:
+                client._api(f"{github._repo_path}/pulls", method="POST",
+                            before_submit=lambda: marked.append(True))
+            self.assertNotIn(directory, str(failure.exception))
+            with self.assertRaises(PublicationUnavailable) as read:
+                client._api(f"{github._repo_path}/pulls")
+            self.assertNotIsInstance(read.exception, PublicationNotSubmitted)
+        self.assertEqual(marked, [True])
+
+    def test_timeout_after_submission_marker_remains_uncertain(self):
+        github = self.github
+        client = GitHubPublisher(github.policy, gh="/bin/true")
+        marked = []
+        with patch("uif.publisher.subprocess.run", side_effect=subprocess.TimeoutExpired("gh", 45)):
+            with self.assertRaises(PublicationUncertain):
+                client._api(f"{github._repo_path}/pulls", method="POST",
+                            before_submit=lambda: marked.append(True))
+        self.assertEqual(marked, [True])
 
 
 if __name__ == "__main__":

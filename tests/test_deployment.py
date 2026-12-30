@@ -8,15 +8,26 @@ import tempfile
 import unittest
 import zipfile
 from contextlib import redirect_stdout
+from dataclasses import replace as replace_receipt
 from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 from io import StringIO
 from pathlib import Path
+from subprocess import check_output
 from unittest.mock import Mock, patch
+from uuid import uuid4
 
+from uif.build import git
 from uif.deployment import verify_service
 from uif.engine import Hold, Journal, stamp
-from uif.rollout import Rollout, replace_link, sync_install
+from uif.publisher import MergeReceipt, Publication, PublicationBlocked
+from uif.rollout import (
+    CoordinatedReleaseRequired,
+    Rollout,
+    _sync_path,
+    replace_link,
+    sync_install,
+)
 
 
 class ServiceAcceptance(unittest.TestCase):
@@ -134,18 +145,24 @@ class ServiceAcceptance(unittest.TestCase):
         desired = self.install("candidate", "e", "f")
         (self.installs / "candidate").unlink()
         self.op.pop("rollout")
+        operation = str(uuid4())
+        url = "https://github.com/fixture/repo/pull/1"
         self.op.update(
             id="fixture-issue",
-            op="fixture-operation",
+            op=operation,
             stage="destination",
             paths=["src/uif/engine.py"],
             merged={"merge_sha": desired["commit"], "tree": desired["tree"]},
+            pr=1,
+            url=url,
             target={
                 "repository": "fixture/repo",
+                "branch": "feature/fixture-" + operation,
                 "base_branch": "develop",
                 "candidate_sha": "a" * 40,
                 "base_sha": "b" * 40,
                 "candidate_tree": desired["tree"],
+                "operation_id": operation,
             },
             checks={"candidate_sha": "a" * 40, "base_sha": "b" * 40, "checks": [1, 2]},
         )
@@ -155,7 +172,9 @@ class ServiceAcceptance(unittest.TestCase):
                 (self.op["id"], self.op["stage"], json.dumps(self.op)),
             )
         publisher = Mock(stopping=None)
-        publisher.base_tip.return_value = desired["commit"]
+        publisher.lookup_merge.return_value = MergeReceipt(
+            1, url, desired["commit"], desired["tree"], desired["commit"]
+        )
         rollout = Rollout(self.journal, self.running, publisher, True)
         prepare = self.enterContext(patch.object(rollout, "prepare", return_value=desired))
         return rollout, desired, prepare
@@ -185,6 +204,58 @@ class ServiceAcceptance(unittest.TestCase):
         self.assertNotIn("proof", self.journal.active()[0])
         prepare.assert_called_once()
 
+    def test_revision_pinned_operations_holds_before_preparation(self):
+        rollout, _, prepare = self.prepare_rollout()
+        config = self.home / ".config/uif"
+        config.mkdir(mode=0o700, parents=True)
+        rollout.preflight()
+        source = self.op | {"contract": "source", "paths": ["README.md"]}
+        for name in ("operations.json", "operations-remote.json", "sources.json"):
+            pin = config / name
+            # A missing configuration target still requires owner reconciliation.
+            pin.symlink_to(config / "unavailable")
+            with self.subTest(name=name):
+                with self.assertRaises(CoordinatedReleaseRequired):
+                    rollout.preflight()
+                with self.assertRaises(CoordinatedReleaseRequired):
+                    rollout(self.op, "Correct issue recovery", before_switch=Mock())
+                self.assertEqual(rollout(source, "Correct issue recovery")["kind"], "source")
+            pin.unlink()
+        prepare.assert_not_called()
+        self.assertNotIn("rollout", self.journal.active()[0])
+        self.assertEqual((self.installs / "current").resolve().name, self.running["commit"])
+        self.assertEqual((self.installs / "previous").resolve().name, self.rollback["commit"])
+
+    def test_operations_pin_added_during_authority_check_blocks_current_switch(self):
+        rollout, _, prepare = self.prepare_rollout()
+        config = self.home / ".config/uif"
+        config.mkdir(mode=0o700, parents=True)
+        before_switch = Mock(side_effect=[None, None])
+
+        def configure_on_current_check():
+            before_switch()
+            if before_switch.call_count == 2:
+                (config / "operations.json").touch()
+
+        with self.assertRaises(CoordinatedReleaseRequired):
+            rollout(self.op, "Correct issue recovery", before_switch=configure_on_current_check)
+        self.assertEqual(before_switch.call_count, 2)
+        prepare.assert_called_once()
+        self.assertEqual((self.installs / "current").resolve().name, self.running["commit"])
+        self.assertEqual((self.installs / "previous").resolve().name, self.running["commit"])
+        self.assertNotIn("proof", self.journal.active()[0])
+
+    def test_operations_pin_prevents_core_only_successor_acceptance(self):
+        self.op.update(paths=["src/uif/engine.py"], stage="destination")
+        config = self.home / ".config/uif"
+        config.mkdir(mode=0o700, parents=True)
+        (config / "operations.json").touch()
+        rollout = Rollout(self.journal, self.running, None, True)
+        with self.assertRaises(CoordinatedReleaseRequired):
+            rollout(self.op, "Correct issue recovery")
+        self.show.assert_not_called()
+        self.assertNotIn("proof", self.op)
+
     def test_canceled_release_cannot_settle_with_partial_or_unconfirmed_switch(self):
         rollout, desired, _ = self.prepare_rollout()
         with self.assertRaises(Hold):
@@ -208,19 +279,149 @@ class ServiceAcceptance(unittest.TestCase):
 
     def test_rollout_switches_pointers_and_requests_successor(self):
         rollout, desired, prepare = self.prepare_rollout()
+        rollout.pub.lookup_merge.return_value = replace_receipt(
+            rollout.pub.lookup_merge.return_value, base_tip="9" * 40
+        )
         with patch("uif.rollout.sync_install", wraps=sync_install) as synced:
             with self.assertRaises(SystemExit) as handoff:
                 rollout(self.op, "Correct issue recovery", before_switch=lambda: None)
         self.assertEqual(handoff.exception.code, 75)
-        self.assertEqual(synced.call_count, 2)
+        self.assertEqual(synced.call_count, 3)
         prepare.assert_called_once()
         self.assertEqual((self.installs / "current").resolve(), self.installs / desired["commit"])
         self.assertEqual((self.installs / "previous").resolve(), self.installs / self.running["commit"])
         stored = self.journal.active()[0]
         self.assertEqual(stored["rollout"]["desired"], desired)
         self.assertEqual(stored["rollout"]["previous_before"], self.rollback["commit"])
+        self.assertEqual(stored["rollout"]["forward_from"], self.running["commit"])
         self.assertEqual(stored["stage"], "destination")
         self.assertNotIn("proof", stored)
+
+    def test_rollout_rejects_a_missing_or_changed_original_merge(self):
+        rollout, _, prepare = self.prepare_rollout()
+        receipt = rollout.pub.lookup_merge.return_value
+        with patch.dict(self.op, {"op": str(uuid4())}), self.assertRaises(Hold):
+            rollout(self.op, "Correct issue recovery", before_switch=Mock())
+        rollout.pub.lookup_merge.assert_not_called()
+        incorrect = (
+            None,
+            replace_receipt(receipt, number=2),
+            replace_receipt(receipt, url="https://github.com/fixture/repo/pull/2"),
+            replace_receipt(receipt, merge_sha="0" * 40),
+            replace_receipt(receipt, tree="0" * 40),
+        )
+        for observed in incorrect:
+            with self.subTest(observed=observed), self.assertRaises(Hold):
+                rollout.pub.lookup_merge.return_value = observed
+                rollout(self.op, "Correct issue recovery", before_switch=Mock())
+        prepare.assert_not_called()
+        self.assertNotIn("rollout", self.journal.active()[0])
+
+    def test_rechecks_original_merge_before_each_pointer(self):
+        rollout, _, _ = self.prepare_rollout()
+        receipt = rollout.pub.lookup_merge.return_value
+        rollout.pub.lookup_merge.side_effect = [
+            receipt,
+            replace_receipt(receipt, base_tip="9" * 40),
+            None,
+        ]
+        with self.assertRaises(Hold):
+            rollout(self.op, "Correct issue recovery", before_switch=Mock())
+        self.assertEqual(rollout.pub.lookup_merge.call_count, 3)
+        self.assertEqual((self.installs / "current").resolve().name, self.running["commit"])
+        self.assertEqual((self.installs / "previous").resolve().name, self.running["commit"])
+        self.assertNotIn("proof", self.journal.active()[0])
+
+    def test_prepare_uses_exact_forward_merge_under_advanced_protected_branch(self):
+        repository = self.home / "repository"
+        repository.mkdir()
+        git(repository, "init", "--initial-branch=develop")
+        (repository / "systemd").mkdir()
+        (repository / "systemd/uif.service").write_bytes(self.unit.read_bytes())
+        app = repository / "src/uif/service.py"
+        app.parent.mkdir(parents=True)
+        app.write_text("def main(): pass\n")
+        git(repository, "add", ".")
+        git(repository, "commit", "-m", "Installed revision")
+        original = git(repository, "rev-parse", "HEAD")
+        operation = str(uuid4())
+        branch = "feature/fixture-" + operation
+        git(repository, "checkout", "-b", branch)
+        app.write_text("def main(): return 1\n")
+        git(repository, "commit", "-am", "Service update")
+        candidate = git(repository, "rev-parse", "HEAD")
+        git(repository, "checkout", "develop")
+        git(repository, "merge", "--no-ff", "-m", "Accept service update", branch)
+        revision = git(repository, "rev-parse", "HEAD")
+        tree = git(repository, "rev-parse", "HEAD^{tree}")
+        (repository / "README.md").write_text("Later source-only change\n")
+        git(repository, "add", "README.md")
+        git(repository, "commit", "-m", "Later source-only change")
+        advanced = git(repository, "rev-parse", "HEAD")
+        target = Publication(
+            "fixture/repo", branch, "develop", original, candidate, tree, operation,
+        )
+
+        def local_git(directory, *args):
+            if args[0] == "clone":
+                self.assertEqual(args[-2], "https://github.com/fixture/repo.git")
+                args = (*args[:-2], str(repository), args[-1])
+            return git(directory, *args)
+
+        running = self.running | {"commit": original}
+        rollout = Rollout(self.journal, running, None, True)
+        with (
+            patch("uif.rollout.git", side_effect=local_git),
+            patch("uif.rollout.resources"),
+            patch("uif.rollout.sandbox", return_value=True),
+            patch("uif.release.subprocess.check_output", new=check_output),
+        ):
+            artifact = rollout.prepare(self.installs, target, revision)
+            self.assertEqual(artifact["commit"], revision)
+            self.assertEqual(artifact["tree"], tree)
+            self.assertFalse((self.installs / advanced).exists())
+            with patch.dict(running, {"commit": advanced}), self.assertRaises(Hold):
+                rollout.prepare(self.installs, target, revision)
+
+            git(repository, "checkout", "--detach", original)
+            git(repository, "branch", "-f", "develop", original)
+            with self.assertRaises(Hold):
+                rollout.prepare(self.installs, target, revision)
+
+    def test_artifact_sync_failures_leave_both_pointers_unchanged(self):
+        rollout, desired, prepare = self.prepare_rollout()
+        current = self.installs / "current"
+        previous = self.installs / "previous"
+        critical = [self.installs]
+        for release in (self.running, desired):
+            directory = self.installs / release["commit"]
+            critical.extend(directory / name for name in ("uif.pyz", "uif.service", "release.json"))
+            critical.append(directory)
+
+        for failed_path in critical:
+            def fail_sync(path, flags):
+                if path == failed_path:
+                    raise OSError(errno.EIO, "fixture release sync failed")
+                _sync_path(path, flags)
+
+            with self.subTest(path=failed_path):
+                with (
+                    patch("uif.rollout._sync_path", side_effect=fail_sync),
+                    patch("uif.rollout.replace_link") as replace,
+                    self.assertRaises(OSError) as failed,
+                ):
+                    rollout(self.journal.active()[0], "Correct issue recovery", before_switch=Mock())
+                self.assertEqual(failed.exception.errno, errno.EIO)
+                replace.assert_not_called()
+                self.assertEqual(current.resolve().name, self.running["commit"])
+                self.assertEqual(previous.resolve().name, self.rollback["commit"])
+                self.assertEqual(self.journal.active()[0]["rollout"]["desired"], desired)
+
+        with self.assertRaises(SystemExit) as handoff:
+            rollout(self.journal.active()[0], "Correct issue recovery", before_switch=Mock())
+        self.assertEqual(handoff.exception.code, 75)
+        self.assertEqual(current.resolve().name, desired["commit"])
+        prepare.assert_called_once()
 
     def assert_rollout_recovers_fsync_failure(self, failed_link):
         rollout, desired, prepare = self.prepare_rollout()
@@ -229,7 +430,9 @@ class ServiceAcceptance(unittest.TestCase):
         switched = failed_link == "current"
 
         def fail_after_replace(root):
-            if not switched or current.resolve().name == desired["commit"]:
+            link = current if switched else previous
+            selected = desired if switched else self.running
+            if link.resolve().name == selected["commit"]:
                 raise OSError(errno.EIO, "fixture directory fsync failed")
             sync_install(root)
 
@@ -241,6 +444,10 @@ class ServiceAcceptance(unittest.TestCase):
         self.assertEqual(previous.resolve().name, self.running["commit"])
         self.assertEqual(
             current.resolve().name, desired["commit"] if switched else self.running["commit"]
+        )
+
+        rollout.pub.lookup_merge.return_value = replace_receipt(
+            rollout.pub.lookup_merge.return_value, base_tip="9" * 40
         )
 
         if switched:
@@ -277,15 +484,15 @@ class ServiceAcceptance(unittest.TestCase):
     def test_rollout_retries_fsync_after_previous_replacement(self):
         self.assert_rollout_recovers_fsync_failure("previous")
 
-    def test_rollout_recovery_holds_changed_base_artifact_or_intent(self):
+    def test_rollout_recovery_holds_divergent_branch_artifact_or_intent(self):
         rollout, _, _ = self.prepare_rollout()
         with self.assertRaises(SystemExit):
             rollout(self.op, "Correct issue recovery", before_switch=lambda: None)
         stored = self.journal.active()[0]
         with (
-            patch.object(rollout.pub.base_tip, "return_value", self.rollback["commit"]),
+            patch.object(rollout.pub.lookup_merge, "side_effect", PublicationBlocked("divergence")),
             patch("uif.rollout.replace_link") as replace,
-            self.assertRaises(Hold),
+            self.assertRaises(PublicationBlocked),
         ):
             rollout(stored, "Correct issue recovery", before_switch=lambda: None)
         replace.assert_not_called()
@@ -293,6 +500,7 @@ class ServiceAcceptance(unittest.TestCase):
         for obj, change in (
             (stored["rollout"]["desired"], {"uif.pyz": "wrong"}),
             (stored["rollout"], {"previous": self.rollback}),
+            (stored["rollout"], {"forward_from": self.rollback["commit"]}),
         ):
             with (
                 self.subTest(fields=tuple(change)),
@@ -309,6 +517,7 @@ class ServiceAcceptance(unittest.TestCase):
             rollout(self.op, "Correct issue recovery", before_switch=lambda: None)
         stored = self.journal.active()[0]
         del stored["rollout"]["previous_before"]
+        del stored["rollout"]["forward_from"]
         self.journal.save(stored)
         with (
             patch("uif.rollout.replace_link") as replace,
@@ -319,7 +528,8 @@ class ServiceAcceptance(unittest.TestCase):
         self.assertEqual(handoff.exception.code, 75)
         synced.assert_called_once_with(self.installs)
         replace.assert_not_called()
-        prepare.assert_called_once()
+        self.assertEqual(prepare.call_count, 2)
+        self.assertEqual(self.journal.active()[0]["rollout"]["forward_from"], self.running["commit"])
 
     def test_rollout_recovery_refuses_unexpected_pointer_changes(self):
         rollout, _, _ = self.prepare_rollout()

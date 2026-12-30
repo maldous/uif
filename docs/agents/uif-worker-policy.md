@@ -1,6 +1,6 @@
 # UIF shared worker policy
 
-Policy ID: uif-worker-policy. Version: 2.1.3.
+Policy ID: uif-worker-policy. Version: 2.1.4.
 Maintenance source: maldous/uif, docs/agents/uif-worker-policy.md.
 
 ## Authority and distribution
@@ -103,8 +103,7 @@ Verify the actual caller, available tools, schema, workspace, host, grants,
 toolchain and capacity needed for the selected operation. Use the smallest
 suitable authorized route. Use the
 [repository and executor checks](../white-room/repositories-and-setup.md)
-before Foo access. Windmill is excluded from Morgan's operating environment.
-Resolve denied actions with the accountable owner.
+before Foo access. Resolve denied actions with the accountable owner.
 
 - Cloud work uses the role's isolated environment and available entitlement.
   Verify access to each required dependency independently.

@@ -45,6 +45,10 @@ class InferenceUncertain(WorkerError):
     """Inference may have consumed allowance. Do not fail over in the same call."""
 
 
+class UnexpectedBilling(WorkerError):
+    """The enrolled account must stop sending until its owner reconciles it."""
+
+
 class _Unavailable(Exception):
     """Try another endpoint after fresh discovery."""
 
@@ -94,6 +98,15 @@ def _tool(name, fields):
 _TEXT = {"type": "string"}
 _PROBE = _tool("record_color", {"color": _TEXT})
 _ACCOUNT = threading.Lock()  # Chat still requires exclusive access.
+_OPENROUTER_BILLING_HOLD = threading.Event()
+
+
+def openrouter_billing_held():
+    return _OPENROUTER_BILLING_HOLD.is_set()
+
+
+def hold_openrouter_billing():
+    _OPENROUTER_BILLING_HOLD.set()
 
 
 class _DeliveryReservations:
@@ -194,20 +207,48 @@ class OpenRouter:
     # All clients of the enrolled Free account share its daily allowance.
     account = "openrouter-free"
 
-    def __init__(self, key, record, *, deferred=()):
+    def __init__(
+        self, key, record, *, deferred=(), on_billing_hold=None, billing_hold_active=None
+    ):
         if not isinstance(key, str) or not key or not key.isascii() or not key.isprintable():
             raise CapacityError("missing provider credential")
         self._key = key
         self.record = record
+        self._on_billing_hold = on_billing_hold
+        self._billing_hold_active = billing_hold_active
         self.deferred = tuple(deferred.split() if isinstance(deferred, str) else deferred)
         self.qualified = {}
         self.cooldown = {}
         self.latency = {}
 
+    def report_billing_hold(self):
+        hold_openrouter_billing()
+        if self._on_billing_hold is not None:
+            try:
+                self._on_billing_hold()
+            except Exception as error:
+                raise UnexpectedBilling("cannot persist OpenRouter billing hold") from error
+
+    def billing_hold_active(self):
+        if openrouter_billing_held():
+            return True
+        if self._billing_hold_active is None:
+            return False
+        try:
+            return self._billing_hold_active() is not False or openrouter_billing_held()
+        except Exception:
+            return True
+
+    def _require_billing_clear(self):
+        if self.billing_hold_active():
+            raise UnexpectedBilling("OpenRouter billing hold")
+
     def _request(self, path, payload=None):
         conn = http.client.HTTPSConnection("openrouter.ai", timeout=90)
         try:
             require_authority()
+            if payload is not None:
+                self._require_billing_clear()
             conn.request(
                 "POST" if payload else "GET",
                 "/api/v1/" + path,
@@ -246,6 +287,7 @@ class OpenRouter:
         return remaining
 
     def health(self, window):
+        self._require_billing_clear()
         try:
             self._allowance()
             route = self._choose(window, set())
@@ -339,10 +381,12 @@ class OpenRouter:
                 raise WorkerError("cannot record inference attempt") from error
 
         require_authority()
+        self._require_billing_clear()
         record("inference_intent")
         started = time.monotonic()
         try:
             require_authority()
+            self._require_billing_clear()
             result = self._request("chat/completions", payload)
             usage = result.get("usage")
             if not isinstance(usage, dict):
@@ -360,8 +404,11 @@ class OpenRouter:
             record("inference_uncertain", action="recheck_allowance")
             raise InferenceUncertain("provider did not confirm request usage") from None
         if not _zero(usage.get("cost")) or usage.get("is_byok") is not False:
-            record("unexpected_billing")
-            raise CapacityError("unexpected billing evidence")
+            try:
+                self.report_billing_hold()
+            finally:
+                record("unexpected_billing")
+            raise UnexpectedBilling("unexpected billing evidence")
         try:
             (choice,) = result["choices"]
             (call,) = choice["message"]["tool_calls"]
@@ -403,6 +450,7 @@ class OpenRouter:
         self.ask("probe", "", {}, _PROBE)
 
     def ask(self, stage, instruction, data, tool):
+        self._require_billing_clear()
         messages, window = _prompt(instruction, data, tool)
         excluded = set()
         try:

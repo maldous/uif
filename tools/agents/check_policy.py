@@ -14,7 +14,7 @@ import re
 POLICY_PATH = 'docs/agents/uif-worker-policy.md'
 MANIFEST_PATH = 'docs/agents/uif-worker-policy.json'
 PROFILES_PATH = 'docs/agents/environment-profiles.json'
-VERSION = '2.1.3'
+VERSION = '2.1.4'
 ROLES = {'uif', 'anqr', 'offmenu', 'circularquay', 'cix', 'cloud'}
 EXECUTORS = {'cloud', 'foo_codex', 'foo_mcp_user', 'foo_mcp_root'}
 MAX_INPUT_BYTES = 1024 * 1024

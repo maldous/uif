@@ -1,9 +1,15 @@
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from urllib.parse import urlunsplit
 
 from uif.engine import Hold
-from uif.scope import _scope, contract, request_hold
+from uif.scope import _scope, contract, production_scope_requested, request_hold
+
+
+def issue_url(slug):
+    key = f"EXAMPLE-{42}"
+    return urlunsplit(("https", "linear.app", f"/workspace/issue/{key}/{slug}", "", ""))
 
 
 class ScopeTests(unittest.TestCase):
@@ -15,6 +21,17 @@ class ScopeTests(unittest.TestCase):
             "docs/agents/startup-template.md",
         ]
         (self.work / "docs").mkdir()
+
+    def test_tentative_question_and_conflicting_runtime_outcomes_hold(self):
+        self.assertTrue(request_hold("Should we update README.md?"))
+        for requirement in ("No installation is required", "Do not deploy to production"):
+            with self.subTest(requirement=requirement):
+                documentation = "Edit README.md.\n\n" + requirement + "."
+                self.assertFalse(request_hold(documentation))
+                self.assertEqual(contract(documentation, ["README.md"]), "source")
+                runtime = "Edit src/uif/engine.py.\n\n" + requirement + "."
+                self.assertTrue(request_hold(runtime))
+                self.assertEqual(contract(runtime, ["src/uif/engine.py"]), "mixed")
 
     def test_delivery_and_authority_are_checked_across_distinct_fields(self):
         for condition in ("STOP", "Hold", "Local changes only", "Publication is prohibited",
@@ -67,6 +84,49 @@ class ScopeTests(unittest.TestCase):
                 self.assertFalse(request_hold(text))
                 self.assertEqual(_scope(self.work, self.files, text), {"README.md"})
 
+    def test_markdown_file_lists_bind_scope_and_required_edits(self):
+        task = "Update command documentation\n\nFiles:\n- README.md"
+        self.assertFalse(request_hold(task))
+        self.assertEqual(_scope(self.work, self.files, task), {"README.md"})
+        self.assertEqual(contract(task, []), "incomplete")
+        self.assertEqual(contract(task, ["README.md"]), "source")
+
+        task = "## Requested files:\n1. `README.md`\n2. `docs.example.md`"
+        files = ["README.md", "docs.example.md"]
+        self.assertFalse(request_hold(task))
+        self.assertEqual(_scope(self.work, files, task), set(files))
+        self.assertEqual(contract(task, ["README.md"]), "incomplete")
+        self.assertEqual(contract(task, files), "source")
+
+    def test_invalid_markdown_file_lists_preserve_holds(self):
+        for task in (
+            "Files:",
+            "Files:\n- TBD",
+            "Files:\n- README.md\n- TBD",
+            "Files:\n- README.md\n- ../outside.md",
+            "Files:\n- README.md\n- src/uif/credentials.py",
+            "Only edit README.md.\n\nFiles:\n- src/uif/engine.py",
+            "Update details.\n\n```markdown\nFiles:\n- README.md\n```",
+            "Update details.\n\n    Files:\n    - README.md",
+        ):
+            with self.subTest(task=task):
+                self.assertTrue(request_hold(task))
+                with self.assertRaises(Hold):
+                    _scope(self.work, self.files, task)
+        self.assertTrue(request_hold("Files:\n- README.md\n- Hold: README.md"))
+
+    def test_native_linear_reference_preserves_repository_scope(self):
+        link = f"[earlier issue]({issue_url('deploy-example')})"
+        task = f"Only update README.md.\n\nReference: {link}."
+        self.assertFalse(request_hold(task))
+        self.assertEqual(_scope(self.work, self.files, task), {"README.md"})
+        self.assertEqual(contract(task, ["README.md"]), "source")
+        self.assertEqual(contract(task, []), "incomplete")
+        self.assertTrue(request_hold(task + " Hold until approved."))
+        self.assertTrue(request_hold(f"Only update README.md. Send the result to {link}."))
+        self.assertTrue(request_hold(task.replace("earlier issue", "src/uif/engine.py")))
+        self.assertTrue(request_hold(task.replace("linear.app/", "linear.app.example/")))
+
     def test_reference_and_exclusion_never_grant_edit_authority(self):
         for text in (
             "Only change README.md. Use src/uif/engine.py as context.",
@@ -114,12 +174,31 @@ class ScopeTests(unittest.TestCase):
             "Merge only after CI passes.",
             "No deployment required.",
             "No installation is necessary.",
+            "Do not deploy to production.",
+            "Acceptance: Verify the example runs in tests.",
+            "Verification: Confirm that the command works under offline tests.",
         ):
             text = f"Update README.md. {clause}"
             with self.subTest(clause=clause):
                 self.assertFalse(request_hold(text))
                 self.assertEqual(contract(text, ["README.md"]), "source")
         self.assertFalse(request_hold("Update README.md only if tests pass."))
+
+    def test_production_detection_preserves_unqualified_mentions(self):
+        for text in (
+            "Update README.md. Do not deploy to production.",
+            "Update README.md.\n\n- Don't deploy to production.",
+        ):
+            with self.subTest(text=text):
+                self.assertFalse(production_scope_requested(text))
+        for text in (
+            "Update production guidance. Do not deploy to production.",
+            "Do not deploy to production until approved.",
+            "Required installation in production.",
+            f"Reference: [prior work]({issue_url('production')})",
+        ):
+            with self.subTest(text=text):
+                self.assertTrue(production_scope_requested(text))
 
     def test_path_words_are_not_deployment_instructions(self):
         for path, kind in (("src/uif/rollout.py", "service"), ("docs/install.md", "source"),
@@ -141,6 +220,9 @@ class ScopeTests(unittest.TestCase):
             "Installation is required on Foo.",
             "Installation is mandatory.",
             "Requires installation on Foo.",
+            "Acceptance: Verify the example runs in the live service.",
+            "Acceptance: Verify the example runs in tests, then deploy it.",
+            "At the end, attach a screenshot to this Linear issue.",
             "Push to main.",
             "Merge to main.",
         ):
@@ -148,6 +230,10 @@ class ScopeTests(unittest.TestCase):
             with self.subTest(clause=clause):
                 self.assertTrue(request_hold(text))
                 self.assertEqual(contract(text, ["README.md"]), "external")
+
+    def test_premerge_review_requested_by_issue_creator_holds(self):
+        task = "Update README.md. Let me look at the diff before it lands."
+        self.assertTrue(request_hold(task))
 
     def test_mixed_destinations_require_separate_acceptance(self):
         text = "Edit src/uif/engine.py and docs/agents/startup-template.md."

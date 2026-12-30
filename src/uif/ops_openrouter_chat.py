@@ -12,7 +12,7 @@ from decimal import Decimal
 from hashlib import sha256
 from http.client import HTTPException, HTTPSConnection
 from itertools import islice
-from threading import Event, Lock
+from threading import Lock
 
 from .ops_chat import (
     _OUTPUT_TOKENS,
@@ -22,6 +22,7 @@ from .ops_chat import (
     Route,
     _label,
     _UnexpectedBilling,
+    _zero_cost,
     openrouter_free_route,
 )
 from .worker import (
@@ -177,6 +178,8 @@ class _Read(OpenRouter):
         timeout = 4.5 if sending else 1.5
         conn = HTTPSConnection("openrouter.ai", timeout=min(remaining, timeout))
         try:
+            if sending and self.client.billing_hold_active():
+                raise Rejected("disabled")
             conn.request("POST" if sending else "GET", "/api/v1/" + path, body, headers)
             response = conn.getresponse()
             if response.status in (401, 403):
@@ -206,6 +209,12 @@ class _Read(OpenRouter):
             result = json.loads(raw, parse_float=Decimal, object_pairs_hook=_unique)
             if not isinstance(result, dict) or time.monotonic() >= deadline:
                 raise _Unavailable("unverified response")
+            usage = result.get("usage")
+            if sending and isinstance(usage, dict) and (
+                not _zero_cost(usage.get("cost")) or usage.get("is_byok") is not False
+            ):
+                self.client.report_billing_hold()
+                raise _UnexpectedBilling()
             if path == "key":
                 self.remaining = result["data"]["free_model_daily_requests"][
                     "remaining"
@@ -299,8 +308,7 @@ class OpenRouterChat:
             raise ValueError("A delivery request reserve is required")
         if not callable(approved):
             raise TypeError("Expected an interactive approval check")
-        self._billing_hold = Event()
-        self._approved = lambda: not self._billing_hold.is_set() and approved()
+        self._approved = lambda: not client.billing_hold_active() and approved()
         self._client = client
         self._floor = floor
         self._lock = Lock()
@@ -328,7 +336,7 @@ class OpenRouterChat:
         elif state in ("exhausted", "ineligible"):
             row.update(eligible=False)
         with self._lock:
-            if self._billing_hold.is_set() and state != "disabled":
+            if state != "disabled" and self._client.billing_hold_active():
                 return
             self._observations = [
                 dict(row, model=endpoint.model, context_window=endpoint.context)
@@ -336,11 +344,13 @@ class OpenRouterChat:
             ] or [row]
 
     def observations(self) -> list[dict]:
+        if self._client.billing_hold_active():
+            self._observe("disabled")
         with self._lock:
             return [row.copy() for row in self._observations]
 
     def _inspect(self, window, selected=None):
-        if self._billing_hold.is_set():
+        if self._client.billing_hold_active():
             raise Rejected("disabled")
         with _reservation():
             read = _Read(self._client, self._floor, self._approved)
@@ -424,7 +434,6 @@ class OpenRouterChat:
                     )
                 raise
             except _UnexpectedBilling:
-                self._billing_hold.set()
                 self._observe("disabled")
                 raise
             except Exception:

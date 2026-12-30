@@ -124,10 +124,10 @@ class SharedProjectIssueIdentityTests(unittest.TestCase):
 
 
 class GenericRuntimeIsolationTests(unittest.TestCase):
-    def test_active_core_has_no_retired_validator_or_literal_issue_branches(self):
-        """Retired integrations remain inert unless a separate adapter owns them."""
+    def test_active_core_has_no_delivery_tool_imports_or_literal_issue_branches(self):
+        """Keep the core independent of standalone delivery and project-specific validators."""
         issue_identifier = re.compile(r"(?<![A-Za-z0-9-])[A-Z][A-Z0-9]{1,31}-[1-9][0-9]*(?![A-Za-z0-9])")
-        retired = ("offmenu_native_validation", "tools.delivery.windmill")
+        standalone = ("offmenu_native_validation", "tools.delivery")
         paths = sorted((ROOT / "src" / "uif").rglob("*.py"))
         paths.extend(sorted((ROOT / "tools" / "white_room").rglob("*.py")))
         self.assertTrue(paths)
@@ -140,8 +140,8 @@ class GenericRuntimeIsolationTests(unittest.TestCase):
                     if isinstance(node, ast.Import):
                         imports.extend(alias.name for alias in node.names)
                     elif isinstance(node, ast.ImportFrom) and node.module:
-                        imports.append(node.module)
-                self.assertFalse(any(value.startswith(retired) for value in imports))
+                        imports.extend(f"{node.module}.{alias.name}" for alias in node.names)
+                self.assertFalse(any(value.startswith(standalone) for value in imports))
                 # Runtime choices must use the supplied enrollment.
                 for node in ast.walk(tree):
                     if isinstance(node, (ast.If, ast.IfExp, ast.While, ast.Compare,

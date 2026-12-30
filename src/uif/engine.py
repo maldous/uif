@@ -20,9 +20,10 @@ from .publisher import (
     ReviewEvidence,
     PublicationPending,
     PublicationBlocked,
+    PublicationNotSubmitted,
     PublicationUnavailable,
 )
-from .tracker import LinearError, LinearUncertain, LinearRateLimited
+from .tracker import LinearError, LinearNotSubmitted, LinearUncertain, LinearRateLimited
 
 
 _LINEAR_TRANSITIONS = {
@@ -280,12 +281,13 @@ class Journal:
             )
 
     def active(self):
-        return [
-            json.loads(row[0])
-            for row in self.db.execute(
-                "select body from operations where state not in ('done','excluded','canceled') order by rowid"
-            )
-        ]
+        with self.connection() as db:
+            return [
+                json.loads(row[0])
+                for row in db.execute(
+                    "select body from operations where state not in ('done','excluded','canceled') order by rowid"
+                )
+            ]
 
 
 def routing_text(text):
@@ -353,8 +355,10 @@ def classify(issue, config):
     require(not issue["parent_id"] and not issue["blocked_by"])
     text = issue["title"] + "\n\n" + (issue["description"] or "")
     from .build import request_hold
+    from .scope import production_scope_requested
 
     require(not request_hold(text, repository=config["publisher"]["repository"]))
+    require(not production_scope_requested(text))
     require(len(text.split()) >= 3 and len(text.encode()) <= 16384)
     require(
         not re.fullmatch(
@@ -372,7 +376,7 @@ def classify(issue, config):
     require(
         not re.search(
             r"\b(on hold|do not (?:start|publish|execute)|paused|embargo|"
-            r"private|confidential|credentials?|secrets?|production|"
+            r"private|confidential|credentials?|secrets?|"
             r"do not merge|no automation)\b",
             text,
             re.I,
@@ -500,6 +504,14 @@ class Engine:
                 write()
             except LinearUncertain:
                 raise
+            except (PublicationNotSubmitted, LinearNotSubmitted):
+                intent = op["effects"][name]
+                boundary = intent.pop("submission_boundary", None)
+                if boundary is not None:
+                    intent["last_non_submission"] = boundary
+                intent["prepared"] = True
+                self.j.save(op)
+                raise
             except (
                 PublicationBlocked,
                 PublicationPending,
@@ -533,6 +545,19 @@ class Engine:
                 self.j.save(op)
         return receipt
 
+    def check_service_merge(self, op):
+        # The persisted merge boundary reserves only the installed service
+        # destination. Ordinary source merges can advance develop meanwhile.
+        for other in self.j.active():
+            if other["op"] == op["op"] or other.get("contract") != "service":
+                continue
+            stage = other["stage"]
+            merge = other["effects"].get("merge")
+            if stage in ("destination", "evidence", "done_write") or (
+                stage == "merge" and merge and merge.get("prepared") is not True
+            ):
+                raise Hold("Original service merge or installation awaits reconciliation")
+
     def step(self, op):
         t, b, p = self.tracker, self.b, self.pub
         uid, stage = op["id"], op["stage"]
@@ -551,7 +576,16 @@ class Engine:
             require(not self.interrupted())
             require(op["effects"][stage].get("prepared") is True)
             mark_submission()
+            if self.interrupted():
+                raise LinearNotSubmitted("Service stopping before tracker submission")
+
+        def before_merge_transport():
+            # The read-only authority guard already ran. Only journal and
+            # shutdown checks may intervene after the final GitHub read.
             require(not self.interrupted())
+            mark_submission()
+            if self.interrupted():
+                raise PublicationNotSubmitted("Service stopping before GitHub submission")
 
         def authorized(*, transport=True):
             if self.interrupted():
@@ -696,7 +730,10 @@ class Engine:
         target = Publication(**op["target"])
         intent = op["effects"].get(stage)
         unsent = intent is not None and intent.get("prepared") is True
-        if stage in ("pr", "merge", "refresh_base") and (not intent or unsent):
+        refresh_confirmed = stage == "refresh_base" and intent and intent.get("observed")
+        if stage in ("pr", "merge", "refresh_base") and (
+            not intent or unsent or refresh_confirmed
+        ):
             if p.base_tip(target.repository, target.base_branch) != target.base_sha:
                 # No unresolved request can be superseded. Retain the same branch,
                 # original PR, publication receipts and issue ownership.
@@ -726,6 +763,8 @@ class Engine:
                         and self.config.get("service_release") is True
                     )
                 )
+                if op["contract"] == "service" and (not intent or unsent):
+                    self.destination.preflight()
             if (not intent or unsent) and hasattr(p, "base_tip"):
                 if p.base_tip(target.repository, target.base_branch) != target.base_sha:
                     if op.get("prior"):
@@ -800,6 +839,12 @@ class Engine:
             return self.advance(op, "merge", pr=pr.number, url=pr.url)
         if stage == "merge":
 
+            def verify_authority_before_merge():
+                authorized(transport=False)
+                if op["contract"] == "service":
+                    self.destination.preflight()
+                    self.check_service_merge(op)
+
             def verified(checks):
                 op["checks"] = checks
                 self.j.save(op)
@@ -823,9 +868,9 @@ class Engine:
                         target,
                         op["pr"],
                         review,
-                        before_submit=lambda: authorized(transport=False),
+                        before_submit=verify_authority_before_merge,
                         on_verified=verified,
-                        before_transport=authorized,
+                        before_transport=before_merge_transport,
                     ),
                 )
             return self.advance(op, "destination", merged=asdict(merged))

@@ -3,12 +3,19 @@
 import json
 import unittest
 from contextlib import nullcontext
+from threading import Event
 from unittest.mock import Mock, patch
 
 from uif.ops_capacity import provider_capacity
 from uif.ops_chat import Chat, Prompt, Rejected, Source
 from uif.ops_openrouter_chat import OpenRouterChat
-from uif.worker import _ACCOUNT, OpenRouter, WorkerError
+from uif.worker import (
+    _ACCOUNT,
+    OpenRouter,
+    UnexpectedBilling,
+    WorkerError,
+    openrouter_billing_held,
+)
 
 PUBLIC = Source("doc", "Published documentation.", "public")
 PROMPT = Prompt("What is published?", (PUBLIC,), ())
@@ -18,6 +25,8 @@ PRIVATE = Source("private", "Private fixture value", "private")
 class DiscoveryTests(unittest.TestCase):
     def setUp(self):
         self.enterContext(patch("socket.create_connection", side_effect=AssertionError))
+        self.billing_hold = Event()
+        self.enterContext(patch("uif.worker._OPENROUTER_BILLING_HOLD", self.billing_hold))
         self.enterContext(
             patch("uif.ops_openrouter_chat.HTTPSConnection", self.connect)
         )
@@ -339,9 +348,14 @@ class DiscoveryTests(unittest.TestCase):
             self.assertEqual(len(self.posts), 1)
             self.assertEqual(self.adapter.observations()[0]["state"], "unknown")
             self.assertFalse(_ACCOUNT.locked())
+            self.assertFalse(openrouter_billing_held())
 
     def test_nonzero_or_byok_disables_account(self):
-        for usage in ({"cost": 0.1, "is_byok": False}, {"cost": 0, "is_byok": True}):
+        for usage in (
+            {"cost": 0.1, "is_byok": False}, {"cost": 0, "is_byok": True},
+            {"is_byok": False},
+        ):
+            self.billing_hold.clear()
             self.adapter = OpenRouterChat(self.client)
             self.reply["usage"] = usage
             self.posts.clear()
@@ -355,13 +369,58 @@ class DiscoveryTests(unittest.TestCase):
 
     def test_unexpected_billing_blocks_rediscovery_and_old_routes(self):
         self.reply["usage"] = {"cost": 1, "is_byok": False}
+        on_hold = Mock(side_effect=lambda: self.assertTrue(openrouter_billing_held()))
+        self.adapter = OpenRouterChat(
+            OpenRouter("fixture-only", Mock(), on_billing_hold=on_hold)
+        )
         (old,) = self.adapter.discover("test")
         chat = Chat(discover=self.adapter.discover, reserve=lambda _: nullcontext(True))
         self.assertEqual(self.ask(chat)["state"], "unexpected_billing")
+        on_hold.assert_called_once_with()
         calls = self.calls.copy()
         self.assertNotEqual(self.ask(chat)["state"], "answered")
         self.assertEqual(self.adapter.discover("test"), ())
         with self.assertRaises(Rejected):
             old.complete(PROMPT)
-        self.assertEqual(self.adapter.observations()[0]["state"], "disabled")
+        fresh_client = OpenRouter("new-key", Mock())
+        fresh_client._request = Mock(side_effect=AssertionError("provider called while held"))
+        with self.assertRaisesRegex(UnexpectedBilling, "billing hold"):
+            fresh_client.probe()
+        fresh_client._request.assert_not_called()
+        fresh_adapter = OpenRouterChat(fresh_client)
+        self.assertEqual(fresh_adapter.discover("test"), ())
+        for adapter in (self.adapter, fresh_adapter):
+            self.assertEqual(adapter.observations()[0]["state"], "disabled")
         self.assertEqual(self.calls, calls)
+
+    def test_delivery_billing_hold_blocks_previously_discovered_chat_route(self):
+        (route,) = self.adapter.discover("test")
+        self.client.report_billing_hold()
+        calls = self.calls.copy()
+        with self.assertRaises(Rejected) as failure:
+            route.complete(PROMPT)
+        self.assertEqual(failure.exception.state, "disabled")
+        self.assertEqual(self.calls, calls)
+        self.assertFalse(self.posts)
+
+    def test_persisted_hold_rechecked_immediately_before_chat_transport(self):
+        active = Event()
+        adapter = OpenRouterChat(
+            OpenRouter("fixture-only", Mock(), billing_hold_active=active.is_set)
+        )
+        (route,) = adapter.discover("test")
+        completion_conn = Mock()
+
+        def connect(host, *, timeout):
+            if timeout > 1.5:
+                active.set()
+                return completion_conn
+            return self.connect(host, timeout=timeout)
+
+        with patch("uif.ops_openrouter_chat.HTTPSConnection", side_effect=connect):
+            with self.assertRaises(Rejected) as failure:
+                route.complete(PROMPT)
+        self.assertEqual(failure.exception.state, "disabled")
+        completion_conn.request.assert_not_called()
+        completion_conn.close.assert_called_once_with()
+        self.assertFalse(self.posts)

@@ -37,6 +37,10 @@ class PublicationUnavailable(PublicationError):
     """A read or local preparation failed before any remote submission."""
 
 
+class PublicationNotSubmitted(PublicationUnavailable):
+    """The local CLI did not launch after the submission marker was recorded."""
+
+
 class PublicationUncertain(PublicationError):
     """A remote mutation was attempted and requires authoritative readback."""
 
@@ -271,7 +275,7 @@ class GitHubPublisher:
             before_submit()
         stopping = getattr(self, "stopping", None)
         if remote_mutation and stopping is not None and stopping.is_set():
-            raise PublicationUnavailable("Publisher is stopping before remote submission")
+            raise PublicationNotSubmitted("Publisher is stopping before remote submission")
         try:
             result = subprocess.run(
                 command, input=request_body,
@@ -279,6 +283,9 @@ class GitHubPublisher:
                 timeout=self._timeout, env=env, cwd="/",
                 check=False,
             )
+        except (FileNotFoundError, NotADirectoryError, PermissionError):
+            launch_error = PublicationNotSubmitted if remote_mutation else PublicationUnavailable
+            raise launch_error(f"{action} could not launch its local CLI") from None
         except (OSError, subprocess.TimeoutExpired):
             raise error_type(f"{action} did not complete") from None
         if result.returncode != 0:
@@ -862,6 +869,7 @@ class GitHubPublisher:
     def merge_pr(self, target: Publication, pr_number: int, review: ReviewEvidence, *,
                  before_submit: Callable[[], None], on_verified: Callable[[dict], None] | None = None,
                  before_transport: Callable[[], None] | None = None) -> None:
+        """Verify remote authority before the final GitHub read and mark submission locally after it."""
         _require(callable(before_submit), "GitHub merge requires a final authority guard")
         _require(on_verified is None or callable(on_verified), "GitHub merge evidence sink must be callable")
         evidence = self.preflight(target, pr_number, review)
@@ -873,6 +881,7 @@ class GitHubPublisher:
             before_submit()
             self._confirm_merge_target(target, pr_number, test_merge)
             if before_transport is not None:
+                # Only local interruption checks and the durable marker belong here.
                 before_transport()
 
         # GitHub's merge API compares only the head atomically. The final read

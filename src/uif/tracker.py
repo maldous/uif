@@ -47,6 +47,10 @@ class LinearUncertain(LinearError):
     """A sent mutation needs readback under its original operation identity."""
 
 
+class LinearNotSubmitted(LinearConflict):
+    """The original write did not reach the local transport."""
+
+
 class LinearRateLimited(LinearError):
     """The read could not run within the current Linear rate limit."""
 
@@ -192,7 +196,7 @@ class LinearClient:
         if before_transport is not None:
             before_transport()
             if self.stopping is not None and self.stopping.is_set():
-                raise LinearConflict("Service stopping before tracker submission")
+                raise LinearNotSubmitted("Service stopping before tracker submission")
         try:
             with self._opener.open(request, timeout=self._timeout) as response:
                 headers = response.headers

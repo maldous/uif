@@ -147,7 +147,7 @@ def configure(core, root, stop):
             )
         if grant["openrouter_free"]:
             from .ops_openrouter_chat import OpenRouterChat
-            from .service import CONFIG, credential, read
+            from .service import CONFIG, openrouter, read
 
             require(root == CONFIG)
             delivery = root / "delivery.json"
@@ -155,9 +155,7 @@ def configure(core, root, stop):
             require(settings["hosted_public_scope"] is True)
             deferred = settings["deferred"]
             require(type(deferred) is list and all(type(x) is str for x in deferred))
-            client = OpenRouter(
-                credential("openrouter"), lambda _: None, deferred=deferred
-            )
+            client = openrouter(lambda _: None, deferred=deferred)
             adapters.append(
                 OpenRouterChat(
                     client, floor=grant["reserve_requests"], approved=still_allowed

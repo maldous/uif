@@ -33,8 +33,7 @@ original operations, the observed CIX control state, Enterprise Calculus proof
 custody and Lean restrictions, OffMenu's operating restrictions, and every
 project's access and publication boundaries. The five project roles and the
 separate Cloud infrastructure role retain their assigned source and custody.
-Keep Windmill outside Morgan's operating environment. Use only the existing
-coordinator and separately commissioned owner paths.
+Use only the existing coordinator and separately commissioned owner paths.
 
 ## Source and delivery
 
