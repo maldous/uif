@@ -10,6 +10,7 @@ import hashlib
 import io
 import json
 from pathlib import Path
+import sqlite3
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -922,6 +923,75 @@ class EngineTests(unittest.TestCase):
         self.assertEqual(self.operation(duplicate)["error"], "DuplicateOutcome")
         self.assertEqual(self.operation(duplicate)["effects"], {})
         self.assertEqual(fx.mutations["push"], 1)
+
+    def test_busy_submission_marker_defers_the_original_prepared_intent(self):
+        fx = self.fixture
+        self.boot(bootstrap=True)
+        self.tick()
+        issue = fx.add_issue(project=False)
+        intents = {}
+
+        # Release the competing writer before normal progress/defer saves.
+        # Reopen the same database between each failed boundary.
+        for stage in ("associate", "started", "review", "push", "pr", "merge",
+                      "evidence", "done_write"):
+            self.journal.db.execute("pragma busy_timeout=0")
+            save = self.journal.save
+
+            def contend(op):
+                if stage not in intents and op["effects"].get(stage, {}).get("submission_boundary"):
+                    intents[stage] = self.operation(issue)["effects"][stage]
+                    with contextlib.closing(sqlite3.connect(self.root / "state.db")) as writer:
+                        writer.execute("begin immediate")
+                        try:
+                            return save(op)
+                        except sqlite3.OperationalError as exc:
+                            self.assertEqual(exc.sqlite_errorcode, sqlite3.SQLITE_BUSY)
+                            raise
+                return save(op)
+
+            with patch.object(self.journal, "save", side_effect=contend):
+                for _ in range(3):
+                    self.tick()
+                    if stage in intents:
+                        break
+            held = self.operation(issue)
+            self.assertEqual(held["stage"], stage)
+            self.assertEqual(held["error"], "OperationalError")
+            self.assertTrue(intents[stage]["prepared"])
+            self.assertEqual(held["effects"][stage], intents[stage])
+            self.assertEqual(fx.mutations["done" if stage == "done_write" else stage], 0)
+            self.boot()
+
+        done = self.finish(issue)
+        self.assertEqual(done["op"], held["op"])
+        for stage, intent in intents.items():
+            self.assertEqual(done["effects"][stage]["id"], intent["id"])
+            self.assertIn("observed", done["effects"][stage])
+        self.assertEqual(fx.mutations, EXPECTED_MUTATIONS)
+
+    def test_process_loss_after_marker_commit_preserves_uncertainty(self):
+        fx = self.fixture
+        self.boot(bootstrap=True)
+        self.tick()
+        issue = fx.add_issue()
+        save = self.journal.save
+
+        def interrupted(op):
+            save(op)
+            if op["effects"].get("started", {}).get("submission_boundary"):
+                raise Crash()
+
+        with patch.object(self.journal, "save", side_effect=interrupted), self.assertRaises(Crash):
+            self.tick()
+        pending = self.operation(issue)["effects"]["started"]
+        self.assertIn("submission_boundary", pending)
+        self.boot()
+        self.tick()
+        held = self.operation(issue)
+        self.assertEqual(held["error"], "Uncertain")
+        self.assertEqual(held["effects"]["started"], pending)
+        self.assertFalse(fx.mutations)
 
     def test_uncertain_recovery_does_not_repeat_any_committed_remote_effect(self):
         for remote, stage in (
