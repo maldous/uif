@@ -74,6 +74,24 @@ class HistoryTests(unittest.TestCase):
         source(self.journal)
         self.history = History(self.root / "index", clock=lambda: NOW)
 
+    def test_original_continuation_is_searchable_without_advancing_poll_evidence(self):
+        append(
+            self.journal,
+            event(1, stage="continuation", outcome="success", operation=None),
+            event(2, outcome="InferenceAccountingPending"),
+            event(3, stage="new", outcome="DuplicateOutcome"),
+        )
+        self.assertEqual(self.history.sync(self.journal), "observed")
+        summary = self.history.search(stage="continuation")
+        self.assertEqual(summary["gaps"], [])
+        self.assertEqual(self.history.search(stage="poll")["items"], [])
+        (cycle,) = summary["items"]
+        self.assertEqual((cycle["release"], cycle["operation"]), (RELEASE, None))
+        events = self.history.search(operation=OPERATION)
+        self.assertEqual({item["outcome"] for item in events["items"]},
+                         {"DuplicateOutcome", "InferenceAccountingPending"})
+        self.assertNotIn(SECRET, json.dumps([summary, events]))
+
     def test_live_page_search_gap_health_and_allowlist(self):
         append(
             self.journal,

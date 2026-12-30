@@ -10,8 +10,9 @@ from contextlib import redirect_stdout
 from io import StringIO
 from pathlib import Path
 from unittest.mock import Mock, patch
+from uuid import uuid4
 
-from uif.engine import Journal
+from uif.engine import Hold, InferenceAccountingPending, Journal
 from uif.worker import (
     CapacityError,
     InferenceUncertain,
@@ -351,12 +352,17 @@ class ProviderTests(unittest.TestCase):
 
     def test_unmatched_intent_survives_process_death_in_build_thread(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        issue = str(uuid4())
 
         def child():
             journal = Journal(root, {}, bootstrap=True)
             stamp = "2020-01-01T00:00:00Z"
             journal.activate({"server_time": stamp, "cursor": stamp, "existing_ids": []})
-            op = {"op": "original", "attempt": 2}
+            op = {"op": "original", "id": issue, "attempt": 2,
+                  "owner": journal.generation, "stage": "build"}
+            with journal.db:
+                journal.db.execute("insert into operations values(?,?,?)",
+                                   (issue, "build", json.dumps(op)))
             self.router.record = lambda data: journal.event(op, **data)
             # Stop inside the fake transport, before any response or cleanup.
             self.after_post = lambda: os._exit(72)
@@ -384,6 +390,70 @@ class ProviderTests(unittest.TestCase):
         self.assertTrue(event["request_id"])
         self.assertNotIn("tokens", event)
         self.assertNotIn("test-only", row[0])
+        (operation,) = journal.active()
+        self.assertEqual(operation["inference_pending"], event)
+        with self.assertRaises(InferenceAccountingPending):
+            journal.require_inference_clear(operation)
+
+    def test_rolling_events_and_stale_saves_keep_accounting_scoped(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        journal = Journal(root, {}, bootstrap=True)
+        self.addCleanup(lambda: journal.close())
+        stamp = "2020-01-01T00:00:00Z"
+        journal.activate({"server_time": stamp, "cursor": stamp, "existing_ids": []})
+
+        def seed():
+            op = {"id": str(uuid4()), "op": str(uuid4()), "attempt": 1,
+                  "owner": journal.generation, "stage": "build"}
+            with journal.db:
+                journal.db.execute("insert into operations values(?,?,?)",
+                                   (op["id"], op["stage"], json.dumps(op)))
+            return op
+
+        original, unrelated = seed(), seed()
+        request = {"stage": "probe", "model": "fake/a:free", "endpoint": "fake",
+                   "request_id": "0" * 32, "request_id_source": "local"}
+        with redirect_stdout(StringIO()):
+            journal.event(original, outcome="inference_intent", **request)
+            journal.event(original, outcome="inference_uncertain", **request)
+            stale, _ = journal.active()
+            journal.save(original)
+            with self.assertRaises(Hold):
+                journal.event(original, outcome="tool_response", cost=0,
+                              **{**request, "request_id": "1" * 32})
+            with self.assertRaises(InferenceAccountingPending):
+                journal.event(original, outcome="inference_intent",
+                              **{**request, "request_id": "1" * 32})
+            with journal.db:
+                journal.db.executemany(
+                    "insert into events(at,op,data) values(?,null,'{}')",
+                    [(stamp,)] * 10000,
+                )
+            journal.event({}, stage="poll", outcome="success")
+            self.assertEqual(journal.db.execute(
+                "select count(*) from events where op=?", (original["op"],)
+            ).fetchone(), (0,))
+            journal.close()
+            journal = Journal(root, {})
+            (resumed, _) = journal.active()
+            self.assertEqual(resumed["inference_pending"]["request_id"], request["request_id"])
+            self.assertEqual(resumed["inference_pending"]["outcome"], "inference_uncertain")
+            with self.assertRaises(InferenceAccountingPending):
+                journal.require_inference_clear(resumed)
+            journal.require_inference_clear(unrelated)
+            # Same request token in a different operation neither attributes nor
+            # clears the held original; known no-send frees only its own slot.
+            journal.event(unrelated, outcome="inference_intent", **request)
+            journal.event(unrelated, outcome="inference_interrupted", **request)
+            journal.require_inference_clear(unrelated)
+            with self.assertRaises(InferenceAccountingPending):
+                journal.require_inference_clear(resumed)
+            # Model an exact original terminal receipt to exercise settlement.
+            with self.assertRaises(Hold):
+                journal.event(original, outcome="tool_response", cost=1, **request)
+            journal.event(original, outcome="tool_response", cost=0, **request)
+            journal.save(stale)
+            journal.require_inference_clear(original)
 
     def test_lost_inference_response_records_unknown_and_stops_fallback(self):
         self.endpoints.append({**self.endpoints[0], "tag": "second"})

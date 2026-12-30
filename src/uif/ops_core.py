@@ -268,6 +268,9 @@ class Core:
 
     def operations(self, issue=None):
         # Only extract fixed columns, never return the operation body, scope or tool inputs.
+        visible = _ERRORS.keys() | {
+            "Hold", "DuplicateOutcome", "InferenceAccountingPending", "TransitionWriterUnavailable",
+        }
         sql = """select id,state,json_extract(body,'$.op'),json_extract(body,'$.attempt'),
           json_extract(body,'$.error'),json_extract(body,'$.retry_at'),json_extract(body,'$.created')
           from operations """
@@ -283,7 +286,7 @@ class Core:
                     operation=str(UUID(op)),
                     stage=stage,
                     attempt=attempt,
-                    error=(error if error in _ERRORS else "Other") if error else None,
+                    error=(error if error in visible else "Other") if error else None,
                     retry_at=retry,
                     created=created,
                 )

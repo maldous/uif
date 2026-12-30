@@ -8,6 +8,21 @@ Use native Linear for current work, issue writes and acceptance. UIF Operations
 supplies observations, original operation evidence and owner correspondence.
 Keep credentials, private payloads and raw customer logs with their custodians.
 
+During [monitored startup](../operating-procedure.md#monitored-startup)
+verify the original startup and the current owner release independently.
+The running listener exposes scoped observation while effectful controls and
+assistant inference remain disabled. An unchanged scan time can reflect
+intentional closure. Confirm it with the runtime owner before classifying
+an intake incident. A source deployment list and the verified running
+installation are separate observations.
+
+Search for `continuation` to follow a separately authorized original after its
+window closes. A continuation leaves the intake cursor unchanged. Require
+a later successful `poll` for fresh intake evidence. A `DuplicateOutcome`
+retains the original claim. For `InferenceAccountingPending`, reconcile the
+original request with the account owner before any further inference on that
+operation. Keep the operation identifier even if a service restarts.
+
 ## Portfolio discovery and monitoring
 
 Use `get_system_status`, `list_projects` and `get_project_status` where the

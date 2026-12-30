@@ -16,7 +16,8 @@ from unittest.mock import patch
 from urllib.parse import urlunsplit
 from uuid import uuid4
 
-from uif.engine import Engine, Hold, Journal
+from uif.engine import Engine, Hold, Journal, MonitoredWindow
+from uif.service import select_window
 from uif.publisher import MergeReceipt, PublicationNotSubmitted, PublicationPending, PullRequest
 from uif.tracker import LinearConflict, LinearRateLimited
 
@@ -81,8 +82,8 @@ class DeliveryFixtures:
         key = f"{self.team_key}-{number}"
         issue = {
             "id": issue_id, "title": title,
-            "description": ("Verify reliable completion." if project else
-                            f"Verify reliable completion.\nProject: {self.binding['project_name']}"),
+            "description": (f"Verify reliable completion of scenario {number}."
+                            + ("" if project else f"\nProject: {self.binding['project_name']}")),
             "identifier": key,
             "url": urlunsplit(("https", "linear.app", f"/{self.workspace_key}/issue/{key}", "", "")),
             "archived": False, "native_creation": True, "parent_id": None,
@@ -90,7 +91,8 @@ class DeliveryFixtures:
             "project_id": self.binding["project_id"] if project else None,
             "creator_id": self.binding["creator_ids"][0],
             "assignee_id": None, "delegate_id": None, "labels": [], "blocked_by": [],
-            "created_at": self.now.isoformat(), "state_id": self.binding["states"]["todo"],
+            "created_at": self.now.isoformat(), "updated_at": self.now.isoformat(),
+            "state_id": self.binding["states"]["todo"], "completed_at": None,
         }
         self.issues[issue_id] = issue
         return issue_id
@@ -119,7 +121,7 @@ class DeliveryFixtures:
             )
         ]
         return [
-            {key: issue[key] for key in ("id", "team_id", "created_at")}
+            {key: issue[key] for key in ("id", "team_id", "created_at", "project_id")}
             for issue in selected
         ]
 
@@ -142,18 +144,31 @@ class DeliveryFixtures:
         if self.get_issue(binding, issue_id) != expected:
             raise LinearConflict("fixture issue changed before mutation")
 
+    def update_reply(self, issue_id, field):
+        issue = self.issues[issue_id]
+        issue["updated_at"] = self.now.isoformat()
+        reply = {key: issue[key] for key in ("id", "team_id", field)}
+        if field == "state_id" and issue["state_id"] == self.binding["states"]["done"]:
+            reply["completed_at"] = issue["completed_at"]
+        return reply
+
     def set_project(self, binding, issue_id, *, expected, before_transport):
         self.require_current(binding, issue_id, expected)
         before_transport()
         self.write("associate", lambda: self.issues[issue_id].update(project_id=binding["project_id"]))
+        return self.update_reply(issue_id, "project_id")
 
     def set_state(self, binding, issue_id, role, *, expected, before_transport):
         self.require_current(binding, issue_id, expected)
 
         def apply():
             self.issues[issue_id]["state_id"] = binding["states"][role]
+            if role == "done":
+                self.issues[issue_id]["completed_at"] = self.now.isoformat()
+                self.issues[issue_id]["completion_event"] = uid()
         before_transport()
         self.write(role, apply)
+        return self.update_reply(issue_id, "state_id")
 
     def add_comment(self, binding, issue_id, body, *, expected, comment_id, before_transport):
         self.require_current(binding, issue_id, expected)
@@ -293,6 +308,53 @@ class EngineTests(unittest.TestCase):
             self.tick()
         self.fail(f"delivery did not settle: {self.operation(issue_id)}")
 
+    def test_pending_inference_does_not_allocate_attempts_until_cleared_review_can_resume(self):
+        from unittest.mock import Mock
+        from uif.worker import InferenceUncertain
+
+        self.boot(bootstrap=True)
+        fx = self.fixture
+        fx.now += timedelta(seconds=1)
+        issue = fx.add_issue()
+
+        def lose_response(op, text):
+            request = dict(stage="review", model="fixture/tool:free", endpoint="fixture",
+                           request_id="1" * 32, request_id_source="local")
+            self.journal.event(op, outcome="inference_intent", **request)
+            self.journal.event(op, outcome="inference_uncertain", **request)
+            raise InferenceUncertain("fixture response lost")
+
+        self.engine.build = lose_response
+        self.tick()
+        original = self.operation(issue)
+        self.assertEqual(original["attempt"], 1)
+        self.assertEqual(original["inference_pending"]["outcome"], "inference_uncertain")
+        self.boot()
+        self.engine.cleared_review = Mock(return_value=False)
+
+        def resume_fixture(op, text):
+            # Model Build's final hold check even on the baseline engine.
+            if op["id"] == issue and not self.engine.cleared_review.return_value:
+                self.journal.require_inference_clear(op)
+            return fx.build(op, text)
+
+        self.engine.build = resume_fixture
+        fx.now += timedelta(seconds=1)
+        independent = fx.add_issue(number=2)
+        self.finish(independent)
+        for _ in range(3):
+            self.tick()
+        held = self.operation(issue)
+        self.assertEqual(held["attempt"], 1)
+        self.assertEqual(held["inference_pending"], original["inference_pending"])
+        self.assertEqual(held["error"], "InferenceAccountingPending")
+        self.assertEqual(dict(fx.builds), {independent: 1})
+        self.engine.cleared_review.return_value = True
+        settled = self.finish(issue)
+        self.assertEqual(settled["attempt"], 2)
+        self.assertEqual(settled["inference_pending"], original["inference_pending"])
+        self.assertEqual(dict(fx.builds), {independent: 1, issue: 1})
+
     def test_unattended_delivery_without_dashboard_or_human_confirmation(self):
         fx = self.fixture
         # No operator, browser, MCP, administrative queue or confirmation service.
@@ -342,7 +404,7 @@ class EngineTests(unittest.TestCase):
         self.boot(bootstrap=True)
         self.tick()
         for name, method in (("push", "push_branch"), ("pr", "create_pr"), ("merge", "merge_pr")):
-            issue = fx.add_issue()
+            issue = fx.add_issue(number=len(fx.issues) + 1)
             submit = getattr(fx, method)
             def cancel_then_submit(*args, **kwargs):
                 fx.issues[issue]["state_id"] = fx.binding["states"]["canceled"]
@@ -455,7 +517,7 @@ class EngineTests(unittest.TestCase):
         self.tick()
         for change in (dict(assignee_id=uid()), dict(labels=["hold delivery"]),
                        dict(blocked_by=[uid()]), dict(description="Different scope")):
-            issue = fx.add_issue()
+            issue = fx.add_issue(number=len(fx.issues) + 1)
             fx.crash = ("merge", "after")
             self.tick()
             with self.assertRaises(Crash):
@@ -476,7 +538,7 @@ class EngineTests(unittest.TestCase):
         self.boot(bootstrap=True)
         self.tick()
         for method, name in (("push_branch", "push"), ("create_pr", "pr"), ("merge_pr", "merge")):
-            issue = fx.add_issue()
+            issue = fx.add_issue(number=len(fx.issues) + 1)
             self.tick()
             count = fx.mutations[name]
             submit = getattr(fx, method)
@@ -768,6 +830,99 @@ class EngineTests(unittest.TestCase):
                 break
         self.finish(late)
 
+    def test_exact_overlap_survives_restart_and_releases_when_scope_is_distinct(self):
+        fx = self.fixture
+        self.boot(bootstrap=True)
+        self.tick()
+        first, duplicate = fx.add_issue(), fx.add_issue(number=2)
+        fx.issues[duplicate]["description"] = fx.issues[first]["description"]
+        self.tick()
+        held = self.operation(duplicate)
+        self.assertEqual(held["error"], "DuplicateOutcome")
+        self.boot()
+        self.finish(first)
+        self.tick()
+        self.assertEqual(self.operation(duplicate)["effects"], {})
+        self.assertEqual(fx.mutations["done"], 1)
+        fx.issues[duplicate]["description"] += " Cover the additional interrupted request."
+        settled = self.finish(duplicate)
+        self.assertEqual(settled["op"], held["op"])
+        self.assertEqual(fx.mutations["done"], 2)
+
+    def test_same_wording_can_recur_after_distinct_completed_interval(self):
+        fx = self.fixture
+        self.boot(bootstrap=True)
+        self.tick()
+        first = fx.add_issue()
+        self.finish(first)
+        self.tick()
+        later = fx.add_issue(number=2)
+        fx.issues[later]["description"] = fx.issues[first]["description"]
+        self.finish(later)
+        self.assertEqual(fx.mutations["done"], 2)
+
+    def test_canceled_claim_before_publication_allows_other_original(self):
+        fx = self.fixture
+        self.boot(bootstrap=True)
+        self.tick()
+        first, duplicate = fx.add_issue(), fx.add_issue(number=2)
+        fx.issues[duplicate]["description"] = fx.issues[first]["description"]
+        self.tick()
+        self.assertEqual(self.operation(duplicate)["error"], "DuplicateOutcome")
+        fx.issues[first]["state_id"] = fx.binding["states"]["canceled"]
+        self.finish(duplicate)
+        self.assertEqual(self.operation(first)["stage"], "canceled")
+        self.assertEqual(fx.mutations["push"], 1)
+
+    def test_cancel_with_an_open_pr_keeps_exact_request_under_original_custody(self):
+        fx = self.fixture
+        self.boot(bootstrap=True)
+        self.tick()
+        first = fx.add_issue()
+        fx.checks_pending = True
+        self.tick()
+        self.tick()
+        original = self.operation(first)
+        self.assertIn("pr", original)
+        fx.issues[first]["state_id"] = fx.binding["states"]["canceled"]
+        self.tick()
+        self.assertEqual(self.operation(first)["stage"], "canceled")
+        duplicate = fx.add_issue(number=2)
+        fx.issues[duplicate]["description"] = fx.issues[first]["description"]
+        self.boot()
+        self.tick()
+        self.assertEqual(self.operation(duplicate)["error"], "DuplicateOutcome")
+        self.assertEqual(self.operation(duplicate)["effects"], {})
+        self.assertEqual(fx.mutations["pr"], 1)
+
+    def test_cancel_after_base_advance_keeps_the_original_published_branch(self):
+        fx = self.fixture
+        self.boot(bootstrap=True)
+        self.tick()
+        original = fx.add_issue()
+        self.tick()
+        push = fx.push_branch
+
+        def advance_base(*args, **kwargs):
+            push(*args, **kwargs)
+            fx.integration_tip = git_id()
+
+        with patch.object(fx, "push_branch", side_effect=advance_base):
+            self.tick()
+        rebuilt = self.operation(original)
+        self.assertNotIn("push", rebuilt["effects"])
+        self.assertIn("observed", rebuilt["revisions"][0]["push"])
+        self.assertFalse(fx.prs)
+        fx.issues[original]["state_id"] = fx.binding["states"]["canceled"]
+        duplicate = fx.add_issue(number=2)
+        fx.issues[duplicate]["description"] = fx.issues[original]["description"]
+        self.boot()
+        self.tick()
+        self.assertEqual(self.operation(original)["stage"], "canceled")
+        self.assertEqual(self.operation(duplicate)["error"], "DuplicateOutcome")
+        self.assertEqual(self.operation(duplicate)["effects"], {})
+        self.assertEqual(fx.mutations["push"], 1)
+
     def test_uncertain_recovery_does_not_repeat_any_committed_remote_effect(self):
         for remote, stage in (
             ("associate", "associate"), ("started", "started"), ("review", "review"),
@@ -796,6 +951,18 @@ class EngineTests(unittest.TestCase):
                     self.assertNotIn("observed", prior["effects"][stage])
                     self.boot()
                     self.assertEqual(self.journal.generation, generation)
+                    if remote in ("associate", "started", "review", "done"):
+                        # The server applied this request, but the response
+                        # never reached the owner. Its value alone is ambiguous.
+                        for _ in range(3):
+                            self.tick()
+                        held = self.operation(issue)
+                        self.assertEqual(held["stage"], stage)
+                        self.assertEqual(held["effects"][stage], prior["effects"][stage])
+                        self.assertEqual(held["op"], prior["op"])
+                        self.assertEqual(held["error"], "Uncertain")
+                        self.assertEqual(fx.mutations[remote], 1)
+                        continue
                     result = self.finish(issue)
                     self.assertEqual(result["op"], prior["op"])
                     self.assertEqual(result["effects"][stage]["id"], prior["effects"][stage]["id"])
@@ -803,6 +970,115 @@ class EngineTests(unittest.TestCase):
                     self.assertEqual(fx.mutations, EXPECTED_MUTATIONS)
                     self.assertEqual(fx.builds[issue], 1)
                     self.close_journal()
+
+    def test_acknowledged_linear_writes_recover_after_lost_readback(self):
+        for stage in ("associate", "started", "review", "done_write"):
+            with self.subTest(stage=stage), tempfile.TemporaryDirectory() as directory:
+                self.close_journal()
+                self.root = Path(directory)
+                fx = self.fixture = DeliveryFixtures()
+                self.boot(bootstrap=True)
+                self.tick()
+                issue = fx.add_issue(project=False)
+                save = self.journal.save
+
+                def after_reply(op):
+                    save(op)
+                    if op["effects"].get(stage, {}).get("reply"):
+                        raise Crash(stage)
+
+                with patch.object(self.journal, "save", side_effect=after_reply), self.assertRaises(Crash):
+                    for _ in range(4):
+                        self.tick()
+                prior = self.operation(issue)
+                intent = prior["effects"][stage]
+                self.assertNotIn("observed", intent)
+                self.assertEqual(intent["reply"]["id"], issue)
+                fx.issues[issue]["updated_at"] = (fx.now + timedelta(seconds=1)).isoformat()
+                self.boot()
+                result = self.finish(issue)
+                self.assertEqual(result["op"], prior["op"])
+                self.assertEqual(result["effects"][stage]["id"], intent["id"])
+                self.assertEqual(result["effects"][stage]["reply"], intent["reply"])
+                self.assertIn("observed", result["effects"][stage])
+                self.assertEqual(fx.mutations, EXPECTED_MUTATIONS)
+                self.close_journal()
+
+    def test_successful_noop_after_another_actor_closes_cannot_settle_original(self):
+        fx = self.fixture
+        self.boot(bootstrap=True)
+        self.tick()
+        issue = fx.add_issue()
+        send = fx.set_state
+
+        def race(binding, issue_id, role, *, expected, before_transport):
+            if role != "done":
+                return send(binding, issue_id, role, expected=expected, before_transport=before_transport)
+            fx.require_current(binding, issue_id, expected)
+            before_transport()
+            fx.issues[issue_id].update(state_id=binding["states"]["done"],
+                                       completed_at=fx.now.isoformat(), completion_event=None)
+            return fx.update_reply(issue_id, "state_id")
+
+        with patch.object(fx, "set_state", side_effect=race):
+            self.tick()
+            self.tick()
+        prior = self.operation(issue)
+        self.assertIn("reply", prior["effects"]["done_write"])
+        self.boot()
+        self.tick()
+        held = self.operation(issue)
+        self.assertEqual((held["stage"], held["error"]), ("done_write", "Uncertain"))
+        self.assertEqual(prior["effects"], held["effects"])
+        self.assertNotIn("observed", held["effects"]["done_write"])
+        self.assertEqual(fx.mutations["done"], 0)
+        self.assertEqual(len(fx.comments[issue]), 1)
+
+    def test_independent_done_after_unknown_transport_cannot_settle_original(self):
+        fx = self.fixture
+        self.boot(bootstrap=True)
+        self.tick()
+        issue = fx.add_issue()
+        fx.crash = ("done", "before")
+        with self.assertRaises(Crash):
+            for _ in range(4):
+                self.tick()
+        prior = self.operation(issue)
+        self.assertEqual(prior["stage"], "done_write")
+        self.assertEqual(fx.issues[issue]["state_id"], fx.binding["states"]["review"])
+        fx.issues[issue].update(state_id=fx.binding["states"]["done"], completed_at=fx.now.isoformat())
+        self.boot()
+        fresh = fx.add_issue(number=2)
+        self.finish(fresh)
+        held = self.operation(issue)
+        self.assertEqual(held["stage"], "done_write")
+        self.assertEqual(held["effects"], prior["effects"])
+        self.assertNotIn("observed", held["effects"]["done_write"])
+        self.assertEqual(fx.mutations["done"], 2)  # Interrupted original plus the fresh issue.
+        self.assertEqual(len(fx.comments[issue]), 1)
+
+    def test_reopened_and_reclosed_issue_cannot_reuse_a_prior_completion(self):
+        fx = self.fixture
+        self.boot(bootstrap=True)
+        self.tick()
+        issue = fx.add_issue()
+        save = self.journal.save
+
+        def after_reply(op):
+            save(op)
+            if op["effects"].get("done_write", {}).get("reply"):
+                raise Crash("before readback")
+
+        with patch.object(self.journal, "save", side_effect=after_reply), self.assertRaises(Crash):
+            for _ in range(4):
+                self.tick()
+        prior = self.operation(issue)
+        fx.issues[issue]["completed_at"] = (fx.now + timedelta(seconds=1)).isoformat()
+        self.boot()
+        self.tick()
+        self.assertEqual(self.operation(issue)["stage"], "done_write")
+        self.assertEqual(self.operation(issue)["effects"], prior["effects"])
+        self.assertEqual(fx.mutations["done"], 1)
 
     def test_linear_crash_before_transport_recovers_original_prepared_intent(self):
         for mutation, stage, method in (
@@ -846,6 +1122,194 @@ class EngineTests(unittest.TestCase):
                 self.assertIn("observed", recorded)
                 self.assertEqual(fx.mutations, EXPECTED_MUTATIONS)
                 self.close_journal()
+
+    def test_continuation_after_merge_reply_loss_uses_original_without_admission(self):
+        fx = self.fixture
+        self.boot(bootstrap=True)
+        self.tick()
+        issue = fx.add_issue()
+        original = MonitoredWindow(fx.now, fx.now + timedelta(minutes=1), frozenset([issue]))
+        self.engine.window = original
+        fx.crash = ("merge", "after")
+        self.tick()
+        with self.assertRaises(Crash):
+            self.tick()
+        prior = self.operation(issue)
+        self.assertEqual(prior["stage"], "merge")
+        self.assertNotIn("observed", prior["effects"]["merge"])
+        key = issue, prior["op"]
+        activation = "select * from activation"
+        baseline = self.journal.db.execute(activation).fetchall()
+        fx.now = original.end + timedelta(minutes=1)
+        late = fx.add_issue(number=2)
+        renewal = MonitoredWindow(fx.now, fx.now + timedelta(minutes=2), frozenset(),
+                                  frozenset([key]), original.end)
+        with patch.object(fx, "list_created", side_effect=AssertionError("unexpected discovery")):
+            # Neither a bad pair nor a premature readback can poison the
+            # previously accepted selection or consume any authority.
+            for invalid in (renewal._replace(continuations=frozenset([(issue, uid())])),
+                            renewal._replace(first_witness=original.start)):
+                self.engine.window = invalid
+                with self.assertRaises(Hold):
+                    self.tick()
+                self.assertEqual(self.engine.accepted_window, original)
+            with patch("uif.parallel.DeliveryPool") as pool:
+                self.engine.window = select_window(self.engine.accepted_window, renewal, pool)
+                pool.revoke.assert_called_once_with()
+            self.engine.scan(lambda: self.fail("unexpected portfolio poll"))
+            self.assertEqual(self.engine.accepted_window, renewal)
+            self.boot()
+            self.engine.window = renewal
+            settled = self.finish(issue)
+        self.assertEqual(self.journal.db.execute(activation).fetchall(), baseline)
+        self.assertIsNone(self.operation(late))
+        self.assertEqual(settled["op"], prior["op"])
+        self.assertEqual(settled["effects"]["merge"]["id"], prior["effects"]["merge"]["id"])
+        self.assertEqual(fx.mutations, {k: v for k, v in EXPECTED_MUTATIONS.items() if k != "associate"})
+
+    def test_shared_viewer_blocks_all_delivery_modes_before_discovery_or_claim(self):
+        from uif.engine import TransitionWriterUnavailable
+
+        fx = self.fixture
+        fx.binding["viewer_id"] = fx.binding["creator_ids"][0]
+        self.boot(bootstrap=True)
+        fx.now += timedelta(seconds=1)
+        issue = fx.add_issue()
+        start = fx.now
+        fresh = MonitoredWindow(start, start + timedelta(minutes=1), frozenset([issue]))
+        renewal = fresh._replace(issues=frozenset(), continuations=frozenset([(issue, uid())]))
+        baseline = self.journal.db.execute("select * from activation").fetchall()
+        with patch.object(fx, "list_created", side_effect=AssertionError("discovery denied")):
+            for window in (None, fresh, renewal):
+                self.engine.window = window
+                with self.assertRaises(TransitionWriterUnavailable):
+                    self.tick()
+                self.assertEqual(self.journal.db.execute("select * from activation").fetchall(), baseline)
+                self.assertIsNone(self.operation(issue))
+        self.assertFalse(fx.mutations)
+        self.assertFalse(fx.builds)
+
+    def test_writer_collision_before_done_readback_retains_the_original_for_reconciliation(self):
+        from uif.engine import TransitionWriterUnavailable
+
+        fx = self.fixture
+        self.boot(bootstrap=True)
+        self.tick()
+        issue = fx.add_issue()
+        send = fx.set_state
+
+        def race(binding, issue_id, role, *, expected, before_transport):
+            if role != "done":
+                return send(binding, issue_id, role, expected=expected, before_transport=before_transport)
+            before_transport()
+            binding["creator_ids"].append(binding["viewer_id"])
+            fx.issues[issue_id].update(state_id=binding["states"]["done"],
+                                       completed_at=fx.now.isoformat(), completion_event=uid())
+            return fx.update_reply(issue_id, "state_id")
+
+        with patch.object(fx, "set_state", side_effect=race):
+            self.tick()
+            self.tick()
+        prior = self.operation(issue)
+        self.assertEqual(prior["stage"], "done_write")
+        self.assertIn("reply", prior["effects"]["done_write"])
+        self.assertNotIn("observed", prior["effects"]["done_write"])
+        with self.assertRaises(TransitionWriterUnavailable):
+            self.tick()
+        self.assertEqual(self.operation(issue), prior)
+        self.assertEqual(fx.mutations["done"], 0)
+
+    def test_changed_writer_at_transport_marker_prevents_write(self):
+        fx = self.fixture
+        self.boot(bootstrap=True)
+        self.tick()
+        issue = fx.add_issue()
+        save = self.journal.save
+
+        def collision(op):
+            save(op)
+            if "submission_boundary" in op["effects"].get("started", {}):
+                fx.binding["creator_ids"].append(fx.binding["viewer_id"])
+
+        with patch.object(self.journal, "save", side_effect=collision):
+            self.tick()
+        held = self.operation(issue)
+        self.assertIn("last_non_submission", held["effects"]["started"])
+        self.assertTrue(held["effects"]["started"]["prepared"])
+        self.assertFalse(fx.mutations)
+        self.assertFalse(fx.builds)
+
+    def test_ordinary_restart_does_not_resume_a_monitored_original(self):
+        fx = self.fixture
+        self.boot(bootstrap=True)
+        self.tick()
+        issue = fx.add_issue()
+        window = MonitoredWindow(fx.now, fx.now + timedelta(minutes=1), frozenset([issue]))
+        self.engine.window = window
+        self.tick()
+        prior = self.operation(issue)
+        self.assertIn("admission", prior)
+        fx.now = window.end + timedelta(minutes=1)
+        self.boot()
+        with self.assertRaises(Hold):
+            self.engine.step(prior)
+        independent = fx.add_issue(number=2)
+        self.finish(independent)
+        self.assertEqual(self.operation(issue), prior)
+        self.assertEqual(fx.mutations["done"], 1)
+        self.assertEqual(fx.mutations["push"], 1)
+        self.engine.window = MonitoredWindow(fx.now, fx.now + timedelta(minutes=2), frozenset(),
+                                             frozenset([(issue, prior["op"])]), window.end)
+        self.assertEqual(self.finish(issue)["op"], prior["op"])
+        self.assertEqual(fx.mutations["done"], 2)
+
+    def test_new_named_interval_never_inherits_the_prior_batch(self):
+        fx = self.fixture
+        self.boot(bootstrap=True)
+        self.tick()
+        first = fx.add_issue()
+        fx.issues[first]["labels"] = ["hold delivery"]
+        prior = MonitoredWindow(fx.now, fx.now + timedelta(minutes=1), frozenset([first]),
+                                first_witness=fx.now - timedelta(seconds=30))
+        self.engine.window = prior
+        self.tick()
+        frozen = self.operation(first)
+        fx.issues[first]["labels"] = []
+        fx.now = prior.end + timedelta(minutes=1)
+        later = fx.add_issue(number=2)
+        fresh = MonitoredWindow(fx.now, fx.now + timedelta(minutes=1), frozenset([later]),
+                                first_witness=fx.now - timedelta(seconds=30))
+        with patch("uif.parallel.DeliveryPool") as pool:
+            with self.assertRaises(Hold):
+                select_window(prior, fresh._replace(first_witness=prior.start), pool)
+            self.engine.window = select_window(prior, fresh, pool)
+            pool.revoke.assert_called_once_with()
+        self.finish(later)
+        self.assertEqual(self.operation(first), frozen)
+        self.assertEqual(fx.mutations["done"], 1)
+
+    def test_legacy_or_unmonitored_operation_is_never_backfilled_by_a_lease(self):
+        fx = self.fixture
+        self.boot(bootstrap=True)
+        self.tick()
+        issue = fx.add_issue()
+        fx.issues[issue]["labels"] = ["hold delivery"]
+        self.tick()
+        original = self.operation(issue)
+        self.assertNotIn("admission", original)
+        fx.issues[issue]["labels"] = []
+        fresh = MonitoredWindow(fx.now - timedelta(seconds=1), fx.now + timedelta(minutes=1),
+                                frozenset([issue]))
+        self.engine.window = fresh
+        self.tick()
+        self.assertEqual(self.operation(issue), original)
+        fx.now = fresh.end + timedelta(minutes=1)
+        self.engine.window = MonitoredWindow(fx.now, fx.now + timedelta(minutes=1), frozenset(),
+                                             frozenset([(issue, original["op"])]), fresh.end)
+        with self.assertRaises(Hold):
+            self.tick()
+        self.assertEqual(self.operation(issue), original)
+        self.assertFalse(fx.mutations)
 
     def test_revocation_during_service_preparation_blocks_switch_after_merge(self):
         fx = self.fixture
@@ -998,7 +1462,7 @@ class EngineTests(unittest.TestCase):
         self.assertEqual(settled["effects"]["started"], prior["effects"]["started"])
         self.assertEqual(fx.mutations["started"], 1)
 
-    def test_linear_readback_records_original_effect_after_ownership_changes(self):
+    def test_linear_lost_response_stays_uncertain_after_ownership_changes(self):
         fx = self.fixture
         self.boot(bootstrap=True)
         self.tick()
@@ -1014,7 +1478,7 @@ class EngineTests(unittest.TestCase):
         held = self.operation(issue)
         self.assertEqual(held["stage"], "started")
         self.assertEqual(held["effects"]["started"]["id"], prior["id"])
-        self.assertIn("observed", held["effects"]["started"])
+        self.assertNotIn("observed", held["effects"]["started"])
         self.assertEqual(fx.issues[issue]["assignee_id"], owner)
         self.assertEqual(fx.mutations, {"started": 1})
         self.assertFalse(fx.builds)
@@ -1293,10 +1757,37 @@ class EngineTests(unittest.TestCase):
         self.assertFalse(fx.builds)
         self.assertFalse(fx.mutations)
         self.assertEqual(fx.issues[issue]["state_id"], fx.binding["states"]["todo"])
+        fx.issues[issue]["description"] = (
+            "## Dependencies and holds\n\nRecord any permission, operational hold or pending operation."
+        )
+        self.tick()
+        self.assertFalse(self.operation(issue)["effects"])
         fx.issues[issue]["title"] = "Reject partial completion receipts during recovery"
-        fx.issues[issue]["description"] = "Verify that a receipt missing its artifact digest stays pending."
+        fx.issues[issue]["description"] += "\n\nVerify that a receipt missing its artifact digest stays pending."
         completed = self.finish(issue)
         self.assertEqual(waiting["op"], completed["op"])
+
+    def test_specific_outcome_in_a_filled_template_can_clarify_a_generic_title(self):
+        fx = self.fixture
+        self.boot(bootstrap=True)
+        self.tick()
+        issue = fx.add_issue(title="Please fix this")
+        fx.issues[issue]["description"] = (
+            "## Outcome\n\nWho benefits and what can they do afterwards?\n\n"
+            "## Dependencies and holds\n\nRecord any permission, operational hold or pending operation."
+        )
+        self.tick()
+        self.assertFalse(fx.mutations)
+        fx.issues[issue]["description"] = fx.issues[issue]["description"].replace(
+            "Record any permission, operational hold or pending operation.", "No known dependencies."
+        )
+        self.tick()
+        self.assertFalse(fx.mutations)
+        fx.issues[issue]["description"] = fx.issues[issue]["description"].replace(
+            "Who benefits and what can they do afterwards?", "Explain recovery after a missing build receipt in README.md."
+        )
+        self.finish(issue)
+        self.assertEqual(fx.mutations["done"], 1)
 
     def test_existing_owner_or_postbuild_scope_change_holds_publication(self):
         fx = self.fixture

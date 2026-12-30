@@ -225,6 +225,18 @@ class Build:
         self.pub = publisher
         self.provider = provider
 
+    def cleared_review(self, op, text):
+        directory = self.j.root / op["op"]
+        if not directory.exists() and not directory.is_symlink():
+            return False
+        private(directory)
+        if not any(directory.glob("review-*.json")):
+            return False
+        policy = self.pub.policy
+        sha = self.pub.base_tip(policy.repository, policy.base_branch)
+        saved = ReviewCheckpoint(directory, op, policy.repository, sha, text).restore()
+        return saved is not None and saved["stage"] == "clear"
+
     def __call__(self, op, text):
         policy = self.pub.policy
         repo, base = policy.repository, policy.base_branch
@@ -238,6 +250,9 @@ class Build:
         saved = checkpoint.restore()
         if saved and saved["stage"] == "correct" and saved["attempt"] >= 3:
             raise ReviewExhausted("Open findings at the correction limit")
+        needs_inference = not saved or saved["stage"] != "clear"
+        if needs_inference:
+            self.j.require_inference_clear(op)
         work.mkdir(mode=0o700)
         branch = "feature/delivery-" + op["op"]
         git(
@@ -265,7 +280,7 @@ class Build:
         paths = _scope(work, files, text, repository=repo)
         require(paths)
         router = None
-        if not saved or saved["stage"] != "clear":
+        if needs_inference:
             router = self.provider(lambda event: self.j.event(op, **event))
             require_authority()
             router.probe()

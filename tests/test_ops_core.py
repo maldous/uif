@@ -67,6 +67,14 @@ class SharedContract(unittest.TestCase):
         )
         self.core.sources.call.return_value = {"items": []}
 
+    def test_journal_holds_are_visible_without_disclosing_arbitrary_errors(self):
+        for reason in ("Hold", "DuplicateOutcome", "InferenceAccountingPending",
+                       "TransitionWriterUnavailable", PRIVATE_MARKER):
+            self.journal.save(dict(self.op, error=reason))
+            (record,) = self.core.operations(self.op["id"])["items"]
+            self.assertEqual(record["error"], "Other" if reason == PRIVATE_MARKER else reason)
+            self.assertNotIn(PRIVATE_MARKER, json.dumps(record))
+
     def test_observer_baseline_is_retained_and_missing_is_not_recovery(self):
         from uif.ops_history import History
 

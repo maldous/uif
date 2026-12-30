@@ -35,6 +35,7 @@ _STAGES = frozenset(
         "configuration",
         "startup",
         "poll",
+        "continuation",
         "new",
         "associate",
         "started",
@@ -66,6 +67,9 @@ _POSITIVE = frozenset(
 _ERRORS = frozenset(
     [
         "Hold",
+        "DuplicateOutcome",
+        "TransitionWriterUnavailable",
+        "InferenceAccountingPending",
         "Uncertain",
         "WorkerError",
         "CapacityError",
@@ -246,7 +250,7 @@ def _event(at, operation, data, release):
     source = data.get("source")
     if stage in {"startup", "activation"}:
         release = None
-    if stage in {"startup", "activation", "poll"} and isinstance(source, dict):
+    if stage in {"startup", "activation", "poll", "continuation"} and isinstance(source, dict):
         release = _release(source.get("commit"))
     return stamp, _id(operation), stage, outcome, level, release, attempt
 

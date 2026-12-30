@@ -20,6 +20,8 @@ from uuid import uuid4
 from uif.build import git
 from uif.deployment import verify_service
 from uif.engine import Hold, Journal, stamp
+from uif.ops_history import History
+from uif.ops_recovery import RecoveryHost, RecoveryState
 from uif.publisher import MergeReceipt, Publication, PublicationBlocked
 from uif.rollout import (
     CoordinatedReleaseRequired,
@@ -107,6 +109,19 @@ class ServiceAcceptance(unittest.TestCase):
             ),
         )
 
+    def roll_event_history(self, *, pinned=True):
+        timestamp = stamp()
+        event = json.dumps({"at": timestamp, "stage": "build", "outcome": "success"})
+        with self.journal.db:
+            self.journal.db.executemany(
+                "insert into events(at,op,data) values(?,?,?)",
+                ((timestamp, "fixture-operation", event) for _ in range(10_040)),
+            )
+        self.poll()
+        self.assertEqual(
+            self.journal.db.execute("select count(*) from events").fetchone(), (10_000 + pinned,)
+        )
+
     def check(self):
         return verify_service(self.op, self.running, self.root)
 
@@ -187,7 +202,7 @@ class ServiceAcceptance(unittest.TestCase):
             rollout(self.op, "Correct issue recovery")
         self.assertEqual(previous.resolve().name, self.rollback["commit"])
         self.assertEqual(current.resolve().name, self.running["commit"])
-        check = Mock(side_effect=[None, Hold("revoked")])
+        check = Mock(side_effect=[Mock(), Hold("revoked")])
         with self.assertRaises(Hold):
             rollout(self.journal.active()[0], "Correct issue recovery", before_switch=check)
         self.assertEqual(check.call_count, 2)
@@ -203,6 +218,109 @@ class ServiceAcceptance(unittest.TestCase):
         self.assertEqual(check.call_count, 2)
         self.assertNotIn("proof", self.journal.active()[0])
         prepare.assert_called_once()
+
+    def test_loaded_unit_drift_holds_at_both_pointer_changes_and_recovers(self):
+        rollout, desired, prepare = self.prepare_rollout()
+        current = self.installs / "current"
+        previous = self.installs / "previous"
+
+        with patch.dict(self.props, {"NeedDaemonReload": "yes"}), self.assertRaises(Hold):
+            rollout(self.op, "Correct issue recovery", before_switch=Mock())
+        self.assertEqual(current.resolve().name, self.running["commit"])
+        self.assertEqual(previous.resolve().name, self.rollback["commit"])
+
+        show = self.show.side_effect
+
+        def drift_at_current(*args, **kwargs):
+            if self.show.call_count == 2:
+                self.props["DropInPaths"] = "fixture.conf"
+            return show(*args, **kwargs)
+
+        self.show.reset_mock()
+        with (
+            patch.dict(self.props),
+            patch.object(self.show, "side_effect", drift_at_current),
+            self.assertRaises(Hold),
+        ):
+            rollout(self.journal.active()[0], "Correct issue recovery", before_switch=Mock())
+        self.assertEqual(self.show.call_count, 2)
+        self.assertEqual(current.resolve().name, self.running["commit"])
+        self.assertEqual(previous.resolve().name, self.running["commit"])
+
+        with self.assertRaises(SystemExit) as handoff:
+            rollout(self.journal.active()[0], "Correct issue recovery", before_switch=Mock())
+        self.assertEqual(handoff.exception.code, 75)
+        self.assertEqual(current.resolve().name, desired["commit"])
+        prepare.assert_called_once()
+
+    def test_loaded_unit_drift_holds_replayed_successor_handoff(self):
+        rollout, desired, _ = self.prepare_rollout()
+        with self.assertRaises(SystemExit):
+            rollout(self.op, "Correct issue recovery", before_switch=Mock())
+        with (
+            patch.dict(self.props, {"MainPID": "0"}),
+            patch("uif.rollout.replace_link") as replace,
+            self.assertRaises(Hold),
+        ):
+            rollout(self.journal.active()[0], "Correct issue recovery", before_switch=Mock())
+        replace.assert_not_called()
+        self.assertEqual((self.installs / "current").resolve().name, desired["commit"])
+        self.assertNotIn("proof", self.journal.active()[0])
+
+    def test_unit_drift_during_tracker_read_blocks_each_link_and_handoff(self):
+        rollout, desired, _ = self.prepare_rollout()
+        current = self.installs / "current"
+        previous = self.installs / "previous"
+        for edge, expected_previous in ((1, self.rollback), (2, self.running)):
+            check = Mock()
+
+            def read_tracker():
+                check()
+                if check.call_count == edge:
+                    self.props["NeedDaemonReload"] = "yes"
+                return Mock()
+
+            with self.subTest(edge=edge), patch.dict(self.props), self.assertRaises(Hold):
+                rollout(self.journal.active()[0], "Correct issue recovery", before_switch=read_tracker)
+            self.assertEqual(current.resolve().name, self.running["commit"])
+            self.assertEqual(previous.resolve().name, expected_previous["commit"])
+        replace_link(self.installs, "current", desired["commit"])
+        check.reset_mock()
+        edge = 1
+        with patch.dict(self.props), self.assertRaises(Hold):
+            rollout(self.journal.active()[0], "Correct issue recovery", before_switch=read_tracker)
+        self.assertEqual(current.resolve().name, desired["commit"])
+
+    def test_final_lease_recheck_runs_after_each_unit_read(self):
+        rollout, _, _ = self.prepare_rollout()
+        show = self.show.side_effect
+        current = self.installs / "current"
+        previous = self.installs / "previous"
+
+        for edge, expected_previous in ((1, self.rollback), (2, self.running)):
+            expired = False
+
+            def read_unit(*args, **kwargs):
+                nonlocal expired
+                if self.show.call_count == edge:
+                    expired = True
+                return show(*args, **kwargs)
+
+            def local_authority():
+                if expired:
+                    raise Hold("fixture lease expired")
+
+            self.show.reset_mock()
+            self.show.side_effect = read_unit
+            try:
+                with self.subTest(edge=edge), self.assertRaisesRegex(Hold, "fixture lease expired"):
+                    rollout(self.journal.active()[0], "Correct issue recovery",
+                            before_switch=lambda: local_authority)
+            finally:
+                self.show.side_effect = show
+            self.assertEqual(self.show.call_count, edge)
+            self.assertEqual(current.resolve().name, self.running["commit"])
+            self.assertEqual(previous.resolve().name, expected_previous["commit"])
 
     def test_revision_pinned_operations_holds_before_preparation(self):
         rollout, _, prepare = self.prepare_rollout()
@@ -236,6 +354,7 @@ class ServiceAcceptance(unittest.TestCase):
             before_switch()
             if before_switch.call_count == 2:
                 (config / "operations.json").touch()
+            return Mock()
 
         with self.assertRaises(CoordinatedReleaseRequired):
             rollout(self.op, "Correct issue recovery", before_switch=configure_on_current_check)
@@ -284,7 +403,7 @@ class ServiceAcceptance(unittest.TestCase):
         )
         with patch("uif.rollout.sync_install", wraps=sync_install) as synced:
             with self.assertRaises(SystemExit) as handoff:
-                rollout(self.op, "Correct issue recovery", before_switch=lambda: None)
+                rollout(self.op, "Correct issue recovery", before_switch=Mock())
         self.assertEqual(handoff.exception.code, 75)
         self.assertEqual(synced.call_count, 3)
         prepare.assert_called_once()
@@ -438,7 +557,7 @@ class ServiceAcceptance(unittest.TestCase):
 
         with patch("uif.rollout.sync_install", side_effect=fail_after_replace):
             with self.assertRaises(OSError) as failed:
-                rollout(self.journal.active()[0], "Correct issue recovery", before_switch=lambda: None)
+                rollout(self.journal.active()[0], "Correct issue recovery", before_switch=Mock())
         self.assertEqual(failed.exception.errno, errno.EIO)
         intent = self.journal.active()[0]["rollout"]
         self.assertEqual(previous.resolve().name, self.running["commit"])
@@ -458,7 +577,7 @@ class ServiceAcceptance(unittest.TestCase):
                 patch("uif.rollout.sync_install", side_effect=OSError(errno.EIO, "fixture")),
                 self.assertRaises(OSError),
             ):
-                rollout(self.journal.active()[0], "Correct issue recovery", before_switch=lambda: None)
+                rollout(self.journal.active()[0], "Correct issue recovery", before_switch=Mock())
             replace.assert_not_called()
 
         with (
@@ -466,7 +585,7 @@ class ServiceAcceptance(unittest.TestCase):
             patch("uif.rollout.sync_install", wraps=sync_install) as synced,
             self.assertRaises(SystemExit) as handoff,
         ):
-            rollout(self.journal.active()[0], "Correct issue recovery", before_switch=lambda: None)
+            rollout(self.journal.active()[0], "Correct issue recovery", before_switch=Mock())
         if switched:
             replace.assert_not_called()
         else:
@@ -487,14 +606,14 @@ class ServiceAcceptance(unittest.TestCase):
     def test_rollout_recovery_holds_divergent_branch_artifact_or_intent(self):
         rollout, _, _ = self.prepare_rollout()
         with self.assertRaises(SystemExit):
-            rollout(self.op, "Correct issue recovery", before_switch=lambda: None)
+            rollout(self.op, "Correct issue recovery", before_switch=Mock())
         stored = self.journal.active()[0]
         with (
             patch.object(rollout.pub.lookup_merge, "side_effect", PublicationBlocked("divergence")),
             patch("uif.rollout.replace_link") as replace,
             self.assertRaises(PublicationBlocked),
         ):
-            rollout(stored, "Correct issue recovery", before_switch=lambda: None)
+            rollout(stored, "Correct issue recovery", before_switch=Mock())
         replace.assert_not_called()
 
         for obj, change in (
@@ -508,13 +627,13 @@ class ServiceAcceptance(unittest.TestCase):
                 patch("uif.rollout.replace_link") as replace,
                 self.assertRaises(Hold),
             ):
-                rollout(stored, "Correct issue recovery", before_switch=lambda: None)
+                rollout(stored, "Correct issue recovery", before_switch=Mock())
             replace.assert_not_called()
 
     def test_rollout_resumes_older_intent_after_both_pointers_changed(self):
         rollout, _, prepare = self.prepare_rollout()
         with self.assertRaises(SystemExit):
-            rollout(self.op, "Correct issue recovery", before_switch=lambda: None)
+            rollout(self.op, "Correct issue recovery", before_switch=Mock())
         stored = self.journal.active()[0]
         del stored["rollout"]["previous_before"]
         del stored["rollout"]["forward_from"]
@@ -524,7 +643,7 @@ class ServiceAcceptance(unittest.TestCase):
             patch("uif.rollout.sync_install", wraps=sync_install) as synced,
             self.assertRaises(SystemExit) as handoff,
         ):
-            rollout(self.journal.active()[0], "Correct issue recovery", before_switch=lambda: None)
+            rollout(self.journal.active()[0], "Correct issue recovery", before_switch=Mock())
         self.assertEqual(handoff.exception.code, 75)
         synced.assert_called_once_with(self.installs)
         replace.assert_not_called()
@@ -534,7 +653,7 @@ class ServiceAcceptance(unittest.TestCase):
     def test_rollout_recovery_refuses_unexpected_pointer_changes(self):
         rollout, _, _ = self.prepare_rollout()
         with self.assertRaises(SystemExit):
-            rollout(self.op, "Correct issue recovery", before_switch=lambda: None)
+            rollout(self.op, "Correct issue recovery", before_switch=Mock())
         for name in ("previous", "current"):
             link = self.installs / name
             expected = link.readlink()
@@ -546,7 +665,7 @@ class ServiceAcceptance(unittest.TestCase):
                     patch("uif.rollout.replace_link") as replace,
                     self.assertRaises(Hold),
                 ):
-                    rollout(self.journal.active()[0], "Correct issue recovery", before_switch=lambda: None)
+                    rollout(self.journal.active()[0], "Correct issue recovery", before_switch=Mock())
                 replace.assert_not_called()
                 self.assertEqual(link.readlink(), Path(self.rollback["commit"]))
             finally:
@@ -667,3 +786,113 @@ class ServiceAcceptance(unittest.TestCase):
             self.journal.db.execute("UPDATE activation SET scans=0,last_sync=NULL")
         with self.assertRaises(Hold):
             self.check()
+
+    def test_rollover_preserves_exact_startup_for_existing_observers(self):
+        self.journal.event({}, stage="startup", outcome="running", source=self.running,
+                           pid=os.getpid(), admission="fenced")
+        self.poll()
+        proof = self.check()
+        latest = self.journal.db.execute(
+            "select seq,data from events where json_extract(data,'$.stage')='startup' "
+            "order by seq desc limit 1"
+        ).fetchone()
+        self.roll_event_history()
+        retained = self.journal.db.execute(
+            "SELECT seq,data,generation FROM events CROSS JOIN activation "
+            "WHERE seq>=? AND json_extract(data,'$.stage')='startup' "
+            "ORDER BY seq DESC LIMIT 1", (latest[0],)
+        ).fetchone()
+        self.assertEqual(retained, (*latest, self.journal.generation))
+        data = json.loads(retained[1])
+        self.assertEqual(data["source"], self.running)
+        self.assertEqual(data["admission"], "fenced")
+        self.assertEqual(data["pid"], os.getpid())
+        self.assertEqual(self.check(), proof)
+
+        recovery = RecoveryHost(self.home)
+        manifest = sha256((self.installs / "current/release.json").read_bytes()).hexdigest()
+        end = self.journal.db.execute("select max(seq) from events").fetchone()[0]
+        state = RecoveryState(
+            "fixture", os.getuid(), "fixture-boot", self.running["commit"], manifest,
+            self.journal.generation, self.journal.key, end, "active", "running", "a" * 32,
+            os.getpid(),
+        )
+        predecessor = replace_receipt(state, sequence=latest[0] - 1, invocation="b" * 32)
+        with (
+            patch.object(recovery, "exclusive", return_value=True),
+            patch.object(recovery, "_unit", return_value=self.props | {"InvocationID": state.invocation}),
+        ):
+            self.assertTrue(recovery.successor(predecessor, state))
+
+        history = History(self.home / "history")
+        self.assertIn(history.sync(self.root / "state.db"), ("catching_up", "observed"))
+        gaps = history.summary()["gaps"]
+        self.assertTrue(any(
+            gap["kind"] == "journal_missing" and gap["first"] == latest[0] + 1
+            and gap["last"] == end - 10_000
+            for gap in gaps
+        ))
+
+    def test_next_standby_retires_old_pin_and_cannot_prove_running(self):
+        self.roll_event_history()
+        old = self.journal.db.execute("select min(seq) from events").fetchone()[0]
+        self.journal.event({}, stage="startup", outcome="standby", source=self.running,
+                           pid=os.getpid())
+        self.assertIsNone(self.journal.db.execute("select 1 from events where seq=?", (old,)).fetchone())
+        self.roll_event_history()
+        with self.assertRaises(Hold):
+            self.check()
+        self.start()
+        self.poll()
+        self.check()
+
+    def test_missing_startup_stays_unproven_after_rollover(self):
+        with self.journal.db:
+            self.journal.db.execute("delete from events where json_extract(data,'$.stage')='startup'")
+        self.roll_event_history(pinned=False)
+        with self.assertRaises(Hold):
+            self.check()
+
+    def test_retained_startup_requires_exact_identity_and_fresh_successful_poll(self):
+        self.roll_event_history()
+        sequence, raw = self.journal.db.execute(
+            "select seq,data from events where json_extract(data,'$.stage')='startup'"
+        ).fetchone()
+        event = json.loads(raw)
+        for updates in (
+            {"generation": "other"},
+            {"outcome": "standby"},
+            {"pid": os.getpid() + 1},
+            {"source": self.rollback},
+        ):
+            with self.subTest(updates=updates):
+                with self.journal.db:
+                    self.journal.db.execute(
+                        "update events set data=? where seq=?", (json.dumps(event | updates), sequence)
+                    )
+                with self.assertRaises(Hold):
+                    self.check()
+        with self.journal.db:
+            self.journal.db.execute("update events set data=? where seq=?", (raw, sequence))
+        self.poll(outcome="LinearError")
+        with self.assertRaises(Hold):
+            self.check()
+
+    def test_opened_existing_journal_finds_pin_once_at_prune(self):
+        self.roll_event_history()
+        with self.journal.db:
+            malformed = self.journal.db.execute(
+                "insert into events(at,op,data) values(?,NULL,?)", (stamp(), "malformed")
+            ).lastrowid
+        self.journal.close()
+        self.journal = Journal(self.root, {})
+        self.addCleanup(self.journal.close)
+        queries = []
+        self.journal.db.set_trace_callback(queries.append)
+        for _ in range(20):
+            self.poll()
+        self.assertEqual(sum("case when json_valid(data)" in query for query in queries), 1)
+        self.assertEqual(self.journal.db.execute("select count(*) from events").fetchone(), (10_001,))
+        with self.journal.db:
+            self.journal.db.execute("delete from events where seq=?", (malformed,))
+        self.check()

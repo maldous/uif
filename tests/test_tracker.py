@@ -69,12 +69,13 @@ class LinearFixture:
             "url": urlunsplit(("https", "linear.app", f"/{self.key}/issue/{identifier}", "", "")),
             "createdAt": instant(created or self.now),
             "updatedAt": instant(self.now),
+            "completedAt": instant(self.now) if role == "done" else None,
             "archivedAt": None, "assignee": None, "delegate": None,
             "creator": self.user(self.creator), "parent": None,
             "state": self.states[role],
             "project": {"id": project} if project else None,
             "team": {"id": team or self.team},
-            "labels": [], "inverseRelations": [], "comments": [],
+            "labels": [], "inverseRelations": [], "comments": [], "history": [],
             "botActor": None, "externalUserCreator": None, "integrationSourceType": None,
             "sourceComment": None, "recurringIssueTemplate": None,
         }
@@ -147,7 +148,7 @@ class LinearFixture:
             return {**identity, "issues": self.connection(rows, variables)}
         if operation == "IssueByUuid":
             issue = deepcopy(self.issues[variables["id"]])
-            for field in ("labels", "inverseRelations", "comments"):
+            for field in ("labels", "inverseRelations", "comments", "history"):
                 if f"{field}(first:" in query:
                     issue[field] = self.connection(issue[field], variables)
             return {**identity, "issue": issue}
@@ -155,8 +156,15 @@ class LinearFixture:
             issue = self.issues[variables["id"]]
             values = variables["input"]
             if "stateId" in values:
+                old = issue["state"]["id"]
                 issue["state"] = next(state for state in self.states.values()
                                       if state["id"] == values["stateId"])
+                if issue["state"]["type"] == "completed":
+                    issue["completedAt"] = instant(self.now)
+                    issue["history"].append(dict(
+                        id=uid(), issue={"id": issue["id"]}, actor={"id": self.viewer}, botActor=None,
+                        autoClosed=None, fromStateId=old, toStateId=values["stateId"],
+                    ))
             if "projectId" in values:
                 issue["project"] = {"id": values["projectId"]}
             if self.lose_response:
@@ -231,7 +239,8 @@ class TrackerTests(unittest.TestCase):
         through = self.client.server_time(self.binding)
         observed = self.client.list_created(self.binding, snap["cursor"], through)
         self.assertCountEqual(observed, [
-            {"id": row["id"], "team_id": api.team, "created_at": row["createdAt"]}
+            {"id": row["id"], "team_id": api.team, "created_at": row["createdAt"],
+             "project_id": None}
             for row in (first, second)
         ])
         self.assertFalse(any(name == "IssueByUuid" for name, _ in api.calls))
@@ -294,6 +303,37 @@ class TrackerTests(unittest.TestCase):
             snap = self.client.snapshot(self.binding)
         self.assertEqual(snap["existing_ids"], [])
 
+    def test_paginated_history_rejects_import_reopening_move_and_unverified_identity(self):
+        api = self.api
+        row = api.issue(project=api.project)
+        entry = dict(id=uid(), issue={"id": row["id"]}, issueImport=None, archived=None,
+                     fromTeamId=None, toTeamId=None, fromProjectId=None, toProjectId=None,
+                     fromStateId=None, toStateId=None)
+        assigned = entry | dict(id=uid(), toProjectId=api.project,
+                                fromStateId=api.states["triage"]["id"],
+                                toStateId=api.states["todo"]["id"])
+        row["history"] = [assigned]
+        expected = self.client.get_issue(self.binding, row["id"])
+        self.assertTrue(expected["native_creation"])
+        for change in (
+            dict(issueImport={"id": uid()}), dict(archived=False), dict(archived=True),
+            dict(fromStateId=api.states["done"]["id"]), dict(toStateId=api.states["started"]["id"]),
+            dict(fromProjectId=uid()), dict(toProjectId=uid()), dict(fromTeamId=uid()),
+        ):
+            with self.subTest(change=change):
+                row["history"] = [assigned, entry | change]
+                view = self.client.get_issue(self.binding, row["id"])
+                self.assertFalse(view["native_creation"])
+                with self.assertRaises(LinearConflict):
+                    self.client.set_state(self.binding, row["id"], "started", expected=expected)
+        with self.assertRaises(LinearConflict):
+            row["history"] = [assigned, entry | {"issue": {"id": uid()}}]
+            self.client.get_issue(self.binding, row["id"])
+        row["history"] = [assigned, {k: v for k, v in entry.items() if k != "issueImport"}]
+        with self.assertRaises(LinearError):
+            self.client.get_issue(self.binding, row["id"])
+        self.assertFalse(any(name == "UpdateIssue" for name, _ in api.calls))
+
     def test_honors_immediate_ownership_and_scope_drift(self):
         row = self.api.issue()
         view = self.client.get_issue(self.binding, row["id"])
@@ -330,7 +370,8 @@ class TrackerTests(unittest.TestCase):
         view = self.client.get_issue(self.binding, row["id"])
         self.assertEqual(view["labels"], ["fixture one", "fixture two"])
         self.assertEqual(view["blocked_by"], [blocked_by["id"]])
-        self.client.set_project(self.binding, row["id"], expected=view)
+        self.assertEqual(self.client.set_project(self.binding, row["id"], expected=view),
+                         {"id": row["id"], "team_id": api.team, "project_id": api.project})
         view = self.client.get_issue(self.binding, row["id"])
         self.assertEqual(view["project_id"], api.project)
         with self.assertRaises(LinearConflict):
@@ -339,12 +380,41 @@ class TrackerTests(unittest.TestCase):
         for role in ("started", "review", "done"):
             view = self.client.get_issue(self.binding, row["id"])
             self.assertEqual(view["blocked_by"], [])
-            self.client.set_state(self.binding, row["id"], role, expected=view)
+            reply = self.client.set_state(self.binding, row["id"], role, expected=view)
+            expected = {"id": row["id"], "team_id": api.team, "state_id": api.states[role]["id"]}
+            if role == "done":
+                expected["completed_at"] = instant(api.now)
+            self.assertEqual(reply, expected)
         updates = [params["input"] for name, params in api.calls if name == "UpdateIssue"]
         self.assertEqual(updates, [{"projectId": api.project}] + [
             {"stateId": api.states[role]["id"]} for role in ("started", "review", "done")
         ])
         self.assertIsNone(row["assignee"])
+        self.assertEqual(self.client.get_issue(self.binding, row["id"])["completion_event"],
+                         row["history"][-1]["id"])
+
+    def test_completion_needs_one_native_review_transition_by_the_enrolled_actor(self):
+        api = self.api
+        row = api.issue(project=api.project, role="done")
+        entry = dict(id=uid(), issue={"id": row["id"]}, actor={"id": api.viewer}, botActor=None,
+                     autoClosed=False, fromStateId=api.states["review"]["id"],
+                     toStateId=api.states["done"]["id"])
+
+        def observed(*history):
+            row["history"] = list(history)
+            return self.client.get_issue(self.binding, row["id"])["completion_event"]
+
+        self.assertEqual(observed(entry, entry), entry["id"])
+        self.assertIsNone(observed())
+        self.assertIsNone(observed(entry, dict(entry, id=uid())))
+        for change in (dict(actor={"id": uid()}), dict(actor=None), dict(botActor={"__typename": "ActorBot"}),
+                       dict(autoClosed=True), dict(fromStateId=api.states["started"]["id"])):
+            with self.subTest(change=change):
+                self.assertIsNone(observed(entry | change))
+        self.assertIsNone(observed(entry, dict(entry, id=uid(), fromStateId=entry["toStateId"],
+                                                toStateId=entry["fromStateId"])))
+        with self.assertRaises(LinearConflict):
+            observed(entry, dict(entry, issue={"id": uid()}))
 
     def test_rejects_display_keys_and_same_uuid_in_other_team(self):
         row = self.api.issue(team=uid())

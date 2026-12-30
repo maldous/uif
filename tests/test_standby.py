@@ -14,7 +14,7 @@ from unittest.mock import Mock, patch
 from uuid import uuid4
 
 from uif import service
-from uif.engine import Engine, Hold, Journal, digest
+from uif.engine import Engine, Hold, Journal, MonitoredWindow, digest
 from uif.worker import UnexpectedBilling, WorkerError, require_authority
 
 
@@ -23,7 +23,8 @@ class StandbyTests(unittest.TestCase):
         self.root = Path(self.enterContext(TemporaryDirectory()))
         self.config = self.root / "config"
         self.config.mkdir(mode=0o700)
-        self.binding = {"project_id": str(uuid4()), "project_name": "foundation"}
+        self.binding = {"project_id": str(uuid4()), "project_name": "foundation",
+                        "viewer_id": str(uuid4()), "creator_ids": [str(uuid4())]}
         self.settings = {
             "selectors": {"project_name": "foundation"},
             "publisher": {"repository": "fixture/delivery"},
@@ -88,6 +89,22 @@ class StandbyTests(unittest.TestCase):
         self.credential.assert_not_called()
 
     def test_running_successor_opens_observation_before_admission(self):
+        self.fenced_start(shared=False)
+
+    def test_shared_transition_viewer_stays_observation_only_even_with_a_window(self):
+        self.binding["viewer_id"] = self.binding["creator_ids"][0]
+        self.write("binding.json", self.binding)
+        self.state = self.root / "shared-state"
+        original = Journal(self.state, self.settings | {"binding": self.binding}, bootstrap=True)
+        try:
+            cutoff = "2026-01-01T00:00:00+00:00"
+            original.activate(dict(server_time=cutoff, cursor=cutoff, existing_ids=[]))
+        finally:
+            original.close()
+        with patch.object(service, "ROOT", self.state):
+            self.fenced_start(shared=True)
+
+    def fenced_start(self, *, shared):
         previous = self.settings.copy()
         self.settings.update(intake_enabled=True, startup_fence=True)
         binding = {"binding": self.binding}
@@ -106,7 +123,9 @@ class StandbyTests(unittest.TestCase):
             stack.enter_context(patch("uif.github_app.GitHubApp"))
             stack.enter_context(patch.object(service, "Event", return_value=stop))
             stack.enter_context(patch.object(service.signal, "signal"))
-            stack.enter_context(patch.object(service, "notify"))
+            notify = stack.enter_context(patch.object(service, "notify"))
+            if shared:
+                window = stack.enter_context(patch.object(service, "monitored_window"))
             stack.enter_context(patch.object(service, "Engine"))
             stack.enter_context(patch.object(service, "GitHubPublisher"))
             tracker = stack.enter_context(patch.object(service, "LinearClient")).return_value
@@ -119,6 +138,9 @@ class StandbyTests(unittest.TestCase):
         listener.start.assert_called_once()
         self.assertTrue(listener.start.call_args.kwargs["monitor_only"])
         pool.tick.assert_not_called()
+        if shared:
+            window.assert_not_called()
+            self.assertIn(b"Observation only", notify.call_args.args[0])
         self.assertEqual(service.status(self.state)["activation"][4], 0)
         self.assertEqual(service.status(self.state)["last_event"]["admission"], "fenced")
 
@@ -163,6 +185,74 @@ class StandbyTests(unittest.TestCase):
         self.assertTrue(service.continues_window(current, (now, end, frozenset([first, refill]))))
         self.assertFalse(service.continues_window(current, (now, end, frozenset([refill]))))
         self.assertFalse(service.continues_window(current, (now, end + timedelta(hours=1), current[2])))
+
+    def test_continuation_requires_exclusive_exact_original_pairs_and_fresh_proof(self):
+        now = datetime.now(UTC)
+        started = now - timedelta(minutes=5)
+        policy = SimpleNamespace(repository="fixture/delivery", base_branch="develop")
+        source = {"commit": "fixture-release", "uif.pyz": "archive"}
+        invocation = "b" * 32
+        target = dict(repository=policy.repository, branch="develop", revision="fixture-release",
+                      artifact="archive", deployment="foo-" + sha256(invocation.encode()).hexdigest())
+        first = now - timedelta(seconds=30)
+        pair = dict(issue=str(uuid4()), operation=str(uuid4()))
+        approval = dict(
+            generation=self.generation, target=target, opens_at=now.isoformat(), issues=[],
+            continuations=[pair], expires_at=(now + timedelta(minutes=5)).isoformat(),
+            readback=dict(target=target, first_witness_at=first.isoformat(),
+                          second_witness_at=now.isoformat(), health_at=now.isoformat(),
+                          signed_in_at=now.isoformat()),
+        )
+        self.write("operations-destination.json", dict(observed_at=now.isoformat(), target=target))
+
+        def read(**updates):
+            self.write("operations-window.json", approval | updates)
+            return service.monitored_window(self.config, source, policy, self.generation,
+                                            invocation, started=started, now=now)
+
+        lease = read()
+        self.assertEqual(lease.continuations, {(pair["issue"], pair["operation"])})
+        pool = Mock()
+        previous = MonitoredWindow(started, first, frozenset([pair["issue"]]))
+        self.assertFalse(service.continues_window(previous, lease))
+        self.assertEqual(service.select_window(previous, lease, pool), lease)
+        pool.revoke.assert_called_once_with()
+        with self.assertRaises(Hold):
+            service.select_window(previous._replace(end=now), lease, pool)
+        with self.assertRaises(Hold):
+            service.select_window(lease, lease._replace(continuations=frozenset()), pool)
+        for bad in (
+            dict(issues=[pair["issue"]]), dict(generation="different"),
+            dict(continuations=[]), dict(continuations=[pair, pair]),
+            dict(continuations=[pair, pair | {"issue": str(uuid4())}]),
+            dict(continuations=[pair, pair | {"operation": str(uuid4())}]),
+            dict(continuations=[pair | {"operation": "wrong"}]),
+            dict(continuations=[dict(issue=pair["issue"])]),
+            dict(continuations=[pair | {"extra": True}]),
+            dict(continuations=[dict(issue=str(uuid4()), operation=str(uuid4())) for _ in range(4)]),
+        ):
+            with self.subTest(bad=bad), self.assertRaises((ValueError, Hold)):
+                read(**bad)
+
+    def test_earlier_sibling_does_not_admit_or_block_current_named_work(self):
+        team = str(uuid4())
+        binding = self.binding | {"team_id": team}
+        early = dict(id=str(uuid4()), team_id=team, created_at="2026-01-01T01:00:00+00:00")
+        fresh = dict(id=str(uuid4()), team_id=team, created_at="2026-01-02T01:00:00+00:00")
+        tracker = Mock()
+        tracker.server_time.return_value = "2026-01-02T02:00:00+00:00"
+        window = MonitoredWindow(datetime(2026, 1, 2, tzinfo=UTC), datetime(2026, 1, 3, tzinfo=UTC),
+                                 frozenset([fresh["id"]]))
+        journal = Journal(self.state, self.settings | {"binding": self.binding})
+        self.addCleanup(journal.close)
+        for project in (None, self.binding["project_id"]):
+            tracker.list_created.return_value = [fresh, early | {"project_id": project}]
+            with self.assertRaises(Hold):
+                journal.scan(tracker, binding, window=window)
+            self.assertEqual(journal.active(), [])
+        tracker.list_created.return_value = [fresh, early | {"project_id": str(uuid4())}]
+        journal.scan(tracker, binding, window=window)
+        self.assertEqual([op["id"] for op in journal.active()], [fresh["id"]])
 
     def test_lease_withdrawal_interrupts_an_inflight_build_before_next_effect(self):
         now = datetime.now(UTC)

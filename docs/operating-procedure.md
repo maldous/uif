@@ -74,13 +74,15 @@ The App requires contents and pull requests write with actions, checks and metad
 Prepare `delivery.json` from current owner-approved settings, using native identities and observed GitHub API values. Keep all values outside Git.
 
 - `selectors` contains `workspace_key`, `team_key`, `project_name`, `viewer_id` and the sorted list `creator_ids`. Verify the approved human creator, workspace and viewer independently. Enrollment reads the eight workflow states and resolves immutable IDs.
+- The Linear owner must verify a dedicated transition writer, its credential custody and the absence of other clients or automation acting as that writer. The service refuses a viewer in the human creator set. Distinct IDs alone cannot prove exclusive access. A changed viewer requires a separately authorized identity handover with the runtime owner, including review of every unsettled original. Never substitute a different binding in the ordinary settings migration.
 - `intake_enabled` defaults to false. Standby starts the optional observer from the existing journal without opening Linear, GitHub publisher or inference clients. Existing Operations source grants are unavailable in standby. Keeping the listener online in standby does not qualify live delivery.
+- `startup_fence` enables the separately authorized monitored mode when intake is enabled. The owner can start a running successor for observation with all admission closed. `service_release` controls only the standalone service installer.
 - Project and repository identity come from the enrollment and the publisher. A projectless request needs an exact `Project:` or `Repository:` declaration that matches the enrolled destination, with no ambiguity or conflicting declaration. Team keys and incidental names confer no scope. The legacy `scope_terms` and `other_scopes` settings can be removed in standby.
 - `hold_labels` lists explicitly approved stop labels. `deferred` lists separately approved provider exclusions. An empty list specifies no extra labels or provider exclusions. The built-in authority and zero-price checks still apply.
 - `hosted_public_scope` confirms all eligible input can be processed by the enrolled public-source provider. `exclusive_custody` must be true only when the prior service, outstanding effects and publication ownership have been reconciled.
 - `publisher` contains `repository`, `repository_id`, `base_branch`, `actor` (the App slug with the bot suffix), and `checks`. Each check requires `context` and numeric `app_id`. The engineering check also requires `workflow_id`, `workflow_path` and `workflow_blob_sha`. The optional `ruleset_witnesses` list binds `ruleset_id`, `updated_at` and the observed `bypass_actors` array.
 
-Use the same executable for setup and runtime. While Linear is frozen, use `check` in standby to verify local release and journal custody. The remaining commands below access external systems and require authorization. Explicitly set `intake_enabled` to true only after verification and an owner decision to allow Linear intake.
+Use the same executable for setup and runtime. During a freeze use `check` only on a standby configuration to verify local release and journal custody. The remaining commands below access external systems and require authorization. Enabling intake without a startup fence permits ordinary delivery immediately. With a startup fence, verify that the owner release is absent before starting the authorized successor.
 
 ```sh
 app="$HOME/.local/lib/uif/current/uif.pyz"
@@ -144,9 +146,67 @@ A request needing a different site, release channel, or installed instruction bu
 
 See [coordinator diagnostics](observability.md) for bounded incident investigation and the disabled-by-default error transport.
 
+## Monitored startup
+
+This procedure applies only to an authorized monitored window. Retain the
+one coordinator and the original generation. Require a compatible observer
+and an independently verified rollback. Running mode with `startup_fence`
+starts observation before the first scan, suppresses effectful Operations
+tools and waits for a current deployment witness and an explicit owner
+release. An older scan time is expected while admission stays closed.
+
+1. Confirm that the release file is absent. Verify the loaded unit, process,
+   invocation, owner lock, startup sequence, original journal, artifact,
+   Operations sidecar, connector and current grants. Require two successive
+   matching witnesses, fresh health and independent signed-in observation.
+2. Under separate authority establish UTC opening and expiry. Recheck work
+   against native Linear, including the issue history and current owner.
+   Resolve unjournaled earlier issues in the enrolled or unknown scope
+   before opening. An identified sibling cannot grant authority or block
+   unrelated fresh work.
+3. The runtime owner installs the reviewed private `operations-window.json`
+   atomically in the existing configuration directory. Bind `generation`,
+   `opens_at`, `expires_at`, exact `target` and a list of one to three
+   authorized `issues` by UUID. The target binds repository, branch, revision,
+   artifact and deployment derived from the invocation. The `readback`
+   object repeats that target and records `first_witness_at`,
+   `second_witness_at`, `health_at` and `signed_in_at`. Follow the
+   [service validator](../src/uif/service.py) for time ordering and freshness.
+   Keep evidence in owner custody. File contents alone cannot establish it.
+4. For an authorized refill append only named fresh UUIDs in the same
+   interval. The named total remains bounded by three. On expiry or
+   withdrawal preserve the original effects and reconcile possible sends
+   directly. Stop any new submission. A withdrawn grant cannot cancel
+   transport that already left the process.
+5. After expiry, any further work requires a new explicit authorization.
+   For original-only continuation obtain two new witnesses after the old
+   expiry, health and signed-in readback. Supply an empty `issues` list
+   and one to three `continuations` entries, each with the original
+   `issue` and `operation` UUIDs. The coordinator validates the stored
+   admission, generation, current authority and existing effects. It
+   admits no new issue, advances no intake cursor and records separate
+   continuation cycles. It cannot provide fresh polling proof for a
+   service installation. Keep such a destination held for its own proof.
+   Never manufacture missing prior admissions, acknowledgments or history.
+6. For a later fresh batch on the same invocation, repeat the full
+   preflight with a new authority interval. Obtain both witnesses after
+   the previous expiry. No prior issue receives the new batch's authority.
+
+Ordinary enabled delivery outside a monitored window does not require this
+file or a manual issue release. An ordinary restart cannot extend the grant
+for a recorded monitored original. Preserve an existing freeze unless its
+owner expressly authorizes a transition.
+
+Before commissioning, verify that the enrolled viewer can read native
+issue history and identify an original transition from In Review to Done.
+Settlement requires the acknowledged update and a later matching completion
+time and history entry for that viewer on the original issue. Missing,
+ambiguous, automated or conflicting transitions leave the original
+unsettled. Keep other writers off the same issue during the window.
+
 ## Changing operational settings
 
-Keep the original enrollment and journal. Stop only the authorized service under the current owner's upgrade procedure, preserve a private verified database backup and copy the previous settings to `delivery.previous.json` in the same protected directory. Prepare the new `delivery.json` there. With the service stopped, use the installed application's `reconfigure` command. It validates the original configuration digest before changing the journal key under the owner lock. It checks live tracker enrollment, repository permission and protection before enabling intake. Standby migration performs local checks without tracker or publisher access. Allowed differences are `intake_enabled`, `service_release`, `debug` and `publisher.ruleset_witnesses`. Standby also permits dropping the obsolete routing lists. Reconfirm release authority and obtain new administrator evidence for any changed rule before enabling it. New permissions, actor, enrollment or authority selectors are outside this migration. A migration never changes the activation generation, excluded identities, cursor or outstanding effects.
+Keep the original enrollment and journal. Stop only the authorized service under the current owner's upgrade procedure, preserve a private verified database backup and copy the previous settings to `delivery.previous.json` in the same protected directory. Prepare the new `delivery.json` there. With the service stopped, use the installed application's `reconfigure` command. It validates the original configuration digest before changing the journal key under the owner lock. It checks live tracker enrollment, repository permission and protection before enabling intake. Standby migration performs local checks without tracker or publisher access. Allowed differences are `intake_enabled`, `startup_fence`, `service_release`, `debug` and `publisher.ruleset_witnesses`. Standby also permits dropping the obsolete routing lists. Reconfirm release authority and obtain new administrator evidence for any changed rule before enabling it. New permissions, actor, enrollment or authority selectors are outside this migration. A migration never changes the activation generation, excluded identities, cursor or outstanding effects.
 
 Verify the recorded configuration event and generation before resuming the same service. If refused, preserve both configurations and inspect the original digest. Restore only the matching authorized configuration. If the migration committed, moving back requires the same checked migration with previous and desired roles reversed. Enable `debug` only for bounded observation. It emits stage and effect names without task bodies, prompts, response bodies or credentials.
 

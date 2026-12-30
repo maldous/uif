@@ -19,13 +19,17 @@ _TEAMS = """teams(first: 2) {
     nodes { id key archivedAt organization { id } } pageInfo { hasNextPage }
 }"""
 _ISSUE = """
-    id identifier title description url createdAt updatedAt archivedAt
+    id identifier title description url createdAt updatedAt completedAt archivedAt
     team { id } project { id } state { id type } parent { id }
     creator { id active app } assignee { id } delegate { id }
     botActor { type } externalUserCreator { __typename }
     integrationSourceType sourceComment { id } recurringIssueTemplate { id }
 """
 _BLOCKER = "id type issue { id state { type } } relatedIssue { id }"
+_ORIGIN = """id issue { id } issueImport { id } archived
+    fromStateId toStateId fromTeamId toTeamId fromProjectId toProjectId"""
+_COMPLETION = """id issue { id } actor { id } botActor { __typename }
+    autoClosed fromStateId toStateId"""
 _COMMENT = "id body issueId user { id } archivedAt"
 _ROLE_TYPES = {
     "triage": "triage", "backlog": "backlog", "todo": "unstarted", "started": "started",
@@ -142,6 +146,7 @@ def _issue_record(issue):
     description = _field(issue, "description")
     if description is not None:
         _string(description, "issue description", empty=True)
+    completed = _field(issue, "completedAt")
     archived = _field(issue, "archivedAt")
     if archived is not None:
         _timestamp(archived)
@@ -153,6 +158,7 @@ def _issue_record(issue):
         "url": _string(_field(issue, "url"), "issue URL"),
         "created_at": _iso(_timestamp(_field(issue, "createdAt"))),
         "updated_at": _iso(_timestamp(_field(issue, "updatedAt"))),
+        "completed_at": _iso(_timestamp(completed)) if completed is not None else None,
         "archived": archived is not None,
         "team_id": _related_id(issue, "team"),
         "project_id": _related_id(issue, "project", optional=True),
@@ -436,15 +442,16 @@ class LinearClient:
             return []
         observed = {}
         for row in self._issues(binding, {"gt": _iso(start), "lte": _iso(end)},
-                                "id team { id } createdAt"):
+                                "id team { id } project { id } createdAt"):
             if (_related_id(row, "team") != binding["team_id"]
                     or not start < _timestamp(_field(row, "createdAt")) <= end):
                 raise LinearConflict("Linear scan returned an issue outside its filter")
             issue_id = _id(row)
             created_at = _iso(_timestamp(_field(row, "createdAt")))
-            issue = {"id": issue_id, "team_id": binding["team_id"], "created_at": created_at}
+            issue = {"id": issue_id, "team_id": binding["team_id"], "created_at": created_at,
+                     "project_id": _related_id(row, "project", optional=True)}
             if observed.setdefault(issue_id, issue) != issue:
-                raise LinearConflict("Linear issue creation time changed during scan")
+                raise LinearConflict("Linear creation or project binding changed during scan")
         return sorted(observed.values(), key=lambda issue: (_timestamp(issue["created_at"]), issue["id"]))
 
     def _issue_query(self, binding, issue_id, fields, *, connection=False, after=None):
@@ -474,11 +481,56 @@ class LinearClient:
             return _field(obj, connection)
         return self._pages(fetch)
 
+    def _completion_event(self, binding, issue):
+        """Require one attributable native transition, even after a successful no-op reply."""
+        states, uid = binding["states"], issue["id"]
+        found = None
+        for entry in self._issue_nodes(binding, uid, "history", _COMPLETION, issue["updated_at"]):
+            if _related_id(entry, "issue") != uid:
+                raise LinearConflict("Linear completion history belongs to another issue")
+            before, after = _field(entry, "fromStateId"), _field(entry, "toStateId")
+            if states["done"] not in (before, after):
+                continue
+            if (before != states["review"] or after != states["done"]
+                    or _related_id(entry, "actor", optional=True) != binding["viewer_id"]
+                    or _field(entry, "botActor") is not None
+                    or _field(entry, "autoClosed") not in (None, False)):
+                return None
+            identity = _id(entry)
+            if found is not None and found != identity:
+                return None
+            found = identity
+        return found
+
     def get_issue(self, binding, issue_id):
         """Read a complete issue, including incoming active blockers, by immutable UUID."""
         issue = _issue_record(self._issue_query(binding, issue_id, _ISSUE))
         if issue["team_id"] != _uuid(_field(binding, "team_id")):
             raise LinearConflict("Linear issue belongs to another team")
+        initial = {binding["states"][role] for role in _ADMISSION}
+        if issue["state_id"] == binding["states"]["done"] and issue["project_id"] == binding["project_id"]:
+            issue["completion_event"] = self._completion_event(binding, issue)
+        if (issue["native_creation"] and not issue["archived"]
+                and issue["state_id"] in initial
+                and issue["project_id"] in (None, binding["project_id"])):
+            history = self._issue_nodes(binding, issue_id, "history", _ORIGIN, issue["updated_at"])
+            for entry in history:
+                _id(entry)
+                if _related_id(entry, "issue") != issue_id:
+                    raise LinearConflict("Linear history belongs to another issue")
+                # Null provenance cannot certify the source of an import, but
+                # positive import, restoration, move or reopening evidence
+                # always prevents a fresh claim. An initial project is allowed.
+                if (_field(entry, "issueImport") is not None
+                        or _field(entry, "archived") is not None
+                        or _field(entry, "fromTeamId") is not None
+                        or _field(entry, "fromProjectId") is not None
+                        or _field(entry, "toTeamId") not in (None, binding["team_id"])
+                        or _field(entry, "toProjectId") not in (None, binding["project_id"])
+                        or _field(entry, "fromStateId") not in (None, *initial)
+                        or _field(entry, "toStateId") not in (None, *initial)):
+                    issue["native_creation"] = False
+                    break
         labels = self._issue_nodes(binding, issue_id, "labels", "id name", issue["updated_at"])
         issue["labels"] = sorted({_string(_field(label, "name"), "label name") for label in labels})
         incoming = self._issue_nodes(binding, issue_id, "inverseRelations", _BLOCKER, issue["updated_at"])
@@ -509,7 +561,7 @@ class LinearClient:
         data, _ = self._request(
             """mutation UpdateIssue($id: String!, $input: IssueUpdateInput!) {
                 issueUpdate(id: $id, input: $input) {
-                    success issue { id team { id } project { id } state { id } }
+                    success issue { id completedAt team { id } project { id } state { id } }
                 }
             }""",
             {"id": issue_id, "input": {f"{field}Id": target}}, write=True,
@@ -521,7 +573,10 @@ class LinearClient:
             if (_field(payload, "success") is True and _id(issue) == issue_id
                     and _related_id(issue, "team") == binding["team_id"]
                     and _related_id(issue, field) == target):
-                return
+                receipt = {"id": issue_id, "team_id": binding["team_id"], field + "_id": target}
+                if field == "state" and target == binding["states"]["done"]:
+                    receipt["completed_at"] = _iso(_timestamp(_field(issue, "completedAt")))
+                return receipt
         except LinearError:
             pass
         raise LinearUncertain("Linear issue mutation lacks a matching outcome")
@@ -531,7 +586,7 @@ class LinearClient:
         admitted_states = {binding["states"][role] for role in _ADMISSION}
         if current["project_id"] is not None or current["state_id"] not in admitted_states:
             raise LinearConflict("Linear project association requires a projectless intake issue")
-        self._update(binding, issue_id, "project", _uuid(binding["project_id"]), before_transport)
+        return self._update(binding, issue_id, "project", _uuid(binding["project_id"]), before_transport)
 
     def set_state(self, binding, issue_id, role, *, expected, before_transport=None):
         if role not in _TRANSITIONS:
@@ -541,7 +596,7 @@ class LinearClient:
         if (current["project_id"] != binding["project_id"] or current["state_id"] not in allowed
                 or current["blocked_by"]):
             raise LinearConflict("Linear workflow change violates project, progression, or dependencies")
-        self._update(binding, issue_id, "state", _uuid(binding["states"][role]), before_transport)
+        return self._update(binding, issue_id, "state", _uuid(binding["states"][role]), before_transport)
 
     def add_comment(self, binding, issue_id, body, *, expected, comment_id=None, before_transport=None):
         body = _string(body, "evidence body")

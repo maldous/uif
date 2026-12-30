@@ -49,6 +49,14 @@ class IncidentTests(unittest.TestCase):
             operation=None,
         )
 
+    def test_duplicate_is_held_but_uncertain_accounting_is_immediate(self):
+        self.consume(*(event(i, at=NOW + timedelta(seconds=i), outcome="DuplicateOutcome")
+                       for i in (1, 2)))
+        self.assertEqual(self.items(), [])
+        self.consume(event(3, at=NOW + timedelta(seconds=3), outcome="InferenceAccountingPending"))
+        (item,) = self.items()
+        self.assertEqual(item["category"], "uncertain_effect")
+
     def test_repeated_failure_deduplicates_after_restart_and_clears_on_new_success(
         self,
     ):

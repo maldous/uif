@@ -24,6 +24,7 @@ _TERMINAL = {"done", "canceled", "excluded"}
 _UNCERTAIN = {
     "Uncertain",
     "InferenceUncertain",
+    "InferenceAccountingPending",
     "LinearUncertain",
     "PublicationUncertain",
     "stopped_reconcile_original",
@@ -146,7 +147,7 @@ def observe_events(conn, project, columns, latest, *, limit=500):
                 _record(
                     conn, project, "delivery", "uncertain_effect", event, immediate=True
                 )
-            elif event["level"] == "error" and outcome != "Hold":
+            elif event["level"] == "error" and outcome not in {"Hold", "DuplicateOutcome"}:
                 _record(
                     conn,
                     project,
