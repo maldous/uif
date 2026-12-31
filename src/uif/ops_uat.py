@@ -1,6 +1,8 @@
 """Project current acceptance from verified receipts and a live target binding."""
 
+import json
 import re
+from hashlib import sha256
 from collections.abc import Callable, Collection, Mapping
 from datetime import UTC, datetime
 
@@ -46,6 +48,38 @@ def _binding(value: object) -> dict:
     }
 
 
+# Only claims independent of the listener, live state and operator authority.
+_DURABLE = {
+    "D27": "offline-qualification",
+    "morgan-canceled-issue-readback": "original-cancellation",
+}
+
+
+def _review(row, decision, observed, now):
+    """Match a separate owner decision to the unchanged original receipt."""
+    if not isinstance(decision, Mapping) or decision.keys() != {
+        "scope", "receipt_sha256", "owner", "reference", "reason", "reviewed_at", "expires_at",
+    }:
+        return None
+    if decision["scope"] != _DURABLE[row["criterion"]] or row["verdict"] != "passed":
+        return None
+    reason = decision["reason"]
+    if not isinstance(reason, str) or not reason.strip() or len(reason) > 1024:
+        return None
+    encoded = json.dumps(row, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()
+    if decision["receipt_sha256"] != sha256(encoded).hexdigest():
+        return None
+    reviewed = _instant(decision["reviewed_at"])
+    until = _instant(decision["expires_at"])
+    if not observed <= reviewed <= now < until:
+        return None
+    return {
+        "scope": decision["scope"], "original_deployment": row["deployment"],
+        "owner": _identifier(decision["owner"]), "reference": _identifier(decision["reference"]),
+        "reviewed_at": reviewed.isoformat(), "expires_at": until.isoformat(),
+    }
+
+
 class AcceptanceSource:
     """Evaluate only reviewed criteria and receipts supplied by their existing owner."""
 
@@ -55,12 +89,14 @@ class AcceptanceSource:
         current: Callable[[], Mapping | None],
         receipts: Callable[[], Collection[Mapping]],
         required: Collection[str],
+        reuse: Mapping | None = None,
         link_hosts: Collection[str] = (),
         now: Callable[[], datetime] = lambda: datetime.now(UTC),
     ):
         if isinstance(required, str) or not 1 <= len(required) <= 32:
             raise ValueError("Configure a bounded, nonempty acceptance checklist")
         self._required = tuple(sorted({_identifier(item) for item in required}))
+        self._reuse = {} if reuse is None else reuse
         self._current = current
         self._receipts = receipts
         self._hosts = frozenset(link_hosts)
@@ -72,6 +108,8 @@ class AcceptanceSource:
             return {"state": "unavailable", "accepted": False, "items": []}
         try:
             target = _binding(target)
+            if not isinstance(self._reuse, Mapping) or not self._reuse.keys() <= _DURABLE.keys():
+                raise ValueError("Unsupported acceptance reuse scope")
             rows = self._receipts()
             if not isinstance(rows, Collection) or len(rows) > 200:
                 raise ValueError("Expected a bounded acceptance receipt collection")
@@ -83,9 +121,11 @@ class AcceptanceSource:
                 criterion = _identifier(row.get("criterion"))
                 if criterion not in candidates:
                     continue
-                if _binding(row) != target:
+                binding = _binding(row)
+                if binding != target:
                     stale.add(criterion)
-                    continue
+                    if criterion not in self._reuse or dict(binding, deployment=target["deployment"]) != target:
+                        continue
                 observed = _instant(row.get("observed_at"))
                 expiry = row.get("expires_at")
                 expires = _instant(expiry) if expiry is not None else None
@@ -95,6 +135,7 @@ class AcceptanceSource:
                 candidates[criterion].append((
                     observed,
                     expires,
+                    row,
                     {
                         "criterion": criterion, "receipt": _identifier(row.get("id")),
                         "state": verdict,
@@ -114,14 +155,23 @@ class AcceptanceSource:
             if not evidence:
                 items.append({"criterion": criterion, "state": "invalidated" if criterion in stale else "missing"})
                 continue
-            most_recent = max(observed for observed, _, _ in evidence)
-            latest = [(expires, item) for observed, expires, item in evidence if observed == most_recent]
-            expires, item = latest[0]
+            most_recent = max(entry[0] for entry in evidence)
+            latest = [entry for entry in evidence if entry[0] == most_recent]
+            _, expires, row, item = latest[0]
             if any(candidate != latest[0] for candidate in latest[1:]):
                 items.append({"criterion": criterion, "state": "conflicting"})
                 continue
             if most_recent > now or (expires is not None and now >= expires):
                 item["state"] = "stale"
+            elif row["deployment"] != target["deployment"] and item["state"] == "passed":
+                try:
+                    review = _review(row, self._reuse[criterion], most_recent, now)
+                except (ValueError, TypeError, OverflowError):
+                    review = None
+                if review is None:
+                    item["state"] = "invalidated"
+                else:
+                    item["reuse"] = review
             items.append(item)
         states = {item["state"] for item in items}
         state = next(
