@@ -39,7 +39,7 @@ Use the approved detached digest. For qualification, use a private staging paren
 
 The installer verifies each staged file before publishing the new revision directory. It rejects unexpected files, conflicting contents, links, loose permissions and an existing destination. The runtime verifies the installed manifest and content again before loading libraries or assets, without processing site `.pth` files.
 
-The install command only prepares files. Under separately authorized rollout, the owner selects the sidecar with the matching `release` and `manifest` fields in the owner-only `~/.config/uif/operations.json`. Keep the previous zipapp, sidecar revision directory and detached digest. A separately authorized rollback selects the previous release and restores its matching operations configuration. A failed sidecar installation leaves the previous directory available. With no operations configuration the default service loads no sidecar.
+The install command only prepares files. Under separately authorized rollout, the owner selects the sidecar with the matching `release` and `manifest` fields in the owner-only `~/.config/uif/operations.json`. Keep the previous zipapp, sidecar revision directory and detached digest. A separately authorized rollback selects the previous release and restores its matching operations configuration. The recorded predecessor commit and its matching sidecar manifest identify the intended pair. A previous symlink alone is insufficient evidence. A failed sidecar installation leaves the previous directory available. With no operations configuration the default service loads no sidecar.
 
 ## Successor observation
 
