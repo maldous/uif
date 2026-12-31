@@ -108,6 +108,48 @@ conflicting latest verdicts, missing criteria and failed verdicts prevent
 acceptance. Return an unavailable target when authoritative identity is missing.
 Only owner-reviewed receipts belong in this callback.
 
+### Restart and evidence reuse
+
+Keep the live destination witness and the original receipts unchanged. A new
+invocation always needs a current witness. By default every verdict is specific
+to its deployment. The acceptance owner may supply an optional `acceptance.reuse`
+object in the private `sources.json` grant. Keep one current decision per
+applicable criterion. No receipt copy or new decision per routine restart is
+needed within its validity. An absent decision gives no cross-instance credit.
+
+| Criterion key | Permitted scope | What the owner must establish |
+| --- | --- | --- |
+| `D27` | `offline-qualification` | The whole reviewed claim is offline and its inputs and requirements still apply. |
+| `morgan-canceled-issue-readback` | `original-cancellation` | The claim covers the preserved original operation and outcome only. |
+
+Keep mixed claims, current journal continuity, Morgan's fenced request/status
+checks, go-live and all other criteria instance-bound. Never use historical
+readback to assert current listener permissions, delivery or recovery.
+
+Each decision contains exactly these fields.
+
+- `scope` from the table, `owner` and `reference` as bounded receipt identifiers
+  pointing to the accountable reviewer and durable decision, and a private
+  nonblank `reason` (up to 1024 characters) explaining why the changed
+  invocation cannot affect the claim. The owner must check that rationale.
+- `receipt_sha256` is the lowercase SHA-256 of the complete original JSON row
+  encoded with Python `json.dumps(row, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()`.
+- `reviewed_at` and `expires_at` are timezone-aware ISO timestamps. Review
+  cannot precede observation or be in the future. Neither the review nor
+  the original evidence may have expired. Withdraw the decision on relevant
+  policy, input, scope or custody changes, even before expiry.
+
+Repository, branch, revision and artifact must still match. With a decision,
+the latest same-release observation controls across invocations. A failure,
+conflict, stale result or unreviewed later observation cannot revive an older
+pass. Reused items show the original receipt and observation plus `reuse`
+metadata identifying the original deployment, scope, owner, reference and
+review interval. Private rationale stays local. This projection changes no
+permission or underlying receipt. Reassess only affected claims.
+A restart or OAuth refresh does not erase historical qualification. Record
+observation gaps separately. Use normal operational outcomes for pickup,
+delivery and recovery, without repeating unrelated qualification.
+
 A missing required criterion is reported as missing, while the absence of a current target is reported as unavailable. Both results leave accepted false.
 
 Network adapters remain optional. The local tests inject native response
