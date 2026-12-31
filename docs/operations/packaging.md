@@ -60,7 +60,9 @@ and writes no files. Rehearse both directions before the authorized stop.
 After startup derive the actual deployment from the new invocation, verify
 the startup event, original journal and lock, then render again. Rollback
 uses the restored release's new invocation and PID. Never reuse the prior
-witness or carry forward an acceptance row across deployments.
+witness or copy an acceptance row across deployments. For unchanged offline
+or original-operation claims, see [reviewed reuse](sources.md#restart-and-evidence-reuse).
+Verify current health and permissions independently.
 
 Before [monitored intake](../operating-procedure.md#monitored-startup),
 require two scheduled refreshes and an independent signed-in read after
