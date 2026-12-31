@@ -10,6 +10,11 @@ Keep credentials, private payloads and raw customer logs with their custodians.
 
 ## Ordinary delivery handover
 
+A project marked held can reflect a configured list of stop labels or
+project restrictions in the observation grant. Compare the grant with the
+current enrollment and issue scope. Report stale descriptions separately.
+Never erase restrictions to make a status indicator green.
+
 Use the existing coordinator's [unattended delivery](../operating-procedure.md#unattended-delivery)
 receipts. Enabled, unfenced operation needs no per-issue release, dashboard
 action or observer acknowledgment. Keep the existing ownership, permission,
@@ -40,8 +45,14 @@ installation are separate observations.
 During an explicitly commissioned [fenced qualification](../operations/remote.md#fenced-qualification),
 only the named inert pairs can use the existing correspondence store.
 Verify this invocation's signed grant, exact release and private records.
-Leave the qualification permit empty during delivery. Normal monitoring
-requires no request submission.
+An empty qualification object belongs only to fenced observation. Before
+ordinary startup follow the [profile transition](../operations/remote.md#fenced-qualification).
+A retained qualification key makes the ordinary listener refuse startup,
+even if the object is empty. For read-only monitoring omit qualification,
+request and draft grants and omit `ask` from the operator list. Preserve
+the signed identity, origins and approved reads. Confirm a connector load
+on the new invocation and a signed status read after observation refresh.
+A successful intake poll does not prove listener startup.
 
 Search for `continuation` to follow a separately authorized original after its
 window closes. A continuation leaves the intake cursor unchanged. Require

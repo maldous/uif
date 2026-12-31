@@ -16,11 +16,16 @@ No previous conversation or archived issue list is needed.
 1. Match the running coordinator to its installed revision, invocation and
    existing journal using [diagnostics](../operating-procedure.md#diagnostics-upgrade-and-rollback).
    Keep the source checkout, installed artifact and running process distinct.
-2. Read the effective intake and fence settings under current authority.
+2. Before a mode change compare the intended listener profile with the
+   [fenced qualification rules](../operations/remote.md#fenced-qualification).
+   Retain the predecessor pins and verify the [successor observation](../operations/packaging.md#successor-observation)
+   against the actual startup, invocation, PID and admission mode. Preserve
+   the original journal. Do not carry acceptance records to a new instance.
+3. Read the effective intake and fence settings under current authority.
    Standby retains custody without polling. In [monitored startup](../operating-procedure.md#monitored-startup)
    verify the exact grant and expiry. A listener can respond before enrollment
    completes, and admission stays closed without a valid release.
-3. For enabled, unfenced [ordinary delivery](../operating-procedure.md#unattended-delivery),
+4. For enabled, unfenced [ordinary delivery](../operating-procedure.md#unattended-delivery),
    use the [operational handover](../agents/uif-operations.md#ordinary-delivery-handover).
    Preserve the current mode, holds and original operation identities when
    evidence is incomplete. Report the precise unknown to the responsible owner.
