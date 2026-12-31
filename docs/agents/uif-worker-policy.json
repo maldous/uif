@@ -1,10 +1,10 @@
 {
   "schema": "uif-worker-policy-manifest-v2",
   "policy_id": "uif-worker-policy",
-  "version": "2.1.4",
+  "version": "2.1.5",
   "repository": "maldous/uif",
   "policy_path": "docs/agents/uif-worker-policy.md",
-  "sha256": "31947b61e5ff0d0d8b3b2d1cf919a79fab5dcb682d58bc238b08af0bcb8e1993",
+  "sha256": "1dda1105cfe744a5651999cfe35807ea801502b1c24402e3fd74230eed6341f4",
   "maintenance_repository": "maldous/uif",
   "maintenance_path": "docs/agents/uif-worker-policy.md",
   "distribution": "environment-owned",
@@ -12,6 +12,6 @@
   "capabilities": "docs/agents/skills-and-plugins.md",
   "memory": "docs/agents/memory-routing.md",
   "startup_template": "docs/agents/startup-template.md",
-  "base_commit": "cd5f55852dbd703454061ca2d614b9749986bcf4",
+  "base_commit": "30ff64aeb756bf0660ab278b3c4bdeb4f9313cea",
   "adoption": "source bundle only; environment installation, acknowledgment and execution require separate evidence"
 }

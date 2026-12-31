@@ -3,7 +3,7 @@
   "purpose": "Declared operating profiles; not installed capabilities, live status, intake or a scheduler",
   "policy": {
     "id": "uif-worker-policy",
-    "version": "2.1.4",
+    "version": "2.1.5",
     "path": "docs/agents/uif-worker-policy.md",
     "manifest": "docs/agents/uif-worker-policy.json"
   },

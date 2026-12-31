@@ -8,10 +8,31 @@ Use native Linear for current work, issue writes and acceptance. UIF Operations
 supplies observations, original operation evidence and owner correspondence.
 Keep credentials, private payloads and raw customer logs with their custodians.
 
+## Ordinary delivery handover
+
+Use the existing coordinator's [unattended delivery](../operating-procedure.md#unattended-delivery)
+receipts. Enabled, unfenced operation needs no per-issue release, dashboard
+action or observer acknowledgment. Keep the existing ownership, permission,
+capacity, cost and publication limits. Report these observations separately.
+
+| Observation | Evidence to carry forward |
+| --- | --- |
+| Health | Match the loaded revision and invocation to the manager and listener readbacks. Record time and freshness separately from the last successful intake scan. |
+| Enrollment | Match the [active binding](../operating-procedure.md#enrollment-and-credential-custody), project UUID, repository, writer, generation, cutoff and exclusions. Portfolio visibility alone confers no rights. |
+| Intake | Correlate a successful `poll` and cursor with the [original admission](../architecture.md#admission-and-recovery). Only genuinely new native issues created after the applicable cutoff and satisfying current creator, ownership, dependency and hold checks qualify. An edit or move cannot refresh an old issue. A successful empty poll proves scanning only. |
+| Settlement | Follow the original issue and operation UUIDs through checks, publication and each [required destination](../operating-procedure.md#destination-limits). Match the acknowledged update to subsequent native completion time and the enrolled viewer's In Review to Done history. Keep ambiguous transitions unsettled. |
+| Refill | Identify a later eligible operation actually starting work in released capacity. An available slot, terminal result or `lane_retirement` alone cannot demonstrate refill. If no further eligible work is observed, leave refill unobserved. |
+
+Hand over safe receipt references, unresolved effects and their owners.
+Use [interrupted-operation recovery](../operating-procedure.md#reading-an-interrupted-operation)
+for uncertain outcomes. Reuse still-applicable evidence without replay.
+
+## Fenced observation and continuation
+
 During [monitored startup](../operating-procedure.md#monitored-startup)
 verify the original startup and the current owner release independently.
-The running listener exposes scoped observation while effectful controls and
-assistant inference remain disabled. An unchanged scan time can reflect
+Before release the running listener exposes scoped observation while
+effectful controls and assistant inference remain disabled. An unchanged scan time can reflect
 intentional closure. Confirm it with the runtime owner before classifying
 an intake incident. A source deployment list and the verified running
 installation are separate observations.

@@ -17,6 +17,64 @@ module = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(module)
 
 
+class StartupPrefixTests(unittest.TestCase):
+    root = Path('/example/policy')
+    current = '1' * 40
+    former = '2' * 40
+    policy = 'a' * 64
+    tail = b'Owner notes\r\n# Other routing\n'
+
+    def upgrade(self, original):
+        return module.startup_text(self.root / self.current, self.current, self.policy, original)
+
+    def legacy(self):
+        # Historical fixture only, never installed.
+        revision = 'bb972a9d8301e9b714a706dd8e7094e6641d715b'
+        bundle = self.root / revision
+        return f"""# UIF execution environment startup
+
+Read {bundle}/AGENTS.md and {bundle}/docs/agents/uif-worker-policy.json before UIF project work.
+Use policy 2.1.0, SHA-256 ae919c9135252628e13392b9276a756bf84f6d48cf7f1db391303ef7ea5f3c12, reviewed source {revision}.
+Load {bundle}/docs/agents/environment-profiles.json and the applicable project overlay;
+retain the five project roles and the assigned Cloud infrastructure role. Native Linear is the sole live intake.
+Preserve original operations, uncertain outcomes, current owners and all project-specific holds.
+Apply the selected environment and project white-room checks before dependent work.
+Preserve the current observed CIX control state; these instructions authorize no pause, restart or activation.
+This pointer installs instructions only; it does not start services or prove runtime readiness.
+
+## Retained earlier routing and holds
+
+The UIF bundle pointers above supersede historical UIF/OffMenu shared-bootstrap pointers below.
+Historical control-state assertions below are dated evidence, not instructions to pause or resume active CIX work.
+Current user directions, narrower applicable holds and unrelated USF routing retain their authority.
+
+""".encode()
+
+    def test_retire_generated_stack_across_versions_and_keep_tail(self):
+        former = module._pointer(self.root / self.former, self.former, 'b' * 64, version='2.1.3').encode()
+        expected = self.upgrade(self.tail)
+        self.assertEqual(self.upgrade(former + self.legacy() + self.tail), expected)
+        self.assertEqual(self.upgrade(expected), expected)
+        self.assertTrue(expected.endswith(self.tail))
+
+    def test_same_policy_new_revision(self):
+        former = module._pointer(self.root / self.former, self.former, self.policy).encode()
+        self.assertEqual(self.upgrade(former + self.tail), self.upgrade(self.tail))
+
+    def test_stop_at_edit_or_unrelated_prefix(self):
+        former = module._pointer(self.root / self.former, self.former, 'b' * 64).encode()
+        prefix = module._pointer(self.root / self.current, self.current, self.policy).encode()
+        for original in (former.replace(b'current owners', b'owners'),
+                         former.replace(b'reviewed source 2', b'reviewed source 3'),
+                         former.replace(b'/example/', b'/elsewhere/'),
+                         self.legacy().replace(b'project-specific', b'local'),
+                         self.legacy().replace(b'/example/', b'/elsewhere/', 2),
+                         b'# Owner notes\n', b'# UIF execution environment startup\n\nRead /example/policy/' + b'a' * 40):
+            with self.subTest(original=original[:100]):
+                previous = original + self.legacy() + self.tail
+                self.assertEqual(self.upgrade(former + previous), prefix + previous)
+
+
 class InstallPolicyTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
