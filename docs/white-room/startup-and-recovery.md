@@ -6,11 +6,35 @@ for the record and the [environment alignment skill](../../.agents/skills/uif-en
 for scoped checks. Start with the [project instructions](../../AGENTS.md),
 installed policy and selected project overlay.
 
+## Identify the current operating state
+
+Start from the [instruction index](../agents/index.md) and the current
+[operating procedure](../operating-procedure.md). A new operator can use
+the installed release, current owner scope and original journal directly.
+No previous conversation or archived issue list is needed.
+
+1. Match the running coordinator to its installed revision, invocation and
+   existing journal using [diagnostics](../operating-procedure.md#diagnostics-upgrade-and-rollback).
+   Keep the source checkout, installed artifact and running process distinct.
+2. Before a mode change compare the intended listener profile with the
+   [fenced qualification rules](../operations/remote.md#fenced-qualification).
+   Retain the predecessor pins and verify the [successor observation](../operations/packaging.md#successor-observation)
+   against the actual startup, invocation, PID and admission mode. Preserve
+   the original journal. Do not carry acceptance records to a new instance.
+3. Read the effective intake and fence settings under current authority.
+   Standby retains custody without polling. In [monitored startup](../operating-procedure.md#monitored-startup)
+   verify the exact grant and expiry. A listener can respond before enrollment
+   completes, and admission stays closed without a valid release.
+4. For enabled, unfenced [ordinary delivery](../operating-procedure.md#unattended-delivery),
+   use the [operational handover](../agents/uif-operations.md#ordinary-delivery-handover).
+   Preserve the current mode, holds and original operation identities when
+   evidence is incomplete. Report the precise unknown to the responsible owner.
+
 ## Before dependent work
 
 - Verify the task, live issue identity if applicable, current owner, pending
-  effects, holds and acceptance destinations. Use the existing reconstruction
-  ledger for source-only reconstruction and keep historical intake closed.
+  effects, holds and acceptance destinations. For source-only work use the authorized
+  assignment and preserve historical exclusions.
 - Verify repository identity, accepted ref, exact commit/tree and authenticated
   remote ancestry through an authorized read. Preserve dirty, untracked,
   divergent and otherwise unique source. Use a separate checkout for recovery.

@@ -1,6 +1,6 @@
 # UIF shared worker policy
 
-Policy ID: uif-worker-policy. Version: 2.1.4.
+Policy ID: uif-worker-policy. Version: 2.1.5.
 Maintenance source: maldous/uif, docs/agents/uif-worker-policy.md.
 
 ## Authority and distribution
@@ -19,6 +19,11 @@ reviewed source, version and exact policy SHA-256 against its own manifest.
 Report differences between source and installation. Record publication,
 installation, acknowledgment and observed use separately. A source update
 grants no activation or change to current operating state.
+
+For UIF service handover, follow the [current startup and recovery guide](../white-room/startup-and-recovery.md).
+Reconcile the installed release, control mode and latest successful scan
+before reporting delivery readiness. Reuse valid receipts under their original
+identity. A running observer alone cannot establish intake or settlement.
 
 Product checkouts keep their own instructions. A product must build and run
 without a sibling UIF checkout, policy installation, network policy fetch

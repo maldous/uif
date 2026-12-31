@@ -1,6 +1,6 @@
 # Skills, plugins and execution capabilities
 
-This is the source policy 2.1.4 capability map, not an installation manifest. Discover
+This is the source policy 2.1.5 capability map, not an installation manifest. Discover
 actual tools and granted scopes in each environment; names in a registry or a
 skill do not prove availability, authorization, deployment or successful work.
 Load only the relevant skill and contained references for the selected task.
@@ -54,10 +54,6 @@ actual session/mount change; keep unrelated work moving.
 | ANQR | Follow current product AGENTS.md, toolchain pins and conformance contracts. No separate repository-owned AI skill/plugin package was found in the 14 November source inspection; discover later additions rather than inventing them. |
 | CIX | Follow each public repository's AGENTS.md and current activation and resource holds. Verify agent plugin discovery separately from product plugins. Keep operational inputs out of product packages. |
 | Cloud infrastructure | Own the explicitly assigned maldous/aldous-info-platform source and existing infrastructure/provider adapters. Follow current repository instructions and original publisher/site custody; an export is not live equivalence. Public-safe infrastructure configuration/assets may live in the public repository without mandatory homepage presentation; exclude secrets/private provider details and do not change visibility. Remain outside the five-product delivery matrix. |
-
-USF V3 and Atlas are retired. Preserve their source, instructions and records
-for historical reference. Their records describe the former workstream and
-confer no current operating authority.
 
 ## Update and adoption responsibility
 
