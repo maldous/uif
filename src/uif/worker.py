@@ -261,13 +261,19 @@ class OpenRouter:
         self.latency = {}
         self._ordered = ()
         self._validate_policy = None
+        self._recovery_only = ()
 
-    def restrict_routes(self, ordered, validate):
-        """Narrow one fresh adapter. Never add an account, route or provider."""
+    def restrict_routes(self, ordered, validate, recovery_only=()):
+        """Bind a fresh client. Recovery choices stay dormant until an accounted throttle."""
         if (self._validate_policy is not None or self._provider_names or self.qualified
                 or not self._route_allowlist or not ordered or not callable(validate)
                 or not _approved_routes([route for route, _ in ordered]) <= self._route_allowlist):
             raise CapacityError("invalid delivery restriction")
+        if recovery_only:
+            extra = _approved_routes([route for route, _ in recovery_only])
+            if extra & self._route_allowlist:
+                raise CapacityError("recovery route is already ordinary")
+        self._recovery_only = tuple(recovery_only)
         self._ordered = tuple(ordered)
         self._validate_policy = validate
 
@@ -612,6 +618,16 @@ class OpenRouter:
                                 or route != self._ordered[0][0]):
                             raise
                         self._ordered = self._ordered[1:]
+                        if not self._ordered and self._recovery_only:
+                            # Replace the choice set only on this attempt's client.
+                            # The ordinary enrollment, chat and other builds never see it.
+                            self._validate_policy()
+                            require_authority()
+                            self._ordered, self._recovery_only = self._recovery_only, ()
+                            self._route_allowlist = _approved_routes(
+                                [pair for pair, _ in self._ordered]
+                            )
+                            self.qualified.clear()
                     excluded.add(route)
                     self.cooldown[route] = time.monotonic() + 60
                     self.qualified.pop(route, None)

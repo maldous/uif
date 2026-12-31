@@ -1,11 +1,11 @@
-"""Operation-bound, ordered subset of existing delivery routes. No discovery or credentials."""
+"""Ordered ordinary routes and separately enrolled recovery routes. No discovery or credentials."""
 
 from datetime import UTC, datetime
 import json
 import re
 
 from .engine import require, moment
-from .worker import _unique
+from .worker import _unique, _approved_routes
 
 
 def plan(read_current, identity, adapter, eligible):
@@ -15,9 +15,10 @@ def plan(read_current, identity, adapter, eligible):
     except FileNotFoundError:
         return None
     policy = json.loads(original, object_pairs_hook=_unique)
+    require(isinstance(policy, dict))
+    recovery = policy.pop("recovery_only", {})
     require(
-        isinstance(policy, dict)
-        and set(policy)
+        set(policy)
         == {
             "identity",
             "account",
@@ -40,8 +41,26 @@ def plan(read_current, identity, adapter, eligible):
     start, end = moment(policy["valid_from"]), moment(policy["expires"])
     rows = policy["routes"]
     require(isinstance(rows, list) and 0 < len(rows) <= len(eligible))
+    if recovery != {}:
+        require(
+            isinstance(recovery, dict)
+            and set(recovery)
+            == {
+                "pairs",
+                "enrollment_receipt",
+                "disclosure_receipt",
+                "zero_cost_receipt",
+            }
+        )
+        for name in ("enrollment_receipt", "disclosure_receipt", "zero_cost_receipt"):
+            require(
+                isinstance(recovery[name], str)
+                and re.fullmatch("[0-9a-f]{64}", recovery[name])
+            )
+        require(isinstance(recovery["pairs"], list) and recovery["pairs"])
+    extra = recovery.get("pairs", [])
     ordered = []
-    for row in rows:
+    for index, row in enumerate(rows + extra):
         require(
             isinstance(row, list)
             and len(row) == 3
@@ -54,11 +73,14 @@ def plan(read_current, identity, adapter, eligible):
             )
         )
         route = tuple(row[:2])
-        require(route in eligible and route not in [pair for pair, _ in ordered])
+        require((route in eligible) == (index < len(rows)))
+        require(route not in [pair for pair, _ in ordered])
         ordered.append((route, row[2]))
 
     def validate():
         require(start <= datetime.now(UTC) < end and read_current() == original)
 
     validate()
-    return tuple(ordered), validate
+    if extra:
+        _approved_routes([pair for pair, _ in ordered[len(rows) :]])
+    return tuple(ordered[: len(rows)]), validate, tuple(ordered[len(rows) :])

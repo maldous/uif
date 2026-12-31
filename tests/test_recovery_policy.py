@@ -317,3 +317,75 @@ class Recovery(unittest.TestCase):
         self.f.throttled.add(B)
         self.f.ask(self.client())
         self.assertEqual(self.f.sent, [A, B, c, c])
+
+    def recovery_only(self):
+        self.cfg["inference_routes"][:] = [list(A)]
+        self.identity["configuration"] = self.j.key = service.digest(self.cfg)
+        self.approval["recovery_only"] = dict(
+            pairs=[self.approval["routes"].pop()],
+            enrollment_receipt="4" * 64,
+            disclosure_receipt="5" * 64,
+            zero_cost_receipt="6" * 64,
+        )
+        self.save()
+
+    def test_recovery_dormant_on_other_clients_and_restart(self):
+        self.recovery_only()
+        active, concurrent = self.client(), self.client()
+        self.assertEqual(active._route_allowlist, {A})
+        self.f.ask(active)
+        self.assertEqual(self.f.sent, [A, B, B])
+        self.assertEqual(active._route_allowlist, {B})
+        self.assertEqual(concurrent._route_allowlist, {A})
+        self.f.throttled.clear()
+        self.f.ask(self.client())
+        self.assertEqual(self.f.sent[-2:], [A, A])
+        self.assertEqual(self.cfg["inference_routes"], [list(A)])
+
+    def test_recovery_requires_separate_receipts_disjoint_and_free(self):
+        self.recovery_only()
+        extra = self.approval["recovery_only"]
+        self.assertEqual(self.client()._recovery_only[0][0], B)
+        for change in (
+            dict(pairs=[[*A, "First Vendor"]]),
+            dict(pairs=[["other/paid", B[1], "Second Vendor"]]),
+            dict(disclosure_receipt=""),
+            dict(enrollment_receipt=False),
+            dict(zero_cost_receipt=None),
+            dict(pairs=[]),
+        ):
+            with patch.dict(extra, change):
+                self.save()
+                with self.assertRaises((service.Hold, worker.CapacityError)):
+                    self.client()
+        self.f.https.assert_not_called()
+
+    def test_recovery_does_not_override_backoff_or_ambiguous_result(self):
+        self.recovery_only()
+        self.headers = {"Retry-After": "90"}
+        with self.assertRaises(worker.CapacityError):
+            self.client().probe()
+        self.assertEqual(self.f.sent, [A])
+        self.f.sent.clear()
+        self.f.https.return_value.getresponse.side_effect = lambda: (
+            fixture.Reply({}, 503) if self.f.sent else self.f.reply
+        )
+        with self.assertRaises(worker.InferenceUncertain):
+            self.client().probe()
+        self.assertEqual(self.f.sent, [A])
+
+    def test_dual_throttle_no_task_no_repeat(self):
+        self.recovery_only()
+        self.f.throttled.add(B)
+        with self.assertRaises(worker.CapacityError):
+            self.f.ask(self.client())
+        self.assertEqual(self.f.sent, [A, B])
+        self.assertEqual([e["stage"] for e in self.f.events], ["probe"] * 4)
+
+    def test_accounting_failure_prevents_recovery(self):
+        self.recovery_only()
+        self.test_failure_to_record_throttle_never_switches()
+
+    def test_recovery_rechecks_permission_after_probe(self):
+        self.recovery_only()
+        self.test_revoked_after_probe()

@@ -439,9 +439,10 @@ For a release interruption compare the saved previous and desired manifests and 
 
 ### Restricting an ordinary build to ordered Free routes
 
-An optional private owner policy restricts one build operation to an ordered
-subset of the existing delivery account's approved model and endpoint pairs.
-It cannot enroll a route. Leave existing service settings and activation
+An optional private owner policy orders a nonempty subset of the delivery
+account's ordinary model and endpoint pairs. An optional separate
+`recovery_only` object enrolls a disjoint ordered list for this operation
+on that same account. Leave existing service settings and activation
 identity unchanged. With no policy at build creation ordinary selection applies.
 Keep the restriction in place through settlement. To hold later attempts, keep
 a restrictive expired policy in place. Removing it would restore the ordinary
@@ -464,6 +465,15 @@ ID. Use a single JSON object with the following fields.
   and `account_receipt` are lowercase SHA-256 references. The owner must verify
   the underlying evidence including the effective key, provider defaults,
   disclosure scope and exact approved choices before installation.
+
+- If present, `recovery_only.pairs` has the same row format as `routes`.
+  The other three fields inside `recovery_only` are `enrollment_receipt`,
+  `disclosure_receipt` and `zero_cost_receipt`. Each must reference a verified
+  SHA-256 record for the exact pairing, account and scope. Never add these
+  destinations to ordinary settings. A fresh build starts on an ordinary
+  route, even after a restart. Only terminal throttles of every selected
+  ordinary route can open recovery. Each candidate still needs the public
+  qualification probe before receiving work. No account rotation is supported.
 
 The client starts with the first entry and advances only after recording a
 terminal HTTP 429 from inference. Retry-After or exhausted remaining rate
