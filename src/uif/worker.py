@@ -53,6 +53,10 @@ class _Unavailable(Exception):
     """Try another endpoint after fresh discovery."""
 
 
+class _Backoff(_Unavailable):
+    """A server-specified wait precludes immediate route changes."""
+
+
 _FREE_MODEL = re.compile(r"[\w.-]+/[\w.-]+:free", re.ASCII)
 _PROVIDER_TAG = re.compile(r"[a-zA-Z0-9._/-]+")
 _LEGACY_ROUTES = object()
@@ -255,6 +259,27 @@ class OpenRouter:
         self.qualified = {}
         self.cooldown = {}
         self.latency = {}
+        self._ordered = ()
+        self._validate_policy = None
+
+    def restrict_routes(self, ordered, validate):
+        """Narrow one fresh adapter. Never add an account, route or provider."""
+        if (self._validate_policy is not None or self._provider_names or self.qualified
+                or not self._route_allowlist or not ordered or not callable(validate)
+                or not _approved_routes([route for route, _ in ordered]) <= self._route_allowlist):
+            raise CapacityError("invalid delivery restriction")
+        self._ordered = tuple(ordered)
+        self._validate_policy = validate
+
+    def _check_policy(self, route):
+        if self._validate_policy is None:
+            return
+        if not self._ordered or self._ordered[0] != (route, self._provider_names.get(route)):
+            raise CapacityError("route outside delivery restriction")
+        try:
+            self._validate_policy()
+        except Exception:
+            raise CapacityError("delivery restriction changed") from None
 
     def report_billing_hold(self):
         hold_openrouter_billing()
@@ -316,6 +341,7 @@ class OpenRouter:
             or not all(_zero(price) for price in prices.values())
         ):
             raise CapacityError("provider request outside approved routes")
+        self._check_policy((model, only[0]))
 
     def _request(self, path, payload=None):
         conn = http.client.HTTPSConnection("openrouter.ai", timeout=90)
@@ -324,6 +350,7 @@ class OpenRouter:
             if payload is not None:
                 self._require_billing_clear()
                 self._require_approved_payload(path, payload)
+                require_authority()
             conn.request(
                 "POST" if payload else "GET",
                 "/api/v1/" + path,
@@ -335,6 +362,10 @@ class OpenRouter:
                 raise CapacityError("provider authentication or authorization denied")
             if response.status == 402:
                 raise CapacityError("provider quota or credit denied")
+            if (response.status == 429 and self._ordered and payload is not None
+                    and (response.getheader("Retry-After") is not None
+                         or response.getheader("X-RateLimit-Remaining") == "0")):
+                raise _Backoff("throttled")
             if response.status != 200:
                 raise _Unavailable("throttled" if response.status == 429 else "unavailable")
             raw = response.read(8_388_609)
@@ -377,6 +408,10 @@ class OpenRouter:
         now = time.monotonic()
         models = {}
         approved_models = {model for model, _ in self._route_allowlist or ()}
+        if self._validate_policy is not None:
+            if not self._ordered:
+                raise CapacityError("delivery routes exhausted")
+            approved_models = {self._ordered[0][0][0]}
         for row in rows:
             if not _suitable(row, window):
                 continue
@@ -415,6 +450,8 @@ class OpenRouter:
                 if not isinstance(tag, str) or not _PROVIDER_TAG.fullmatch(tag):
                     continue
                 route = name, tag
+                if self._ordered and route != self._ordered[0][0]:
+                    continue
                 if not self.approved_endpoint(name, tag, tags):
                     continue
                 if self._route_allowlist is not None:
@@ -567,7 +604,14 @@ class OpenRouter:
                             return
                         continue  # refresh model, endpoint and allowance before task disclosure
                     return self._call(route, stage, messages, tool, 4096)
-                except _Unavailable:
+                except _Unavailable as error:
+                    if self._ordered:
+                        # _submit has already recorded the matching terminal event.
+                        # A denied, ambiguous or malformed response never advances.
+                        if (isinstance(error, _Backoff) or str(error) != "throttled"
+                                or route != self._ordered[0][0]):
+                            raise
+                        self._ordered = self._ordered[1:]
                     excluded.add(route)
                     self.cooldown[route] = time.monotonic() + 60
                     self.qualified.pop(route, None)

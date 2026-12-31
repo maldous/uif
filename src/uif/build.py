@@ -429,10 +429,11 @@ class ReviewCheckpoint:
 
 
 class Build:
-    def __init__(self, journal, publisher, provider, *, qualification=None, paths=None, inputs=None):
+    def __init__(self, journal, publisher, provider, *, qualification=None, paths=None, inputs=None, recovery=None):
         self.j = journal
         self.pub = publisher
         self.provider = provider
+        self.recovery = recovery
         if any(v is not None for v in (qualification, paths, inputs)):
             if not isinstance(inputs, str) or not re.fullmatch("[0-9a-f]{64}", inputs):
                 raise ValueError("missing route check inputs")
@@ -549,7 +550,13 @@ class Build:
         require(paths)
         router = None
         if needs_inference:
-            router = self.provider(lambda event: self.j.event(op, **event))
+            def record(event):
+                self.j.event(op, **event)
+
+            if self.recovery is not None:
+                router = self.recovery(record, op, repo, paths)
+            else:
+                router = self.provider(record)
             require_authority()
             router.probe()
             require_authority()
