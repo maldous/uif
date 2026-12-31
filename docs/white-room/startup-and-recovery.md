@@ -20,7 +20,9 @@ No previous conversation or archived issue list is needed.
    [fenced qualification rules](../operations/remote.md#fenced-qualification).
    Retain the predecessor pins and verify the [successor observation](../operations/packaging.md#successor-observation)
    against the actual startup, invocation, PID and admission mode. Preserve
-   the original journal. Do not carry acceptance records to a new instance.
+   the original journal. Never copy acceptance records to a new instance.
+   Use [reviewed durable evidence](../operations/sources.md#restart-and-evidence-reuse)
+   only for the unchanged claim and recorded validity interval.
 3. Read the effective intake and fence settings under current authority.
    Standby retains custody without polling. In [monitored startup](../operating-procedure.md#monitored-startup)
    verify the exact grant and expiry. A listener can respond before enrollment
