@@ -53,6 +53,10 @@ class _Unavailable(Exception):
     """Try another endpoint after fresh discovery."""
 
 
+class _RecordedThrottle(_Unavailable):
+    """Inference throttle with a successfully recorded terminal outcome."""
+
+
 class _Backoff(_Unavailable):
     """A server-specified wait precludes immediate route changes."""
 
@@ -532,6 +536,8 @@ class OpenRouter:
         except _Unavailable as failure:
             if str(failure) == "throttled":
                 record("throttled")
+                if self._ordered and not isinstance(failure, _Backoff):
+                    raise _RecordedThrottle("throttled") from failure
                 raise
             record("inference_uncertain", action="recheck_allowance")
             raise InferenceUncertain("provider did not confirm request usage") from None
@@ -614,7 +620,7 @@ class OpenRouter:
                     if self._ordered:
                         # _submit has already recorded the matching terminal event.
                         # A denied, ambiguous or malformed response never advances.
-                        if (isinstance(error, _Backoff) or str(error) != "throttled"
+                        if (not isinstance(error, _RecordedThrottle)
                                 or route != self._ordered[0][0]):
                             raise
                         self._ordered = self._ordered[1:]

@@ -382,6 +382,17 @@ class Recovery(unittest.TestCase):
         self.assertEqual(self.f.sent, [A, B])
         self.assertEqual([e["stage"] for e in self.f.events], ["probe"] * 4)
 
+    def test_allowance_throttle_cannot_unlock_recovery(self):
+        self.recovery_only()
+        client = self.client()
+        with patch.object(client, "_allowance", side_effect=worker._Unavailable("throttled")):
+            with self.assertRaises(worker.CapacityError):
+                client.probe()
+        self.assertEqual(client._route_allowlist, {A})
+        self.assertEqual(client._ordered[0][0], A)
+        self.assertFalse(self.f.sent)
+        self.assertFalse(self.f.events)
+
     def test_accounting_failure_prevents_recovery(self):
         self.recovery_only()
         self.test_failure_to_record_throttle_never_switches()
