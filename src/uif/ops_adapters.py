@@ -159,6 +159,7 @@ class ReadGrants:
                     _read(self.root, "operations-acceptance.json")
                 ),
                 required=authority["required"],
+                reuse=authority.get("reuse"),
                 link_hosts=authority["link_hosts"],
             )
         return Sources(**readers)
