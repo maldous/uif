@@ -1,9 +1,12 @@
+import json
 import os
 import subprocess
 import unittest
 from datetime import datetime, timedelta
+from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 from uuid import uuid4
 
 from uif.ops_git import GitSource
@@ -197,6 +200,69 @@ class AcceptanceSourceTests(unittest.TestCase):
             required={"operator-review"}, link_hosts={"approved.example.test"},
             now=lambda: datetime.fromisoformat(STAMP),
         )
+
+    def reviewed_restart(self, criterion="D27", scope="offline-qualification"):
+        self.receipt["criterion"] = criterion
+        self.target["deployment"] = "preview.3"
+        encoded = json.dumps(self.receipt, sort_keys=True, separators=(",", ":")).encode()
+        self.decision = {
+            "scope": scope, "owner": "owner.1", "reference": "decision.1",
+            "reason": "The reviewed claim concerns only the original immutable evidence.",
+            "receipt_sha256": sha256(encoded).hexdigest(), "reviewed_at": STAMP,
+            "expires_at": "2026-12-30T00:00:00+00:00",
+        }
+        self.now = datetime.fromisoformat(STAMP)
+        return AcceptanceSource(
+            current=lambda: self.target, receipts=lambda: self.receipts,
+            required={criterion}, reuse={criterion: self.decision}, now=lambda: self.now,
+        )
+
+    def test_reviewed_original_survives_only_equivalent_restarts(self):
+        for criterion, scope in (("D27", "offline-qualification"),
+                                 ("morgan-canceled-issue-readback", "original-cancellation")):
+            source = self.reviewed_restart(criterion, scope)
+            for deployment in ("preview.3", "preview.4"):
+                self.target["deployment"] = deployment
+                result = source.get_acceptance()
+                self.assertTrue(result["accepted"])
+                item = result["items"][0]
+                self.assertEqual(item["reuse"]["original_deployment"], "preview.2")
+                self.assertEqual(item["reuse"]["reference"], "decision.1")
+                self.assertEqual(item["receipt"], "review.1")
+            for key, changed in (("repository", "other/repo"), ("branch", "other"),
+                                 ("revision", BASE), ("artifact", "e" * 64)):
+                with self.subTest(key=key), patch.dict(self.target, {key: changed}):
+                    self.assertFalse(source.get_acceptance()["accepted"])
+
+    def test_no_implicit_or_unjustified_reuse(self):
+        source = self.reviewed_restart()
+        plain = AcceptanceSource(current=lambda: self.target, receipts=lambda: self.receipts, required={"D27"})
+        self.assertEqual(plain.get_acceptance()["state"], "invalidated")
+        for key, value in (("scope", "original-cancellation"), ("owner", ""), ("reason", " "),
+                           ("reference", ""), ("reviewed_at", "2026-12-29T01:00:00Z"),
+                           ("expires_at", STAMP), ("receipt_sha256", "0" * 64)):
+            with self.subTest(key=key), patch.dict(self.decision, {key: value}):
+                self.assertFalse(source.get_acceptance()["accepted"])
+        self.receipt["url"] = "https://approved.example.test/changed"
+        self.assertFalse(source.get_acceptance()["accepted"])
+        for criterion in ("morgan-29-request-status", "go-live", "unknown"):
+            self.assertFalse(self.reviewed_restart(criterion).get_acceptance()["accepted"])
+
+    def test_review_does_not_override_expiry_failure_conflict_or_newer_evidence(self):
+        self.receipt["expires_at"] = "2026-12-29T01:00:00Z"
+        source = self.reviewed_restart()
+        self.now += timedelta(hours=1)
+        self.assertEqual(source.get_acceptance()["state"], "stale")
+        self.now -= timedelta(minutes=30)
+        other = dict(self.receipt, id="other", verdict="failed", **self.target)
+        self.receipts.append(other)
+        self.assertEqual(source.get_acceptance()["state"], "conflicting")
+        other["observed_at"] = self.now.isoformat()
+        self.assertEqual(source.get_acceptance()["state"], "failed")
+        self.target["deployment"] = "preview.4"
+        self.assertFalse(source.get_acceptance()["accepted"])
+        other["verdict"] = "passed"
+        self.assertEqual(source.get_acceptance()["state"], "invalidated")
 
     def test_current_verified_receipt_and_changes_for_each_target_identity(self):
         result = self.acceptance.get_acceptance()
