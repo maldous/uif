@@ -137,7 +137,11 @@ def startup_text(bundle, source_commit, policy_digest, original):
                 break
             version, former_digest = metadata.groups()
             old = _pointer(root / revision, revision, former_digest, version=version)
-            if not previous.startswith(old):
+            known = (version, former_digest) in {
+                (VERSION, policy_digest),
+                ('2.1.4', '31947b61e5ff0d0d8b3b2d1cf919a79fab5dcb682d58bc238b08af0bcb8e1993'),
+            }
+            if not known or not previous.startswith(old):
                 # Only the known 2.1.0 template. Fingerprint all 17 lines,
                 # substituting the same parent in exactly three paths.
                 if version != '2.1.0' or len(lines) != 18:

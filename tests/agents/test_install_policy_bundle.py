@@ -51,7 +51,7 @@ Current user directions, narrower applicable holds and unrelated USF routing ret
 """.encode()
 
     def test_retire_generated_stack_across_versions_and_keep_tail(self):
-        former = module._pointer(self.root / self.former, self.former, 'b' * 64, version='2.1.3').encode()
+        former = module._pointer(self.root / self.former, self.former, '31947b61e5ff0d0d8b3b2d1cf919a79fab5dcb682d58bc238b08af0bcb8e1993', version='2.1.4').encode()
         expected = self.upgrade(self.tail)
         self.assertEqual(self.upgrade(former + self.legacy() + self.tail), expected)
         self.assertEqual(self.upgrade(expected), expected)
@@ -62,9 +62,11 @@ Current user directions, narrower applicable holds and unrelated USF routing ret
         self.assertEqual(self.upgrade(former + self.tail), self.upgrade(self.tail))
 
     def test_stop_at_edit_or_unrelated_prefix(self):
-        former = module._pointer(self.root / self.former, self.former, 'b' * 64).encode()
+        former = module._pointer(self.root / self.former, self.former, self.policy).encode()
         prefix = module._pointer(self.root / self.current, self.current, self.policy).encode()
-        for original in (former.replace(b'current owners', b'owners'),
+        for original in (former.replace(self.policy.encode(), b'e' * 64),
+                         former.replace(module.VERSION.encode(), b'2.1.9'),
+                         former.replace(b'current owners', b'owners'),
                          former.replace(b'reviewed source 2', b'reviewed source 3'),
                          former.replace(b'/example/', b'/elsewhere/'),
                          self.legacy().replace(b'project-specific', b'local'),
