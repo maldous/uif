@@ -436,3 +436,49 @@ to its terminal event within the retained window. A missing outcome leaves
 actual usage unknown.
 
 For a release interruption compare the saved previous and desired manifests and both symlinks before recovery. If a sync failed after replacement, allow the existing service to reconcile its saved switch. A changed base, unexpected link, changed artifact or repeated filesystem error requires investigation. Preserve the journal and both releases. Never mark a rollout accepted from a link or a successful restart alone.
+
+### Restricting an ordinary build to ordered Free routes
+
+An optional private owner policy orders a nonempty subset of the delivery
+account's ordinary model and endpoint pairs. An optional separate
+`recovery_only` object enrolls a disjoint ordered list for this operation
+on that same account. Leave existing service settings and activation
+identity unchanged. With no policy at build creation ordinary selection applies.
+Keep the restriction in place through settlement. To hold later attempts, keep
+a restrictive expired policy in place. Removing it would restore the ordinary
+enrollment on the next build. A running restricted client rechecks the policy,
+binding and configuration immediately before each submission.
+
+The owner-only file in the configuration directory is named
+`recovery-<digest>.json`, using `uif.engine.digest` of the original operation
+ID. Use a single JSON object with the following fields.
+
+- `identity` matches the exact release object, configuration digest, generation,
+  project ID, repository name and ID, issue UUID, operation UUID, scope digest,
+  request key and sorted allowed paths. See `restrict_delivery` in service.py
+  for field names.
+- `account` matches the adapter quota identity. Each ordered `routes` entry is
+  a three-element list containing the Free model ID, endpoint tag and expected
+  provider name. Never combine separately authorized models and tags.
+- `valid_from` and `expires` are timezone-aware timestamps. `public_only`
+  and `defaults_verified` must both be true. `owner_receipt`, `review_receipt`
+  and `account_receipt` are lowercase SHA-256 references. The owner must verify
+  the underlying evidence including the effective key, provider defaults,
+  disclosure scope and exact approved choices before installation.
+
+- If present, `recovery_only.pairs` has the same row format as `routes`.
+  The other three fields inside `recovery_only` are `enrollment_receipt`,
+  `disclosure_receipt` and `zero_cost_receipt`. Each must reference a verified
+  SHA-256 record for the exact pairing, account and scope. Never add these
+  destinations to ordinary settings. A fresh build starts on an ordinary
+  route, even after a restart. Only terminal throttles of every selected
+  ordinary route can open recovery. Each candidate still needs the public
+  qualification probe before receiving work. No account rotation is supported.
+
+The client starts with the first entry and advances only after recording a
+terminal HTTP 429 from inference. Retry-After or exhausted remaining rate
+capacity prevents an immediate switch. The usual shared allowance, billing
+hold, eligibility lookup, qualification probe, tool validation, usage checks
+and bounded retry logic still apply. No other failure triggers promotion.
+Each ordinary retry starts with the policy's first entry and preserves the
+journaled operation. Never use a new account or dispatch to evade a limit.

@@ -1,0 +1,402 @@
+"""Only synthetic fixtures, no transport or host grants."""
+
+from datetime import UTC, datetime, timedelta
+import json
+from pathlib import Path
+import tempfile
+from types import SimpleNamespace
+import unittest
+from unittest.mock import patch
+from uif import service, worker
+import test_route_allowlist as fixture
+
+A = ("synthetic/fast:free", "zone-one")
+B = ("other/slow:free", "zone-two")
+DOC = "example.md"
+
+
+class Recovery(unittest.TestCase):
+    def setUp(self):
+        f = self.f = fixture.RouteAllowlistTests()
+        self.addCleanup(f.doCleanups)
+        f.setUp()
+        f.models = [dict(fixture.ROW, id=n) for n, _ in (B, A)]
+        names = {A[1]: "First Vendor", B[1]: "Second Vendor"}
+        f.endpoints = {
+            n: [fixture.endpoint(t, provider_name=names[t], model_id=n)]
+            for n, t in (A, B)
+        }
+
+        def handle(method, url, payload, headers):
+            if method == "POST":
+                f.report = dict(
+                    provider=names[json.loads(payload)["provider"]["only"][0]]
+                )
+            f.capture(method, url, payload, headers)
+            f.reply.getheader = lambda name: getattr(self, "headers", {}).get(name)
+
+        f.https.return_value.request.side_effect = handle
+        f.throttled = {A}
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.enterContext(patch.object(service, "CONFIG", root))
+        self.grant = root / ("recovery-" + service.digest("op") + ".json")
+        self.cfg = dict(
+            binding={"project_id": "p"},
+            publisher={"repository_id": "r", "repository": "example/source"},
+            selectors={},
+            inference_routes=[list(A), list(B)],
+            hosted_public_scope=True,
+            intake_enabled=True,
+        )
+        self.enterContext(
+            patch.object(
+                service,
+                "configuration",
+                return_value=(
+                    {k: v for k, v in self.cfg.items() if k != "binding"},
+                    None,
+                ),
+            )
+        )
+        self.op = dict(
+            id="issue",
+            op="op",
+            scope="scope",
+            request_key="request",
+            stage="build",
+            owner="g",
+            origin_project="p",
+            repository_id="r",
+        )
+        self.source = {"commit": "test"}
+        self.j = SimpleNamespace(key=service.digest(self.cfg), generation="g")
+        self.identity = dict(
+            release=self.source,
+            configuration=self.j.key,
+            project="p",
+            repository_id="r",
+            generation="g",
+            issue="issue",
+            operation="op",
+            scope="scope",
+            request="request",
+            repository="example/source",
+            paths=[DOC],
+        )
+        now = datetime.now(UTC)
+        self.approval = dict(
+            identity=self.identity,
+            account=worker.OpenRouter.account,
+            routes=[[*A, names[A[1]]], [*B, names[B[1]]]],
+            public_only=True,
+            defaults_verified=True,
+            owner_receipt="1" * 64,
+            review_receipt="2" * 64,
+            account_receipt="3" * 64,
+            valid_from=now.isoformat(),
+            expires=(now + timedelta(hours=1)).isoformat(),
+        )
+        (root / "binding.json").write_text(json.dumps(self.cfg["binding"]))
+        (root / "binding.json").chmod(0o600)
+        self.save()
+
+    def save(self):
+        self.grant.write_text(json.dumps(self.approval))
+        self.grant.chmod(0o600)
+
+    def client(self, repo="example/source", paths=None):
+        client = self.f.router(route_allowlist=self.cfg["inference_routes"])
+        service.restrict_delivery(
+            client,
+            self.j,
+            self.source,
+            self.cfg,
+            self.cfg,
+            self.op,
+            repo,
+            paths or {DOC},
+        )
+        return client
+
+    def test_only_recorded_primary_throttle_switches_and_secondary_must_probe(self):
+        self.f.ask(self.client())
+        self.assertEqual(self.f.sent, [A, B, B])
+        self.assertEqual(
+            [(v["stage"], v["outcome"]) for v in self.f.events[1::2]],
+            [
+                ("probe", "throttled"),
+                ("probe", "tool_response"),
+                ("select", "tool_response"),
+            ],
+        )
+        self.assertEqual(self.cfg["inference_routes"], [list(A), list(B)])
+
+    def test_primary_first_even_when_secondary_ranks_first(self):
+        self.f.throttled.clear()
+        self.f.ask(self.client())
+        self.assertEqual(self.f.sent, [A, A])
+
+    def test_primary_task_throttled_after_probe(self):
+        client = self.client()
+        self.f.throttled.clear()
+        client.probe()
+        self.f.throttled.add(A)
+        self.f.ask(client)
+        self.assertEqual(self.f.sent, [A, A, B, B])
+
+    def test_identity_drift_is_held(self):
+        for key in self.identity:
+            self.approval["identity"] = {**self.identity, key: "other"}
+            self.save()
+            with self.assertRaises(service.Hold):
+                self.client()
+        self.approval["identity"] = self.identity
+        self.save()
+        with self.assertRaises(service.Hold):
+            self.client(paths={DOC, "README.md"})
+        with self.assertRaises(service.Hold):
+            self.client(repo="other/project")
+        self.grant.unlink()
+        self.assertIsNone(self.client()._validate_policy)
+        self.f.https.assert_not_called()
+
+    def test_unenrolled_pair_or_wrong_account_never_reaches_transport(self):
+        for change in (
+            {"routes": [["other/path:free", B[1], "Second Vendor"]]},
+            {"routes": [[A[0], B[1], "Second Vendor"]]},
+            {"routes": [[*A, "First Vendor"]] * 2},
+            {"routes": [["vendor/paid", A[1], "First Vendor"]]},
+            {"routes": []},
+            {"account": "another"},
+        ):
+            with patch.dict(self.approval, change):
+                self.save()
+                with self.assertRaises(service.Hold):
+                    self.client()
+        self.f.https.assert_not_called()
+
+    def test_policy_may_narrow(self):
+        self.approval["routes"] = self.approval["routes"][:1]
+        self.save()
+        with self.assertRaises(worker.CapacityError):
+            self.client().probe()
+        self.assertEqual(self.f.sent, [A])
+
+    def test_order_is_data(self):
+        self.approval["routes"].reverse()
+        self.save()
+        self.f.ask(self.client())
+        self.assertEqual(self.f.sent, [B, B])
+
+    def test_routed_project_uses_its_own_binding(self):
+        self.op.update(origin_project="p2", repository_id="s")
+        self.identity.update(
+            project="p2",
+            repository_id="s",
+            repository="example/other",
+            paths=["other.md"],
+        )
+        route = dict(
+            binding=dict(project_id="p2"),
+            publisher=dict(repository_id="s", repository="example/other"),
+        )
+        self.save()
+        client = self.f.router(route_allowlist=[A, B])
+        service.restrict_delivery(
+            client,
+            self.j,
+            self.source,
+            self.cfg,
+            route,
+            self.op,
+            "example/other",
+            {"other.md"},
+        )
+        self.f.ask(client)
+        self.assertEqual(self.f.sent, [A, B, B])
+
+    def test_dual_throttle_has_no_task(self):
+        self.f.throttled.add(B)
+        with self.assertRaises(worker.CapacityError):
+            self.f.ask(self.client())
+        self.assertEqual(self.f.sent, [A, B])
+
+    def test_revoked_after_probe(self):
+        client = self.client()
+        client.probe()
+        self.grant.unlink()
+        with self.assertRaises(worker.CapacityError):
+            self.f.ask(client)
+        self.assertEqual(self.f.sent, [A, B])
+
+    def test_uncertain_primary_never_falls_back(self):
+        self.f.https.return_value.getresponse.side_effect = lambda: (
+            fixture.Reply({}, 503) if self.f.sent else self.f.reply
+        )
+        with self.assertRaises(worker.InferenceUncertain):
+            self.f.ask(self.client())
+        self.assertEqual(self.f.sent, [A])
+
+    def test_expired(self):
+        self.approval["expires"] = self.approval["valid_from"]
+        self.save()
+        with self.assertRaises(service.Hold):
+            self.client().probe()
+        self.assertEqual(self.f.sent, [])
+
+    def test_removed_before_secondary_intent_submission(self):
+        client = self.client()
+
+        def record(event):
+            self.f.events.append(event)
+            if event["model"] == B[0] and event["outcome"] == "inference_intent":
+                self.grant.unlink()
+
+        client.record = record
+        with self.assertRaises(worker.CapacityError):
+            client.probe()
+        self.assertEqual(self.f.sent, [A])
+        self.assertEqual(self.f.events[-1]["outcome"], "inference_denied")
+
+    def test_failure_to_record_throttle_never_switches(self):
+        client = self.client()
+
+        def record(event):
+            if event["outcome"] == "throttled":
+                raise OSError("accounting unavailable")
+
+        client.record = record
+        with self.assertRaises(worker.WorkerError):
+            client.probe()
+        self.assertEqual(self.f.sent, [A])
+
+    def test_no_default_or_disclosure_approval(self):
+        for name in ("public_only", "defaults_verified"):
+            self.approval[name] = False
+            self.save()
+            with self.assertRaises(service.Hold):
+                self.client().probe()
+            self.approval[name] = True
+        self.assertEqual(self.f.sent, [])
+
+    def test_secondary_price_or_provider_drift(self):
+        for change in (
+            dict(pricing={"prompt": "0", "completion": "0", "other": "1"}),
+            dict(provider_name="Other"),
+        ):
+            self.f.endpoints[B[0]] = [fixture.endpoint(B[1], model_id=B[0], **change)]
+            with self.assertRaises(worker.CapacityError):
+                self.client().probe()
+        self.assertEqual(self.f.sent, [A, A])
+
+    def test_no_immediate_switch_when_server_requests_backoff(self):
+        for self.headers in ({"Retry-After": "120"}, {"X-RateLimit-Remaining": "0"}):
+            with self.assertRaises(worker.CapacityError):
+                self.client().probe()
+        self.assertEqual(self.f.sent, [A, A])
+        self.assertEqual([e["outcome"] for e in self.f.events[1::2]], ["throttled"] * 2)
+
+    def test_budget_hold_and_exhaustion(self):
+        self.f.quota["free_model_daily_requests"] = {"remaining": 0}
+        with self.assertRaises(worker.CapacityError):
+            self.client().probe()
+        self.f.billing = True
+        with self.assertRaises(worker.UnexpectedBilling):
+            self.client().probe()
+        self.assertFalse(self.f.sent)
+
+    def test_third_pair_same_model_different_provider(self):
+        c = (A[0], B[1])
+        self.cfg["inference_routes"].append(list(c))
+        self.identity["configuration"] = self.j.key = service.digest(self.cfg)
+        self.approval["routes"].append([*c, "Second Vendor"])
+        self.save()
+        self.f.endpoints[A[0]].append(
+            fixture.endpoint(c[1], provider_name="Second Vendor", model_id=c[0])
+        )
+        self.f.throttled.add(B)
+        self.f.ask(self.client())
+        self.assertEqual(self.f.sent, [A, B, c, c])
+
+    def recovery_only(self):
+        self.cfg["inference_routes"][:] = [list(A)]
+        self.identity["configuration"] = self.j.key = service.digest(self.cfg)
+        self.approval["recovery_only"] = dict(
+            pairs=[self.approval["routes"].pop()],
+            enrollment_receipt="4" * 64,
+            disclosure_receipt="5" * 64,
+            zero_cost_receipt="6" * 64,
+        )
+        self.save()
+
+    def test_recovery_dormant_on_other_clients_and_restart(self):
+        self.recovery_only()
+        active, concurrent = self.client(), self.client()
+        self.assertEqual(active._route_allowlist, {A})
+        self.f.ask(active)
+        self.assertEqual(self.f.sent, [A, B, B])
+        self.assertEqual(active._route_allowlist, {B})
+        self.assertEqual(concurrent._route_allowlist, {A})
+        self.f.throttled.clear()
+        self.f.ask(self.client())
+        self.assertEqual(self.f.sent[-2:], [A, A])
+        self.assertEqual(self.cfg["inference_routes"], [list(A)])
+
+    def test_recovery_requires_separate_receipts_disjoint_and_free(self):
+        self.recovery_only()
+        extra = self.approval["recovery_only"]
+        self.assertEqual(self.client()._recovery_only[0][0], B)
+        for change in (
+            dict(pairs=[[*A, "First Vendor"]]),
+            dict(pairs=[["other/paid", B[1], "Second Vendor"]]),
+            dict(disclosure_receipt=""),
+            dict(enrollment_receipt=False),
+            dict(zero_cost_receipt=None),
+            dict(pairs=[]),
+        ):
+            with patch.dict(extra, change):
+                self.save()
+                with self.assertRaises((service.Hold, worker.CapacityError)):
+                    self.client()
+        self.f.https.assert_not_called()
+
+    def test_recovery_does_not_override_backoff_or_ambiguous_result(self):
+        self.recovery_only()
+        self.headers = {"Retry-After": "90"}
+        with self.assertRaises(worker.CapacityError):
+            self.client().probe()
+        self.assertEqual(self.f.sent, [A])
+        self.f.sent.clear()
+        self.f.https.return_value.getresponse.side_effect = lambda: (
+            fixture.Reply({}, 503) if self.f.sent else self.f.reply
+        )
+        with self.assertRaises(worker.InferenceUncertain):
+            self.client().probe()
+        self.assertEqual(self.f.sent, [A])
+
+    def test_dual_throttle_no_task_no_repeat(self):
+        self.recovery_only()
+        self.f.throttled.add(B)
+        with self.assertRaises(worker.CapacityError):
+            self.f.ask(self.client())
+        self.assertEqual(self.f.sent, [A, B])
+        self.assertEqual([e["stage"] for e in self.f.events], ["probe"] * 4)
+
+    def test_allowance_throttle_cannot_unlock_recovery(self):
+        self.recovery_only()
+        client = self.client()
+        with patch.object(client, "_allowance", side_effect=worker._Unavailable("throttled")):
+            with self.assertRaises(worker.CapacityError):
+                client.probe()
+        self.assertEqual(client._route_allowlist, {A})
+        self.assertEqual(client._ordered[0][0], A)
+        self.assertFalse(self.f.sent)
+        self.assertFalse(self.f.events)
+
+    def test_accounting_failure_prevents_recovery(self):
+        self.recovery_only()
+        self.test_failure_to_record_throttle_never_switches()
+
+    def test_recovery_rechecks_permission_after_probe(self):
+        self.recovery_only()
+        self.test_revoked_after_probe()

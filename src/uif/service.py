@@ -107,6 +107,41 @@ def openrouter(record, *, deferred, route_allowlist=_LEGACY_ROUTES):
     )
 
 
+def restrict_delivery(client, journal, source, settings, route, op, repo, paths):
+    """Consult an optional owner restriction only for the exact ordinary build."""
+    from .recovery import plan
+
+    if settings.get("startup_fence") or not settings.get("intake_enabled"):
+        return
+    # A fixed-length digest keeps issue-provided strings out of the filesystem path.
+    path = CONFIG / ("recovery-" + digest(op["op"]) + ".json")
+    try:
+        path.lstat()
+    except FileNotFoundError:
+        return
+    project = route["binding"]["project_id"]
+    publisher = route["publisher"]
+    require(settings["hosted_public_scope"] is True and op["stage"] == "build")
+    require(op["owner"] == journal.generation and op["origin_project"] == project)
+    require(op["repository_id"] == publisher["repository_id"] and publisher["repository"] == repo)
+    identity = dict(
+        release=source, configuration=journal.key, generation=journal.generation,
+        project=project, repository=repo, repository_id=op["repository_id"],
+        issue=op["id"], operation=op["op"], scope=op["scope"],
+        request=op["request_key"], paths=sorted(paths),
+    )
+
+    def current():
+        live, _ = configuration()
+        enrollment(live)
+        require(live == settings and digest(live) == journal.key)
+        return read(path)
+
+    approved = plan(current, identity, client, _approved_routes(settings["inference_routes"]))
+    require(approved is not None)
+    client.restrict_routes(*approved)
+
+
 def status(root):
     path = root / "state.db"
     private(root)
@@ -670,10 +705,19 @@ def run(command):
     if credentials:
         journal.reporter = configured(read, Path(credentials), source["commit"])
     executor = ThreadPoolExecutor(max_workers=SLOTS, thread_name_prefix="build")
-    build = Build(journal, publisher, provider)
+    def scoped_provider(route):
+        def scoped(record, op, repo, paths):
+            client = openrouter(record, deferred=settings["deferred"],
+                                route_allowlist=settings.get("inference_routes"))
+            restrict_delivery(client, journal, source, settings, route, op, repo, paths)
+            return ProviderPool([client], record)
+        return scoped
+
+    build = Build(journal, publisher, provider, recovery=scoped_provider(settings))
     deliveries = tuple(
         Route(route, target, Build(journal, target, provider, qualification=route["qualification"],
-                                   paths=route["paths"], inputs=route["check_inputs"]))
+                                   paths=route["paths"], inputs=route["check_inputs"],
+                                   recovery=scoped_provider(route)))
         for route, target in zip(routes, publishers, strict=True)
     )
     engine = Engine(
