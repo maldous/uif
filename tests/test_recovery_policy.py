@@ -129,6 +129,8 @@ class Recovery(unittest.TestCase):
                 ("select", "tool_response"),
             ],
         )
+        self.assertEqual(self.f.events[1]["throttle_signal"], "plain_429")
+        self.assertNotIn("cost", self.f.events[1])
         self.assertEqual(self.cfg["inference_routes"], [list(A), list(B)])
 
     def test_primary_first_even_when_secondary_ranks_first(self):
@@ -295,6 +297,75 @@ class Recovery(unittest.TestCase):
                 self.client().probe()
         self.assertEqual(self.f.sent, [A, A])
         self.assertEqual([e["outcome"] for e in self.f.events[1::2]], ["throttled"] * 2)
+        for event, signal in zip(self.f.events[1::2], ("retry_after", "rate_limit_exhausted"), strict=True):
+            self.assertEqual(event["throttle_signal"], signal)
+            self.assertNotIn("cost", event)
+
+    def test_all_routes_respect_provider_backoff_including_whitespace_and_ambiguity(self):
+        self.f.models.reverse()
+        for ordered in (True, False):
+            for header, signal in (
+                ({"Retry-After": ""}, "retry_after"),
+                ({"Retry-After": "120"}, "retry_after"),
+                ({"X-RateLimit-Remaining": " \t0 \t"}, "rate_limit_exhausted"),
+                ({"X-RateLimit-Remaining": "00"}, "rate_limit_exhausted"),
+                ({"X-RateLimit-Remaining": "1, 0"}, "rate_limit_ambiguous"),
+                ({"X-RateLimit-Remaining": ""}, "rate_limit_ambiguous"),
+            ):
+                with self.subTest(ordered=ordered, signal=signal, header=header):
+                    self.headers = header
+                    self.f.sent.clear()
+                    client = self.client() if ordered else self.f.router(route_allowlist=[A, B])
+                    with self.assertRaises(worker.CapacityError):
+                        self.f.ask(client)
+                    self.assertEqual(self.f.sent, [A])
+                    self.assertEqual(self.f.events[-1]["throttle_signal"], signal)
+                    self.assertNotIn("cost", self.f.events[-1])
+
+    def test_retry_deadline_accepts_only_bounded_seconds_and_canonical_dates(self):
+        for header, deadline in (
+            (" 1200\t", 2200),
+            ("Thu, 01 Jan 1970 01:00:00 GMT", 3600),
+            ("120, 240", None),
+            ("-1", None),
+            ("9" * 100, None),
+            ("253402300799", None),
+            ("Thu, 01 Jan 1970 01:00:00 GMT, 90", None),
+            ("invalid", None),
+        ):
+            self.headers = {"Retry-After": header}
+            with self.subTest(header=header), patch("time.time", return_value=1000), \
+                    self.assertRaises(worker.CapacityError):
+                self.client().probe()
+            self.assertEqual(self.f.events[-1].get("retry_not_before"), deadline)
+            self.assertEqual(self.f.events[-1]["throttle_signal"], "retry_after")
+
+    def test_backoff_cannot_reroute_through_an_independent_adapter(self):
+        from unittest.mock import Mock
+
+        self.headers = {"Retry-After": "120"}
+        other = Mock(account="other")
+        other.health.return_value = (False, 91)
+        pool = worker.ProviderPool([self.client(), other], self.f.events.append)
+        with self.assertRaises(worker.CapacityError):
+            pool.probe()
+        other.ask.assert_not_called()
+        self.assertEqual(self.f.sent, [A])
+
+    def test_ordinary_plain_throttle_keeps_approved_fallback(self):
+        self.f.models.reverse()
+        self.headers = {"X-RateLimit-Remaining": " 1 "}
+        self.f.ask(self.f.router(route_allowlist=[A, B]))
+        self.assertEqual(self.f.sent, [A, B, B])
+        self.assertEqual(self.f.events[1]["throttle_signal"], "plain_429")
+
+    def test_backoff_does_not_export_header_values(self):
+        self.headers = {"Retry-After": "private response value", "X-RateLimit-Remaining": "0"}
+        with self.assertRaises(worker.CapacityError):
+            self.client().probe()
+        self.assertEqual(self.f.sent, [A])
+        self.assertEqual(self.f.events[-1]["throttle_signal"], "retry_after")
+        self.assertNotIn("private response value", json.dumps(self.f.events))
 
     def test_budget_hold_and_exhaustion(self):
         self.f.quota["free_model_daily_requests"] = {"remaining": 0}

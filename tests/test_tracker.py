@@ -139,6 +139,8 @@ class LinearFixture:
             where = variables["where"]
             assert where["team"] == {"id": {"eq": self.team}}
             limits = where["createdAt"]
+            if "gt" in limits:
+                assert re.search(r"\bpriority\b", query)
             rows = [
                 record for record in self.issues.values()
                 if record["createdAt"] <= limits["lte"]
@@ -248,6 +250,52 @@ class TrackerTests(unittest.TestCase):
         self.assertFalse(any(name == "IssueByUuid" for name, _ in api.calls))
         self.assertEqual(self.client.list_created(self.binding, snap["cursor"], through), observed)
         self.assertEqual(self.client.list_created(self.binding, through, through), [])
+
+    def test_native_priority_orders_one_creation_batch_across_pages(self):
+        api = self.api
+        after = instant(api.now)
+        rows = []
+        for i, priority in enumerate((0, 4, 3, 2, 1, 2, None, True, -1, 5, "1")):
+            self.advance(1)
+            row = api.issue(number=i + 1)
+            row["priority"] = priority
+            rows.append(row)
+
+        observed = self.client.list_created(self.binding, after, instant(api.now))
+        self.assertEqual([x["id"] for x in observed],
+                         [rows[i]["id"] for i in (4, 3, 5, 2, 1, 0, 6, 7, 8, 9, 10)])
+        self.assertTrue(all(set(x) == {"id", "team_id", "created_at", "project_id"} for x in observed))
+
+    def test_priority_is_not_persisted_and_rescan_cannot_reorder_originals(self):
+        import tempfile
+        from uif.engine import Journal
+
+        api = self.api
+        with tempfile.TemporaryDirectory() as directory:
+            journal = Journal(directory, {"binding": self.binding}, bootstrap=True)
+            try:
+                cutoff = instant(api.now)
+                journal.activate(dict(server_time=cutoff, cursor=cutoff, existing_ids=[]))
+                self.advance(1)
+                low = api.issue()
+                low["priority"] = 4
+                self.advance(1)
+                high = api.issue(number=2)
+                high["priority"] = 2
+                journal.scan(self.client, self.binding)
+                originals = journal.active()
+                self.assertEqual([x["id"] for x in originals], [high["id"], low["id"]])
+                self.assertTrue(all("priority" not in op for op in originals))
+                low["priority"] = 1
+                high["priority"] = 4
+                self.advance(1)
+                urgent = api.issue(number=3)
+                urgent["priority"] = 1
+                journal.scan(self.client, self.binding)
+                self.assertEqual(journal.active()[:2], originals)
+                self.assertEqual(journal.active()[2]["id"], urgent["id"])
+            finally:
+                journal.close()
 
     def advance(self, seconds):
         self.api.now += timedelta(seconds=seconds)

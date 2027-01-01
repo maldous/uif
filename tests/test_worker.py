@@ -252,6 +252,7 @@ class ProviderTests(unittest.TestCase):
         on_hold.assert_called_once_with()
         alternate.ask.assert_not_called()
         self.assertEqual(self.events[-1]["outcome"], "unexpected_billing")
+        self.assertNotIn("cost", self.events[-1])
         self.assertEqual(self.events[-1]["request_id"], self.events[-2]["request_id"])
         self.usage["cost"] = 0
         fresh = OpenRouter("new-key", self.events.append)
@@ -487,6 +488,27 @@ class ProviderTests(unittest.TestCase):
             journal.save(stale)
             journal.require_inference_clear(original)
 
+    def test_invalid_tool_retains_only_confirmed_zero_cost(self):
+        for outcome in ("malformed tool response", "tool mismatch"):
+            def invalid(path, body=None):
+                reply = self.request(path, body)
+                if body:
+                    if outcome == "malformed tool response":
+                        reply["choices"] = []
+                    else:
+                        reply["choices"][0]["finish_reason"] = "stop"
+                return reply
+
+            self.router._request = invalid
+            self.router.cooldown.clear()
+            with self.subTest(outcome=outcome), self.assertRaises(CapacityError):
+                self.router.probe()
+            intent, result = self.events[-2:]
+            self.assertEqual(intent["request_id"], result["request_id"])
+            self.assertEqual(result["outcome"], outcome)
+            self.assertIs(type(result["cost"]), int)
+            self.assertEqual(result["cost"], 0)
+
     def test_lost_inference_response_records_unknown_and_stops_fallback(self):
         self.endpoints.append({**self.endpoints[0], "tag": "second"})
         connection = Mock()
@@ -505,6 +527,7 @@ class ProviderTests(unittest.TestCase):
             self.ask()
         self.assertEqual(connection.request.call_count, 1)
         self.assertEqual(self.events[-1]["outcome"], "inference_uncertain")
+        self.assertNotIn("cost", self.events[-1])
         self.assertEqual(self.events[0]["outcome"], "inference_intent")
         self.assertEqual(self.events[0]["request_id"], self.events[-1]["request_id"])
         self.assertNotIn(self.events[0]["request_id"], str(connection.request.call_args))
@@ -516,6 +539,7 @@ class ProviderTests(unittest.TestCase):
         self.endpoints.append({**self.endpoints[0], "tag": "second"})
         connection = Mock()
         connection.getresponse.return_value.status = 429
+        connection.getresponse.return_value.getheader.return_value = None
 
         def throttle(path, body=None):
             if body and body["provider"]["only"] == ["fake"]:

@@ -370,6 +370,17 @@ class Journal:
                 pending = None
             else:
                 pending = {**pending, "outcome": disposition, "outcome_at": event["at"]}
+        if "retry_not_before" in event:
+            deadline = event["retry_not_before"]
+            require(disposition == "throttled" and event.get("throttle_signal") == "retry_after"
+                    and type(deadline) in (int, float) and 0 <= deadline <= 253402300799)
+            # Save the provider floor with its receipt, before the build future
+            # returns. A restart in that interval must not release the operation.
+            if state == "build" and original["attempt"] == event["attempt"]:
+                db.execute(
+                    "update operations set body=json_set(body,'$.retry_at',?) where id=?",
+                    (max(deadline, original.get("retry_at", 0)), event["issue"]),
+                )
         if pending is None:
             db.execute(
                 "update operations set body=json_remove(body,'$.inference_pending') where id=?",
@@ -422,8 +433,18 @@ class Journal:
     def save(self, op):
         # Only a matching inference event owns this field. Stage snapshots can
         # predate either a new intent or its terminal accounting.
-        body = json.dumps({key: value for key, value in op.items() if key != "inference_pending"})
         with self.writer, self.connection() as db, db:
+            if op["stage"] == "build" and op.get("building"):
+                # A worker can persist Retry-After after the scheduler read its
+                # snapshot. Never shorten a wait on that same build attempt.
+                prior = db.execute(
+                    "select json_extract(body,'$.retry_at') from operations where id=? and state='build' "
+                    "and json_extract(body,'$.op')=? and json_extract(body,'$.attempt')=?",
+                    (op["id"], op["op"], op["attempt"]),
+                ).fetchone()
+                if prior and prior[0] is not None and prior[0] > op.get("retry_at", 0):
+                    op["retry_at"] = prior[0]
+            body = json.dumps({key: value for key, value in op.items() if key != "inference_pending"})
             db.execute(
                 "update operations set state=?,body=case when "
                 "json_type(body,'$.inference_pending') is not null then "

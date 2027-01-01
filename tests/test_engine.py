@@ -309,6 +309,44 @@ class EngineTests(unittest.TestCase):
             self.tick()
         self.fail(f"delivery did not settle: {self.operation(issue_id)}")
 
+    def test_throttle_deadline_is_atomic_scoped_and_survives_stale_saves_and_restart(self):
+        from uif.worker import CapacityError
+
+        self.boot(bootstrap=True)
+        fx = self.fixture
+        fx.now += timedelta(seconds=1)
+        issue = fx.add_issue()
+        deadline = 50000
+
+        def throttle(op, text):
+            request = dict(stage="probe", model="fixture/tool:free", endpoint="fixture",
+                           request_id="1" * 32, request_id_source="local")
+            self.journal.event(op, outcome="inference_intent", **request)
+            self.journal.event(op, outcome="throttled", throttle_signal="retry_after",
+                               retry_not_before=deadline, **request)
+            self.assertEqual(self.operation(issue)["retry_at"], deadline)
+            self.journal.save(dict(op))
+            self.assertEqual(self.operation(issue)["retry_at"], deadline)
+            raise CapacityError("throttled", allow_fallback=False)
+
+        self.engine.build = throttle
+        self.tick()
+        original = self.operation(issue)
+        self.assertEqual(original["error"], "CapacityError")
+        self.assertEqual(original["retry_at"], deadline)
+        self.assertNotIn("inference_pending", original)
+        self.boot()
+        fx.now += timedelta(seconds=1)
+        other = fx.add_issue(number=2)
+        self.finish(other)
+        self.assertEqual(self.operation(issue), original)
+        self.scheduler_clock = deadline - 1001
+        self.tick()
+        self.assertEqual(self.operation(issue), original)
+        self.tick()
+        self.assertEqual(self.operation(issue)["attempt"], 2)
+        self.assertEqual(self.finish(issue)["op"], original["op"])
+
     def test_pending_inference_does_not_allocate_attempts_until_cleared_review_can_resume(self):
         from unittest.mock import Mock
         from uif.worker import InferenceUncertain

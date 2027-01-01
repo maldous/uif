@@ -31,6 +31,9 @@ class Reply(BytesIO):
         super().__init__(json.dumps(body).encode())
         self.status = status
 
+    def getheader(self, name):
+        return None
+
 
 class RouteAllowlistTests(unittest.TestCase):
     def setUp(self):

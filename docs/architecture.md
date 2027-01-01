@@ -20,6 +20,11 @@ worker pool and submission guards without a per-issue release file.
 
 With intake enabled, the coordinator reads current identity, authorship, assignment, delegation, terminal disposition, labels, dependencies and project by UUID. It associates only an unambiguous projectless request. Other portfolios stay outside execution. An existing owner, unresolved blocker or hold prevents execution. Native updates use a fresh optimistic comparison. Linear does not provide an atomic ownership lease here. Confirm exclusive delivery custody before activation.
 
+Each scan orders newly discovered issues by native priority, then creation
+time and UUID. Unranked issues follow ranked issues discovered in that scan.
+The scheduler retains the rotating order of already journaled operations and
+applies current ownership, dependency and hold checks before allocating a lane.
+
 One local lock protects the state directory. Before writing externally the coordinator persists the operation and intent. After interruption it queries the same destination. Never resubmit an unresolved non-idempotent operation. Confirmed state survives interruption. A cancellation stops further writes and retains original evidence. New issues can proceed independently of held records.
 
 Linear reports resulting issue values. A native history actor cannot identify
