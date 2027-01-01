@@ -139,6 +139,67 @@ def _unique(pairs):
     return obj
 
 
+# Only these fixed codes enter the local receipt. Never log a response,
+# exception text, function arguments, task content or a provider-supplied key.
+_CONTRACT_CHECKS = {
+    "malformed tool response": frozenset({
+        "choices", "message", "tool_calls", "function", "arguments",
+        "arguments_json", "finish_reason_missing", "model_missing", "name_missing",
+    }),
+    "tool mismatch": frozenset({
+        "finish_reason", "model", "name", "arguments_object", "argument_keys", "probe_value",
+    }),
+}
+
+
+def _tool_result(result, name, stage, tool):
+    """Return the first failed contract check after billing and identity checks."""
+    malformed = "malformed tool response"
+    mismatch = "tool mismatch"
+    check = "choices"
+    try:
+        choices = result["choices"]
+        if not isinstance(choices, list) or len(choices) != 1 or not isinstance(choices[0], dict):
+            return None, malformed, check
+        choice = choices[0]
+        check = "message"
+        message = choice["message"]
+        if not isinstance(message, dict):
+            return None, malformed, check
+        check = "tool_calls"
+        calls = message["tool_calls"]
+        if not isinstance(calls, list) or len(calls) != 1 or not isinstance(calls[0], dict):
+            return None, malformed, check
+        check = "function"
+        function = calls[0]["function"]
+        if not isinstance(function, dict):
+            return None, malformed, check
+        check = "arguments"
+        raw = function["arguments"]
+        if not isinstance(raw, str):
+            return None, malformed, check
+        check = "arguments_json"
+        arguments = json.loads(raw, object_pairs_hook=_unique)
+        check = "finish_reason_missing"
+        if choice["finish_reason"] != "tool_calls":
+            return None, mismatch, "finish_reason"
+        check = "model_missing"
+        if result["model"] != name:
+            return None, mismatch, "model"
+        check = "name_missing"
+        if function["name"] != tool["function"]["name"]:
+            return None, mismatch, "name"
+    except (LookupError, TypeError, ValueError, RecursionError):
+        return None, malformed, check
+    if not isinstance(arguments, dict):
+        return None, mismatch, "arguments_object"
+    if set(arguments) != set(tool["function"]["parameters"]["required"]):
+        return None, mismatch, "argument_keys"
+    if stage == "probe" and arguments != {"color": "blue"}:
+        return None, mismatch, "probe_value"
+    return arguments, None, None
+
+
 def _model_absent(rows, wanted):
     # Judge absence against the unfiltered catalogue. A present model with
     # unsuitable price, context, capabilities or identity must not be skipped.
@@ -325,6 +386,8 @@ class OpenRouter:
         self._billing_hold_active = billing_hold_active
         self.deferred = tuple(deferred.split() if isinstance(deferred, str) else deferred)
         self.qualified = {}
+        self._named_tools = set()
+        self.stage_evidence = {}
         self.cooldown = {}
         self.latency = {}
         self._ordered = ()
@@ -348,6 +411,27 @@ class OpenRouter:
         self._validate_policy = validate
         if prior_throttle:
             self._open_recovery()
+
+    def stage_inventory(self, stage):
+        """Active grant group only. Evidence informs order, never authorizes use."""
+        rows = []
+        for route, provider in self._ordered:
+            outcome, check = self.stage_evidence.get((route, stage), ("unknown", None))
+            rows.append(dict(
+                route=route, provider=provider, stage=stage, outcome=outcome,
+                contract_check=check, throttled=(route, None) in self.stage_evidence,
+            ))
+        return rows
+
+    def _prefer_stage(self, stage):
+        # Keep the existing cooldown order. Only demote proven same-stage
+        # failures behind other non-throttled candidates in this active group.
+        if stage == "probe" or len(self._ordered) < 2:
+            return
+        rows = self.stage_inventory(stage)
+        if any(row["outcome"] in _CONTRACT_CHECKS for row in rows):
+            rows.sort(key=lambda row: (row["throttled"], row["outcome"] in _CONTRACT_CHECKS))
+            self._ordered = tuple((row["route"], row["provider"]) for row in rows)
 
     def _open_recovery(self):
         """Only a recorded throttle on this grant may change the attempt's routes."""
@@ -500,6 +584,8 @@ class OpenRouter:
         rows = self._request("models/user")["data"]
         now = time.monotonic()
         models = {}
+        named_models = set()
+        self._named_tools.clear()
         approved_models = {model for model, _ in self._route_allowlist or ()}
         if self._validate_policy is not None:
             if not self._ordered:
@@ -521,6 +607,8 @@ class OpenRouter:
                 and row.get("canonical_slug") not in self.deferred
                 and (self._route_allowlist is None or name in approved_models)
             ):
+                if "tool_choice" in row["supported_parameters"]:
+                    named_models.add(name)
                 models[name] = "reasoning" in row["supported_parameters"]
 
         def score(route):
@@ -571,6 +659,8 @@ class OpenRouter:
                         raise _MissingEndpoint("approved endpoint unavailable")
                     continue
                 if route not in excluded and self.cooldown.get(route, 0) <= now:
+                    if name in named_models and "tool_choice" in row["supported_parameters"]:
+                        self._named_tools.add(route)
                     routes.append(route)
             if routes:
                 return min(routes, key=score)
@@ -591,6 +681,10 @@ class OpenRouter:
                 "max_price": _MAX_FREE_PRICE.copy(),
             },
         }
+        # Request the exact stage function only when both current catalogues
+        # advertise the parameter. A forced choice is never proof of a valid reply.
+        if route in self._named_tools:
+            payload["tool_choice"] = {"type": "function", "function": {"name": tool["function"]["name"]}}
         with _reserve(self._allowance) as remaining:
             return self._submit(route, stage, tool, payload, remaining)
 
@@ -659,25 +753,11 @@ class OpenRouter:
             self.qualified.pop(route, None)
             record("tool mismatch", cost=0, action="verify_provider_identity")
             raise CapacityError("provider response differs from the selected endpoint")
-        try:
-            (choice,) = result["choices"]
-            (call,) = choice["message"]["tool_calls"]
-            arguments = json.loads(call["function"]["arguments"], object_pairs_hook=_unique)
-            if (
-                choice["finish_reason"] != "tool_calls"
-                or result["model"] != name
-                or call["function"]["name"] != tool["function"]["name"]
-                or not isinstance(arguments, dict)
-                or set(arguments) != set(tool["function"]["parameters"]["required"])
-                or (stage == "probe" and arguments != {"color": "blue"})
-            ):
-                raise _Unavailable("tool mismatch")
-        except _Unavailable:
-            record("tool mismatch", cost=0)
-            raise _RecordedToolFailure("tool mismatch") from None
-        except (LookupError, TypeError, ValueError, RecursionError):
-            record("malformed tool response", cost=0)
-            raise _RecordedToolFailure("malformed tool response") from None
+        arguments, outcome, check = _tool_result(result, name, stage, tool)
+        if outcome:
+            record(outcome, cost=0, contract_check=check)
+            self.stage_evidence[route, stage] = (outcome, check)
+            raise _RecordedToolFailure(outcome)
         elapsed = time.monotonic() - started
         self.latency[route] = elapsed
         self.qualified[route] = time.monotonic() + 900
@@ -694,6 +774,8 @@ class OpenRouter:
             tokens=tokens,
             cost=0,
         )
+        self.stage_evidence[route, stage] = ("tool_response", None)
+        self.stage_evidence.pop((route, None), None)
         return arguments
 
     def probe(self):
@@ -706,6 +788,7 @@ class OpenRouter:
         try:
             for _ in range(8):
                 try:
+                    self._prefer_stage(stage)
                     route = self._choose(window, excluded)
                 except _MissingEndpoint:
                     # No inference was sent. Only this group may supply a replacement.

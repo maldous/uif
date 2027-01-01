@@ -81,6 +81,100 @@ class ProviderTests(unittest.TestCase):
             {"function": {"name": "select_files", "parameters": {"required": ["paths"]}}},
         )
 
+    def test_first_contract_failure_is_specific_and_payload_free(self):
+        from uif.worker import _tool_result, _PROBE, _CONTRACT_CHECKS
+        name = self.names[0]
+        seen = set()
+        def check(expected, *, choices=None, message=None, calls=None, function=None,
+                  raw='{"color":"blue"}', finish="tool_calls", model=name):
+            if function is None:
+                function = {"name": "record_color", "arguments": raw}
+            if calls is None:
+                calls = [{"function": function}]
+            if message is None:
+                message = {"tool_calls": calls}
+            if choices is None:
+                choices = [{"message": message, "finish_reason": finish}]
+            reply = dict(choices=choices, model=model)
+            if expected == "finish_reason_missing":
+                del choices[0]["finish_reason"]
+            if expected == "model_missing":
+                del reply["model"]
+            args, outcome, code = _tool_result(reply, name, "probe", _PROBE)
+            self.assertIsNone(args)
+            self.assertEqual(code, expected)
+            self.assertIn(code, _CONTRACT_CHECKS[outcome])
+            seen.add(code)
+        check("choices", choices=[])
+        check("message", choices=[{}])
+        check("tool_calls", message={}, finish="stop")
+        check("tool_calls", calls=[{}, {}])
+        check("function", calls=[{}])
+        check("arguments", raw={})
+        check("arguments_json", raw="private-bad-data", finish="stop")
+        check("arguments_json", raw='{"color":"blue","color":"red"}')
+        check("finish_reason_missing")
+        check("finish_reason", finish="length")
+        check("model_missing")
+        check("model", model="other")
+        check("name_missing", function={"arguments": "{}"})
+        check("name", function={"name": "other", "arguments": "{}"})
+        check("arguments_object", raw="[]")
+        check("argument_keys", raw="{}")
+        check("probe_value", raw='{"color":"red"}')
+        self.assertEqual(seen, set().union(*_CONTRACT_CHECKS.values()))
+
+    def test_named_stage_tool_needs_both_current_metadata_records(self):
+        self.row["supported_parameters"] = ["tools", "max_tokens", "tool_choice"]
+        self.ask()
+        self.assertTrue(all("tool_choice" not in post for post in self.posts))
+        self.endpoints[0]["supported_parameters"] = self.row["supported_parameters"]
+        self.router.qualified.clear()
+        self.ask()
+        self.assertEqual([p["tool_choice"]["function"]["name"] for p in self.posts[-2:]],
+                         ["record_color", "select_files"])
+        self.row["supported_parameters"] = ["tools", "max_tokens"]
+        self.ask()
+        self.assertNotIn("tool_choice", self.posts[-1])
+
+    def test_implementation_contract_rotates_without_disclosing_bad_reply(self):
+        from uif.worker import _EDIT
+        self.row["supported_parameters"].append("tool_choice")
+        self.names.append("fake/b:free")
+        def transport(path, body=None):
+            result = self.request(path, body)
+            if body and body["tools"][0]["function"]["name"] == "propose_edits":
+                self.assertEqual(body["tool_choice"]["function"]["name"], "propose_edits")
+                fn = result["choices"][0]["message"]["tool_calls"][0]["function"]
+                fn["arguments"] = ("private-bad-data" if body["model"] == self.names[0]
+                                   else json.dumps({"edits": [{"path": "a", "old": "b", "new": "c"}]}))
+            return result
+        self.router._request = transport
+        self.assertEqual(self.router.ask("implement", "fixture", {}, _EDIT)["edits"][0]["new"], "c")
+        replies = self.events[1::2]
+        self.assertEqual([(e["stage"], e["model"]) for e in replies],
+                         [(stage, name) for name in self.names for stage in ("probe", "implement")])
+        self.assertEqual(replies[1]["contract_check"], "arguments_json")
+        self.assertTrue(all(e["cost"] == 0 for e in replies))
+        self.assertNotIn("private-bad-data", str(self.events) + str(self.posts))
+
+    def test_stage_ranking_cannot_open_recovery_or_promote_a_throttle(self):
+        a, b, c = [(f"fake/{i}:free", "fake") for i in "abc"]
+        self.router._ordered = ((a, "One"), (b, "Two"))
+        self.router._recovery_only = ((c, "Three"),)
+        self.router.stage_evidence = {(a, "implement"): ("malformed tool response", "arguments_json"),
+                                      (a, "probe"): ("tool_response", None)}
+        self.router._prefer_stage("review")
+        self.assertEqual(self.router._ordered[0][0], a)
+        self.router.stage_evidence[b, None] = ("throttled", None)
+        self.router._prefer_stage("implement")
+        self.assertEqual(self.router._ordered[0][0], a)
+        del self.router.stage_evidence[b, None]
+        self.router._prefer_stage("implement")
+        self.assertEqual([r[0] for r in self.router._ordered], [b, a])
+        self.assertEqual(self.router._recovery_only, ((c, "Three"),))
+        self.assertFalse(self.posts)
+
     def test_numeric_zero_discount_is_eligible_but_not_unknown_or_nonzero_cost(self):
         self.endpoints[0]["pricing"] = {**self.row["pricing"], "discount": 0}
         self.router.probe()
