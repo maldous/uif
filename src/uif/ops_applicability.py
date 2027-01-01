@@ -5,6 +5,7 @@ import sqlite3
 import sys
 from functools import lru_cache
 from pathlib import Path
+from threading import Lock
 
 from .engine import require
 from .ops_behavior import behavior
@@ -154,6 +155,7 @@ def bind(core, startup, stop):
     from .ops_connector import _read, dependency_digest
 
     grants = core.sources
+    grants.status_lock = Lock()
     local = grants.loaded_local
     bundle = Path.home() / ".local/lib/uif-operations" / core.revision
 
@@ -168,19 +170,21 @@ def bind(core, startup, stop):
 
     def compare(target, policy):
         require(target == startup)
-        listener, status = grants.listener, grants.signed_status
+        with grants.status_lock:
+            listener, status = grants.listener, grants.signed_status
         result = observe(core, target, policy, listener, status, stop, dependencies)
-        if ORDINARY in result and (
-            listener is not grants.listener or status is not grants.signed_status
-        ):
-            result[ORDINARY]["current"] = None
-        # A restored grant must earn its own successful observation. Do not
-        # resurrect a read witnessed before a denial or interrupted listener.
-        if (
-            status is grants.signed_status
-            and result.get(ORDINARY, {}).get("current") is None
-        ):
-            grants.signed_status = None
+        with grants.status_lock:
+            require(not stop.is_set())
+            if ORDINARY in result and (
+                listener is not grants.listener or status is not grants.signed_status
+            ):
+                result[ORDINARY]["current"] = None
+            # A restored grant needs a fresh authenticated observation.
+            if (
+                status is grants.signed_status
+                and result.get(ORDINARY, {}).get("current") is None
+            ):
+                grants.signed_status = None
         return result
 
     grants.continuity = compare
@@ -192,21 +196,28 @@ def observe_listener(grants, host, config, record):
     from copy import deepcopy
 
     loaded = (grants.loaded_local, grants.listener, deepcopy(config), dict(record))
-    grants.listener = loaded
-    grants.signed_status = None
+    with grants.status_lock:
+        grants.listener = loaded
+        grants.signed_status = None
     original = host.read
 
     def read(name, values):
         if name != "get_system_status":
             return original(name, values)
-        grants.signed_status = None
-        result = original(name, values)
-        if (
-            grants.listener is loaded
-            and result.get("state") == "current"
-            and result.get("release") == grants.revision
-        ):
-            grants.signed_status = (loaded, grants.startup_target)
+        # Serialize status reads with the comparison boundaries, never with
+        # evidence collection. Keep one identity across uninterrupted successes.
+        with grants.status_lock:
+            if grants.listener is not loaded:
+                raise PermissionError()
+            previous = grants.signed_status
+            grants.signed_status = None
+            result = original(name, values)
+            if (
+                grants.listener is loaded
+                and result.get("state") == "current"
+                and result.get("release") == grants.revision
+            ):
+                grants.signed_status = previous or (loaded, grants.startup_target)
         return result
 
     host.read = read

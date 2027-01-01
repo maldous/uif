@@ -471,3 +471,34 @@ class Recovery(unittest.TestCase):
     def test_recovery_rechecks_permission_after_probe(self):
         self.recovery_only()
         self.test_revoked_after_probe()
+
+    def test_resumed_recovery_still_requires_current_authority_and_new_probe(self):
+        self.recovery_only()
+        ordered = ((A, "First Vendor"),)
+        recovery = ((B, "Second Vendor"),)
+        client = self.f.router(route_allowlist=[A])
+        with self.assertRaises(worker.CapacityError):
+            client.restrict_routes(ordered, lambda: None, prior_throttle=True)
+        with self.assertRaises(worker.CapacityError):
+            client.restrict_routes(ordered, lambda: None, recovery, prior_throttle="true")
+        self.f.https.assert_not_called()
+        client.restrict_routes(ordered, lambda: None, recovery, prior_throttle=True)
+        self.assertFalse(client.qualified)
+        self.assertEqual(client._route_allowlist, {B})
+        self.f.ask(client)
+        self.assertEqual(self.f.sent, [B, B])
+        self.assertEqual([v["stage"] for v in self.f.events[1::2]], ["probe", "select"])
+
+    def test_revocation_blocks_activation_from_history(self):
+        self.recovery_only()
+        client = self.f.router(route_allowlist=[A])
+
+        def revoked():
+            raise service.Hold()
+
+        with self.assertRaises(service.Hold):
+            client.restrict_routes(
+                ((A, "First Vendor"),), revoked, ((B, "Second Vendor"),), prior_throttle=True
+            )
+        self.assertEqual(client._route_allowlist, {A})
+        self.f.https.assert_not_called()

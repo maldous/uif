@@ -48,12 +48,12 @@ STATES = dict(
 )
 
 
-def read(path):
+def read(path, *, raw=False):
     private(path)
     require(
         path.is_file() and path.stat().st_nlink == 1 and 0 < path.stat().st_size < 65536
     )
-    return path.read_text().strip()
+    return path.read_bytes() if raw else path.read_text().strip()
 
 
 def credential(name):
@@ -109,7 +109,7 @@ def openrouter(record, *, deferred, route_allowlist=_LEGACY_ROUTES):
 
 def restrict_delivery(client, journal, source, settings, route, op, repo, paths):
     """Consult an optional owner restriction only for the exact ordinary build."""
-    from .recovery import plan
+    from .recovery import plan, resume
 
     if settings.get("startup_fence") or not settings.get("intake_enabled"):
         return
@@ -135,11 +135,24 @@ def restrict_delivery(client, journal, source, settings, route, op, repo, paths)
         live, _ = configuration()
         enrollment(live)
         require(live == settings and digest(live) == journal.key)
-        return read(path)
+        contents = read(path, raw=True)
+        require(contents == grant)
+        return contents.decode("utf-8")
 
+    grant = read(path, raw=True)
     approved = plan(current, identity, client, _approved_routes(settings["inference_routes"]))
     require(approved is not None)
-    client.restrict_routes(*approved)
+    fingerprint = sha256(grant).hexdigest()
+    ordinary, validate, recovery = approved
+    ordinary, recovery, prior = resume(journal, op, grant, fingerprint, ordinary, recovery)
+    client.restrict_routes(ordinary, validate, recovery, prior_throttle=prior)
+    record = client.record
+
+    def bound_record(event):
+        # Decorate both halves without another journal write or another request.
+        record(dict(event, grant_sha256=fingerprint))
+
+    client.record = bound_record
 
 
 def status(root):

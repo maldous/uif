@@ -298,7 +298,7 @@ class OpenRouter:
         self._validate_policy = None
         self._recovery_only = ()
 
-    def restrict_routes(self, ordered, validate, recovery_only=()):
+    def restrict_routes(self, ordered, validate, recovery_only=(), *, prior_throttle=False):
         """Bind a fresh client. Recovery choices stay dormant until an accounted throttle."""
         if (self._validate_policy is not None or self._provider_names or self.qualified
                 or not self._route_allowlist or not ordered or not callable(validate)
@@ -308,9 +308,21 @@ class OpenRouter:
             extra = _approved_routes([route for route, _ in recovery_only])
             if extra & self._route_allowlist:
                 raise CapacityError("recovery route is already ordinary")
+        if type(prior_throttle) is not bool or (prior_throttle and not recovery_only):
+            raise CapacityError("invalid original throttle evidence")
         self._recovery_only = tuple(recovery_only)
         self._ordered = tuple(ordered)
         self._validate_policy = validate
+        if prior_throttle:
+            self._open_recovery()
+
+    def _open_recovery(self):
+        """Only a recorded throttle on this grant may change the attempt's routes."""
+        self._validate_policy()
+        require_authority()
+        self._ordered, self._recovery_only = self._recovery_only, ()
+        self._route_allowlist = _approved_routes([pair for pair, _ in self._ordered])
+        self.qualified.clear()
 
     def _check_policy(self, route):
         if self._validate_policy is None:
@@ -670,13 +682,7 @@ class OpenRouter:
                         if not self._ordered and self._recovery_only:
                             # Replace the choice set only on this attempt's client.
                             # The ordinary enrollment, chat and other builds never see it.
-                            self._validate_policy()
-                            require_authority()
-                            self._ordered, self._recovery_only = self._recovery_only, ()
-                            self._route_allowlist = _approved_routes(
-                                [pair for pair, _ in self._ordered]
-                            )
-                            self.qualified.clear()
+                            self._open_recovery()
                     excluded.add(route)
                     self.cooldown[route] = time.monotonic() + 60
                     self.qualified.pop(route, None)

@@ -10,7 +10,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Event
 from unittest import TestCase, skipUnless
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 from uuid import uuid4
 
 from test_ops_remote import CONFIG, HAS_REMOTE
@@ -278,6 +278,59 @@ class ApplicabilityTests(TestCase):
         self.assertEqual(self.states()[CANCEL], "passed")
         self.journal.event(self.op, stage="canceled", outcome="confirmed")
         self.assertEqual(self.states()[CANCEL], "invalidated")
+
+    def test_signed_status_overlap_keeps_only_uninterrupted_matching_evidence(self):
+        self.review()
+        port, config = remote_options(self.remote_path, self.revision, 3828)
+        self.grants.listener = port
+        host = Mock()
+        current = {"state": "current", "release": self.revision}
+        read = host.read
+        read.return_value = current
+        claims.observe_listener(self.grants, host, config, self.pin)
+
+        def signed():
+            host.read("get_system_status", {})
+
+        def during(action):
+            observe = claims.observe
+
+            def overlap(*args):
+                result = observe(*args)
+                action()
+                return result
+
+            with patch.object(claims, "observe", overlap):
+                states = self.states()
+            for name in (CANCEL, INERT, "D27"):
+                self.assertEqual(states[name], "passed")
+            self.assertEqual(states["go-live"], "missing")
+            return states[ORDINARY]
+
+        signed()
+        self.assertEqual(during(signed), "passed")
+        for bad in ({"state": "stale"}, dict(current, release="f" * 40)):
+            read.return_value = bad
+            self.assertEqual(during(signed), "invalidated")
+            read.return_value = current
+            signed()
+
+        def deny_then_restore():
+            read.side_effect = [PermissionError(), current]
+            with self.assertRaises(PermissionError):
+                signed()
+            signed()
+
+        self.assertEqual(during(deny_then_restore), "invalidated")
+        self.assertEqual(self.states()[ORDINARY], "passed")
+
+        def disconnect():
+            self.grants.listener = None
+
+        self.assertEqual(during(disconnect), "invalidated")
+        with self.assertRaises(PermissionError):
+            signed()
+        self.assertEqual(self.states()[ORDINARY], "invalidated")
 
     def listen(self, inspect):
         # Exercise the pinned connector and scoped host port. Never open a socket.
