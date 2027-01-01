@@ -34,6 +34,14 @@ class ReadGrants:
         self.revision = revision
         self.project = project
         self._sentry_budget = SentryReadBudget()
+        self.continuity = None
+        self.listener = None
+        self.signed_status = None
+
+    def _compare(self, target, policy):
+        if self.continuity is None:
+            return {}
+        return self.continuity(target, policy)
 
     def _config(self):
         config = json.loads(_read(self.root, "sources.json"))
@@ -160,6 +168,8 @@ class ReadGrants:
                 ),
                 required=authority["required"],
                 reuse=authority.get("reuse"),
+                continuity=(lambda target: self._compare(target, authority["continuity"]))
+                if "continuity" in authority else None,
                 link_hosts=authority["link_hosts"],
             )
         return Sources(**readers)

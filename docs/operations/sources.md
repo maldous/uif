@@ -128,7 +128,7 @@ decision for the applicable deployment. Review both criteria independently.
   execution or monitored-window authority. Record the scope of any denial
   checks actually performed.
 
-Keep the ordinary receipts deployment-specific. Reassess the affected claim
+In legacy mode keep ordinary receipts deployment-specific. Reassess the affected claim
 when identity, authorization, connector, grant, revocation, expiry, mode,
 deployment or relevant behavior changes. The reader can verify the live
 target and recorded validity. It does not continuously attest permission
@@ -177,6 +177,61 @@ permission or underlying receipt. Reassess only affected claims.
 A restart or OAuth refresh does not erase historical qualification. Record
 observation gaps separately. Use normal operational outcomes for pickup,
 delivery and recovery, without repeating unrelated qualification.
+
+### Claim continuity for ordinary operation
+
+On an ordinary listener, the owner can select `acceptance.continuity` in
+`sources.json` instead of legacy `reuse`. Leave the original receipt array
+and required list intact. The decision for each supported criterion pins
+the latest applicable original observation in the same repository and
+branch and a reviewed set of relevant inputs. An unchanged claim survives
+a new artifact or invocation. The current five-field target still has to
+match the running process and the fresh independent witness on both reads.
+Formal go-live and fenced checks always require their own exact target.
+
+1. From the reviewed candidate checkout use
+   `PYTHONPATH=src python3 -B tools/operations/review_claim.py RECEIPT_ID`
+   under the owner account with the service interpreter. For original
+   cancellation append `--original ISSUE_UUID OPERATION_UUID EVENT_SEQUENCE`.
+   Keep output private. This reads the installed pair and original receipt
+   with candidate behavior. It prints proposed hashes, never an approval.
+   If dependencies change, inspect them on the installed successor before
+   approving that claim. Never generate a replacement pin on a mismatch
+   without investigating the change.
+2. Verify custody, eligibility, original evidence and changes in scope.
+   Each criterion's entry has a `decision` with exactly `receipt_sha256`,
+   `fingerprint`, `owner`, `reference`, `reviewed_at` and `expires_at`.
+   Add the latter four after independent review using the owner identifiers
+   and time rules above. The cancellation entry also keeps the printed
+   `subject`. The fingerprints use the same canonical encoding as receipts.
+   They cover selected Python syntax and interpreter version. Review the
+   selectors when moving code or changing dependencies. Syntax comparison
+   cannot establish the behavior of arbitrary new dependencies.
+3. Install the reviewed mapping as one private atomic grant update through
+   the owner route. Retain it unchanged during ordinary pair selection.
+   Withdraw a criterion by deleting its entry. Keep the mapping present,
+   even when empty. Removing the entire key selects the legacy reader.
+   Restore the prior grant only as part of a compatible owner rollback.
+   Never restore a stale witness, status read or journal snapshot.
+4. Check the normal authenticated status and acceptance reads. A release
+   or restart alone requires no new decision. Local items identify the
+   original proof and owner review or a bounded cause. Recheck only the
+   affected claim. Missing inputs fail closed and can recover on a later
+   read. Later failures, conflicts and expirations take precedence.
+
+D27 is offline evidence tied to history, intake, restore and dependency
+behavior. Original cancellation checks the generation, event, terminal
+operation, zero attempts, builds and effects in one journal snapshot.
+Inert correspondence compares the request and validation paths, connector
+and dependencies without replay. Ordinary access requires a successful
+current status observation on this listener through the pinned remote
+connector, plus matching local, remote and source grants. A local status
+read cannot supply this observation. Listener loss, a failed status read,
+a changed principal, a window or additional control grants prevent credit.
+The observation attests a read on this invocation, not continuous upstream
+OAuth validity. The identity provider still authorizes every remote call.
+An upstream denial before the host port is visible to the independent
+observer and requires withdrawal of the affected owner decision.
 
 A missing required criterion is reported as missing, while the absence of a current target is reported as unavailable. Both results leave accepted false.
 
