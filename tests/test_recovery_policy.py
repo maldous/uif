@@ -400,6 +400,23 @@ class Recovery(unittest.TestCase):
         )
         self.save()
 
+    def test_skipped_ordinary_then_plain_throttle_cannot_open_recovery(self):
+        c = (A[0], B[1])
+        self.f.endpoints[A[0]] = [
+            fixture.endpoint(c[1], provider_name="Second Vendor", model_id=c[0])
+        ]
+        self.approval["recovery_only"] = dict(
+            pairs=[[*c, "Second Vendor"]],
+            enrollment_receipt="4" * 64,
+            disclosure_receipt="5" * 64,
+            zero_cost_receipt="6" * 64,
+        )
+        self.save()
+        self.f.throttled.add(B)
+        with self.assertRaises(worker.CapacityError):
+            self.f.ask(self.client())
+        self.assertEqual(self.f.sent, [B])
+
     def test_recovery_dormant_on_other_clients_and_restart(self):
         self.recovery_only()
         active, concurrent = self.client(), self.client()

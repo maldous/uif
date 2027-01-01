@@ -10,6 +10,7 @@ import unittest
 import test_recovery_policy as fixture
 from test_route_allowlist import Reply, endpoint
 from uif import service, worker
+from uif.engine import InferenceAccountingPending
 
 
 A, B = fixture.A, fixture.B
@@ -52,7 +53,7 @@ class DeliveryHistory(unittest.TestCase):
         self.journal.save(self.fx.op)
         self.f.sent.clear()
 
-    def failed_review(self, mismatch=False):
+    def review_with_bad_reply(self, mismatch=False, *, spare=True):
         client = self.client()
         client.probe()
         self.assertEqual(self.f.sent, [A, B])
@@ -60,19 +61,117 @@ class DeliveryHistory(unittest.TestCase):
 
         def bad_tool(method, *args):
             original(method, *args)
-            if method == "POST":
-                result = json.loads(self.f.reply.getvalue())
-                fn = result["choices"][0]["message"]["tool_calls"][0]["function"]
-                fn.update({"name": "other"} if mismatch else {"arguments": "{"})
+            if method != "POST":
+                return
+            result = json.loads(self.f.reply.getvalue())
+            fn = result["choices"][0]["message"]["tool_calls"][0]["function"]
+            if fn["name"] == "review":
+                fn["arguments"] = json.dumps({"findings": []})
+                if self.f.sent[-1] == B:
+                    fn.update({"name": "other"} if mismatch else {"arguments": "{"})
                 self.f.reply = Reply(result)
 
         self.f.capture = bad_tool
+        endpoints = self.f.endpoints[A[0]]
+        if not spare:
+            self.f.endpoints[A[0]] = [row for row in endpoints if row["tag"] != C[1]]
         try:
-            with self.assertRaises(worker.CapacityError):
-                client.ask("review", "fixture", {}, worker._REVIEW)
+            if spare:
+                self.assertEqual(client.ask("review", "fixture", {}, worker._REVIEW), {"findings": []})
+            else:
+                with self.assertRaises(worker.CapacityError):
+                    client.ask("review", "fixture", {}, worker._REVIEW)
         finally:
             self.f.capture = original
+            self.f.endpoints[A[0]] = endpoints
+        self.assertEqual(self.f.sent, [A, B, B] + ([C, C] if spare else []))
+
+    def failed_review(self, mismatch=False):
+        # Exhaust this attempt, then restore the spare endpoint for the next one.
+        self.review_with_bad_reply(mismatch, spare=False)
+
+    def assert_same_attempt(self, failure):
+        events = [json.loads(row[0]) for row in self.journal.db.execute(
+            "select data from events order by seq")]
+        self.assertEqual([e["outcome"] for e in events[1::2]], [
+            "throttled", "tool_response", failure, "tool_response", "tool_response"])
+        self.assertEqual(events[5]["cost"], 0)
+        self.assertEqual([e["stage"] for e in events[-4::2]], ["probe", "review"])
+        self.assertEqual({e["attempt"] for e in events}, {1})
+        self.assertEqual({e["operation"] for e in events}, {"op"})
+        self.assertEqual(len({e["request_id"] for e in events}), 5)
+        self.assertEqual([e["request_id"] for e in events[::2]],
+                         [e["request_id"] for e in events[1::2]])
+        self.journal.require_inference_clear(self.fx.op)
+
+    def test_accounted_malformed_task_probes_and_uses_spare_immediately(self):
+        self.review_with_bad_reply()
+        self.assert_same_attempt("malformed tool response")
+
+    def test_accounted_mismatch_probes_and_uses_spare_immediately(self):
+        self.review_with_bad_reply(mismatch=True)
+        self.assert_same_attempt("tool mismatch")
+
+    def test_unrecorded_bad_response_cannot_rotate(self):
+        client = self.client()
+        client.probe()
+        original = client.record
+
+        def record(event):
+            if event["outcome"] == "tool mismatch":
+                raise OSError("result unavailable")
+            original(event)
+
+        client.record = record
+        # The default fixture sends paths instead of the review tool's findings.
+        with self.assertRaisesRegex(worker.WorkerError, "cannot record inference attempt"):
+            client.ask("review", "fixture", {}, worker._REVIEW)
         self.assertEqual(self.f.sent, [A, B, B])
+        with self.assertRaises(InferenceAccountingPending):
+            self.journal.require_inference_clear(self.fx.op)
+
+    def test_missing_secondary_endpoint_uses_spare_without_disclosure_to_missing_pair(self):
+        self.f.endpoints[B[0]] = []
+        self.f.ask(self.client())
+        self.assertEqual(self.f.sent, [A, C, C])
+
+    def test_unavailable_secondary_uses_spare(self):
+        self.f.endpoints[B[0]][0]["status"] = 1
+        self.f.ask(self.client())
+        self.assertEqual(self.f.sent, [A, C, C])
+
+    def test_absent_secondary_model_uses_spare(self):
+        self.f.models = [row for row in self.f.models if row["id"] != B[0]]
+        self.f.ask(self.client())
+        self.assertEqual(self.f.sent, [A, C, C])
+
+    def test_secondary_backoff_prevents_spare(self):
+        self.f.throttled.add(B)
+        original = self.f.capture
+
+        def backoff(method, *args):
+            original(method, *args)
+            if method == "POST" and self.f.sent[-1] == B:
+                self.fx.headers = {"Retry-After": "120"}
+
+        self.f.capture = backoff
+        with self.assertRaises(worker.CapacityError):
+            self.f.ask(self.client())
+        self.assertEqual(self.f.sent, [A, B])
+        row = json.loads(self.journal.db.execute("select body from operations").fetchone()[0])
+        self.assertGreater(row["provider_not_before"], time.time())
+
+    def test_missing_ordinary_alone_never_opens_recovery(self):
+        self.f.endpoints[A[0]] = self.f.endpoints[A[0]][1:]
+        with self.assertRaises(worker.CapacityError):
+            self.f.ask(self.client())
+        self.assertFalse(self.f.sent)
+
+    def test_exhaustion_tries_each_recovery_pair_once(self):
+        self.f.throttled.update((B, C))
+        with self.assertRaises(worker.CapacityError):
+            self.f.ask(self.client())
+        self.assertEqual(self.f.sent, [A, B, C])
 
     def test_grant_bound_429_and_malformed_review_survive_reopen(self):
         self.failed_review()
@@ -85,7 +184,7 @@ class DeliveryHistory(unittest.TestCase):
         self.f.ask(self.client())
         self.assertEqual(self.f.sent, [C, C])  # A fresh probe precedes disclosure.
 
-    def test_zero_cost_tool_mismatch_only_changes_next_attempt(self):
+    def test_exhausted_tool_mismatch_survives_reopen(self):
         self.failed_review(mismatch=True)
         self.reopen()
         self.client().probe()

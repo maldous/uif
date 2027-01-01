@@ -523,9 +523,13 @@ If the journal already proves the ordinary routes were throttled under
 that policy, the retry can start on an eligible recovery route. A different
 grant or historical records without a grant binding cannot supply that proof.
 
-A malformed tool response stops the current attempt. On a later attempt,
-prefer other eligible routes within the authorized group. A malformed
-response alone never opens recovery. Respect Retry-After and exhausted
+When a current listing confirms a model or endpoint is unavailable, skip
+that pair. Do the same when a matching provider returns a
+malformed or mismatched tool response with confirmed zero cost and BYOK
+disabled. Try the next eligible pair in the same authorized group
+within the current attempt budget. Record terminal results before switching.
+Neither absence nor a bad tool result authorizes recovery. Stop on an
+identity discrepancy or unresolved accounting. Respect Retry-After and exhausted
 rate limits. Reconcile uncertain usage before further inference. Recheck
 the account allowance, billing hold, policy, prices and endpoint eligibility
 before disclosure. Preserve the original operation and bounded retry
