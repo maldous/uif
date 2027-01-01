@@ -787,7 +787,8 @@ def run(command):
                 ready = True
                 listener.start(
                     CONFIG / "operations.json", ROOT, source["commit"], binding,
-                    policy.repository, **observer_options(routes),
+                    policy.repository, target=deployment_target(source, policy, engine.invocation),
+                    **observer_options(routes),
                 )
             if not stop.is_set():
                 portfolio.scanned()

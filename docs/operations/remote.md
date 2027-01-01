@@ -105,6 +105,11 @@ enrolled project. Removing the request list disables remote tracking too.
 
 ### Fenced qualification
 
+Use this procedure for the invocation-specific fenced criterion.
+[Ordinary-mode acceptance](sources.md#morgan-acceptance-by-operating-mode)
+uses the existing historical correspondence evidence and independent
+read-only checks under the recorded deployment decision.
+
 The monitor normally suppresses all correspondence. For a separately
 authorized regression, the Operations owner may enable the following
 restricted profile on the pinned connector. It records inert rows in the

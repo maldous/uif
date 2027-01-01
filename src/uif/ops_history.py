@@ -29,6 +29,7 @@ _METRIC_EXCEPTION_ROWS = 60
 _SOURCE_CHECKPOINT = "select identity,cursor,release,epoch,anchor,standby_anchor from source"
 _SOURCE_EVENT = "seq, at, op, case when length(cast(data as blob))<=? then data end"
 _MAX_PAYLOAD = 65536
+_RETAINED_STAGES = ("probe", "implement", "review_checkpoint", "checkout", "qualification", "correct")
 _STAGES = frozenset(
     [
         "activation",
@@ -1081,7 +1082,88 @@ class History:
             "more": imported + ignored == _PAGE,
         }
 
-    def _classify_gaps(self, gaps, checkpoint):
+    def search_retained_stage(self, stage, *, authorized_scope, after=0, limit=100):
+        """Search only custodian-authorized stage metadata, outside the general log scope.
+
+        The trusted caller must independently authorize the caller, project, purpose,
+        journal identity, operations, and disclosure of original marker sequences.
+        Its callback returns (identity, project, tuples of marker, source, operation, issue, digest)
+        on *each* call. Never take a scope or a callback from a client. No metadata
+        is cached or indexed. No remote capability is implied by this helper.
+        """
+        if not _membership(stage, _RETAINED_STAGES):
+            raise ValueError("invalid retained stage")
+        after = _bounded_integer(after, 0, 2**63 - 1)
+        limit = _bounded_integer(limit, 1, 100)
+        unavailable = {"state": "unavailable", "items": [], "next_after": None}
+
+        def scope():
+            identity, project, allowed = authorized_scope()
+            if not _id(project) or not isinstance(identity, str) or not isinstance(allowed, tuple):
+                raise ValueError
+            if not 0 < len(allowed) <= _PAGE:
+                raise ValueError
+            safe = {}
+            for marker, source, operation, issue, digest in allowed:
+                _bounded_integer(marker, 1, 2**63 - 1)
+                _bounded_integer(source, 1, 2**63 - 1)
+                if not _id(issue) or not _id(operation) or source in safe:
+                    raise ValueError
+                safe[source] = (marker, operation, issue, digest)
+            return identity, project, safe
+
+        try:
+            identity, project, allowed = scope()
+            with closing(self._connect()) as conn:
+                conn.execute("begin")
+                checkpoint = conn.execute(_SOURCE_CHECKPOINT).fetchone()
+                if not checkpoint or checkpoint["identity"] != identity or checkpoint["epoch"]:
+                    return unavailable
+                slots = ",".join("?" for _ in allowed)
+                gaps = self._rows(
+                    conn,
+                    "select g.* from gap g join event e on e.seq=g.seq "
+                    "where e.stage='history' and e.outcome='gap' "
+                    f"and g.kind='event_unavailable' and g.first=g.last and g.seq in ({slots})",
+                    tuple(marker for marker, _, _, _ in allowed.values()),
+                )
+            if len(gaps) != len(allowed) or any(
+                gap["first"] not in allowed
+                or gap["seq"] != allowed[gap["first"]][0]
+                or gap["first"] > checkpoint["cursor"]
+                for gap in gaps
+            ):
+                return unavailable
+            # An unsupported checkpoint event has a constant null projection.
+            # It cannot establish a unique source anchor for a sensitive read.
+            if (checkpoint["standby_anchor"] or checkpoint["anchor"]) in (
+                None, sha256(b"null").hexdigest()
+            ):
+                return unavailable
+            rows = self._classify_gaps(gaps, checkpoint, project=project, allowed=allowed)
+            if not rows or len(rows) != len(allowed):
+                return unavailable
+            now = self._clock().astimezone(UTC)
+            cutoff = now - timedelta(days=self.retention_days)
+            redacted = []
+            for source, at, operation, safe_stage in rows:
+                if operation != allowed[source][1] or not cutoff <= datetime.fromisoformat(at) <= now:
+                    return unavailable
+                redacted.append((allowed[source][0], safe_stage))
+            if scope() != (identity, project, allowed):
+                return unavailable
+        except (TypeError, ValueError, LookupError, OverflowError, RuntimeError, OSError, sqlite3.Error, AttributeError):
+            return unavailable
+        # Page only matching, disclosed marker numbers. No global cursor, count
+        # or other project metadata is included in the result.
+        matches = sorted(marker for marker, value in redacted if value == stage and marker > after)
+        return {
+            "state": "observed",
+            "items": [{"marker": marker, "stage": stage} for marker in matches[:limit]],
+            "next_after": matches[limit - 1] if len(matches) > limit else None,
+        }
+
+    def _classify_gaps(self, gaps, checkpoint, *, project=None, allowed=None):
         # Old markers contain no generation. Never join by sequence alone
         # after a rewind or when a different journal has replaced the source.
         candidates = {}
@@ -1113,14 +1195,25 @@ class History:
                     f"select {_SOURCE_EVENT} from events where seq in ({slots})",
                     (_MAX_PAYLOAD, *candidates),
                 ).fetchall()
+                if allowed is not None:
+                    from .ops_retained import verify_originals
+
+                    verify_originals(db, generations[0][0], project, allowed, rows)
             if not os.path.samestat(stat, path.stat()):
                 return
         except (sqlite3.Error, OSError, ValueError):
             return
-        for seq, at, _, payload in rows:
-            stage = _json(payload).get("stage")
-            if _time(at) and stage in ("probe", "implement", "review_checkpoint", "checkout", "qualification", "correct"):
+        retained = []
+        for seq, at, operation, payload in rows:
+            data = _json(payload)
+            stage = data.get("stage")
+            if _time(at) and stage in _RETAINED_STAGES:
                 candidates[seq]["classification"] = "intentionally_excluded"
+                # Preserve existing marker classification. A scoped search
+                # additionally requires matching original identity and time.
+                if _id(operation) and data.get("operation") == operation and data.get("at") == at:
+                    retained.append((seq, _time(at), operation, stage))
+        return retained
 
     def summary(self, *, before_gap=None, classify=False):
         """Read indexed, bounded trend and incident summaries plus local health."""

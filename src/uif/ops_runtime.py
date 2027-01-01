@@ -117,6 +117,12 @@ def _remote(core, path, local_port, stop, monitor_only=False, *, target=None):
         else:
             from .ops_connector import create
 
+            if not monitor_only and target is not None and not core.standby:
+                from .ops_retained import retained_scope
+
+                restricted["retained"] = retained_scope(
+                    core, path, port, options, stop, target
+                )
             app = create(core, options, path.parent, **restricted)
         if not stop.is_set():
             serve(app, port, stop)

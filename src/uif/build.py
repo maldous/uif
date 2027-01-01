@@ -360,7 +360,7 @@ def verify_route_inputs(route, publisher):
 def route_path(path, paths, qualification):
     return (
         safe_path(path, routed=True)
-        and contract("", [path]) == "source"
+        and contract("", [path], routed=True) == "source"
         and path.rsplit("/", 1)[-1] not in _HARNESS_INPUTS
         and path.split("/", 1)[0] not in _harness(qualification)
         and any(path.startswith(entry) if entry.endswith("/") else path == entry for entry in paths)
@@ -369,7 +369,7 @@ def route_path(path, paths, qualification):
 
 def require_source(text, repo, paths, qualification):
     named, _ = _named_paths(_clauses(text, path_lists=True), repo, routed=True)
-    require(contract(text, named, repository=repo) == "source"
+    require(contract(text, named, repository=repo, routed=True) == "source"
             and not production_scope_requested(text)
             and all(route_path(path, paths, qualification) for path in named))
 
@@ -578,7 +578,7 @@ class Build:
                 require(changed <= paths)
                 error = (
                     self._qualify_route(work, op, tree)
-                    if contract(text, changed, repository=repo) == "source"
+                    if contract(text, changed, repository=repo, routed=True) == "source"
                     else "required source paths were not changed"
                 )
             checks.append((tree, error))
@@ -624,7 +624,7 @@ class Build:
         staged = git(work, "diff", "--cached", "--name-only", "--no-renames", "-z")
         require(sorted(staged.rstrip("\0").split("\0")) == sorted(changed))
         require(git(work, "write-tree") == checks[-1][0])
-        acceptance = contract(text, changed, repository=repo)
+        acceptance = contract(text, changed, repository=repo, routed=self.route is not None)
         if self.route is not None:
             require(acceptance == "source" and all(map(self._route_path, changed)))
         git(work, "diff", "--cached", "--check")
@@ -679,9 +679,10 @@ class Build:
         return result
 
 
-def destination(op, text):
+def destination(op, text, *, routed=False):
     """Only the Git source contract is satisfied by a verified merge alone."""
-    expected = contract(text, op["paths"], repository=op.get("target", {}).get("repository"))
+    expected = contract(text, op["paths"], repository=op.get("target", {}).get("repository"),
+                        routed=routed)
     require(op["contract"] == expected)
     if expected != "source":
         raise Hold("separate installation or deployment readback required")

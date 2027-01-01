@@ -108,6 +108,34 @@ conflicting latest verdicts, missing criteria and failed verdicts prevent
 acceptance. Return an unavailable target when authoritative identity is missing.
 Only owner-reviewed receipts belong in this callback.
 
+### Morgan acceptance by operating mode
+
+For an independently authorized fenced start, the
+`morgan-29-request-status` criterion belongs to that invocation. Follow
+the [fenced qualification](remote.md#fenced-qualification) procedure.
+
+Use the ordinary-mode split only under the acceptance owner's recorded
+decision for the applicable deployment. Review both criteria independently.
+
+- `morgan-29-inert-correspondence` covers the original 29 paired calls.
+  Reconcile the attested caller, ordered calls, retained rows, permit
+  withdrawal or expiry and zero owner effects. Compare the relevant host
+  behavior, connector and dependencies against the current release. Record
+  any limits on the original transport evidence.
+- `morgan-ordinary-read-only` covers current signed read calls and independent
+  checks of the effective ordinary configuration, connector, caller and
+  grants. Verify the absence of unintended request, draft, qualification,
+  execution or monitored-window authority. Record the scope of any denial
+  checks actually performed.
+
+Keep the ordinary receipts deployment-specific. Reassess the affected claim
+when identity, authorization, connector, grant, revocation, expiry, mode,
+deployment or relevant behavior changes. The reader can verify the live
+target and recorded validity. It does not continuously attest permission
+drift. Apply the fenced criterion again on a fenced start. Keep go-live
+separate and require a decision from the formal approval owner for the exact
+scope and target.
+
 ### Restart and evidence reuse
 
 Keep the live destination witness and the original receipts unchanged. A new

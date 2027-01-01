@@ -475,8 +475,9 @@ class LinearClient:
         if start == end:
             return []
         observed = {}
+        ranks = {}
         for row in self._issues(binding, {"gt": _iso(start), "lte": _iso(end)},
-                                "id team { id } project { id } createdAt"):
+                                "id team { id } project { id } createdAt priority"):
             if (_related_id(row, "team") != binding["team_id"]
                     or not start < _timestamp(_field(row, "createdAt")) <= end):
                 raise LinearConflict("Linear scan returned an issue outside its filter")
@@ -486,7 +487,14 @@ class LinearClient:
                      "project_id": _related_id(row, "project", optional=True)}
             if observed.setdefault(issue_id, issue) != issue:
                 raise LinearConflict("Linear creation or project binding changed during scan")
-        return sorted(observed.values(), key=lambda issue: (_timestamp(issue["created_at"]), issue["id"]))
+            # Native priority is a scheduling hint, never an eligibility or identity field.
+            priority = row.get("priority")
+            ranks.setdefault(issue_id, priority if type(priority) is int and 1 <= priority <= 4 else 5)
+        # Rank only within this scan. The journal inserts new UUIDs once and keeps
+        # existing positions, continuations and round-robin order across rescans.
+        return sorted(observed.values(), key=lambda issue: (
+            ranks[issue["id"]], _timestamp(issue["created_at"]), issue["id"]
+        ))
 
     def _issue_query(self, binding, issue_id, fields, *, connection=False, after=None):
         variables = {"id": _uuid(issue_id)}

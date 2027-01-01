@@ -1,8 +1,15 @@
 # Morgan capability matrix
 
-This release profile covers 52 discovered operations. Inputs use ? for optional fields. Each read requires its named scope and applicable source grant. Refused, stale, incomplete or unavailable reads leave the corresponding conclusion open. Consult the indicated destination independently. A returned response establishes transport only.
+This matrix covers the 53 names in the v1.1.0 connector contract. Inputs use ? for optional fields. Each read requires its named scope and applicable source grant. Refused, stale, incomplete or unavailable reads leave the corresponding conclusion open. Consult the indicated destination independently. A returned response establishes transport only.
 
-The candidate adds optional before_gap to get_history and an independently granted get_sentry reader. Neither addition is part of the 52-tool qualification.
+The historical v1.0.0 qualification covered 52 names and omitted both
+`get_sentry` and the `before_gap` argument. A read-only v1.1.0 client can
+also display 52 names when `ask` is omitted. Match names and input schemas,
+then verify the signed listener grant. A cached request name does not
+authorize correspondence. The ordinary monitoring profile can expose just
+nine base reads plus thirteen selected operator reads. With no request grant,
+`get_request_status` and all 29 requests are unavailable. Use the
+[owner procedure](remote.md#private-owner-review) for existing references.
 
 ## Read operations
 
@@ -14,7 +21,7 @@ The candidate adds optional before_gap to get_history and an independently grant
 | `get_deployment_evidence` | `{}` | ops_github / Read deployments and tags. Verify the loaded artifact at the destination. |
 | `get_file_history` | `{ head: string. path: string. }` | ops_git / Trace a permitted path. Match committed object and revision. |
 | `get_health_report` | `{ finding?: string. }` | ops_health / Inspect findings. Recheck the referenced source and freshness. |
-| `get_history` | `{}` | ops_history / Read trends and markers. Reconcile source sequence against the journal. |
+| `get_history` | `{ before_gap?: number. }` | ops_history / Read trends and markers. Reconcile source sequence against the journal. |
 | `get_integrations` | `{}` | ops_sources / Read connection state. Verify timestamp and independent ingestion. |
 | `get_issue_status` | `{ issue: string. }` | ops_core / Resolve issue UUID. Match Linear state to the original operation. |
 | `get_operation_timeline` | `{ operation: string. }` | ops_history / Read stages. Verify terminal effect at its destination. |
@@ -22,6 +29,7 @@ The candidate adds optional before_gap to get_history and an independently grant
 | `get_provider_capacity` | `{}` | ops_capacity / Read eligibility. Confirm fresh admission before use. |
 | `get_pull_request` | `{ number: number. }` | ops_github / Inspect pull request. Check exact head, merge parents and tree on GitHub. |
 | `get_request_status` | `{ reference: string. }` | ops_requests / Read private correspondence. Match original reference, action and release to owner evidence. |
+| `get_sentry` | `{ project: string. component?: string. view?: string. period?: string. environment?: string. release?: string. correlation?: string. limit?: number. cursor?: string. }` | ops_sentry / Verify the Linear UUID, component ID and active source scope. Follow the returned cursor with the same filters. For alerts omit event filters and period. Verify actual recipient delivery separately. |
 | `get_system_status` | `{}` | ops_core / Read process and scans. Compare user unit, loaded release and journal. |
 | `get_workflow_results` | `{}` | ops_github / Read jobs. Verify attempt, application and commit on GitHub. |
 | `inspect_diff` | `{ base: string. head: string. }` | ops_git / Compare allowed commits. Check paths and patch truncation. |
@@ -34,7 +42,7 @@ The candidate adds optional before_gap to get_history and an independently grant
 
 ## Owner correspondence
 
-The input table describes the ordinary profile. In a separately approved
+The table describes the optional correspondence profile. In a separately approved
 [fenced qualification](remote.md#fenced-qualification), each request must
 use its named UUID4 and `qualification_only` must be true. The default
 monitor omits this namespace. Historical results do not qualify a new

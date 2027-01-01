@@ -18,6 +18,7 @@ from urllib.parse import urlunsplit
 from uuid import uuid4
 
 from uif.engine import Engine, Hold, Journal, MonitoredWindow
+from uif.rollout import Rollout
 from uif.service import select_window
 from uif.publisher import MergeReceipt, PublicationNotSubmitted, PublicationPending, PullRequest
 from uif.tracker import LinearConflict, LinearRateLimited
@@ -309,6 +310,64 @@ class EngineTests(unittest.TestCase):
             self.tick()
         self.fail(f"delivery did not settle: {self.operation(issue_id)}")
 
+    def throttle_until(self, issue, deadline):
+        from uif.worker import CapacityError
+
+        def throttle(op, text):
+            request = dict(stage="probe", model="fixture/tool:free", endpoint="fixture",
+                           request_id="1" * 32, request_id_source="local")
+            self.journal.event(op, outcome="inference_intent", **request)
+            self.journal.event(op, outcome="throttled", throttle_signal="retry_after",
+                               retry_not_before=deadline, **request)
+            self.journal.save(dict(op))  # The scheduling snapshot predates this receipt.
+            raise CapacityError("throttled", allow_fallback=False)
+
+        self.engine.build = throttle
+        self.tick()
+        original = self.operation(issue)
+        self.assertEqual(original["error"], "CapacityError")
+        self.assertNotIn("inference_pending", original)
+        self.boot()
+        return original
+
+    def test_throttle_allows_native_cancellation_before_retry_deadline(self):
+        self.boot(bootstrap=True)
+        fx = self.fixture
+        fx.now += timedelta(seconds=1)
+        issue = fx.add_issue()
+        original = self.throttle_until(issue, 50000)
+        fx.issues[issue]["state_id"] = fx.binding["states"]["canceled"]
+        self.tick()
+        stopped = self.operation(issue)
+        self.assertEqual(stopped["stage"], "canceled")
+        self.assertEqual(stopped["attempt"], 1)
+        self.assertEqual(stopped["op"], original["op"])
+        self.assertNotIn("provider_not_before", stopped)
+        self.assertFalse(fx.builds)
+
+    def test_throttle_deadline_is_atomic_scoped_and_survives_stale_saves_and_restart(self):
+        self.boot(bootstrap=True)
+        fx = self.fixture
+        fx.now += timedelta(seconds=1)
+        issue = fx.add_issue()
+        deadline = 50000
+        original = self.throttle_until(issue, deadline)
+        self.assertEqual(original["provider_not_before"], deadline)
+        self.assertLess(original["retry_at"], deadline)
+        fx.now += timedelta(seconds=1)
+        other = fx.add_issue(number=2)
+        self.finish(other)
+        self.assertEqual(self.operation(issue)["attempt"], 1)
+        self.assertEqual(self.operation(issue)["provider_not_before"], deadline)
+        self.scheduler_clock = deadline - 1001
+        self.tick()
+        self.assertEqual(self.operation(issue)["attempt"], 1)
+        self.assertEqual(dict(fx.builds), {other: 1})
+        self.tick()
+        self.assertEqual(self.operation(issue)["attempt"], 2)
+        self.assertNotIn("provider_not_before", self.operation(issue))
+        self.assertEqual(self.finish(issue)["op"], original["op"])
+
     def test_pending_inference_does_not_allocate_attempts_until_cleared_review_can_resume(self):
         from unittest.mock import Mock
         from uif.worker import InferenceUncertain
@@ -386,6 +445,61 @@ class EngineTests(unittest.TestCase):
             self.assertEqual(fx.issues[eligible]["state_id"], fx.binding["states"]["done"])
             self.assertFalse(fx.builds[held])
             self.assertEqual(fx.issues[held]["state_id"], fx.binding["states"]["todo"])
+
+    def test_saved_primary_frontend_build_stops_before_review_but_can_be_canceled(self):
+        fx = self.fixture
+        self.boot(bootstrap=True)
+        self.tick()
+        issue = fx.add_issue(title="Improve the project dependency metadata")
+        self.engine.build = lambda op, text: dict(
+            fx.build(op, text), contract="source", paths=["web/package.json"]
+        )
+        self.tick()
+        original = self.operation(issue)
+        self.assertEqual(original["stage"], "review")
+        self.boot()
+        self.engine.destination = Rollout(self.journal, None, fx, False)
+        self.tick()
+        held = self.operation(issue)
+        self.assertEqual((held["stage"], held.get("error")), ("review", "Hold"))
+        self.assertEqual(held["effects"], original["effects"])
+        self.assertEqual(fx.mutations, {"started": 1})
+        fx.issues[issue]["state_id"] = fx.binding["states"]["canceled"]
+        self.tick()
+        stopped = self.operation(issue)
+        self.assertEqual(stopped["stage"], "canceled")
+        self.assertEqual(stopped["op"], original["op"])
+        self.assertEqual(stopped["effects"], original["effects"])
+        docs = fx.add_issue(title="Improve instructions in README.md", number=2)
+        self.engine.build = lambda op, text: dict(
+            fx.build(op, text), contract="source", paths=["README.md"]
+        )
+        self.assertEqual(self.finish(docs)["proof"]["kind"], "source")
+
+    def test_saved_frontend_push_is_reconciled_before_scope_hold(self):
+        fx = self.fixture
+        self.boot(bootstrap=True)
+        self.tick()
+        issue = fx.add_issue()
+        fx.crash = ("push", "after")
+        with self.assertRaises(Crash):
+            self.tick()
+            self.tick()
+        original = self.operation(issue)
+        # Simulate the path receipt from an older primary build.
+        original.update(contract="source", paths=["web/package-lock.json"])
+        self.journal.save(original)
+        pending = original["effects"]["push"]
+        self.assertNotIn("observed", pending)
+        self.boot()
+        self.engine.destination = Rollout(self.journal, None, fx, False)
+        self.tick()
+        held = self.operation(issue)
+        self.assertEqual((held["stage"], held.get("error")), ("push", "Hold"))
+        self.assertEqual(held["op"], original["op"])
+        self.assertEqual(held["effects"]["push"]["id"], pending["id"])
+        self.assertIn("observed", held["effects"]["push"])
+        self.assertEqual(fx.mutations, {"started": 1, "review": 1, "push": 1})
 
     def test_hold_and_missing_destination_never_acquire_a_claim(self):
         fx = self.fixture

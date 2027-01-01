@@ -54,6 +54,34 @@ class ParallelTests(unittest.TestCase):
             )
         ]
 
+    def test_priority_does_not_override_holds_or_consume_the_next_slot(self):
+        from uif.tracker import LinearClient
+
+        fx = self.fx
+        client = LinearClient("fixture")
+        ids = [fx.add_issue(number=n + 1) for n in range(3)]
+        low, high, urgent = ids
+        for uid in ids:
+            fx.issues[uid]["created_at"] = fx.issues[uid]["created_at"].replace("+00:00", "Z")
+        fx.issues[urgent]["labels"] = ["hold delivery"]
+        rows = [
+            dict(id=uid, createdAt=fx.issues[uid]["created_at"], team={"id": fx.binding["team_id"]},
+                 project={"id": fx.binding["project_id"]}, priority=priority)
+            for uid, priority in zip(ids, (4, 2, 1), strict=True)
+        ]
+        with patch.object(client, "_issues", return_value=rows), \
+                patch.object(fx, "list_created", client.list_created), patch("uif.parallel.SLOTS", 1):
+            self.pool.tick()
+            self.settle()
+            waiting = self.j.active()
+            self.assertEqual([op["id"] for op in waiting], [urgent, high, low])
+            self.assertEqual(waiting[0]["error"], "Hold")
+            self.assertTrue(all(op["attempt"] == 0 for op in waiting))
+            self.pool.tick()
+            self.settle()
+            self.assertEqual([op["attempt"] for op in self.j.active()], [0, 1, 0])
+            self.assertEqual(len(self.pool.lanes), 1)
+
     def test_capacity_and_continuing_intake_during_builds(self):
         self.assertEqual(SLOTS, 64)
         ids = [self.fx.add_issue(number=i + 1) for i in range(WIDTH + 1)]

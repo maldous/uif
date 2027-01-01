@@ -175,11 +175,59 @@ function Results({ request }: { request: RequestState }) {
   return <><Feedback request={request} />{request.data !== undefined && <Evidence value={request.data} />}</>
 }
 
+function isEvidenceId(value: unknown) {
+  return typeof value === "number" && Number.isSafeInteger(value) && value > 0
+}
+
+function DeploymentEvidence({ data }: { data: unknown }) {
+  const { items, releases, ...metadata } = object(data)
+  const revision = typeof metadata.revision === "string" && /^[0-9a-f]{40}$/.test(metadata.revision)
+    ? metadata.revision : null
+  const bound = metadata.state === "observed" && revision !== null &&
+    typeof metadata.repository === "string" && /^[^/]+\/[^/]+$/.test(metadata.repository)
+  const deployments = bound && Array.isArray(items) && items.every(item => {
+    const row = object(item)
+    return isEvidenceId(row.id) && (row.status_id == null || isEvidenceId(row.status_id)) &&
+      row.revision === revision && typeof row.status === "string" && row.status.length > 0
+  }) ? items : null
+  const message = metadata.state === "invalidated" ? "deploymentChanged"
+    : deployments === null ? "deploymentUnknown"
+    : metadata.truncated !== false ? "deploymentPartial"
+    : deployments.length === 0 ? "deploymentEmpty" : null
+  return <>
+    {message && <p className="ops-notice" role="status">{viewText(message)}</p>}
+    {deployments && deployments.length > 0 ? <Evidence value={{ ...metadata, items: deployments }} />
+      : Object.keys(metadata).length > 0 && <FieldsList value={metadata} />}
+    {revision && deployments && releases !== undefined && <Panel title="releaseEvidence" inline>
+      <DeploymentReleaseEvidence data={releases} revision={revision} />
+    </Panel>}
+  </>
+}
+
+function DeploymentReleaseEvidence({ data, revision }: { data: unknown; revision: string }) {
+  const { items, ...metadata } = object(data)
+  const usable = metadata.state === "observed" && Array.isArray(items) &&
+    items.every(item => {
+      const row = object(item)
+      return isEvidenceId(row.id) && row.revision === revision
+    })
+  if (!usable) return <p className="ops-notice" role="status">{viewText("releaseEvidenceUnknown")}</p>
+  return <>
+    {metadata.truncated !== false && <p className="ops-notice" role="status">{viewText("releaseEvidencePartial")}</p>}
+    {metadata.truncated === false && items.length === 0 && <p className="ops-notice" role="status">
+      {viewText("releaseEvidenceEmpty")}
+    </p>}
+    {items.length > 0 && <Evidence value={data} />}
+  </>
+}
+
 function ReadPanel({ call, name, title }: { call: Call; name: string; title: ViewMessage }) {
   const [version, refresh] = useState(0)
   const request = useRead(call, name, undefined, version)
   return <Panel title={title} action={<button className="button" onClick={() => refresh(n => n + 1)}>{viewText("refresh")}</button>}>
-    <Results request={request} />
+    {name === "get_deployment_evidence" && request.data !== undefined
+      ? <DeploymentEvidence data={request.data} />
+      : <Results request={request} />}
   </Panel>
 }
 

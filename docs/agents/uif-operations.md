@@ -32,6 +32,22 @@ Hand over safe receipt references, unresolved effects and their owners.
 Use [interrupted-operation recovery](../operating-procedure.md#reading-an-interrupted-operation)
 for uncertain outcomes. Reuse still-applicable evidence without replay.
 
+## Missing or stale observations
+
+Match the signed caller and active listener profile before relying on a tool.
+For failed Git reads compare full granted revisions against objects in the
+configured checkout. A shallow checkout can lack every permitted revision.
+Ask the source owner to reconcile the grant and object set without expanding
+scope. Review the exact commit via the authorized GitHub route in the meantime.
+
+Check each health signal against its own observation time and expiry. Read
+Sentry integration evidence separately. An available query cannot establish
+notification delivery. If monitoring stops, preserve the last verified scan,
+release, incident identifiers and uncertain operations. Use the existing
+independent recovery owner and approved urgent notification destination.
+Confirm receipt and escalation through independent evidence before claiming
+coverage. A scheduled observation cannot detect its own absence.
+
 ## Fenced observation and continuation
 
 During [monitored startup](../operating-procedure.md#monitored-startup)
@@ -132,8 +148,10 @@ gap. Preserve the issue state and use the existing operation identity.
 
 Verify the exact capability, current owner, individual delegation, target,
 scope and active holds before preparing an action. Separate preparation,
-authorization, execution and independent destination readback. The live 1.0.0
-profile's `request_*` tools record owner correspondence. Qualification of any
+authorization, execution and independent destination readback. When the listener grants
+`request_*`, these tools record owner correspondence. An ordinary read-only
+listener can omit all correspondence and status tools even when the client
+still displays them. Qualification of any
 request/status pair verifies that path only. A request receipt is insufficient
 to establish approval, execution or a destination effect.
 
@@ -158,8 +176,10 @@ Preserve formal go-live for the authorized owner.
 Check source publication, installation, automatic skill discovery, tool
 selection and successful invocation separately. In a fresh signed-in
 conversation, discover the catalogue, perform a scoped read, correlate an
-independently observed receipt, and qualify the required inert request/status
-pairs against the exact invocation. Use the original cancelled-issue
+independently observed receipt and verify the active profile.
+For ordinary observation, retain the existing owner-approved qualification
+evidence and verify current signed reads. Exercise inert pairs only inside
+their specifically authorized fenced qualification. Use the original cancelled-issue
 readback required by the connector's release contract. Test denied scope,
 unknown response recovery and independent destination readback per
 commissioned capability.
@@ -178,3 +198,27 @@ original-operation recovery without duplicates, logout and cold-boot evidence
 where authorized. Report verified, failed, blocked, unavailable and untested
 outcomes by project and capability. Source configuration and technical
 qualification are separate from the owner's formal production decision.
+
+## Verify local inputs before adoption
+
+The source owner can check every permitted revision using the existing local
+read adapter. Supply the exact installed release and owner configuration
+directory. A missing revision leaves the affected source reads unavailable.
+Restore the approved objects under existing custody and recheck before
+signed readback. This check cannot establish complete ancestry, diff coverage
+or reader authentication.
+
+The environment owner separately compares the discoverable skill with the
+reviewed clean bundle that supplies this checker, including its linked
+documentation and policy. Run the appropriate command from that checkout.
+
+```sh
+python3 -I -B tools/operations/check_morgan_inputs.py --revision "$release" --config "$config_dir"
+python3 -I -B tools/operations/check_morgan_inputs.py --revision "$reviewed" --skill "$skill_file"
+```
+
+Use the actual discoverable `SKILL.md` path. A copy with an identical body
+can resolve into a different policy bundle. On mismatch preserve the old
+target and use the authorized environment adoption procedure. Confirm fresh
+client discovery, signed invocation and current rights independently.
+For excluded worker events follow [retained lookup](../operations/history.md#retained-worker-stage-lookup).

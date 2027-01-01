@@ -79,7 +79,7 @@ def load(pin, root, dependencies):
     return record, module
 
 
-def backend(core, config, *, qualification=None):
+def backend(core, config, *, qualification=None, retained=None):
     """Bind only the existing machine scope. The host retains private state."""
     from .ops_auth import permitted
     from .ops_drafts import Drafts
@@ -104,6 +104,21 @@ def backend(core, config, *, qualification=None):
     def read(name, values):
         if name not in names or not permitted(actor, name):
             raise PermissionError()
+        if retained is not None and name == "search_logs":
+            from .ops_core import validate
+            from .ops_history import _RETAINED_STAGES
+
+            args = validate(core.specs[name], values)
+            if args.get("stage") in _RETAINED_STAGES:
+                if args.keys() - {"stage", "after", "limit"}:
+                    raise ValueError("Invalid retained filter")
+                page = core.history.search_retained_stage(authorized_scope=retained, **args)
+                if page["state"] != "observed":
+                    raise ValueError("invalid history filter")
+                # Reuse authorized gap sequence numbers and the existing v1 fields.
+                return dict(next_after=page["next_after"], items=[
+                    dict(seq=item["marker"], stage=item["stage"]) for item in page["items"]
+                ])
         return core.call(actor.copy(), name, values)
 
     def requests(origin, selected):
@@ -126,7 +141,7 @@ def backend(core, config, *, qualification=None):
     )
 
 
-def create(core, config, directory, *, qualification=None):
+def create(core, config, directory, *, qualification=None, retained=None):
     from .ops_bundle import parse_manifest, MAX_MANIFEST
     from .ops_runtime import options
 
@@ -141,6 +156,8 @@ def create(core, config, directory, *, qualification=None):
         home / ".local/lib/uif-mcp",
         dependency_digest(files),
     )
-    app = module.create_remote(backend(core, config, qualification=qualification), config)
+    scope = (lambda: retained(record)) if retained is not None else None
+    host = backend(core, config, qualification=qualification, retained=scope)
+    app = module.create_remote(host, config)
     print(json.dumps(dict(stage="mcp_connector_loaded", **record)), flush=True)
     return app

@@ -19,6 +19,7 @@ from contextvars import ContextVar
 from datetime import UTC, datetime
 from decimal import Decimal
 from difflib import unified_diff
+from email.utils import format_datetime, parsedate_to_datetime
 from pathlib import Path
 
 from .capacity import SLOTS
@@ -40,6 +41,10 @@ def require_authority():
 class CapacityError(WorkerError):
     """Refresh eligibility later under the same operation."""
 
+    def __init__(self, *args, allow_fallback=True):
+        super().__init__(*args)
+        self.allow_fallback = allow_fallback
+
 
 class InferenceUncertain(WorkerError):
     """Inference may have consumed allowance. Do not fail over in the same call."""
@@ -59,6 +64,28 @@ class _RecordedThrottle(_Unavailable):
 
 class _Backoff(_Unavailable):
     """A server-specified wait precludes immediate route changes."""
+
+    def __init__(self, signal, not_before=None):
+        super().__init__("throttled")
+        self.signal = signal
+        self.not_before = not_before
+
+
+def _retry_deadline(value):
+    """Only unambiguous delta seconds or canonical HTTP dates in the UTC timestamp range."""
+    if not isinstance(value, str) or len(value) > 80:
+        return None
+    value = value.strip(" \t")
+    if re.fullmatch(r"[0-9]+", value):
+        deadline = time.time() + int(value)
+        return deadline if deadline <= 253402300799 else None  # Last whole UTC second of year 9999.
+    try:
+        date = parsedate_to_datetime(value)
+        if date.tzinfo == UTC and format_datetime(date, usegmt=True) == value:
+            return max(0, date.timestamp())
+    except (TypeError, ValueError, OverflowError):
+        pass
+    return None
 
 
 _FREE_MODEL = re.compile(r"[\w.-]+/[\w.-]+:free", re.ASCII)
@@ -232,11 +259,15 @@ class ProviderPool:
                 recent, latency = adapter.health(window)
                 candidates.append(((not recent, latency, secrets.randbits(32)), adapter))
             except CapacityError as error:
+                if not error.allow_fallback:
+                    raise
                 self.record({"stage": stage, "adapter": type(adapter).__name__, "outcome": str(error)})
         for _, adapter in sorted(candidates, key=lambda item: item[0]):
             try:
                 return adapter.ask(stage, instruction, data, tool)
             except CapacityError as error:
+                if not error.allow_fallback:
+                    raise
                 self.record({"stage": stage, "adapter": type(adapter).__name__, "outcome": str(error)})
         raise CapacityError("no eligible provider account")
 
@@ -372,10 +403,17 @@ class OpenRouter:
                 raise CapacityError("provider authentication or authorization denied")
             if response.status == 402:
                 raise CapacityError("provider quota or credit denied")
-            if (response.status == 429 and self._ordered and payload is not None
-                    and (response.getheader("Retry-After") is not None
-                         or response.getheader("X-RateLimit-Remaining") == "0")):
-                raise _Backoff("throttled")
+            if response.status == 429 and payload is not None:
+                retry = response.getheader("Retry-After")
+                if retry is not None:
+                    raise _Backoff("retry_after", _retry_deadline(retry))
+                remaining = response.getheader("X-RateLimit-Remaining")
+                if remaining is not None:
+                    digits = remaining.strip(" \t")
+                    if not re.fullmatch(r"[0-9]+", digits):
+                        raise _Backoff("rate_limit_ambiguous")
+                    if not digits.strip("0"):
+                        raise _Backoff("rate_limit_exhausted")
             if response.status != 200:
                 raise _Unavailable("throttled" if response.status == 429 else "unavailable")
             raw = response.read(8_388_609)
@@ -535,8 +573,13 @@ class OpenRouter:
             raise
         except _Unavailable as failure:
             if str(failure) == "throttled":
-                record("throttled")
-                if self._ordered and not isinstance(failure, _Backoff):
+                # Preserve the decision signal, never response headers or an inferred cost.
+                if isinstance(failure, _Backoff):
+                    fields = {} if failure.not_before is None else {"retry_not_before": failure.not_before}
+                    record("throttled", throttle_signal=failure.signal, **fields)
+                    raise CapacityError("throttled", allow_fallback=False) from None
+                record("throttled", throttle_signal="plain_429")
+                if self._ordered:
                     raise _RecordedThrottle("throttled") from failure
                 raise
             record("inference_uncertain", action="recheck_allowance")
@@ -570,10 +613,10 @@ class OpenRouter:
             ):
                 raise _Unavailable("tool mismatch")
         except _Unavailable:
-            record("tool mismatch")
+            record("tool mismatch", cost=0)
             raise
         except (LookupError, TypeError, ValueError, RecursionError):
-            record("malformed tool response")
+            record("malformed tool response", cost=0)
             raise _Unavailable("malformed tool response") from None
         elapsed = time.monotonic() - started
         self.latency[route] = elapsed

@@ -140,3 +140,49 @@ Private `get_history` includes up to 120 chronological samples from the last hou
 | exceptions | Poll older than 60 seconds, free disk below 1 GiB or a positive host-wide full memory stall average over ten seconds |
 
 Host pressure can originate outside UIF. These measurements cover the coordinator process and journal storage. They do not represent the complete systemd control group or prove causation. To investigate, compare readings at the flagged time, check Health checks, then inspect recorded incidents and original operation timelines before proposing a correction.
+
+## Retained worker stage lookup
+
+The history custodian may authorize an exact stage lookup for a verified
+original on the signed, pinned ordinary Operations connector. This optional
+route is closed by default. The usual marker list, full-text search, private
+clients, monitored starts and correspondence remain unchanged. Listing a
+marker confers no permission to search the excluded event.
+
+The owner first verifies the existing caller, workspace, enrolled UIF project,
+source grant, journal identity, generation, active checkpoint, original issue,
+operation and exact running deployment. A replaced journal, nonzero epoch,
+expired retention or absent original project binding leaves lookup unavailable.
+Do not infer historical membership from a current project or rewrite a marker.
+
+Only after separate disclosure approval, the owner can supply the private
+`operations-retained.json` beside the existing source grants. Keep the file
+single-linked, owner-only and at most 64 KiB. Its exact fields are listed below.
+
+| Field | Required binding |
+| --- | --- |
+| `purpose` | `retained-worker-stage` |
+| `principal` | Existing Operations principal digest over the canonical signed origin configuration, including issuer, audience, origin and approved email. |
+| `connector` | SHA-256 of the canonical verified connector pin, including the dependency digest. The owner file must still match the loaded pin. |
+| `target` | Complete manager-bound repository, branch, revision, artifact and invocation-derived deployment. The source target and fresh independent witness must agree. |
+| `workspace`, `project` | Existing native workspace and enrolled project UUIDs under the current read grant. |
+| `journal` | Verified private history source identity bound to the device, inode and generation. |
+| `expires` | Timezone-aware expiry no later than the existing source grant. |
+| `items` | One to 500 approved arrays of marker sequence, source sequence, operation UUID, issue UUID and original row digest, in that order. Each authorizes disclosure of that original marker and its worker stage. |
+
+Compute the row digest in existing custody as SHA-256 over UTF-8 bytes of
+the canonical array of source sequence, exact event timestamp string,
+operation UUID and exact stored event JSON string. Use the compact sorted
+JSON encoding from `uif.ops_requests.canonical` for all three digests.
+Keep original payloads with their owner. The byte limit can constrain the
+number of items below 500. Each grant covers only its explicitly listed scope.
+
+Use `search_logs` with an exact `stage` of `probe`, `implement`,
+`review_checkpoint`, `checkout`, `qualification` or `correct` and only the optional
+`limit` and `after` arguments. Each returned `seq` refers to the original
+marker. Follow `next_after` until null within that scope. The response omits
+global totals, payloads and unrelated sequence information. Never count a
+stage match as a second event. On denial, changed permissions or uncertain
+source availability, consult the custodian and keep the original evidence.
+Withdraw the optional grant under owner control to close the route. No code
+in the reader installs a grant or changes the journal.

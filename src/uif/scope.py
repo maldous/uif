@@ -236,6 +236,12 @@ def _path_tokens(clause, repository=None):
             yield token
 
 
+def _editable(path, *, routed):
+    # Ordinary qualification runs Python and documentation checks only. Even
+    # lexical matches such as web/package.json belong to the frontend build.
+    return safe_path(path, routed=routed) and (routed or not path.startswith("web/"))
+
+
 def _named_paths(clauses, repository=None, *, routed=False):
     named = set()
     creatable = set()
@@ -254,7 +260,7 @@ def _named_paths(clauses, repository=None, *, routed=False):
                 # Names in references and exclusions are never editable. Hold
                 # the request rather than silently dropping ambiguous intent.
                 require(not _REFERENCE.search(part))
-                require(all(safe_path(path, routed=routed) for path in paths))
+                require(all(_editable(path, routed=routed) for path in paths))
                 named.update(paths)
                 if _CREATION.search(part):
                     creatable.update(paths)
@@ -266,7 +272,7 @@ def _named_paths(clauses, repository=None, *, routed=False):
 def _scope(work, files, text, *, repository=None, routed=False):
     named, creatable = _named_paths(_clauses(text, path_lists=True), repository, routed=routed)
     if not named:
-        return {path for path in files if safe_path(path, routed=routed)}
+        return {path for path in files if _editable(path, routed=routed)}
     for path in named - set(files):
         require(path in creatable)
         require((work / path).parent.is_dir() and not (work / path).exists())
@@ -308,6 +314,41 @@ _LIVE = re.compile(
     r"(?:must|ensure|verify|confirm|require\w*|needs?)\b.{0,100}\b"
     r"(?:deployed|installed|visible|running|runs|active|live|available)|"
     r"(?:installation|deployment|activation|rollout)(?: is)? (?:needed|necessary|mandatory))\b",
+    re.I,
+)
+_CONSUMER = (
+    r"(?:ui|user interface|browser|dashboard|front[ -]?end|consumer|preview|"
+    r"(?:web|installed|running|authenticated|signed[ -]in|logged[ -]in) app(?:lication)?)"
+)
+_CONSUMER_ACTION = re.compile(
+    r"\b(?:verify|confirm|validate|demonstrate|exercise|prove|observe|ensure|show|capture|"
+    r"acceptance|verification|evidence)\b|"
+    r"(?:^|\b(?:and|then|also|please|must) )(?:test|check|inspect|open)\b",
+    re.I,
+)
+_CONSUMER_TARGET = re.compile(rf"\b{_CONSUMER}\b", re.I)
+_CONSUMER_REQUIREMENT = re.compile(
+    r"\b(?:take|capture|provide|attach|include|supply|record) (?:a |the )?screenshots?\b|"
+    rf"\b{_CONSUMER} (?:must|shall|needs? to|(?:verification|acceptance|proof|evidence) "
+    r"(?:is |will be )?(?:required|needed|mandatory))\b|"
+    rf"(?:^|\b(?:requires?|provide|obtain|perform|record|capture) )(?:the )?{_CONSUMER} "
+    r"(?:verification|acceptance|proof|evidence)\b",
+    re.I,
+)
+_CONSUMER_GUIDANCE = re.compile(
+    r"^(?:explain|describe|document|outline|clarify)\b(?!.*(?:,|\b(?:and|then|also|afterwards)\b))",
+    re.I,
+)
+_NO_CONSUMER_CHECK = re.compile(
+    rf"no {_CONSUMER} (?:verification|acceptance|proof|evidence) (?:is )?(?:required|needed)|"
+    rf"{_CONSUMER} (?:verification|acceptance|proof|evidence) is (?:optional|not required)",
+    re.I,
+)
+_OFFLINE_CONSUMER_TEST = re.compile(
+    r"(?:(?:update|edit) file and )?(?:verify|confirm|check) (?:the )?"
+    r"(?:(?:ui|browser|consumer) mock|mock (?:ui|browser|consumer)(?: request| response)?) "
+    r"(?:using|with|in) (?:offline )?unit tests?|"
+    r"(?:add|update) (?:unit )?tests? (?:that|to) verify (?:ui|browser|consumer) behavio[u]?r(?: in file)?",
     re.I,
 )
 _TEST_VERIFICATION = re.compile(
@@ -367,6 +408,13 @@ def _external(clause):
         return False
     if _TEST_VERIFICATION.fullmatch(clause):
         return False
+    if not (_CONSUMER_GUIDANCE.match(clause) or _NO_CONSUMER_CHECK.fullmatch(clause)
+            or _OFFLINE_CONSUMER_TEST.fullmatch(clause)):
+        action = _CONSUMER_ACTION.search(clause)
+        if _CONSUMER_REQUIREMENT.search(clause) or (
+            action and _CONSUMER_TARGET.search(clause, action.end())
+        ):
+            return True
     if _DOCUMENT.match(clause) and not re.search(
         r"\b(?:and|then|also|afterwards)\b", clause, re.I
     ):
@@ -436,7 +484,7 @@ def request_hold(text, *, repository=None, routed=False):
         named, _ = _named_paths(_clauses(text, path_lists=True), repository, routed=routed)
     except Hold:
         return True
-    return contract(text, named, repository=repository) == "mixed"
+    return contract(text, named, repository=repository, routed=routed) == "mixed"
 
 
 def required_paths(text, *, repository=None):
@@ -451,7 +499,7 @@ def required_paths(text, *, repository=None):
     return required
 
 
-def contract(text, changed, *, repository=None):
+def contract(text, changed, *, repository=None, routed=False):
     if not required_paths(text, repository=repository) <= set(changed):
         return "incomplete"
     clauses = tuple(_clauses(text))
@@ -460,6 +508,8 @@ def contract(text, changed, *, repository=None):
     service = False
     instructions = False
     for path in changed:
+        if not routed and path.startswith("web/"):
+            return "external"
         service |= path.startswith("src/uif/")
         instructions |= path == "AGENTS.md" or path.startswith(
             ("docs/agents/", ".agents/")
