@@ -30,7 +30,7 @@ from .engine import (
 )
 from .publisher import GitHubPublisher, PublisherPolicy, TrustedCheck
 from .tracker import LinearClient
-from .worker import OpenRouter, ProviderPool, _LEGACY_ROUTES, _approved_routes
+from .worker import CapacityError, OpenRouter, ProviderPool, _LEGACY_ROUTES, _approved_routes
 
 
 HOME = Path.home()
@@ -107,6 +107,56 @@ def openrouter(record, *, deferred, route_allowlist=_LEGACY_ROUTES):
     )
 
 
+def recovery_changed(journal, source, settings, route, op):
+    """Reconsider only a valid replacement for the exact waiting build. Local reads only."""
+    from .recovery import plan
+    from .worker import _unique
+
+    wait = op["recovery_wait"]
+    if (settings.get("startup_fence") or not settings.get("intake_enabled")
+            or settings.get("hosted_public_scope") is not True
+            or journal.generation != op["owner"] or journal.key != digest(settings)
+            or route["binding"]["project_id"] != op["origin_project"]
+            or route["publisher"]["repository_id"] != op["repository_id"]):
+        return False
+    path = CONFIG / ("recovery-" + digest(op["op"]) + ".json")
+    raw = read(path, raw=True)
+    policy = json.loads(raw, object_pairs_hook=_unique)
+    if digest(policy) == wait["grant"]:
+        return False
+    paths = policy["identity"]["paths"]
+    if digest(paths) != wait["paths"]:
+        return False
+    identity = dict(
+        release=source, configuration=journal.key, generation=journal.generation,
+        project=op["origin_project"], repository=route["publisher"]["repository"],
+        repository_id=op["repository_id"], issue=op["id"], operation=op["op"],
+        scope=op["scope"], request=op["request_key"], paths=paths,
+    )
+    approved = plan(lambda: raw, identity, OpenRouter, _approved_routes(settings["inference_routes"]))
+    if approved is None:
+        return False
+    live, _ = configuration()
+    enrollment(live)
+    return live == settings and read(path, raw=True) == raw
+
+
+class DeliveryProviders(ProviderPool):
+    """Keep the failed attempt's policy identity even if it changes before collection."""
+
+    def __init__(self, client, record, grant, paths):
+        super().__init__([client], record)
+        self.wait = dict(grant=grant, paths=digest(sorted(paths)))
+
+    def ask(self, *args, **kwargs):
+        try:
+            return super().ask(*args, **kwargs)
+        except CapacityError as exc:
+            if exc.allow_fallback:
+                exc.recovery_wait = self.wait
+            raise
+
+
 def restrict_delivery(client, journal, source, settings, route, op, repo, paths):
     """Consult an optional owner restriction only for the exact ordinary build."""
     from .recovery import plan, resume
@@ -140,9 +190,15 @@ def restrict_delivery(client, journal, source, settings, route, op, repo, paths)
         return contents.decode("utf-8")
 
     grant = read(path, raw=True)
-    approved = plan(current, identity, client, _approved_routes(settings["inference_routes"]))
-    require(approved is not None)
     fingerprint = sha256(grant).hexdigest()
+    try:
+        approved = plan(current, identity, client, _approved_routes(settings["inference_routes"]))
+        require(approved is not None)
+    except Hold as exc:
+        # No usable policy at failure. A future start time can make the
+        # same bytes valid, but only after the entire plan validates.
+        exc.recovery_wait = dict(grant=None, paths=digest(identity["paths"]))
+        raise
     ordinary, validate, recovery = approved
     ordinary, recovery, prior = resume(journal, op, grant, fingerprint, ordinary, recovery)
     client.restrict_routes(ordinary, validate, recovery, prior_throttle=prior)
@@ -153,6 +209,7 @@ def restrict_delivery(client, journal, source, settings, route, op, repo, paths)
         record(dict(event, grant_sha256=fingerprint))
 
     client.record = bound_record
+    return digest(json.loads(grant))
 
 
 def status(root):
@@ -722,8 +779,8 @@ def run(command):
         def scoped(record, op, repo, paths):
             client = openrouter(record, deferred=settings["deferred"],
                                 route_allowlist=settings.get("inference_routes"))
-            restrict_delivery(client, journal, source, settings, route, op, repo, paths)
-            return ProviderPool([client], record)
+            grant = restrict_delivery(client, journal, source, settings, route, op, repo, paths)
+            return DeliveryProviders(client, record, grant, paths)
         return scoped
 
     build = Build(journal, publisher, provider, recovery=scoped_provider(settings))
@@ -745,6 +802,7 @@ def run(command):
         routes=deliveries,
     )
 
+    engine.recovery_changed = lambda route, op: recovery_changed(journal, source, settings, route, op)
     engine.stopping = tracker.stopping = publisher.stopping = stop
     portfolio_enrollment = None
     if routes:

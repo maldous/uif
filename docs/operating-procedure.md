@@ -353,7 +353,7 @@ See [coordinator diagnostics](observability.md) for bounded incident investigati
 
 ## Provider retry guidance
 
-Check `retry_at` for the next time UIF can reconsider the operation. If a
+Check `retry_at` for the scheduled time to reconsider the operation. If a
 provider returns HTTP 429 with a valid `Retry-After`, `provider_not_before`
 records the earliest time UIF can request inference again.
 
@@ -362,6 +362,18 @@ UIF can check Linear for cancellation at 14:05. That check sends no inference
 request and leaves the build attempt count unchanged. At 14:10 the same
 operation becomes eligible for inference on a subsequent poll, subject to
 capacity and the usual delivery checks.
+
+For a short provider deadline, UIF can reconsider the build on the first
+scan after that deadline, even if failure collection finished later. A
+longer deadline still permits earlier cancellation checks.
+
+If a build is waiting for an eligible recovery policy, a matching policy
+can wake it on the next scan. The check uses the original operation,
+release, configuration, account and file scope. Changing a file timestamp
+or restarting alone does not confer authority. Unrelated holds and unresolved
+usage keep their protections. Older holds without evidence of a policy wait
+retain their scheduled check. Never clear a hold or edit a retry timestamp
+to trigger work.
 
 ## Monitored startup
 

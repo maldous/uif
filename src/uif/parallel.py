@@ -7,7 +7,7 @@ from threading import Event
 from time import time
 
 from .capacity import SLOTS
-from .engine import continues_window
+from .engine import continues_window, retry_ready
 
 
 _TERMINAL = frozenset(("done", "excluded", "canceled"))
@@ -115,7 +115,7 @@ class DeliveryPool:
             for key in keys:
                 if len(self.lanes) >= SLOTS or self.engine.stopping.is_set():
                     break
-                if key in self.lanes or active[key].get("retry_at", 0) > time():
+                if key in self.lanes or not retry_ready(self.engine, active[key], time()):
                     continue
                 lane = copy(self.engine)
                 self.lanes[key] = lane
