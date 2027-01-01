@@ -107,6 +107,24 @@ def openrouter(record, *, deferred, route_allowlist=_LEGACY_ROUTES):
     )
 
 
+def expired_recovery_wait(op):
+    """Only defer here. The build still verifies the full policy before use."""
+    from .worker import _unique
+
+    path = CONFIG / ("recovery-" + digest(op["op"]) + ".json")
+    try:
+        path.lstat()
+    except FileNotFoundError:
+        return None
+    policy = json.loads(read(path, raw=True), object_pairs_hook=_unique)
+    if moment(policy["valid_from"]) <= datetime.now(UTC) < moment(policy["expires"]):
+        return None
+    # Preserve the path binding from a previous build when available.
+    wait = op.get("recovery_wait")
+    paths = wait["paths"] if wait else digest(policy["identity"]["paths"])
+    return dict(grant=None, paths=paths)
+
+
 def recovery_changed(journal, source, settings, route, op):
     """Reconsider only a valid replacement for the exact waiting build. Local reads only."""
     from .recovery import plan
@@ -806,6 +824,8 @@ def run(command):
         routes=deliveries,
     )
 
+    if settings.get("intake_enabled") and not settings.get("startup_fence"):
+        engine.expired_recovery_wait = expired_recovery_wait
     engine.recovery_changed = lambda route, op: recovery_changed(journal, source, settings, route, op)
     engine.stopping = tracker.stopping = publisher.stopping = stop
     portfolio_enrollment = None

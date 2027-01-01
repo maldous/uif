@@ -33,6 +33,63 @@ class RetryTiming(TestCase):
                 self.assertEqual(case.operation(issue)["attempt"], 2)
                 self.assertEqual(case.operation(issue)["op"], op["op"])
 
+    def test_expired_window_rechecks_without_build_and_resumes_original(self):
+        case = test_engine.EngineTests()
+        self.addCleanup(case.doCleanups)
+        case.setUp()
+        case.boot(bootstrap=True)
+        case.fixture.now += timedelta(seconds=1)
+        issue = case.fixture.add_issue()
+        wait = dict(grant=None, paths="original")
+        case.engine.expired_recovery_wait = lambda op: wait
+        case.engine.build = Mock()
+        case.tick()
+        original = case.operation(issue)
+        self.assertEqual(original["attempt"], 0)
+        self.assertEqual(original["recovery_wait"], wait)
+        case.boot()
+        case.engine.expired_recovery_wait = lambda op: wait
+        case.engine.executor = Mock()
+        with patch("uif.engine.time.time", return_value=original["retry_at"] + 1):
+            case.engine.progress(case.journal.active())
+        held = case.operation(issue)
+        self.assertEqual(held["attempt"], 0)
+        self.assertEqual(held["op"], original["op"])
+        case.engine.executor.submit.assert_not_called()
+        case.engine.expired_recovery_wait = lambda op: None
+        case.engine.recovery_changed = lambda route, op: True
+        case.engine.progress(case.journal.active())
+        self.assertEqual(case.operation(issue)["attempt"], 1)
+        case.engine.executor.submit.assert_called_once()
+
+    def test_expired_window_still_allows_cancellation_or_cleared_review(self):
+        for cancel in (True, False):
+            with self.subTest(cancel=cancel):
+                case = test_engine.EngineTests()
+                self.addCleanup(case.doCleanups)
+                case.setUp()
+                case.boot(bootstrap=True)
+                fx = case.fixture
+                fx.now += timedelta(seconds=1)
+                issue = fx.add_issue()
+                case.engine.expired_recovery_wait = lambda op: dict(grant=None, paths="original")
+                case.tick()
+                original = case.operation(issue)
+                self.assertEqual(original["attempt"], 0)
+                if cancel:
+                    fx.issues[issue]["state_id"] = fx.binding["states"]["canceled"]
+                    case.tick()
+                    current = case.operation(issue)
+                    self.assertEqual(current["stage"], "canceled")
+                    self.assertEqual(current["attempt"], 0)
+                    self.assertFalse(fx.builds)
+                else:
+                    case.engine.cleared_review = Mock(return_value=True)
+                    current = case.finish(issue)
+                    self.assertEqual(current["attempt"], 1)
+                    case.engine.cleared_review.assert_called_once()
+                self.assertEqual(current["op"], original["op"])
+
     def test_replacement_survives_restart_and_is_consumed_once(self):
         case = test_engine.EngineTests()
         self.addCleanup(case.doCleanups)
@@ -111,6 +168,19 @@ class PolicyReadiness(TestCase):
 
     def tearDown(self):
         self.fx.f.https.assert_not_called()
+
+    def test_window_preflight_preserves_binding_and_optional_policy(self):
+        fx = self.fx
+        self.assertIsNone(service.expired_recovery_wait(self.op))
+        fx.approval["expires"] = fx.approval["valid_from"]
+        fx.save()
+        self.wait()
+        self.assertEqual(service.expired_recovery_wait(self.op), self.op["recovery_wait"])
+        fx.identity["paths"] = ["other.md"]
+        fx.save()
+        self.assertEqual(service.expired_recovery_wait(self.op), self.op["recovery_wait"])
+        fx.grant.unlink()
+        self.assertIsNone(service.expired_recovery_wait(self.op))
 
     def test_expired_grant_then_replacement_only_for_original_scope(self):
         fx = self.fx
