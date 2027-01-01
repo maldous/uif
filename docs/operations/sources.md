@@ -136,7 +136,7 @@ drift. Apply the fenced criterion again on a fenced start. Keep go-live
 separate and require a decision from the formal approval owner for the exact
 scope and target.
 
-### Legacy restart and evidence reuse
+### Restart and evidence reuse
 
 Keep the live destination witness and the original receipts unchanged. A new
 invocation always needs a current witness. By default every verdict is specific
