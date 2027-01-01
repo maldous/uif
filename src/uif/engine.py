@@ -47,6 +47,25 @@ def retry_delay(op):
     return min(900, 15 * 2 ** min(op.get("failures", 0), 6))
 
 
+def retry_ready(engine, op, now):
+    """Scheduling hints never replace the original step's authority checks."""
+    if op.get("retry_at", 0) <= now:
+        return True
+    if op.get("stage") != "build" or "inference_pending" in op:
+        return False
+    # Older journals may retain an administrative delay past Retry-After.
+    floor = op.get("provider_not_before")
+    if floor is not None:
+        return op.get("error") == "CapacityError" and floor <= now
+    check = getattr(engine, "recovery_changed", None)
+    if not check or not op.get("recovery_wait") or op.get("error") not in ("Hold", "CapacityError"):
+        return False
+    try:
+        return check(engine._route(op).config, op) is True
+    except (LookupError, OSError, ValueError, TypeError, RuntimeError, OverflowError, AttributeError):
+        return False
+
+
 def update_receipt(issue, binding, stage):
     """A matching current value alone cannot identify a submitted issueUpdate."""
     if stage == "associate":
@@ -448,6 +467,10 @@ class Journal:
                 ).fetchone()
                 if prior and prior[0] is not None:
                     op["provider_not_before"] = max(prior[0], op.get("provider_not_before", 0))
+                    # A stale lane snapshot must observe the committed provider
+                    # deadline in this same transaction. Keep earlier cancellation checks.
+                    if op.get("error") == "CapacityError" and op.get("retry_at"):
+                        op["retry_at"] = min(op["retry_at"], op["provider_not_before"])
             body = json.dumps({key: value for key, value in op.items() if key != "inference_pending"})
             db.execute(
                 "update operations set state=?,body=case when "
@@ -843,6 +866,10 @@ class Engine:
             self.j.save(op)
             return None
         op.pop("provider_not_before", None)
+        op.pop("recovery_wait", None)
+        # The new attempt owns its own timing. Do not strand its asynchronous
+        # completion behind the superseded wait after the wake-up is consumed.
+        op["retry_at"] = 0
         op["attempt"] += 1
         op["building"] = True
         self.j.save(op)
@@ -864,6 +891,7 @@ class Engine:
         next_op = dict(op, stage=stage, failures=0, retry_at=0, **updates)
         next_op.pop("error", None)
         next_op.pop("provider_not_before", None)
+        next_op.pop("recovery_wait", None)
         if "request_key" in updates:
             self.j.claim(next_op)
         else:
@@ -1452,7 +1480,7 @@ class Engine:
                 return
             if not self.permits(op):
                 continue
-            if op.get("retry_at", 0) > time.time():
+            if not retry_ready(self, op, time.time()):
                 continue
             try:
                 # Re-read before each consequential boundary. Yield after a
@@ -1492,6 +1520,9 @@ class Engine:
         self.revoke(op)
         op["failures"] = op.get("failures", 0) + 1
         op["error"] = type(exc).__name__
+        op.pop("recovery_wait", None)
+        if op["stage"] == "build" and getattr(exc, "recovery_wait", None):
+            op["recovery_wait"] = exc.recovery_wait
         op["retry_at"] = time.time() + retry_delay(op)
         self.j.save(op)
         self.j.event(
