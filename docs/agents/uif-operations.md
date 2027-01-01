@@ -198,3 +198,27 @@ original-operation recovery without duplicates, logout and cold-boot evidence
 where authorized. Report verified, failed, blocked, unavailable and untested
 outcomes by project and capability. Source configuration and technical
 qualification are separate from the owner's formal production decision.
+
+## Verify local inputs before adoption
+
+The source owner can check every permitted revision using the existing local
+read adapter. Supply the exact installed release and owner configuration
+directory. A missing revision leaves the affected source reads unavailable.
+Restore the approved objects under existing custody and recheck before
+signed readback. This check cannot establish complete ancestry, diff coverage
+or reader authentication.
+
+The environment owner separately compares the discoverable skill with the
+reviewed clean bundle that supplies this checker, including its linked
+documentation and policy. Run the appropriate command from that checkout.
+
+```sh
+python3 -I -B tools/operations/check_morgan_inputs.py --revision "$release" --config "$config_dir"
+python3 -I -B tools/operations/check_morgan_inputs.py --revision "$reviewed" --skill "$skill_file"
+```
+
+Use the actual discoverable `SKILL.md` path. A copy with an identical body
+can resolve into a different policy bundle. On mismatch preserve the old
+target and use the authorized environment adoption procedure. Confirm fresh
+client discovery, signed invocation and current rights independently.
+For excluded worker events follow [retained lookup](../operations/history.md#retained-worker-stage-lookup).

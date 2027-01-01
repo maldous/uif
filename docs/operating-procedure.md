@@ -99,6 +99,10 @@ Review the resulting enrollment against native Linear and compare publisher meta
 The owner maintains these settings in private `delivery.json`. Keep the original
 workspace, team, app writer, workflow states, journal and selected GitHub App.
 The primary project and publisher remain the default for existing operations.
+Primary source qualification runs Python and documentation checks. Frontend
+paths, including frontend build manifests, require a separately qualified
+delivery path. An explicit browser or application acceptance condition
+requires evidence from the authorised consumer before the issue can settle.
 
 - Set `inference_routes` to a nonempty list of exact pairs. Each pair contains
   a full model ID ending in `:free` and one provider endpoint tag. Approve
@@ -265,6 +269,31 @@ approved archive. It has no dispatch or service-control entrypoint.
    inverse under restored settings before any predecessor restart. Additional
    events require independent reconciliation. Preserve the latest grant state
    even when restoring the prior service.
+
+### Check the journal before a writer or route change
+
+On an independently verified offline SQLite backup, open a read-only
+connection and inspect the original sequence range before requesting a
+stop. This check reads no issue or event bodies.
+
+```sql
+SELECT min(seq), max(seq), count(*) FROM events;
+```
+
+For a populated journal, the first sequence must be 1 and the count must
+equal the last sequence. A last sequence above 9,996 leaves insufficient
+room for the transfer, closed startup, inverse and restored startup before
+the 10,000-event window rolls forward. A retained startup or a full window
+alone cannot prove continuity. Ordinary polling can continue after this change
+procedure reaches its limit.
+
+For a writer change, use `uif.writer_handover.snapshot` on the consistent
+backup with the exact previous and proposed settings, handover UUID and
+release. Its result is approval input only. Recheck the stopped preimage
+before transfer. A gap, an excessive tip or unresolved work requires the
+journal owner's separate review. Retain verified backups, generation and
+original receipts. Never renumber events, substitute the redacted Operations
+index for the journal or reset activation to pass this check.
 
 ## Activation and commissioning
 

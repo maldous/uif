@@ -159,6 +159,65 @@ class WriterHandoverTests(unittest.TestCase):
         with self.assertRaises(Hold):
             self.transfer()
 
+    def fill_to(self, tip):
+        with self.db:
+            self.db.executemany(
+                "insert into events(at,op,data) values(?,null,?)",
+                [(TIME, json.dumps({"stage": "poll", "outcome": "success"}))] * (tip - 1),
+            )
+
+    def test_last_supported_tip_preserves_originals_through_inverse_and_closed_restart(self):
+        self.fill_to(9996)
+        originals = self.rows("events")
+        self.plan = self.snapshot()
+        self.assertEqual(self.plan["event_tip"], 9996)
+        receipt = self.transfer()
+        proof = self.startup()
+        self.reopen(self.current)
+        self.inverse(receipt, proof, approval_sha256="f" * 64)
+        self.reopen(self.previous)
+        with redirect_stdout(StringIO()):
+            self.journal.event({}, stage="startup", outcome="running", admission="fenced",
+                               source=RELEASE, pid=124, invocation="f" * 32)
+        events = self.rows("events")
+        self.assertEqual(events[:9996], originals)
+        self.assertEqual([row[0] for row in events[9996:]], [9997, 9998, 9999, 10000])
+        self.assertEqual(self.rows("activation")[0][0], digest(self.previous))
+
+        # A full rolling window is no longer the original event prefix.
+        with redirect_stdout(StringIO()):
+            self.journal.event({}, stage="poll", outcome="success")
+        retained = self.rows("events")
+        self.assertEqual((retained[0][0], retained[-1][0], len(retained)), (2, 10001, 10000))
+        with self.assertRaises(Hold):
+            self.snapshot()
+        self.assertEqual(self.rows("events"), retained)
+
+    def test_unreserved_inverse_space_or_incomplete_prefix_blocks_handover_before_write(self):
+        self.fill_to(9996)
+        self.plan = self.snapshot()
+        originals = self.rows("events")
+        for missing in (None, 1, 4400):
+            with self.subTest(missing=missing):
+                with self.db:
+                    if missing is None:
+                        self.db.execute("insert into events(at,op,data) values(?,null,'{}')", (TIME,))
+                    else:
+                        self.db.execute("delete from events where seq=?", (missing,))
+                before = self.rows("events")
+                activation = self.rows("activation")
+                with self.assertRaises(Hold):
+                    self.snapshot()
+                with self.assertRaises(Hold):
+                    self.transfer()
+                self.assertEqual(self.rows("events"), before)
+                self.assertEqual(self.rows("activation"), activation)
+                with self.db:
+                    if missing is None:
+                        self.db.execute("delete from events where seq=9997")
+                    else:
+                        self.db.execute("insert into events values(?,?,?,?)", originals[missing - 1])
+
     def test_scope_changes_and_creator_collision_hold(self):
         for path in (
             ("publisher", "repository"),

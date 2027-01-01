@@ -127,10 +127,14 @@ class Rollout:
         return "original_selected"
 
     def __call__(self, op, text, *, before_switch=None):
+        if op["contract"] != "service":
+            # Engine.step validates each supplemental check profile and candidate
+            # tree before destination readback. Earlier operations stay primary.
+            routed = ("origin_project" in op and "qualification" in op
+                      and op["target"]["repository"] != self.pub.policy.repository)
+            return destination(op, text, routed=routed)
         requested = contract(text, op["paths"], repository=op.get("target", {}).get("repository"))
         require(requested == op["contract"])
-        if requested != "service":
-            return destination(op, text)
         self.preflight()
         revision = op["merged"]["merge_sha"]
         home = Path.home()

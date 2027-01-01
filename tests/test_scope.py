@@ -1,9 +1,13 @@
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 from urllib.parse import urlunsplit
 
-from uif.engine import Hold
+from test_engine import DeliveryFixtures
+from uif.build import destination
+from uif.engine import Hold, classify
+from uif.rollout import Rollout
 from uif.scope import _scope, contract, production_scope_requested, request_hold
 
 
@@ -242,6 +246,98 @@ class ScopeTests(unittest.TestCase):
             with self.subTest(clause=clause):
                 self.assertTrue(request_hold(text))
                 self.assertEqual(contract(text, ["README.md"]), "external")
+
+    def test_unqualified_frontend_paths_never_enter_primary_work(self):
+        fx = DeliveryFixtures()
+        paths = ["web/package.json", "web/package-lock.json", "web/tsconfig.json",
+                 "web/src/fonts/license.txt", "web/src/main.tsx"]
+        self.assertEqual(_scope(self.work, self.files + paths, "Correct recovery guidance"),
+                         set(self.files))
+        for path in paths:
+            text = f"Update {path}."
+            with self.subTest(path=path):
+                self.assertTrue(request_hold(text))
+                with self.assertRaises(Hold):
+                    classify(fx.issues[fx.add_issue(title=text)], fx.config)
+                with self.assertRaises(Hold):
+                    _scope(self.work, self.files + paths, text)
+                self.assertEqual(contract("Correct recovery guidance", [path]), "external")
+                with self.assertRaises(Hold):
+                    destination(dict(paths=[path], contract="source"), text)
+
+    def test_consumer_acceptance_is_not_a_merge_receipt(self):
+        fx = DeliveryFixtures()
+        for path, requirement in (
+            ("web/package.json", "verify the change in the authenticated UI on Foo"),
+            ("web/package-lock.json", "verify the new behavior in the existing browser"),
+            ("README.md", "verify the change in the authenticated UI on Foo"),
+            ("README.md", "verify the new behavior in the existing browser"),
+            ("README.md", "validate it in a browser"),
+            ("README.md", "test in the signed-in dashboard"),
+            ("README.md", "demonstrate it in the installed consumer"),
+            ("README.md", "require browser verification"),
+            ("README.md", "require consumer acceptance"),
+            ("README.md", "verify the change in the signed-in preview"),
+            ("README.md", "show it in the existing browser"),
+            ("README.md", "check the new behavior in the signed-in application"),
+            ("README.md", "capture a screenshot in the browser"),
+            ("README.md", "provide a screenshot"),
+            ("README.md", "verify the mock browser request with unit tests then check in the UI"),
+        ):
+            text = f"Update {path} and {requirement}."
+            with self.subTest(text=text):
+                self.assertTrue(request_hold(text))
+                self.assertTrue(request_hold(text, routed=True))
+                with self.assertRaises(Hold):
+                    classify(fx.issues[fx.add_issue(title=text)], fx.config)
+                self.assertEqual(contract(text, [path]), "external")
+                with self.assertRaises(Hold):
+                    destination(dict(paths=[path], contract="source"), text)
+
+    def test_source_guidance_and_offline_tests_stay_eligible(self):
+        fx = DeliveryFixtures()
+        for text, path in (
+            ("Document browser verification in README.md.", "README.md"),
+            ("Explain how to verify the UI in docs/browser.md.", "docs/browser.md"),
+            ("Add browser session unit tests in tests/test_ui.py.", "tests/test_ui.py"),
+            ("Update tests/consumer.json for the sample browser.", "tests/consumer.json"),
+            ("Update README.md. No browser verification required.", "README.md"),
+            ("Update README.md. Browser verification is optional.", "README.md"),
+            ("Update tests/test_ui.py and verify the UI mock using offline unit tests.", "tests/test_ui.py"),
+            ("Update tests/test_ui.py. Verify the mock browser request with unit tests.", "tests/test_ui.py"),
+            ("Add tests that verify consumer behavior in tests/test_ui.py.", "tests/test_ui.py"),
+        ):
+            with self.subTest(text=text):
+                self.assertFalse(request_hold(text))
+                classify(fx.issues[fx.add_issue(title=text)], fx.config)
+                self.assertEqual(contract(text, [path]), "source")
+
+    def test_sibling_source_route_retains_its_path_and_check_limits(self):
+        fx = DeliveryFixtures()
+        path = "web/src/view.tsx"
+        config = dict(fx.config, qualification=[["python3", "tests/check.py"]], paths=["web/"])
+        text = f"Update {path}."
+        self.assertTrue(request_hold(text))
+        self.assertFalse(request_hold(text, routed=True))
+        classify(fx.issues[fx.add_issue(title=text)], config)
+        self.assertEqual(_scope(self.work, [path], text, routed=True), {path})
+        op = dict(origin_project=fx.binding["project_id"], paths=[path], contract="source", target=dict(
+            repository=config["publisher"]["repository"], candidate_tree="a" * 40),
+            merged=dict(merge_sha="b" * 40, tree="a" * 40),
+            qualification=dict(tree="a" * 40, profile="c" * 64))
+        primary = SimpleNamespace(policy=SimpleNamespace(repository="example/primary"))
+        readback = Rollout(None, None, primary, False)
+        self.assertEqual(readback(op, text)["kind"], "source")
+        with self.assertRaises(Hold):
+            readback(op, text + " Verify in the browser.")
+        primary.policy.repository = op["target"]["repository"]
+        with self.assertRaises(Hold):
+            readback(op, text)
+        for task in ("Update web/package.json.", "Update web/credentials.json.",
+                     "Update docs/view.tsx.", text + " Deploy to staging.",
+                     text + " Verify in the browser."):
+            with self.subTest(task=task), self.assertRaises(Hold):
+                classify(fx.issues[fx.add_issue(title=task)], config)
 
     def test_premerge_review_requested_by_issue_creator_holds(self):
         task = "Update README.md. Let me look at the diff before it lands."

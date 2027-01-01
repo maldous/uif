@@ -18,6 +18,7 @@ from urllib.parse import urlunsplit
 from uuid import uuid4
 
 from uif.engine import Engine, Hold, Journal, MonitoredWindow
+from uif.rollout import Rollout
 from uif.service import select_window
 from uif.publisher import MergeReceipt, PublicationNotSubmitted, PublicationPending, PullRequest
 from uif.tracker import LinearConflict, LinearRateLimited
@@ -444,6 +445,61 @@ class EngineTests(unittest.TestCase):
             self.assertEqual(fx.issues[eligible]["state_id"], fx.binding["states"]["done"])
             self.assertFalse(fx.builds[held])
             self.assertEqual(fx.issues[held]["state_id"], fx.binding["states"]["todo"])
+
+    def test_saved_primary_frontend_build_stops_before_review_but_can_be_canceled(self):
+        fx = self.fixture
+        self.boot(bootstrap=True)
+        self.tick()
+        issue = fx.add_issue(title="Improve the project dependency metadata")
+        self.engine.build = lambda op, text: dict(
+            fx.build(op, text), contract="source", paths=["web/package.json"]
+        )
+        self.tick()
+        original = self.operation(issue)
+        self.assertEqual(original["stage"], "review")
+        self.boot()
+        self.engine.destination = Rollout(self.journal, None, fx, False)
+        self.tick()
+        held = self.operation(issue)
+        self.assertEqual((held["stage"], held.get("error")), ("review", "Hold"))
+        self.assertEqual(held["effects"], original["effects"])
+        self.assertEqual(fx.mutations, {"started": 1})
+        fx.issues[issue]["state_id"] = fx.binding["states"]["canceled"]
+        self.tick()
+        stopped = self.operation(issue)
+        self.assertEqual(stopped["stage"], "canceled")
+        self.assertEqual(stopped["op"], original["op"])
+        self.assertEqual(stopped["effects"], original["effects"])
+        docs = fx.add_issue(title="Improve instructions in README.md", number=2)
+        self.engine.build = lambda op, text: dict(
+            fx.build(op, text), contract="source", paths=["README.md"]
+        )
+        self.assertEqual(self.finish(docs)["proof"]["kind"], "source")
+
+    def test_saved_frontend_push_is_reconciled_before_scope_hold(self):
+        fx = self.fixture
+        self.boot(bootstrap=True)
+        self.tick()
+        issue = fx.add_issue()
+        fx.crash = ("push", "after")
+        with self.assertRaises(Crash):
+            self.tick()
+            self.tick()
+        original = self.operation(issue)
+        # Simulate the path receipt from an older primary build.
+        original.update(contract="source", paths=["web/package-lock.json"])
+        self.journal.save(original)
+        pending = original["effects"]["push"]
+        self.assertNotIn("observed", pending)
+        self.boot()
+        self.engine.destination = Rollout(self.journal, None, fx, False)
+        self.tick()
+        held = self.operation(issue)
+        self.assertEqual((held["stage"], held.get("error")), ("push", "Hold"))
+        self.assertEqual(held["op"], original["op"])
+        self.assertEqual(held["effects"]["push"]["id"], pending["id"])
+        self.assertIn("observed", held["effects"]["push"])
+        self.assertEqual(fx.mutations, {"started": 1, "review": 1, "push": 1})
 
     def test_hold_and_missing_destination_never_acquire_a_claim(self):
         fx = self.fixture

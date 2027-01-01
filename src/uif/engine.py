@@ -1149,6 +1149,12 @@ class Engine:
                 **pin,
             )
         require(op["scope"] == signature and op["owner"] == self.j.generation)
+        if config is self.config and "paths" in op:
+            # An earlier build may have selected paths absent from the issue.
+            # Reconcile submissions and cancellations above before blocking new effects.
+            from .scope import _editable
+
+            require(op["paths"] and all(_editable(path, routed=False) for path in op["paths"]))
         if stage == "associate":
             require(state in ("triage", "backlog", "todo"))
             self.effect(
