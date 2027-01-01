@@ -123,9 +123,16 @@ def _remote(core, path, local_port, stop, monitor_only=False, *, target=None):
                 restricted["retained"] = retained_scope(
                     core, path, port, options, stop, target
                 )
+            if "retained" in restricted and getattr(core.sources, "continuity", None):
+                core.sources.listener = port
             app = create(core, options, path.parent, **restricted)
         if not stop.is_set():
-            serve(app, port, stop)
+            try:
+                serve(app, port, stop)
+            finally:
+                if getattr(core.sources, "continuity", None):
+                    core.sources.signed_status = None
+                    core.sources.listener = None
     except (Exception, SystemExit) as exc:
         _failure("remote_mcp", exc)
 
@@ -235,6 +242,10 @@ def run(
         standby=standby,
         enrollments=enrollments,
     )
+    if getattr(grants, "loaded_local", None) and not monitor_only and target is not None and not standby:
+        from .ops_applicability import bind
+
+        bind(core, target, stop)
     if monitor_only:
         from .ops_auth import ADMIN_OPERATIONS
 
@@ -327,6 +338,9 @@ def _launch(config_path, root, revision, project, stop, standby, monitor_only=Fa
         sys.path.insert(index, str(dependencies))
         from .ops_adapters import ReadGrants
 
+        grants = None if standby else ReadGrants(config_path.parent, revision, project)
+        if grants is not None:
+            grants.loaded_local = config
         run(
             root.parent / "uif-operations",
             root / "state.db",
@@ -336,9 +350,7 @@ def _launch(config_path, root, revision, project, stop, standby, monitor_only=Fa
             config["port"],
             config["origins"],
             stop,
-            grants=None
-            if standby
-            else ReadGrants(config_path.parent, revision, project),
+            grants=grants,
             standby=standby,
             remote_path=config_path.parent / "operations-remote.json",
             assistant_root=None if standby else config_path.parent,

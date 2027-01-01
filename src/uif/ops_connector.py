@@ -158,6 +158,12 @@ def create(core, config, directory, *, qualification=None, retained=None):
     )
     scope = (lambda: retained(record)) if retained is not None else None
     host = backend(core, config, qualification=qualification, retained=scope)
+    # Only the pinned Access connector can supply this process-local observation.
+    # Do not credit a local caller, a prior invocation or a failed status read.
+    if retained is not None and getattr(core.sources, "listener", None) is not None:
+        from .ops_applicability import observe_listener
+
+        observe_listener(core.sources, host, config, record)
     app = module.create_remote(host, config)
     print(json.dumps(dict(stage="mcp_connector_loaded", **record)), flush=True)
     return app
