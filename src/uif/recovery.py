@@ -5,7 +5,7 @@ import json
 import re
 
 from .engine import _INFERENCE_IDENTITY, require, moment
-from .worker import _unique, _approved_routes
+from .worker import _unique, _approved_routes, _CONTRACT_CHECKS
 
 
 def plan(read_current, identity, adapter, eligible):
@@ -86,7 +86,7 @@ def plan(read_current, identity, adapter, eligible):
     return tuple(ordered[: len(rows)]), validate, tuple(ordered[len(rows) :])
 
 
-def resume(journal, op, grant, fingerprint, ordinary, recovery):
+def resume(journal, op, grant, fingerprint, ordinary, recovery, *, evidence=None):
     """Order a fresh attempt only from locally paired receipts under this grant."""
     attempt = op.get("attempt", 1)
     require(type(attempt) is int and attempt >= 1)
@@ -112,6 +112,7 @@ def resume(journal, op, grant, fingerprint, ordinary, recovery):
     pending = None
     throttled = set()
     failed = {}
+    quality = {}
     allowed = dict(ordinary + recovery)
     common = {*_INFERENCE_IDENTITY, "at", "outcome", "grant_sha256", "request_id_source",
               "free_remaining_before"}
@@ -125,6 +126,7 @@ def resume(journal, op, grant, fingerprint, ordinary, recovery):
                 pending = None
                 throttled.clear()
                 failed.clear()
+                quality.clear()
             continue
         route = event["model"], event["endpoint"]
         key = event["request_id"]
@@ -157,12 +159,18 @@ def resume(journal, op, grant, fingerprint, ordinary, recovery):
             throttled.add(route)
             failed[route] = seq
         elif (outcome in ("tool mismatch", "malformed tool response")
-              and zero and details == {"cost"}):
+              and zero and (details == {"cost"} or (
+                  details == {"cost", "contract_check"}
+                  and isinstance(event["contract_check"], str)
+                  and event["contract_check"] in _CONTRACT_CHECKS[outcome]
+              ))):
             throttled.discard(route)
             failed[route] = seq
+            quality[route, event["stage"]] = (outcome, event.get("contract_check"))
         elif (outcome == "tool_response" and zero and event.get("provider") == allowed[route]
               and details <= {"provider", "cost", "effort", "latency_ms", "tokens"}):
             throttled.discard(route)
+            quality[route, event["stage"]] = (outcome, None)
             if event["stage"] != "probe":
                 failed.pop(route, None)
         else:
@@ -170,8 +178,16 @@ def resume(journal, op, grant, fingerprint, ordinary, recovery):
             # An independent later pair can still establish a fresh result.
             throttled.clear()
             failed.clear()
+            quality.clear()
     if pending is not None:
         return ordinary, recovery, False
+
+    # Publish only reconciled, same-epoch observations. Cross-stage success
+    # does not prove a failed tool now works. Throttling still takes priority.
+    if evidence is not None:
+        evidence.update(quality)
+        for route in throttled:
+            evidence[route, None] = ("throttled", None)
 
     def ranked(group):
         return tuple(sorted(group, key=lambda item: failed.get(item[0], -1)))

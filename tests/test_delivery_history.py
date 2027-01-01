@@ -180,9 +180,33 @@ class DeliveryHistory(unittest.TestCase):
         self.assertEqual({e["grant_sha256"] for e in events}, {sha256(self.fx.grant.read_bytes()).hexdigest()})
         self.assertEqual(events[-1]["outcome"], "malformed tool response")
         self.assertEqual(events[-1]["cost"], 0)
+        self.assertEqual(events[-1]["contract_check"], "arguments_json")
         self.reopen()
         self.f.ask(self.client())
         self.assertEqual(self.f.sent, [C, C])  # A fresh probe precedes disclosure.
+
+    def test_legacy_and_unknown_contract_diagnostics_after_restart(self):
+        self.failed_review()
+        self.reopen()
+        db = self.journal.db
+        event = json.loads(db.execute("select data from events where seq=6").fetchone()[0])
+        for code, expected in (("arguments_json", C), (None, C), ("arbitrary", A), ("model", A)):
+            with self.subTest(code=code), db:
+                changed = dict(event)
+                if code is None:
+                    changed.pop("contract_check")
+                else:
+                    changed["contract_check"] = code
+                db.execute("update events set data=? where seq=6", (json.dumps(changed),))
+                client = self.client()
+                self.assertEqual(client._ordered[0][0], expected)
+                if expected == C:
+                    row, = [r for r in client.stage_inventory("review") if r["route"] == B]
+                    self.assertEqual(row["contract_check"], code)
+                    self.assertEqual(row["outcome"], "malformed tool response")
+                    self.assertTrue(all(r["outcome"] == "unknown"
+                                        for r in client.stage_inventory("implement")))
+        self.assertFalse(self.f.sent)
 
     def test_exhausted_tool_mismatch_survives_reopen(self):
         self.failed_review(mismatch=True)

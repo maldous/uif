@@ -200,8 +200,12 @@ def restrict_delivery(client, journal, source, settings, route, op, repo, paths)
         exc.recovery_wait = dict(grant=None, paths=digest(identity["paths"]))
         raise
     ordinary, validate, recovery = approved
-    ordinary, recovery, prior = resume(journal, op, grant, fingerprint, ordinary, recovery)
+    evidence = {}
+    ordinary, recovery, prior = resume(
+        journal, op, grant, fingerprint, ordinary, recovery, evidence=evidence
+    )
     client.restrict_routes(ordinary, validate, recovery, prior_throttle=prior)
+    client.stage_evidence = evidence
     record = client.record
 
     def bound_record(event):
