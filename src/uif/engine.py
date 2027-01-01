@@ -43,6 +43,10 @@ _INFERENCE_OUTCOMES = _INFERENCE_UNRESOLVED | _INFERENCE_SETTLED
 _INFERENCE_IDENTITY = ("operation", "issue", "generation", "attempt", "request_id", "stage", "model", "endpoint")
 
 
+def retry_delay(op):
+    return min(900, 15 * 2 ** min(op.get("failures", 0), 6))
+
+
 def update_receipt(issue, binding, stage):
     """A matching current value alone cannot identify a submitted issueUpdate."""
     if stage == "associate":
@@ -374,12 +378,12 @@ class Journal:
             deadline = event["retry_not_before"]
             require(disposition == "throttled" and event.get("throttle_signal") == "retry_after"
                     and type(deadline) in (int, float) and 0 <= deadline <= 253402300799)
-            # Save the provider floor with its receipt, before the build future
-            # returns. A restart in that interval must not release the operation.
+            # Persist the provider floor with its receipt before returning from
+            # the build. It must never defer native cancellation readback.
             if state == "build" and original["attempt"] == event["attempt"]:
                 db.execute(
-                    "update operations set body=json_set(body,'$.retry_at',?) where id=?",
-                    (max(deadline, original.get("retry_at", 0)), event["issue"]),
+                    "update operations set body=json_set(body,'$.provider_not_before',?) where id=?",
+                    (max(deadline, original.get("provider_not_before", 0)), event["issue"]),
                 )
         if pending is None:
             db.execute(
@@ -434,16 +438,16 @@ class Journal:
         # Only a matching inference event owns this field. Stage snapshots can
         # predate either a new intent or its terminal accounting.
         with self.writer, self.connection() as db, db:
-            if op["stage"] == "build" and op.get("building"):
+            if op["stage"] == "build":
                 # A worker can persist Retry-After after the scheduler read its
                 # snapshot. Never shorten a wait on that same build attempt.
                 prior = db.execute(
-                    "select json_extract(body,'$.retry_at') from operations where id=? and state='build' "
+                    "select json_extract(body,'$.provider_not_before') from operations where id=? and state='build' "
                     "and json_extract(body,'$.op')=? and json_extract(body,'$.attempt')=?",
                     (op["id"], op["op"], op["attempt"]),
                 ).fetchone()
-                if prior and prior[0] is not None and prior[0] > op.get("retry_at", 0):
-                    op["retry_at"] = prior[0]
+                if prior and prior[0] is not None:
+                    op["provider_not_before"] = max(prior[0], op.get("provider_not_before", 0))
             body = json.dumps({key: value for key, value in op.items() if key != "inference_pending"})
             db.execute(
                 "update operations set state=?,body=case when "
@@ -831,6 +835,14 @@ class Engine:
                 if cleared is None or cleared(op, text) is not True:
                     raise
             require(not self.interrupted())
+        # Native authority and cancellation have already been rechecked. Keep
+        # those checks on their own cadence while this provider request waits.
+        deadline = op.get("provider_not_before")
+        if deadline is not None and deadline > (now := time.time()):
+            op["retry_at"] = min(deadline, now + retry_delay(op))
+            self.j.save(op)
+            return None
+        op.pop("provider_not_before", None)
         op["attempt"] += 1
         op["building"] = True
         self.j.save(op)
@@ -851,6 +863,7 @@ class Engine:
     def advance(self, op, stage, **updates):
         next_op = dict(op, stage=stage, failures=0, retry_at=0, **updates)
         next_op.pop("error", None)
+        next_op.pop("provider_not_before", None)
         if "request_key" in updates:
             self.j.claim(next_op)
         else:
@@ -1473,7 +1486,7 @@ class Engine:
         self.revoke(op)
         op["failures"] = op.get("failures", 0) + 1
         op["error"] = type(exc).__name__
-        op["retry_at"] = time.time() + min(900, 15 * 2 ** min(op["failures"], 6))
+        op["retry_at"] = time.time() + retry_delay(op)
         self.j.save(op)
         self.j.event(
             op,
