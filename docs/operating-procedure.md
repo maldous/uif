@@ -353,9 +353,15 @@ See [coordinator diagnostics](observability.md) for bounded incident investigati
 
 ## Provider retry guidance
 
-In the provider retry guidance, explain that retry_at schedules the next eligibility check. On an HTTP 429 response, a valid Retry-After sets provider_not_before for the same operation and build attempt. An earlier check can process native cancellation without another inference request. Passing the deadline permits a later eligible attempt but does not guarantee an immediate retry.
+Check `retry_at` for the next time UIF can reconsider the operation. If a
+provider returns HTTP 429 with a valid `Retry-After`, `provider_not_before`
+records the earliest time UIF can request inference again.
 
-Acceptance: An operator can tell which timestamp to consult for each event and why an earlier check does not consume another build attempt.
+For example, if `retry_at` is 14:05 and `provider_not_before` is 14:10,
+UIF can check Linear for cancellation at 14:05. That check sends no inference
+request and leaves the build attempt count unchanged. At 14:10 the same
+operation becomes eligible for inference on a subsequent poll, subject to
+capacity and the usual delivery checks.
 
 ## Monitored startup
 
