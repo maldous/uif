@@ -62,6 +62,14 @@ class _RecordedThrottle(_Unavailable):
     """Inference throttle with a successfully recorded terminal outcome."""
 
 
+class _RecordedToolFailure(_Unavailable):
+    """Terminal zero-cost tool failure with matching model and provider."""
+
+
+class _MissingEndpoint(_Unavailable):
+    """A verified catalogue omits the route or explicitly marks it unavailable."""
+
+
 class _Backoff(_Unavailable):
     """A server-specified wait precludes immediate route changes."""
 
@@ -129,6 +137,31 @@ def _unique(pairs):
     if len(obj) != len(pairs):
         raise ValueError("duplicate response field")
     return obj
+
+
+def _model_absent(rows, wanted):
+    # Judge absence against the unfiltered catalogue. A present model with
+    # unsuitable price, context, capabilities or identity must not be skipped.
+    if not isinstance(rows, list):
+        return False
+    seen = set()
+    for row in rows:
+        if not isinstance(row, dict):
+            return False
+        name = row.get("id")
+        prices = row.get("pricing")
+        params = row.get("supported_parameters")
+        if (not isinstance(name, str) or not re.fullmatch(r"[\w.-]+/[\w.-]+(?::[\w.-]+)?", name, re.ASCII)
+                or name in seen or name == wanted
+                or type(row.get("context_length")) is not int or row["context_length"] <= 0
+                or not isinstance(params, list) or not all(isinstance(p, str) for p in params)
+                or not isinstance(prices, dict) or not {"prompt", "completion"} <= prices.keys()
+                or not all(type(p) in (int, float, Decimal, str)
+                           and re.fullmatch(r"-?[0-9]+(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?", str(p))
+                           for p in prices.values())):
+            return False
+        seen.add(name)
+    return True
 
 
 def _suitable(row, window):
@@ -298,7 +331,7 @@ class OpenRouter:
         self._validate_policy = None
         self._recovery_only = ()
 
-    def restrict_routes(self, ordered, validate, recovery_only=()):
+    def restrict_routes(self, ordered, validate, recovery_only=(), *, prior_throttle=False):
         """Bind a fresh client. Recovery choices stay dormant until an accounted throttle."""
         if (self._validate_policy is not None or self._provider_names or self.qualified
                 or not self._route_allowlist or not ordered or not callable(validate)
@@ -308,9 +341,21 @@ class OpenRouter:
             extra = _approved_routes([route for route, _ in recovery_only])
             if extra & self._route_allowlist:
                 raise CapacityError("recovery route is already ordinary")
+        if type(prior_throttle) is not bool or (prior_throttle and not recovery_only):
+            raise CapacityError("invalid original throttle evidence")
         self._recovery_only = tuple(recovery_only)
         self._ordered = tuple(ordered)
         self._validate_policy = validate
+        if prior_throttle:
+            self._open_recovery()
+
+    def _open_recovery(self):
+        """Only a recorded throttle on this grant may change the attempt's routes."""
+        self._validate_policy()
+        require_authority()
+        self._ordered, self._recovery_only = self._recovery_only, ()
+        self._route_allowlist = _approved_routes([pair for pair, _ in self._ordered])
+        self.qualified.clear()
 
     def _check_policy(self, route):
         if self._validate_policy is None:
@@ -459,7 +504,10 @@ class OpenRouter:
         if self._validate_policy is not None:
             if not self._ordered:
                 raise CapacityError("delivery routes exhausted")
-            approved_models = {self._ordered[0][0][0]}
+            wanted_model = self._ordered[0][0][0]
+            if _model_absent(rows, wanted_model):
+                raise _MissingEndpoint("approved model absent")
+            approved_models = {wanted_model}
         for row in rows:
             if not _suitable(row, window):
                 continue
@@ -491,8 +539,14 @@ class OpenRouter:
                 continue
             routes = []
             tags = [row.get("tag") for row in data["endpoints"] if isinstance(row, dict)]
+            if self._ordered:
+                wanted = self._ordered[0][0][1]
+                if (len(tags) == len(data["endpoints"])
+                        and all(isinstance(tag, str) and _PROVIDER_TAG.fullmatch(tag) for tag in tags)
+                        and not any(tag == wanted or tag.startswith(wanted + "/") for tag in tags)):
+                    raise _MissingEndpoint("approved endpoint absent")
             for row in data["endpoints"]:
-                if not _suitable(row, window) or type(row.get("status")) is not int or row["status"]:
+                if not _suitable(row, window) or type(row.get("status")) is not int:
                     continue
                 tag = row.get("tag")
                 if not isinstance(tag, str) or not _PROVIDER_TAG.fullmatch(tag):
@@ -502,6 +556,8 @@ class OpenRouter:
                     continue
                 if not self.approved_endpoint(name, tag, tags):
                     continue
+                if row["status"] and not self._ordered:
+                    continue
                 if self._route_allowlist is not None:
                     provider = row.get("provider_name")
                     if (row.get("model_id", name) not in (name, name.removesuffix(":free"))
@@ -510,6 +566,10 @@ class OpenRouter:
                             or self._provider_names.setdefault(route, provider) != provider):
                         self.qualified.pop(route, None)
                         continue
+                if row["status"]:
+                    if self._ordered[0] == (route, self._provider_names[route]):
+                        raise _MissingEndpoint("approved endpoint unavailable")
+                    continue
                 if route not in excluded and self.cooldown.get(route, 0) <= now:
                     routes.append(route)
             if routes:
@@ -614,10 +674,10 @@ class OpenRouter:
                 raise _Unavailable("tool mismatch")
         except _Unavailable:
             record("tool mismatch", cost=0)
-            raise
+            raise _RecordedToolFailure("tool mismatch") from None
         except (LookupError, TypeError, ValueError, RecursionError):
             record("malformed tool response", cost=0)
-            raise _Unavailable("malformed tool response") from None
+            raise _RecordedToolFailure("malformed tool response") from None
         elapsed = time.monotonic() - started
         self.latency[route] = elapsed
         self.qualified[route] = time.monotonic() + 900
@@ -645,7 +705,15 @@ class OpenRouter:
         excluded = set()
         try:
             for _ in range(8):
-                route = self._choose(window, excluded)
+                try:
+                    route = self._choose(window, excluded)
+                except _MissingEndpoint:
+                    # No inference was sent. Only this group may supply a replacement.
+                    self._recovery_only = ()
+                    self._ordered = self._ordered[1:]
+                    if not self._ordered:
+                        raise
+                    continue
                 try:
                     if stage == "probe" or self.qualified.get(route, 0) <= time.monotonic():
                         self._call(
@@ -661,22 +729,19 @@ class OpenRouter:
                     return self._call(route, stage, messages, tool, 4096)
                 except _Unavailable as error:
                     if self._ordered:
-                        # _submit has already recorded the matching terminal event.
-                        # A denied, ambiguous or malformed response never advances.
-                        if (not isinstance(error, _RecordedThrottle)
-                                or route != self._ordered[0][0]):
+                        if route != self._ordered[0][0]:
+                            raise
+                        if isinstance(error, _RecordedToolFailure):
+                            # A later plain throttle cannot count this skipped route
+                            # towards exhausting the ordinary group by throttling.
+                            self._recovery_only = ()
+                        elif not isinstance(error, _RecordedThrottle):
                             raise
                         self._ordered = self._ordered[1:]
                         if not self._ordered and self._recovery_only:
                             # Replace the choice set only on this attempt's client.
                             # The ordinary enrollment, chat and other builds never see it.
-                            self._validate_policy()
-                            require_authority()
-                            self._ordered, self._recovery_only = self._recovery_only, ()
-                            self._route_allowlist = _approved_routes(
-                                [pair for pair, _ in self._ordered]
-                            )
-                            self.qualified.clear()
+                            self._open_recovery()
                     excluded.add(route)
                     self.cooldown[route] = time.monotonic() + 60
                     self.qualified.pop(route, None)

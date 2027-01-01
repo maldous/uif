@@ -4,7 +4,7 @@ from datetime import UTC, datetime
 import json
 import re
 
-from .engine import require, moment
+from .engine import _INFERENCE_IDENTITY, require, moment
 from .worker import _unique, _approved_routes
 
 
@@ -84,3 +84,101 @@ def plan(read_current, identity, adapter, eligible):
     if extra:
         _approved_routes([pair for pair, _ in ordered[len(rows) :]])
     return tuple(ordered[: len(rows)]), validate, tuple(ordered[len(rows) :])
+
+
+def resume(journal, op, grant, fingerprint, ordinary, recovery):
+    """Order a fresh attempt only from locally paired receipts under this grant."""
+    attempt = op.get("attempt", 1)
+    require(type(attempt) is int and attempt >= 1)
+    if attempt == 1:
+        return ordinary, recovery, False
+    policy = json.loads(grant, object_pairs_hook=_unique)
+    start, end = moment(policy["valid_from"]), moment(policy["expires"])
+    now = datetime.now(UTC)
+    require(start <= now < end)
+    with journal.connection() as db:
+        row = db.execute("select state,body from operations where id=?", (op["id"],)).fetchone()
+        require(row is not None and row[0] == "build")
+        active = json.loads(row[1], object_pairs_hook=_unique)
+        require(all(active[k] == op[k] for k in (
+            "op", "id", "owner", "scope", "request_key", "attempt", "origin_project", "repository_id"
+        )))
+        require("inference_pending" not in active and active.get("provider_not_before", 0) <= now.timestamp())
+        rows = db.execute("select at,data from events where op=? order by seq", (op["op"],)).fetchall()
+
+    # Journal pruning can remove an intent. Never infer that it was submitted,
+    # or credit an old or differently authorized throttle to this attempt.
+    seen = set()
+    pending = None
+    throttled = set()
+    failed = {}
+    allowed = dict(ordinary + recovery)
+    common = {*_INFERENCE_IDENTITY, "at", "outcome", "grant_sha256", "request_id_source",
+              "free_remaining_before"}
+    for seq, (at, raw) in enumerate(rows):
+        event = json.loads(raw, object_pairs_hook=_unique)
+        if event.get("grant_sha256") != fingerprint:
+            if "request_id" in event or "grant_sha256" in event:
+                # A newer grant or ordinary request ends this authorization epoch.
+                # Restoring the old file must not revive superseded decisions.
+                seen.clear()
+                pending = None
+                throttled.clear()
+                failed.clear()
+            continue
+        route = event["model"], event["endpoint"]
+        key = event["request_id"]
+        if not (
+            event["operation"] == op["op"] and event["issue"] == op["id"]
+            and event["generation"] == op["owner"] and event["at"] == at
+            and start <= moment(at) <= now and type(event["attempt"]) is int
+            and 0 < event["attempt"] < attempt and event["request_id_source"] == "local"
+            and route in allowed and re.fullmatch("[0-9a-f]{32}", key)
+            and type(event.get("free_remaining_before")) is int and event["free_remaining_before"] > 0
+        ):
+            return ordinary, recovery, False
+        outcome = event["outcome"]
+        if outcome == "inference_intent":
+            if pending is not None or key in seen or event.keys() != common:
+                return ordinary, recovery, False
+            seen.add(key)
+            pending = event
+            continue
+        if pending is None or not all(event[k] == pending[k] for k in _INFERENCE_IDENTITY):
+            return ordinary, recovery, False
+        require(moment(pending["at"]) <= moment(at))
+        require(pending["free_remaining_before"] == event["free_remaining_before"])
+        pending = None
+        details = event.keys() - common
+        zero = type(event.get("cost")) is int and event["cost"] == 0
+        # A successful probe alone does not clear an earlier task failure.
+        if (outcome == "throttled" and event.get("throttle_signal") == "plain_429"
+                and details == {"throttle_signal"}):
+            throttled.add(route)
+            failed[route] = seq
+        elif (outcome in ("tool mismatch", "malformed tool response")
+              and zero and details == {"cost"}):
+            throttled.discard(route)
+            failed[route] = seq
+        elif (outcome == "tool_response" and zero and event.get("provider") == allowed[route]
+              and details <= {"provider", "cost", "effort", "latency_ms", "tokens"}):
+            throttled.discard(route)
+            if event["stage"] != "probe":
+                failed.pop(route, None)
+        else:
+            # Start from ordinary after backoff or any ambiguous disposition.
+            # An independent later pair can still establish a fresh result.
+            throttled.clear()
+            failed.clear()
+    if pending is not None:
+        return ordinary, recovery, False
+
+    def ranked(group):
+        return tuple(sorted(group, key=lambda item: failed.get(item[0], -1)))
+
+    # Malformed tools can move behind other ordinary choices, but remain
+    # mandatory before any recovery-only disclosure. Only plain 429 skips them.
+    remaining = tuple(item for item in ordinary if item[0] not in throttled)
+    if not remaining and recovery:
+        return ordinary, ranked(recovery), True
+    return ranked(remaining or ordinary), ranked(recovery), False

@@ -511,15 +511,26 @@ ID. Use a single JSON object with the following fields.
   The other three fields inside `recovery_only` are `enrollment_receipt`,
   `disclosure_receipt` and `zero_cost_receipt`. Each must reference a verified
   SHA-256 record for the exact pairing, account and scope. Never add these
-  destinations to ordinary settings. A fresh build starts on an ordinary
-  route, even after a restart. Only terminal throttles of every selected
-  ordinary route can open recovery. Each candidate still needs the public
-  qualification probe before receiving work. No account rotation is supported.
+  destinations to ordinary settings. Only a recorded plain HTTP 429 from
+  every selected ordinary route can open recovery. Each candidate still
+  needs a public qualification probe before receiving work. No account
+  rotation is supported.
 
-The client starts with the first entry and advances only after recording a
-terminal HTTP 429 from inference. Retry-After or exhausted remaining rate
-capacity prevents an immediate switch. The usual shared allowance, billing
-hold, eligibility lookup, qualification probe, tool validation, usage checks
-and bounded retry logic still apply. No other failure triggers promotion.
-Each ordinary retry starts with the policy's first entry and preserves the
-journaled operation. Never use a new account or dispatch to evade a limit.
+A new operation begins on the ordinary routes. For a retry of the same
+operation under the same unchanged policy, the worker uses matched intent
+and result records to avoid repeating failed routes ahead of alternatives.
+If the journal already proves the ordinary routes were throttled under
+that policy, the retry can start on an eligible recovery route. A different
+grant or historical records without a grant binding cannot supply that proof.
+
+When a current listing confirms a model or endpoint is unavailable, skip
+that pair. Do the same when a matching provider returns a
+malformed or mismatched tool response with confirmed zero cost and BYOK
+disabled. Try the next eligible pair in the same authorized group
+within the current attempt budget. Record terminal results before switching.
+Neither absence nor a bad tool result authorizes recovery. Stop on an
+identity discrepancy or unresolved accounting. Respect Retry-After and exhausted
+rate limits. Reconcile uncertain usage before further inference. Recheck
+the account allowance, billing hold, policy, prices and endpoint eligibility
+before disclosure. Preserve the original operation and bounded retry
+schedule. Never use a new account or dispatch to evade a limit.
