@@ -65,6 +65,12 @@ class BehaviorTests(unittest.TestCase):
             path.write_text(original)
             changes = [
                 (
+                    "morgan-29-inert-correspondence",
+                    "ops_remote",
+                    'request_names = config.pop("request_tools", None)',
+                    "request_names = None",
+                ),
+                (
                     "D27",
                     "ops_history",
                     "def sync(self, journal: Path)",

@@ -62,8 +62,8 @@ _REQUESTS = {
     "Controls.__init__ Controls._db",
     "ops_runtime": "remote_options _qualification",
     "route_change": "_closed",
-    "ops_remote": "_configuration create_remote.record create_remote.invoke_request",
-    "ops_connector": "backend.requests",
+    "ops_remote": "_configuration create_remote",
+    "ops_connector": "backend create verify_pin",
     "ops_mcp": "OperationsMCP.__init__ OperationsMCP._error _allowed _validation_allowed",
 }
 _SCOPES = {
