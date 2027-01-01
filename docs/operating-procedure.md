@@ -351,6 +351,12 @@ A request needing a different site, release channel, or installed instruction bu
 
 See [coordinator diagnostics](observability.md) for bounded incident investigation and the disabled-by-default error transport.
 
+## Provider retry guidance
+
+In the provider retry guidance, explain that retry_at schedules the next eligibility check. On an HTTP 429 response, a valid Retry-After sets provider_not_before for the same operation and build attempt. An earlier check can process native cancellation without another inference request. Passing the deadline permits a later eligible attempt but does not guarantee an immediate retry.
+
+Acceptance: An operator can tell which timestamp to consult for each event and why an earlier check does not consume another build attempt.
+
 ## Monitored startup
 
 This procedure applies only to an authorized monitored window. Retain the
