@@ -249,6 +249,22 @@ class RouteAllowlistTests(unittest.TestCase):
         self.assertEqual(len(set(self.sent)), 12)
         self.assertEqual(self.sent[-1], (FIRST, "p11"))
 
+    def test_fallback_refreshes_only_target_and_waits_for_validation(self):
+        router = self.router(route_allowlist="live", authorize=lambda: True)
+        for model, rows in self.endpoints.items():
+            if model != SECOND:
+                for row in rows:
+                    pair = (model, row["tag"])
+                    self.throttled.add(pair)
+                    router.history.observe(pair, "select", "tool_response", 1)
+        result = self.ask(router)
+        gets = [path for _, path in self.requests if path.endswith("/endpoints")]
+        self.assertEqual(len(gets), len(self.models) + len(self.sent))
+        route = (SECOND, "other-zone")
+        self.assertEqual(router.history.rank(route, "select", worker.time.monotonic())[1], 1)
+        worker._validated(result, False)
+        self.assertEqual(router.history.rank(route, "select", worker.time.monotonic())[1], 2)
+
 
 if __name__ == "__main__":
     unittest.main()
