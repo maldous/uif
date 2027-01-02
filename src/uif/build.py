@@ -21,6 +21,7 @@ from .scope import (
     contract,
     production_scope_requested,
     request_hold,
+    required_paths,
 )
 from .worker import require_authority, run_worker, safe_path
 
@@ -564,6 +565,7 @@ class Build:
             require_authority()
         self.j.event(op, stage="checkout", outcome="clean", base=sha)
         checks = []
+        required = required_paths(text, repository=repo)
 
         def check():
             resources(work)
@@ -572,12 +574,16 @@ class Build:
             if saved is not None and not checks:
                 require(tree == checkpoint.tree)
             start = time.monotonic()
-            if self.route is None:
+            staged = git(work, "diff", "--cached", "--name-only", "--no-renames", "-z")
+            changed = set(staged.rstrip("\0").split("\0")) if staged else set()
+            require(changed <= paths)
+            missing = required - changed
+            if self.route is None and missing:
+                # Feed omissions back before a partial tree can earn a clear checkpoint.
+                error = "Missing required changes in " + ", ".join(sorted(missing))[:1024]
+            elif self.route is None:
                 error = qualify(work)
             else:
-                staged = git(work, "diff", "--cached", "--name-only", "--no-renames", "-z")
-                changed = set(staged.rstrip("\0").split("\0"))
-                require(changed <= paths)
                 error = (
                     self._qualify_route(work, op, tree)
                     if contract(text, changed, repository=repo, routed=True) == "source"
@@ -588,7 +594,7 @@ class Build:
                 op,
                 stage="qualification",
                 tree=tree,
-                outcome=error or "passed",
+                outcome="incomplete" if missing and self.route is None else error or "passed",
                 seconds=round(time.monotonic() - start, 2),
             )
             return error
@@ -627,6 +633,7 @@ class Build:
         require(sorted(staged.rstrip("\0").split("\0")) == sorted(changed))
         require(git(work, "write-tree") == checks[-1][0])
         acceptance = contract(text, changed, repository=repo, routed=self.route is not None)
+        require(acceptance != "incomplete")
         if self.route is not None:
             require(acceptance == "source" and all(map(self._route_path, changed)))
         git(work, "diff", "--cached", "--check")

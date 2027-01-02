@@ -290,6 +290,36 @@ class BuildTest(unittest.TestCase):
                 build(op, "Correct README.md text")
             self.assertEqual(provider.return_value.ask.call_count, 3)
 
+    def test_missing_required_path_returns_to_correction_before_review(self):
+        def clone_local(root, *args):
+            if args[0] == "clone":
+                return git(root, "clone", "--no-local", "--", str(self.source), ".")
+            return git(root, *args)
+
+        journal = Mock(root=self.root)
+        pub = Mock()
+        pub.policy.repository = "synthetic-owner/fixture"
+        pub.policy.base_branch = "develop"
+        pub.base_tip.return_value = self.base
+        op = dict(op=str(uuid4()), attempt=1)
+        provider = Mock()
+        ask = provider.return_value.ask
+        ask.side_effect = [
+            {"edits": [{"path": "README.md", "old": "original", "new": "corrected"}]},
+            {"edits": [{"path": "src/uif/__init__.py", "old": "original", "new": "updated"}]},
+            {"findings": []},
+        ]
+        with (
+            patch("uif.build.git", side_effect=clone_local),
+            patch("uif.build.resources"),
+            patch("uif.build.qualify", return_value=None) as qualify,
+        ):
+            result = Build(journal, pub, provider)(op, "Update README.md and src/uif/__init__.py")
+        self.assertEqual([c.args[0] for c in ask.call_args_list], ["implement", "correct", "review"])
+        self.assertIn("src/uif/__init__.py", ask.call_args_list[1].args[2]["feedback"])
+        self.assertEqual(result["contract"], "service")
+        self.assertEqual(qualify.call_count, 1)
+
     def test_git_candidate_requires_actual_reviewed_diff(self):
         def clone_local(root, *args):
             if args[0] == "clone":

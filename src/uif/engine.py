@@ -1287,6 +1287,18 @@ class Engine:
                 )
                 return self.advance(op, "build", rebuild=True, prior=op["target"])
         if stage == "push":
+            if op.get("contract") == "incomplete":
+                # Legacy primary builds could clear review without all requested
+                # paths. Never submit that tree, or discard an uncertain effect.
+                from .scope import contract
+
+                require(config is self.config and intent is None and not op.get("prior")
+                        and not op.get("pr") and "inference_pending" not in op)
+                require(contract(text, op["paths"], repository=target.repository) == "incomplete")
+                require(p.base_tip(target.repository, target.base_branch) != target.base_sha)
+                require(p.lookup_branch(target) is None)
+                op.setdefault("superseded", []).append(op["target"])
+                return self.advance(op, "build", rebuild=True)
             if "paths" in op:
                 require(
                     op["contract"] == "source"
