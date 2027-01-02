@@ -368,6 +368,33 @@ class EngineTests(unittest.TestCase):
         self.assertNotIn("provider_not_before", self.operation(issue))
         self.assertEqual(self.finish(issue)["op"], original["op"])
 
+    def test_recover_exact_accounting_after_restart(self):
+        from uif.worker import InferenceUncertain
+
+        self.boot(bootstrap=True)
+        self.fixture.now += timedelta(seconds=1)
+        issue = self.fixture.add_issue()
+
+        def missing_usage(op, text):
+            request = dict(stage="review", model="fixture/tool:free", endpoint="fixture",
+                           request_id="1" * 32, request_id_source="local")
+            self.journal.event(op, outcome="inference_intent", **request)
+            self.journal.event(op, outcome="inference_uncertain",
+                               lookup={"reference": "gen-12345678", "provider": "fixture"}, **request)
+            raise InferenceUncertain()
+
+        self.engine.build = missing_usage
+        self.tick()
+        self.boot()
+        self.engine.confirm_usage = lambda pending: False
+        self.tick()
+        self.assertEqual(self.operation(issue)["attempt"], 1)
+        self.engine.confirm_usage = lambda pending: pending["lookup"]["reference"] == "gen-12345678"
+        self.finish(issue)
+        self.assertNotIn("inference_pending", self.operation(issue))
+        self.assertNotIn("gen-12345678", self.log.getvalue())
+        self.assertEqual(self.fixture.builds[issue], 1)
+
     def test_pending_inference_does_not_allocate_attempts_until_cleared_review_can_resume(self):
         from unittest.mock import Mock
         from uif.worker import InferenceUncertain

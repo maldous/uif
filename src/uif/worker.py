@@ -220,7 +220,11 @@ def _tool_result(result, name, stage, tool):
         check = "tool_calls"
         if choice.get("finish_reason") == "length":
             return None, mismatch, "output_limit"
-        calls = message.get("tool_calls")
+        from .inference import tool_message
+
+        calls, finish = tool_message(message, choice.get("finish_reason"))
+        if finish != choice.get("finish_reason"):
+            result = dict(result, choices=[dict(choice, finish_reason=finish)])
         if calls is None:
             return None, mismatch, "no_tool_calls"
         if not isinstance(calls, list):
@@ -246,10 +250,14 @@ def _single_result(call, result, name, stage, tool):
             return None, malformed, check
         check = "arguments"
         raw = function["arguments"]
-        if not isinstance(raw, str):
+        if isinstance(raw, dict) and raw:
+            # The transport decoder already rejects duplicate keys at every depth.
+            arguments = raw
+        elif isinstance(raw, str):
+            check = "arguments_json"
+            arguments = json.loads(raw, object_pairs_hook=_unique)
+        else:
             return None, malformed, check
-        check = "arguments_json"
-        arguments = json.loads(raw, object_pairs_hook=_unique)
         check = "finish_reason_missing"
         if choice["finish_reason"] != "tool_calls":
             return None, mismatch, "finish_reason"
@@ -897,6 +905,7 @@ class OpenRouter:
         require_authority()
         self._require_billing_clear()
         record("inference_intent")
+        lookup = None
         started = time.monotonic()
         try:
             require_authority()
@@ -904,6 +913,9 @@ class OpenRouter:
             result = self._request("chat/completions", payload)
             usage = result.get("usage")
             if not isinstance(usage, dict):
+                from .inference import lookup_identity
+                if self.live:
+                    lookup = lookup_identity(result, name, self._provider_names.get(route))
                 raise _Unavailable("missing usage")
         except CapacityError:
             record("inference_denied")
@@ -929,7 +941,7 @@ class OpenRouter:
                 if self._ordered:
                     raise _RecordedThrottle("throttled") from failure
                 raise
-            record("inference_uncertain", action="recheck_allowance")
+            record("inference_uncertain", action="recheck_allowance", **({"lookup": lookup} if lookup else {}))
             raise InferenceUncertain("provider did not confirm request usage") from None
         if not _zero(usage.get("cost")) or usage.get("is_byok") is not False:
             try:

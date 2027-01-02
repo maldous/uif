@@ -170,7 +170,7 @@ class DeliveryProviders(ProviderPool):
     """Keep the failed attempt's policy identity even if it changes before collection."""
 
     def __init__(self, client, record, grant, paths):
-        super().__init__([client], record)
+        super().__init__(client if isinstance(client, list) else [client], record)
         self.wait = dict(grant=grant, paths=digest(sorted(paths)))
 
     def ask(self, *args, **kwargs):
@@ -723,8 +723,11 @@ def run(command):
             client.authorize = authorize_public
         return client
 
+    from .inference import EnrolledAdapters, confirm_generation
+    adapters = EnrolledAdapters((delivery_client,))
+
     def provider(record):
-        return ProviderPool([delivery_client(record)], record)
+        return ProviderPool(adapters.clients(record), record)
 
     if command == "reconfigure":
         if not settings.get("startup_fence"):
@@ -822,9 +825,11 @@ def run(command):
     executor = ThreadPoolExecutor(max_workers=SLOTS, thread_name_prefix="build")
     def scoped_provider(route):
         def scoped(record, op, repo, paths):
-            client = delivery_client(record)
-            grant = restrict_delivery(client, journal, source, settings, route, op, repo, paths)
-            return DeliveryProviders(client, record, grant, paths)
+            clients = adapters.clients(record)
+            if settings.get("inference_routes") != "live":
+                require(len(clients) == 1)
+            grant = restrict_delivery(clients[0], journal, source, settings, route, op, repo, paths)
+            return DeliveryProviders(clients, record, grant, paths)
         return scoped
 
     build = Build(journal, publisher, provider, recovery=scoped_provider(settings))
@@ -847,7 +852,10 @@ def run(command):
     )
 
     if settings.get("intake_enabled") and not settings.get("startup_fence"):
-        engine.expired_recovery_wait = expired_recovery_wait
+        if settings.get("inference_routes") == "live":
+            engine.confirm_usage = lambda pending: confirm_generation(delivery_client(None), pending)
+        else:
+            engine.expired_recovery_wait = expired_recovery_wait
     engine.recovery_changed = lambda route, op: recovery_changed(journal, source, settings, route, op)
     engine.stopping = tracker.stopping = publisher.stopping = stop
     portfolio_enrollment = None

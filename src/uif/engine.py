@@ -35,7 +35,7 @@ _LINEAR_TRANSITIONS = {
 _LINEAR_UPDATES = {"associate", *_LINEAR_TRANSITIONS}
 _LINEAR_EFFECTS = {"evidence", *_LINEAR_UPDATES}
 _INFERENCE_SETTLED = {
-    "inference_denied", "inference_interrupted", "throttled",
+    "inference_denied", "inference_interrupted", "throttled", "usage_verified",
     "tool_response", "tool mismatch", "malformed tool response",
 }
 _INFERENCE_UNRESOLVED = {"inference_intent", "inference_uncertain", "unexpected_billing"}
@@ -417,12 +417,17 @@ class Journal:
                 isinstance(pending, dict)
                 and all(pending[key] == event[key] for key in _INFERENCE_IDENTITY)
             )
-            if disposition == "tool_response":
+            if disposition == "usage_verified":
+                require(pending["outcome"] == "inference_uncertain" and pending.get("lookup")
+                        and event["receipt"] == digest(pending["lookup"]))
+            if disposition in ("tool_response", "usage_verified"):
                 require(type(event.get("cost")) is int and event["cost"] == 0)
             if disposition in _INFERENCE_SETTLED:
                 pending = None
             else:
                 pending = {**pending, "outcome": disposition, "outcome_at": event["at"]}
+                if disposition == "inference_uncertain" and "lookup" in event:
+                    pending["lookup"] = event.pop("lookup")
         if "retry_not_before" in event:
             deadline = event["retry_not_before"]
             require(disposition == "throttled" and event.get("throttle_signal") == "retry_after"
@@ -888,7 +893,15 @@ class Engine:
             try:
                 self.j.require_inference_clear(op)
             except InferenceAccountingPending:
-                if not self._review_cleared(op, text):
+                pending = op["inference_pending"]
+                reconcile = getattr(self, "confirm_usage", None)
+                if pending.get("lookup") and reconcile and reconcile(pending) is True:
+                    self.j.event(op, **{k: pending[k] for k in
+                                 ("request_id", "request_id_source", "stage", "model", "endpoint")},
+                                 outcome="usage_verified", cost=0, receipt=digest(pending["lookup"]))
+                    self.j.require_inference_clear(op)
+                    op.pop("inference_pending")
+                elif not self._review_cleared(op, text):
                     raise
             require(not self.interrupted())
         # Native authority and cancellation have already been rechecked. Keep

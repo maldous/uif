@@ -1,0 +1,66 @@
+"""Transport-independent adapter admission and structured tool envelopes."""
+
+import re
+
+
+def tool_message(message, finish):
+    """Normalize only unambiguous, complete function envelopes, never prose."""
+    if "function_call" in message and message["function_call"] is not None:
+        if finish != "function_call" or message.get("tool_calls") is not None:
+            return None, finish
+        return [{"function": message["function_call"]}], "tool_calls"
+    calls = message.get("tool_calls")
+    if isinstance(calls, dict) and calls.get("type") == "function" and "function" in calls:
+        calls = [calls]
+    return calls, finish
+
+
+def lookup_identity(result, model, provider):
+    ref = result.get("id")
+    if (result.get("usage") is None and "error" not in result and provider
+            and result.get("model") == model and result.get("provider") == provider
+            and isinstance(ref, str) and re.fullmatch(r"gen-[A-Za-z0-9_-]{8,120}", ref)):
+        return {"reference": ref, "provider": provider}
+
+
+def confirm_generation(client, pending):
+    """Only an authenticated read of the exact generation can discharge missing usage."""
+    from .worker import _zero, UnexpectedBilling
+
+    evidence = pending.get("lookup")
+    if (pending["outcome"] != "inference_uncertain" or not evidence
+            or not re.fullmatch(r"gen-[A-Za-z0-9_-]{8,120}", evidence["reference"])):
+        return False
+    client._require_billing_clear()
+    data = client._request("generation?id=" + evidence["reference"]).get("data")
+    if (not isinstance(data, dict) or data.get("id") != evidence["reference"]
+            or data.get("model") != pending["model"]
+            or data.get("provider_name") != evidence["provider"]):
+        return False
+    if not all(k in data for k in ("is_byok", "total_cost", "usage")):
+        return False
+    if data["is_byok"] is not False or not all(_zero(data[k]) for k in ("total_cost", "usage")):
+        client.report_billing_hold()
+        raise UnexpectedBilling("conflicting generation cost")
+    return data.get("cancelled") is False and bool(data.get("finish_reason"))
+
+
+class EnrolledAdapters:
+    """Owner-supplied factories only. No plugin discovery from a task or checkout."""
+
+    def __init__(self, factories):
+        self.factories = tuple(factories)
+
+    def clients(self, record):
+        from .worker import CapacityError
+
+        clients = []
+        for factory in self.factories:
+            try:
+                clients.append(factory(record))
+            except CapacityError as error:
+                if not error.allow_fallback:
+                    raise
+        if not clients:
+            raise CapacityError("no authorized delivery adapter")
+        return clients
