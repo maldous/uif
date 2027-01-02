@@ -114,11 +114,15 @@ def expired_recovery_wait(op):
     path = CONFIG / ("recovery-" + digest(op["op"]) + ".json")
     try:
         path.lstat()
+        policy = json.loads(read(path, raw=True), object_pairs_hook=_unique)
+        if moment(policy["valid_from"]) <= datetime.now(UTC) < moment(policy["expires"]):
+            return None
     except FileNotFoundError:
+        # Optional policy. The build checks again before inference.
         return None
-    policy = json.loads(read(path, raw=True), object_pairs_hook=_unique)
-    if moment(policy["valid_from"]) <= datetime.now(UTC) < moment(policy["expires"]):
-        return None
+    except (LookupError, OSError, ValueError, TypeError, RuntimeError, OverflowError):
+        # Keep a replaceable wait even for incomplete or unreadable policies.
+        pass
     # Preserve the path binding from a previous build when available.
     wait = op.get("recovery_wait")
     paths = wait["paths"] if wait else None

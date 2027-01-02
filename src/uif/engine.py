@@ -56,7 +56,12 @@ def retry_ready(engine, op, now):
     # Older journals may retain an administrative delay past Retry-After.
     floor = op.get("provider_not_before")
     if floor is not None:
-        return op.get("error") == "CapacityError" and floor <= now
+        if floor > now:
+            return False
+        if op.get("error") == "CapacityError":
+            return True
+        # A same-attempt Hold retains the elapsed floor in the journal.
+        # Continue to check a replacement grant without forcing a retry.
     check = getattr(engine, "recovery_changed", None)
     if not check or not op.get("recovery_wait") or op.get("error") not in ("Hold", "CapacityError"):
         return False
@@ -872,13 +877,7 @@ class Engine:
         # Check after native authority, completed work and provider deadlines.
         # A cleared review can finish without any new inference authorization.
         check = getattr(self, "expired_recovery_wait", None)
-        wait = None
-        if check and "inference_pending" not in op:
-            try:
-                wait = check(op)
-            except (LookupError, OSError, ValueError, TypeError, RuntimeError, OverflowError):
-                if not self._review_cleared(op, text):
-                    raise
+        wait = check(op) if check and "inference_pending" not in op else None
         if wait is not None and not self._review_cleared(op, text):
             error = Hold("outside recovery window")
             error.recovery_wait = wait
