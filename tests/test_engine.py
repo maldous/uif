@@ -2048,6 +2048,29 @@ class EngineTests(unittest.TestCase):
         self.assertFalse(fx.prs)
         self.assertEqual(fx.mutations["push"], 0)
 
+    def test_partial_review_never_pushes_and_only_rebuilds_when_safe(self):
+        fx = self.fixture
+        self.boot(bootstrap=True)
+        self.tick()
+        issue = fx.add_issue(title="Update README.md and guide.md")
+        self.tick()
+        op = self.operation(issue)
+        op.update(paths=["README.md"], contract="incomplete")
+        self.journal.save(op)
+        self.tick()
+        self.assertEqual(self.operation(issue)["stage"], "push")
+        fx.integration_tip = git_id()
+        branch = op["target"]["branch"]
+        fx.branches[branch] = git_id()
+        self.tick()
+        self.assertEqual(self.operation(issue)["stage"], "push")
+        del fx.branches[branch]
+        self.tick()
+        recovered = self.operation(issue)
+        self.assertEqual(recovered["op"], op["op"])
+        self.assertIn(op["target"], recovered["superseded"])
+        self.assertEqual(fx.mutations["push"], 0)
+
     def test_base_change_before_push_rebuilds_same_operation_on_current_base(self):
         fx = self.fixture
         self.boot(bootstrap=True)
