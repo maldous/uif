@@ -135,6 +135,30 @@ class Rollout:
             return destination(op, text, routed=routed)
         requested = contract(text, op["paths"], repository=op.get("target", {}).get("repository"))
         require(requested == op["contract"])
+        if op.get("rollout", {}).get("coordinated") is True:
+            # Read back an owner-installed pair. This mode cannot publish,
+            # switch a pointer, authorize a standalone upgrade or install code.
+            from datetime import UTC, datetime
+            from .service import CONFIG, deployment_target, opening_health, read, service_invocation
+
+            receipt = op["rollout"]
+            require(receipt["desired"] == self.source and receipt["forward_from"] == receipt["previous"]["commit"])
+            require(receipt["operation"] == op["op"] == op["target"]["operation_id"])
+            require(receipt["generation"] == op["owner"] == self.j.generation)
+            proof = verify_service(op, self.source, self.j.root)
+            target = deployment_target(self.source, self.pub.policy, service_invocation())
+            witness = json.loads(read(CONFIG / "operations-destination.json"))
+            require(witness["target"] == target)
+            opening_health(CONFIG, witness, datetime.now(UTC))
+            for name in ("operations.json", "operations-remote.json", "sources.json"):
+                settings = json.loads(read(CONFIG / name))
+                require(settings["release"] == self.source["commit"])
+                if name == "operations.json":
+                    manifest = Path.home() / ".local/lib/uif-operations" / self.source["commit"] / "manifest.json"
+                    require(_artifact(manifest) == settings["manifest"] == receipt["manifest"])
+                if name == "sources.json":
+                    require(settings["acceptance"]["target"] == target)
+            return dict(proof, manifest=receipt["manifest"])
         self.preflight()
         revision = op["merged"]["merge_sha"]
         home = Path.home()

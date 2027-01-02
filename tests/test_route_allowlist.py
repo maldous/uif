@@ -207,6 +207,36 @@ class RouteAllowlistTests(unittest.TestCase):
 
 
 
+    def test_confirmed_503_falls_back_but_unknown_accounting_stays_held(self):
+        refusal = {"error": {"code": 503, "message": "private provider details"}}
+        reply = Reply(refusal, status=503)
+        def capture(*args):
+            self.capture(*args)
+            if args[0] == "POST" and len(self.sent) == 1:
+                self.reply = reply
+        self.https.return_value.request.side_effect = capture
+        self.ask(self.router(route_allowlist="live", authorize=lambda: True))
+        self.assertNotEqual(self.sent[0], self.sent[1])
+        self.assertEqual(self.events[1]["outcome"], "inference_denied")
+        self.assertEqual(self.events[1]["request_id"], self.events[0]["request_id"])
+        self.assertEqual(self.events[1]["cost"], 0)
+        self.assertNotIn("private provider details", str(self.events))
+        for body in ({}, dict(refusal, usage={"cost": 1}), dict(refusal, choices=[]),
+                     {"error": {"code": 500, "message": "unknown"}}):
+            self.sent.clear()
+            reply = Reply(body, status=503)
+            with self.assertRaises(worker.InferenceUncertain):
+                self.ask(self.router(route_allowlist="live", authorize=lambda: True))
+            self.assertEqual(len(self.sent), 1)
+            self.assertEqual(self.events[-1]["outcome"], "inference_uncertain")
+        self.sent.clear()
+        reply = Reply(refusal, status=503)
+        reply.getheader = lambda k: "60" if k == "Retry-After" else None
+        with self.assertRaises(worker.CapacityError):
+            self.ask(self.router(route_allowlist="live", authorize=lambda: True))
+        self.assertEqual(len(self.sent), 1)
+        self.assertIn("retry_not_before", self.events[-1])
+
     def test_live_stage_discovers_new_model_and_rechecks_permissions(self):
         router = self.router(route_allowlist="live", authorize=lambda: True)
         self.ask(router)
