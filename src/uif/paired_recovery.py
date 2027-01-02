@@ -43,9 +43,13 @@ def _limit_record(unit, invocation, change):
     return False
 
 
-def failed():
-    state = manager("show", "uif.service", "--all", "-p",
+def _state():
+    return manager("show", "uif.service", "--all", "-p",
                     "ActiveState,SubState,MainPID,ControlPID,Job,Result,NeedDaemonReload")
+
+
+def failed():
+    state = _state()
     fields = dict(line.split("=", 1) for line in state.splitlines())
     result = fields.pop("Result", None)
     if fields != dict(ActiveState="failed", SubState="failed", MainPID="0", ControlPID="0",
@@ -59,7 +63,8 @@ def failed():
     invocation = manager("show", "uif.service", "-p", "InvocationID", "--value")
     return (_limit_record("uif.service", invocation, change)
             and failure_identity()["change"] == change
-            and manager("show", "uif.service", "-p", "InvocationID", "--value") == invocation)
+            and manager("show", "uif.service", "-p", "InvocationID", "--value") == invocation
+            and _state() == state)
 
 
 def failure_identity():
@@ -134,7 +139,7 @@ def restore():
         # first would create an ambiguous inactive state after a crash.
         require(failed() and enrollment(journal, old) == approval and _journal_custody(journal) == owner)
         require(json.loads(read(marker)) == proof and release_pointer(core, "current") == old["commit"])
-        if eligible(failure) and failure_identity() == failure:
+        if eligible(failure) and failure_identity() == failure and failed():
             # A changed failure identity, a successful invocation or an
             # intentional stop all terminate this single restart authority.
             manager("start", "--no-block", "uif.service")
