@@ -3,6 +3,7 @@ from contextlib import closing
 from pathlib import Path
 import json
 import subprocess
+import time
 
 from .engine import Journal, digest, require
 from .ops_bundle import verify
@@ -24,10 +25,24 @@ def failed():
         Result="start-limit-hit", NeedDaemonReload="no")
 
 
+def failure_identity():
+    """Bind retries to one failed manager transition, including failures before Python starts."""
+    change = int(manager("show", "uif.service", "-p", "StateChangeTimestampMonotonic", "--value"))
+    require(change > 0)
+    return dict(boot=Path("/proc/sys/kernel/random/boot_id").read_text().strip(), change=change)
+
+
+def eligible(failure):
+    # The approved, unchanged unit has a 300-second start limit. The owner
+    # timer rechecks eligibility every minute, never resets systemd counters.
+    return time.monotonic() > failure["change"] / 1_000_000 + 300
+
+
 def restore():
     """Only a pending, unpublished service proof can be reversed by this owner."""
     if not failed():
         return
+    failure = failure_identity()
     exclusive()
     config, _ = configuration()
     bind(config)
@@ -55,6 +70,14 @@ def restore():
             verify(bundle / release["commit"], release["commit"], pin)
         marker = CONFIG / "paired-inverse.json"
         proof = dict(receipt=digest(receipt))
+        if "inverse_failure" in op:
+            if op["inverse_failure"] != failure:
+                return
+        else:
+            require(current == new["commit"] and not marker.exists())
+            require(failed() and failure_identity() == failure)
+            op["inverse_failure"] = failure
+            journal.save(op)
         if current == old["commit"]:
             require(marker.exists())
         if marker.exists():
@@ -74,4 +97,7 @@ def restore():
         # first would create an ambiguous inactive state after a crash.
         require(failed() and enrollment(journal, old) == approval and _journal_custody(journal) == owner)
         require(json.loads(read(marker)) == proof and release_pointer(core, "current") == old["commit"])
-        manager("start", "--no-block", "uif.service")
+        if eligible(failure) and failure_identity() == failure:
+            # A changed failure identity, a successful invocation or an
+            # intentional stop all terminate this single restart authority.
+            manager("start", "--no-block", "uif.service")

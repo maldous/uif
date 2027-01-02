@@ -92,3 +92,41 @@ class PairedTests(TestCase):
             self.assertTrue(recovery.failed())
             manager.return_value = state.replace("Job=", "Job=restart")
             self.assertFalse(recovery.failed())
+
+    def test_inverse_defers_then_starts_once_for_original_failure_only(self):
+        from unittest.mock import Mock, patch
+        from uif import paired_recovery as recovery
+
+        old, new = dict(commit=self.before), dict(commit=self.after, tree="f"*40)
+        receipt = dict(automatic=True, operation="original", generation="owner", previous=old,
+                       desired=new, forward_from=old["commit"], manifest="d"*64, previous_manifest="c"*64)
+        op = dict(stage="destination", op="original", owner="owner", rollout=receipt,
+                  target=dict(operation_id="original", candidate_tree=new["tree"]),
+                  merged=dict(merge_sha=new["commit"], tree=new["tree"]))
+        journal = Mock(generation="owner")
+        journal.active.return_value = [op]
+        pointers = {"current": new["commit"], "previous": old["commit"]}
+        failure = dict(boot="fixture", change=1000000)
+        for name, value in dict(
+            CONFIG=self.root, configuration=lambda: ({}, None), bind=Mock(), Journal=lambda *args: journal,
+            failed=lambda: True, failure_identity=lambda: failure.copy(), exclusive=Mock(),
+            _journal_custody=lambda j: 1, enrollment=lambda *args: {"recover_failed_start": True},
+            release_pointer=lambda root, name: pointers[name], verify_artifacts=Mock(), verify=Mock(),
+            pins=Mock(), manager=Mock(),
+        ).items():
+            self.enterContext(patch.object(recovery, name, value))
+
+        def interrupt(root, name, revision):
+            pointers[name] = revision
+            raise InterruptedError()
+
+        with patch.object(recovery, "replace_link", side_effect=interrupt), self.assertRaises(InterruptedError):
+            recovery.restore()
+        with patch("time.monotonic", return_value=300):
+            recovery.restore()
+            recovery.manager.assert_not_called()
+        with patch("time.monotonic", return_value=302):
+            recovery.restore()
+            failure["change"] += 1
+            recovery.restore()
+        recovery.manager.assert_called_once_with("start", "--no-block", "uif.service")

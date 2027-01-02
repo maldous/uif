@@ -185,7 +185,10 @@ def refresh():
             data = read(health, raw=True)
             require(os.getxattr(health, "user.uif.foo.observation") == checksum(data).encode())
             if json.loads(data)["release"] != meta["commit"]:
-                require(json.loads(data)["release"] == previous["target"]["revision"])
+                permitted = {previous["target"]["revision"]}
+                permitted.update(item["target"]["revision"] for item in bindings)
+                require(json.loads(data)["release"] in permitted)
+                authorized()
                 os.rename(health, owner / ("health-" + checksum(data)))
         sources["acceptance"]["target"] = target
         for path, data in zip((observer, sample), new):
