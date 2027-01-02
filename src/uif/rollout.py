@@ -139,6 +139,7 @@ class Rollout:
             # Read back an owner-installed pair. This mode cannot publish,
             # switch a pointer, authorize a standalone upgrade or install code.
             from datetime import UTC, datetime
+            from .ops_bundle import verify
             from .service import CONFIG, deployment_target, opening_health, read, service_invocation
 
             receipt = op["rollout"]
@@ -154,8 +155,14 @@ class Rollout:
                 settings = json.loads(read(CONFIG / name))
                 require(settings["release"] == self.source["commit"])
                 if name == "operations.json":
-                    manifest = Path.home() / ".local/lib/uif-operations" / self.source["commit"] / "manifest.json"
-                    require(_artifact(manifest) == settings["manifest"] == receipt["manifest"])
+                    require(settings["manifest"] == receipt["manifest"])
+                    bundles = Path.home() / ".local/lib/uif-operations"
+                    for revision, pin in ((self.source["commit"], receipt["manifest"]),
+                                          (receipt["previous"]["commit"], receipt["previous_manifest"])):
+                        try:
+                            verify(bundles / revision, revision, pin)
+                        except ValueError:
+                            raise Hold("coordinated bundle verification failed") from None
                 if name == "sources.json":
                     require(settings["acceptance"]["target"] == target)
             return dict(proof, manifest=receipt["manifest"])

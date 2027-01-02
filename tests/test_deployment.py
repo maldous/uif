@@ -380,7 +380,8 @@ class ServiceAcceptance(unittest.TestCase):
         manifest.write_bytes(b"fixture")
         manifest.chmod(0o400)
         digest = sha256(manifest.read_bytes()).hexdigest()
-        self.op["rollout"].update(coordinated=True, manifest=digest, operation=operation,
+        self.op["rollout"].update(coordinated=True, manifest=digest, previous_manifest="b" * 64,
+                                  operation=operation,
                                   generation=self.journal.generation, forward_from=self.rollback["commit"])
         for name in ("operations", "operations-remote", "sources", "operations-destination"):
             path = config / (name + ".json")
@@ -389,8 +390,16 @@ class ServiceAcceptance(unittest.TestCase):
             path.chmod(0o600)
         with (patch.object(service, "CONFIG", config),
               patch.object(service, "service_invocation", return_value=invocation),
+              patch("uif.ops_bundle.verify") as verify_pair,
               patch.object(service, "opening_health") as health):
             self.assertEqual(rollout(self.op, "Correct issue recovery")["manifest"], digest)
+            self.assertEqual([c.args[1:] for c in verify_pair.call_args_list],
+                             [(self.running["commit"], digest), (self.rollback["commit"], "b" * 64)])
+            for failures in ([None, ValueError()], [ValueError()]):
+                verify_pair.side_effect = failures
+                with self.assertRaises(Hold):
+                    rollout(self.op, "Correct issue recovery")
+            verify_pair.side_effect = None
             health.side_effect = Hold()
             with self.assertRaises(Hold):
                 rollout(self.op, "Correct issue recovery")

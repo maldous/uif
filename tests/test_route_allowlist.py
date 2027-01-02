@@ -222,6 +222,8 @@ class RouteAllowlistTests(unittest.TestCase):
         self.assertEqual(self.events[1]["cost"], 0)
         self.assertNotIn("private provider details", str(self.events))
         for body in ({}, dict(refusal, usage={"cost": 1}), dict(refusal, choices=[]),
+                     {"error": dict(refusal["error"], usage={"cost": 1})},
+                     {"error": dict(refusal["error"], metadata={"usage": {"cost": 1}})},
                      {"error": {"code": 500, "message": "unknown"}}):
             self.sent.clear()
             reply = Reply(body, status=503)

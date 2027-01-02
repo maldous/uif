@@ -667,6 +667,12 @@ class OpenRouter:
                     body = json.loads(raw, parse_float=Decimal, object_pairs_hook=_unique)
                     if (isinstance(body, dict) and body.keys() <= {"error", "user_id", "id"}
                             and isinstance(body.get("error"), dict)
+                            and all(isinstance(body[k], str) for k in body.keys() - {"error"})
+                            and body["error"].keys() <= {"code", "message", "metadata"}
+                            and isinstance(meta := body["error"].get("metadata", {}), dict)
+                            and meta.keys() <= {"provider_name", "is_byok"}
+                            and meta.get("is_byok", False) is False
+                            and isinstance(meta.get("provider_name", ""), str)
                             and type(body["error"].get("code")) is int
                             and body["error"]["code"] == 503
                             and isinstance(body["error"].get("message"), str)
