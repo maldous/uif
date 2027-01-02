@@ -84,6 +84,19 @@ class _Backoff(_Unavailable):
         self.not_before = not_before
 
 
+def _check_backoff(response):
+    retry = response.getheader("Retry-After")
+    if retry is not None:
+        raise _Backoff("retry_after", _retry_deadline(retry))
+    remaining = response.getheader("X-RateLimit-Remaining")
+    if remaining is not None:
+        digits = remaining.strip(" \t")
+        if not re.fullmatch(r"[0-9]+", digits):
+            raise _Backoff("rate_limit_ambiguous")
+        if not digits.strip("0"):
+            raise _Backoff("rate_limit_exhausted")
+
+
 def _retry_deadline(value):
     """Only unambiguous delta seconds or canonical HTTP dates in the UTC timestamp range."""
     if not isinstance(value, str) or len(value) > 80:
@@ -649,20 +662,15 @@ class OpenRouter:
             if response.status == 402:
                 raise CapacityError("provider quota or credit denied")
             if response.status == 429 and payload is not None:
-                retry = response.getheader("Retry-After")
-                if retry is not None:
-                    raise _Backoff("retry_after", _retry_deadline(retry))
-                remaining = response.getheader("X-RateLimit-Remaining")
-                if remaining is not None:
-                    digits = remaining.strip(" \t")
-                    if not re.fullmatch(r"[0-9]+", digits):
-                        raise _Backoff("rate_limit_ambiguous")
-                    if not digits.strip("0"):
-                        raise _Backoff("rate_limit_exhausted")
+                _check_backoff(response)
             if response.status == 503 and payload is not None:
                 # OpenRouter documents 503 as an unavailable provider. Only
                 # accept its explicit error envelope for this zero-budget POST.
                 raw = response.read(65537)
+                declared = response.getheader("Content-Length")
+                if declared is not None and (declared.strip() != str(len(raw))
+                                             or response.getheader("Transfer-Encoding") is not None):
+                    raise _Unavailable("incomplete refusal")
                 if len(raw) <= 65536:
                     body = json.loads(raw, parse_float=Decimal, object_pairs_hook=_unique)
                     if (isinstance(body, dict) and body.keys() <= {"error", "user_id", "id"}
@@ -677,9 +685,7 @@ class OpenRouter:
                             and body["error"]["code"] == 503
                             and isinstance(body["error"].get("message"), str)
                             and body["error"]["message"].strip()):
-                        retry = response.getheader("Retry-After")
-                        if retry is not None:
-                            raise _Backoff("retry_after", _retry_deadline(retry))
+                        _check_backoff(response)
                         raise _ProviderRefused("unavailable")
             if response.status != 200:
                 raise _Unavailable("throttled" if response.status == 429 else "unavailable")

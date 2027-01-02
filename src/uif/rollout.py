@@ -13,6 +13,22 @@ from .publisher import Publication
 from .release import package
 
 
+def _listening(port):
+    """Require a loopback listener owned by this service invocation."""
+    import socket
+
+    for entry in Path("/proc/self/fd").iterdir():
+        try:
+            if entry.is_socket():
+                with socket.fromfd(int(entry.name), socket.AF_INET, socket.SOCK_STREAM) as sock:
+                    if (sock.getsockopt(socket.SOL_SOCKET, socket.SO_ACCEPTCONN)
+                            and sock.getsockname() == ("127.0.0.1", port)):
+                        return True
+        except OSError:
+            continue
+    return False
+
+
 class CoordinatedReleaseRequired(Hold):
     """The existing Operations configuration requires a coordinated release."""
 
@@ -154,6 +170,8 @@ class Rollout:
             for name in ("operations.json", "operations-remote.json", "sources.json"):
                 settings = json.loads(read(CONFIG / name))
                 require(settings["release"] == self.source["commit"])
+                if name in ("operations.json", "operations-remote.json"):
+                    require(_listening(settings["port"]))
                 if name == "operations.json":
                     require(settings["manifest"] == receipt["manifest"])
                     bundles = Path.home() / ".local/lib/uif-operations"

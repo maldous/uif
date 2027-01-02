@@ -233,6 +233,19 @@ class RouteAllowlistTests(unittest.TestCase):
             self.assertEqual(self.events[-1]["outcome"], "inference_uncertain")
         self.sent.clear()
         reply = Reply(refusal, status=503)
+        reply.getheader = lambda k: "999" if k == "Content-Length" else None
+        with self.assertRaises(worker.InferenceUncertain):
+            self.ask(self.router(route_allowlist="live", authorize=lambda: True))
+        self.assertEqual(len(self.sent), 1)
+        for remaining in ("0", "ambiguous"):
+            self.sent.clear()
+            reply = Reply(refusal, status=503)
+            reply.getheader = lambda k: remaining if k == "X-RateLimit-Remaining" else None
+            with self.assertRaises(worker.CapacityError):
+                self.ask(self.router(route_allowlist="live", authorize=lambda: True))
+            self.assertEqual(len(self.sent), 1)
+        self.sent.clear()
+        reply = Reply(refusal, status=503)
         reply.getheader = lambda k: "60" if k == "Retry-After" else None
         with self.assertRaises(worker.CapacityError):
             self.ask(self.router(route_allowlist="live", authorize=lambda: True))

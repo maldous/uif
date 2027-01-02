@@ -385,11 +385,12 @@ class ServiceAcceptance(unittest.TestCase):
                                   generation=self.journal.generation, forward_from=self.rollback["commit"])
         for name in ("operations", "operations-remote", "sources", "operations-destination"):
             path = config / (name + ".json")
-            path.write_text(json.dumps(dict(release=self.running["commit"], manifest=digest,
+            path.write_text(json.dumps(dict(release=self.running["commit"], manifest=digest, port=3012,
                                             acceptance=dict(target=target), target=target)))
             path.chmod(0o600)
         with (patch.object(service, "CONFIG", config),
               patch.object(service, "service_invocation", return_value=invocation),
+              patch("uif.rollout._listening", return_value=True) as listening,
               patch("uif.ops_bundle.verify") as verify_pair,
               patch.object(service, "opening_health") as health):
             self.assertEqual(rollout(self.op, "Correct issue recovery")["manifest"], digest)
@@ -400,6 +401,10 @@ class ServiceAcceptance(unittest.TestCase):
                 with self.assertRaises(Hold):
                     rollout(self.op, "Correct issue recovery")
             verify_pair.side_effect = None
+            listening.side_effect = [True, False]
+            with self.assertRaises(Hold):
+                rollout(self.op, "Correct issue recovery")
+            listening.side_effect = None
             health.side_effect = Hold()
             with self.assertRaises(Hold):
                 rollout(self.op, "Correct issue recovery")
