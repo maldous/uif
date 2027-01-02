@@ -17,8 +17,9 @@ def summary(db):
                json_extract(data,'$.action'), json_extract(data,'$.request_id')
         from events where op is not null order by seq desc limit 10000
     """).fetchall()
-    delays, deferred, accounted = [], {}, set()
-    corrections = interventions = incidents = 0
+    delays, deferred = [], {}
+    uncertain, reconciled = set(), set()
+    corrections = interventions = 0
     for at, op, outcome, stage, action, request in reversed(rows):
         if action == "recheck_original":
             deferred.setdefault(op, at)
@@ -29,15 +30,16 @@ def summary(db):
         if stage == "review" and outcome == "findings":
             corrections += 1
         if outcome == "inference_uncertain":
-            incidents += 1
-            accounted.add((op, request))
+            uncertain.add((op, request))
+            reconciled.discard((op, request))
         if outcome in ("usage_verified", "inference_denied", "tool_response"):
-            accounted.discard((op, request))
+            if (op, request) in uncertain:
+                reconciled.add((op, request))
         if action == "provider_refusal_verified":
             interventions += 1
     return dict(operations=counts[0], delivered=counts[1], single_build_deliveries=counts[2],
                 additional_builds=counts[3], retried_operations=counts[4], pending_accounting=counts[5],
                 retained_events=dict(rows=len(rows), review_corrections=corrections,
-                                     uncertain_requests=incidents, reconciled_requests=incidents-len(accounted),
+                                     uncertain_requests=len(uncertain), reconciled_requests=len(reconciled),
                                      recorded_owner_refusals=interventions,
                                      recovered_stages=len(delays), longest_recovery_seconds=max(delays, default=None)))
