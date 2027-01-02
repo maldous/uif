@@ -562,3 +562,33 @@ rate limits. Reconcile uncertain usage before further inference. Recheck
 the account allowance, billing hold, policy, prices and endpoint eligibility
 before disclosure. Preserve the original operation and bounded retry
 schedule. Never use a new account or dispatch to evade a limit.
+
+#### Recovery window checks versus build attempts
+
+The recovery policy defines a time window with `valid_from` and `expires`.
+Outside that window the coordinator will not submit inference to any
+recovery route. A scheduled recheck that falls outside the window performs
+only the Linear cancellation check; it sends no inference request and
+therefore leaves the build attempt count unchanged. You can confirm whether
+inference was actually submitted by inspecting the journal: a terminal
+`inference_submitted` event with a provider request ID means the request
+left the process, while its absence means the coordinator only polled
+Linear. If the original window has expired, a valid replacement
+authorization (a new `recovery-<digest>.json` with a later `valid_from`
+and `expires`, verified receipts, and the same operation identity) allows
+the same operation to resume on recovery routes without incrementing the
+attempt count, because the operation identity and policy binding are
+unchanged. The attempt count advances only when inference is dispatched.
+
+For example, suppose an operation hits 429 on all ordinary routes at 10:00
+and the recovery window runs 10:05–10:15. The coordinator schedules a
+recheck for 10:10. At 10:10 the window is open, so the next poll dispatches
+inference on the first eligible recovery pair and records an
+`inference_submitted` event—the attempt count increases by one. If instead
+the recheck were scheduled for 10:20, the window would be closed; the
+coordinator would only check Linear for cancellation, find none, and
+schedule the next recheck. No `inference_submitted` event appears and the
+attempt count stays the same. When the owner installs a new recovery file
+with a window of 10:25–10:35, the 10:20 recheck (or the next poll after
+10:25) can dispatch on recovery routes under the new authorization, and the
+attempt count increases only at that dispatch.
