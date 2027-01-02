@@ -1190,6 +1190,59 @@ def _facts(text):
     }
 
 
+def _copied_instructions(task, changes):
+    """Identify a prose addition consisting solely of directions from the request."""
+    def normalize(text):
+        body = re.sub(r"(?m)^[ \t]*#{1,6}[ \t]+.*$", "", text)
+        return " ".join(re.findall(r"\w+", body.casefold()))
+
+    request = " " + normalize(task) + " "
+    # Scope literal requests to the passage directly following a positive
+    # instruction. An unrelated mention of an example grants no exemption.
+    literal = re.compile(
+        r"(?:^|[.!?]\s+)[ \t]*(?:(?:[-*+]|\d+[.)])\s+)?(?:please\s+)?"
+        r"(?:add|append|copy|include|insert|quote|replace|reproduce|use|write)\s+"
+        r"(?:[^:\n.!?]|\.(?=\w)){0,100}\b(?:verbatim|literal|exact|word for word|"
+        r"(?:this|following) (?:example|sentence|wording|text|passage|paragraph))\b"
+        r'(?:[^:\n.!?"“`]|\.(?=\w)){0,60}(?::\s*|(?=["“`]))', re.I | re.M,
+    )
+    passages = set()
+    for match in literal.finditer(task):
+        rest = task[match.end():]
+        quoted = re.match(r'(?s)(?:```[^\n]*\n(.+?)```|"(.+?)"|“(.+?)”|`(.+?)`)', rest)
+        if quoted:
+            passages.add(normalize(next(group for group in quoted.groups() if group)))
+        else:
+            marker = r"(?:[-*+]|\d+[.)])\s+"
+            if re.match(marker, rest):
+                # Both tight and loose Markdown lists are one example.
+                lines = []
+                for line in rest.splitlines():
+                    if line.strip() and not line[0].isspace() and not re.match(marker, line):
+                        break
+                    lines.append(line)
+                paragraph = "\n".join(lines)
+            else:
+                paragraph = re.split(r"\n\s*\n", rest, maxsplit=1)[0]
+                if not re.search(r"\b(?:paragraph|examples|passage)\b", match[0], re.I):
+                    paragraph = re.split(r"(?<=[.!?])\s*\n", paragraph, maxsplit=1)[0]
+            passages.add(normalize(paragraph))
+    copied = []
+    for path, diff in changes.items():
+        if not path.endswith((".md", ".rst", ".txt")):
+            continue
+        # Skip the two diff headers. Ignore section headings, not substantive
+        # text added alongside an example. Reflow and markup can change.
+        lines = [line[1:].strip() for line in diff[2:] if line.startswith("+")]
+        prose = normalize("\n".join(lines))
+        if (len(prose.split()) >= 12 and " " + prose + " " in request
+                and prose not in passages
+                and re.search(r"\b(?:explain|document|describe|clarify|acceptance|write|update|add|show)\b", prose)):
+            copied.append(f"{path}: Replace the copied task instructions and acceptance criteria "
+                          "with the requested reader-facing explanation and example.")
+    return copied
+
+
 def _findings(items):
     """Retain only bounded, printable review feedback in the private checkpoint."""
     if not isinstance(items, list):
@@ -1339,7 +1392,9 @@ def run_worker(
         else:
             proposal = router.ask(
                 "implement" if attempt == 1 else "correct",
-                _RULES + "Implement the task. Supply ordered exact replacements using unique "
+                _RULES + "Implement the requested outcome. Write for the intended reader. "
+                "Do not paste directions or acceptance criteria unless literal text is requested. "
+                "Supply ordered exact replacements using unique "
                 "old text including whitespace and minimal context. Use empty old only "
                 "for a null or empty file. Return a complete solution.",
                 {"task": task, "files": current, "feedback": feedback},
@@ -1393,6 +1448,7 @@ def run_worker(
         review = router.ask(
             "review",
             _RULES + "Review this tested candidate and its diff against the task. "
+            "Flag copied instructions in place of the requested result, respecting literal examples. "
             "Use candidate_facts as authoritative byte and newline measurements. "
             "Report only actionable defects or unmet requirements supported by the supplied evidence. "
             "Cite the relevant path and concrete observation for each finding. Do not infer defects "
@@ -1413,6 +1469,11 @@ def run_worker(
         except WorkerError:
             _validated(review, False)
             raise
+        # Empty model findings previously cleared even a verbatim copy of the brief.
+        copied = _copied_instructions(task, changes)
+        for finding in copied:
+            if finding not in findings and len(json.dumps(findings + [finding], ensure_ascii=False).encode()) <= 4096:
+                findings.append(finding)
         _validated(review, True)
         if any(_file(root, k) != v for k, v in current.items()):
             raise WorkerError("reviewed files changed")

@@ -723,6 +723,76 @@ class WorkerTests(unittest.TestCase):
         self.router.ask.side_effect = answers
         return run_worker(self.router, self.root, "requested task", list(paths), self.check)
 
+    def test_literal_request_is_local_and_headings_do_not_mask_the_brief(self):
+        from uif.worker import _copied_instructions
+
+        def finding(task, added):
+            return _copied_instructions(task, {"guide.md": ["---", "+++"] +
+                                        ["+" + line for line in added.splitlines()]})
+
+        sentence = "To add a second provider, select Settings and then choose Add provider."
+        brief = "Explain how to check for cancellation.\n## Acceptance\nThe operator example clearly distinguishes both deadlines."
+        self.assertFalse(finding("Add the following sentence: " + sentence, sentence))
+        self.assertTrue(finding("Do not copy instructions verbatim. " + brief, brief))
+        self.assertTrue(finding("Include this literal example: " + sentence + "\n" + brief, brief))
+
+        example = "Write the selected configuration to a new file before restarting the local server."
+        self.assertFalse(finding(f'Add the exact text "{example}"', example))
+        update = "Update the guide to show how to check for cancellation without another request."
+        self.assertTrue(finding("Add documentation for the following: " + update, update))
+        self.assertTrue(finding("Add an example: " + update, update))
+        self.assertFalse(finding("- Add the exact text: " + example, example))
+        self.assertTrue(finding("Write a paragraph explaining the following: " + update, update))
+        copies = {name: ["---", "+++", "+" + update] for name in ("a.md", "b.md", "c.md")}
+        self.assertEqual(len(_copied_instructions(update, copies)), 3)
+        bullets = "- " + example + "\n- " + sentence
+        self.assertFalse(finding("Include these literal examples verbatim:\n" + bullets, bullets))
+        self.assertTrue(finding("Include these literal examples verbatim:\n" + bullets + "\n" + update,
+                                bullets + "\n" + update))
+        loose = bullets.replace("\n", "\n\n")
+        self.assertFalse(finding("Include these literal examples verbatim:\n" + loose, loose))
+        self.assertTrue(finding("Include these literal examples verbatim:\n" + loose + "\n\n" + update,
+                                loose + "\n\n" + update))
+        wrapped = example.replace("file before", "file\nbefore")
+        self.assertFalse(finding("Append this paragraph verbatim:\n" + wrapped, wrapped))
+        self.assertFalse(finding("Add this exact sentence to README.md: " + example, example))
+        for prompt in ("Append this sentence verbatim: ", "Replace the warning with this exact text: "):
+            task = prompt + example + "\n" + brief
+            self.assertFalse(finding(task, example))
+            self.assertTrue(finding(task, example + "\n" + brief))
+
+    def test_pasted_brief_returns_to_correction_but_requested_literal_passes(self):
+        brief = (
+            "In the provider retry guidance, explain that retry_at schedules the next eligibility check. "
+            "On an HTTP 429 response, a valid Retry-After sets provider_not_before for the same "
+            "operation and build attempt. An earlier check can process native cancellation without "
+            "another inference request. Passing the deadline permits a later eligible attempt but "
+            "does not guarantee an immediate retry.\n\nAcceptance: An operator can tell which "
+            "timestamp to consult for each event and why an earlier check does not consume another "
+            "build attempt."
+        )
+        task = "Clarify when a throttled operation is checked.\n\n" + brief
+        pasted = "## Provider retry guidance\n\n" + brief
+        explanation = (
+            "At retry_at (14:05), check Linear for cancellation. That poll sends no inference "
+            "request and consumes no build attempt. After a 429, provider_not_before (14:10) "
+            "is the earliest time another eligible poll can request inference."
+        )
+        self.router.ask.side_effect = [edit("original", pasted), {"findings": []},
+                                       edit(pasted, explanation), {"findings": []}]
+        run_worker(self.router, self.root, task, ["source.md"], self.check)
+        correction = self.router.ask.call_args_list[2]
+        self.assertEqual(correction.args[0], "correct")
+        self.assertIn("source.md", correction.args[2]["feedback"])
+        self.assertIn("Replace", correction.args[2]["feedback"])
+        self.assertEqual(self.source.read_text(), explanation + "\n")
+        self.assertEqual([c.args[0]["outcome"] for c in self.router.record.call_args_list],
+                         ["findings", "clear"])
+        self.router.ask.side_effect = [edit(explanation, pasted), {"findings": []}]
+        run_worker(self.router, self.root, 'Include this literal example verbatim: "' + brief + '"',
+                   ["source.md"], self.check)
+        self.assertEqual(self.source.read_text(), pasted + "\n")
+
     def test_bounded_selection_then_check_and_review_corrections(self):
         self.check.side_effect = ["wrong punctuation", None, None]
         changed = self.work(
