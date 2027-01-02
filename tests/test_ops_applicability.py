@@ -196,6 +196,40 @@ class ApplicabilityTests(TestCase):
         self.assertFalse(result["accepted"])
         return {item["criterion"]: item["state"] for item in result["items"]}
 
+    def test_rollover_requires_private_exact_previously_pinned_original(self):
+        self.review()
+        original = claims.cancellation(self.core, self.subject)
+        db = self.journal.db
+        with db:
+            db.execute("delete from events")
+            db.executemany("insert into events values(?,?,null,'{}')",
+                           ((i, self.stamp()) for i in range(2, 10002)))
+        self.assertEqual(self.states()[CANCEL], "invalidated")
+        name = "operations-cancellation.json"
+        path = self.write(name, original)
+        self.assertEqual(self.states()[CANCEL], "passed")
+        with self.assertRaises(RuntimeError):
+            claims.cancellation(self.core, self.subject)
+        path.chmod(0o644)
+        self.assertEqual(self.states()[CANCEL], "invalidated")
+        for bad in ([self.subject, original[1], original[2] + " "],
+                    [dict(self.subject, seq=2), *original[1:]], b"not-json"):
+            self.write(name, bad)
+            self.assertEqual(self.states()[CANCEL], "invalidated")
+        self.write(name, original)
+        with db:
+            db.execute("insert into events values(1,?,null,'{}')", (self.stamp(),))
+        self.assertEqual(self.states()[CANCEL], "invalidated")
+        with db:
+            db.execute("delete from events where seq=1")
+            db.execute("insert into builds values(?,1,'fixture','{}')", (self.op["op"],))
+        self.assertEqual(self.states()[CANCEL], "invalidated")
+        with db:
+            db.execute("delete from builds")
+            db.execute("delete from events where seq=2")
+        self.assertEqual(self.states()[CANCEL], "invalidated")
+        self.assertEqual(self.states()["D27"], "passed")
+
     def test_coordinated_readback_uses_loaded_ports_connector_and_current_grant(self):
         from uif.engine import Hold
 

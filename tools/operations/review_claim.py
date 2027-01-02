@@ -20,6 +20,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("receipt", type=identifier)
     parser.add_argument("--original", nargs=3, metavar=("ISSUE", "OPERATION", "SEQ"))
+    parser.add_argument("--export-cancellation", type=Path,
+                        help="Read a frozen journal and emit private operations-cancellation.json")
     args = parser.parse_args()
     home = Path.home()
     root = home / ".config/uif"
@@ -53,6 +55,9 @@ def main():
     reader = SimpleNamespace(
         journal=home / ".local/state/uif/state.db", sources=grants, revision=revision
     )
+    if args.export_cancellation:
+        require(name == CANCELLATION)
+        reader.journal = args.export_cancellation.resolve(strict=True)
     reader._read = lambda sql, params: Core._read(reader, sql, params)
     facts = inputs(name, reader, subject, profile, dependency_digest(files))
     draft = {
@@ -64,7 +69,13 @@ def main():
     if subject:
         draft["subject"] = subject
     require(grants._config() == config and grants._target(target) == target)
-    print(json.dumps({name: draft}, sort_keys=True))
+    if args.export_cancellation:
+        entry = config["acceptance"]["continuity"][name]
+        require(entry["subject"] == subject)
+        require(all(entry["decision"][k] == v for k, v in draft["decision"].items()))
+        print(json.dumps(facts["original"]))
+    else:
+        print(json.dumps({name: draft}, sort_keys=True))
 
 
 if __name__ == "__main__":

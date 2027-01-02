@@ -49,6 +49,90 @@ class IncidentTests(unittest.TestCase):
             operation=None,
         )
 
+    def accounting(self):
+        from test_ops_history import GENERATION
+
+        rows = []
+        for seq, outcome in enumerate(("inference_intent", "inference_uncertain",
+                                       "InferenceUncertain", "InferenceAccountingPending",
+                                       "inference_denied", "confirmed"), 1):
+            _, stamp, operation, raw = event(seq, at=NOW + timedelta(seconds=seq),
+                                             outcome=outcome, stage="done" if seq == 6 else "build")
+            data = dict(json.loads(raw), generation=GENERATION)
+            if seq in (1, 2, 5):
+                data.update(request_id=SECRET, model="fixture", endpoint="fixture", stage="correct")
+            if seq == 5:
+                data.update(action="provider_refusal_verified", receipt_sha256="b" * 64,
+                            cost=0, http_status=503)
+            rows.append((seq, stamp, operation, json.dumps(data)))
+        issue = data["issue"]
+        body = dict(stage="done", id=issue, op=operation, owner=GENERATION,
+                    origin_project=self.project)
+        with closing(sqlite3.connect(self.journal)) as db, db:
+            db.execute("create table operations(id text,state text,body text)")
+            db.execute("insert into operations values(?,'done',?)", (issue, json.dumps(body)))
+        self.consume(*rows)
+        core = object.__new__(Core)
+        core.history, core.journal = self.history, self.journal
+        core.project, core.revision = {"id": self.project}, RELEASE
+        core.health = lambda: {"items": []}
+        (alert,) = self.items()
+        return core, alert, rows, body
+
+    def test_verified_accounting_projection_is_read_only_and_idempotent(self):
+        core, alert, rows, _ = self.accounting()
+        for _ in range(2):
+            report = core._dispatch(None, "get_health_report", {"finding": alert["id"]})
+            self.assertEqual(report["incidents"]["items"], [])
+            detail = report["investigation"]
+            self.assertEqual(detail["incident"], dict(alert, state="signal_cleared",
+                             recovered_at=(NOW + timedelta(seconds=5)).isoformat(timespec="microseconds"),
+                             issue=json.loads(rows[0][3])["issue"]))
+            self.assertEqual(detail["investigation"]["destination_recovery"], "unverified")
+            self.assertNotIn(SECRET, json.dumps(report))
+            self.assertEqual(self.items(), [alert])
+
+    def test_usage_reconciliation_requires_original_claim(self):
+        core, alert, rows, body = self.accounting()
+        ref, receipt = "a" * 64, "b" * 64
+        with closing(sqlite3.connect(self.journal)) as db, db:
+            for seq, extra in ((2, {"lookup_digest": receipt}),
+                               (5, {"outcome": "usage_verified", "receipt": receipt})):
+                data = json.loads(rows[seq-1][3]) | extra | {"generation_digest": ref}
+                db.execute("update events set data=? where seq=?", (json.dumps(data), seq))
+            db.commit()
+            self.assertEqual(core._investigate_incident(alert["id"])["incident"]["state"], "open")
+            body["receipt_claims"] = {ref: [SECRET, receipt]}
+            db.execute("update operations set body=?", (json.dumps(body),))
+        self.assertEqual(core._investigate_incident(alert["id"])["incident"]["state"], "signal_cleared")
+
+    def test_accounting_ambiguity_survives_done(self):
+        core, alert, rows, body = self.accounting()
+        with closing(sqlite3.connect(self.journal)) as db:
+            for seq, change in (
+                (1, None), (2, None), (3, dict(outcome="PublicationUncertain")),
+                (4, dict(attempt=2)), (5, None), (5, dict(request_id="other")),
+                (5, dict(generation="other")), (5, dict(model="other")),
+                (5, dict(receipt_sha256="bad")), (5, dict(cost=False)),
+                (5, dict(cost=1)), (5, dict(action="unconfirmed")),
+                (5, dict(outcome="usage_verified")), (6, dict(outcome="LinearUncertain")),
+                (0, dict(inference_pending={})), (0, dict(origin_project="other")),
+            ):
+                with self.subTest(seq=seq, change=change), db:
+                    if not seq:
+                        db.execute("update operations set body=?", (json.dumps(body | change),))
+                    elif change is None:
+                        db.execute("delete from events where seq=?", (seq,))
+                    else:
+                        data = json.loads(rows[seq-1][3]) | change
+                        db.execute("update events set data=? where seq=?", (json.dumps(data), seq))
+                    db.commit()
+                    report = core._dispatch(None, "get_health_report", {"finding": alert["id"]})
+                    self.assertEqual(report["incidents"]["items"], [alert])
+                    self.assertEqual(report["investigation"]["incident"]["state"], "open")
+                    db.execute("update operations set body=?", (json.dumps(body),))
+                    db.execute("insert or replace into events values(?,?,?,?)", rows[seq-1])
+
     def test_duplicate_is_held_but_uncertain_accounting_is_immediate(self):
         self.consume(*(event(i, at=NOW + timedelta(seconds=i), outcome="DuplicateOutcome")
                        for i in (1, 2)))

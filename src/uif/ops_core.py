@@ -463,7 +463,9 @@ class Core:
         result = self.history.investigate_incident(self.project["id"], identity)
         if not result:
             return None
-        incident = result["incident"]
+        from .ops_incidents import present
+
+        incident = result["incident"] = present(self._read, result["incident"])
         evidence = result["evidence"] = {}
         checks = result["next_checks"] = []
         sequence = incident["evidence_seq"]
@@ -513,7 +515,12 @@ class Core:
                 result = self.health()
             except (RuntimeError, OSError):
                 result = dict(state="unknown", observed_at=observed(), items=[])
-            result["incidents"] = self.history.incidents(self.project["id"])
+            from .ops_incidents import present
+
+            summary = result["incidents"] = self.history.incidents(self.project["id"])
+            summary["items"] = [
+                row for row in summary["items"] if present(self._read, row)["state"] == "open"
+            ]
             if "finding" in args:
                 incident = self._investigate_incident(args["finding"])
                 if incident:
