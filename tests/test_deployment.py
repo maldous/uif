@@ -364,6 +364,65 @@ class ServiceAcceptance(unittest.TestCase):
         self.assertEqual((self.installs / "previous").resolve().name, self.running["commit"])
         self.assertNotIn("proof", self.journal.active()[0])
 
+    def test_owner_coordinated_readback_requires_live_pair_and_rollback(self):
+        from uif import service
+        config = self.home / ".config/uif"
+        config.mkdir(mode=0o700, parents=True)
+        policy = Mock(repository="example/test", base_branch="develop")
+        rollout = Rollout(self.journal, self.running, Mock(policy=policy), False)
+        invocation = "1" * 32
+        target = service.deployment_target(self.running, policy, invocation)
+        operation = str(uuid4())
+        self.op.update(paths=["src/uif/engine.py"], stage="destination", op=operation)
+        self.op["target"]["operation_id"] = operation
+        manifest = self.home / ".local/lib/uif-operations" / self.running["commit"] / "manifest.json"
+        manifest.parent.mkdir(parents=True)
+        manifest.write_bytes(b"fixture")
+        manifest.chmod(0o400)
+        digest = sha256(manifest.read_bytes()).hexdigest()
+        self.op["rollout"].update(coordinated=True, manifest=digest, previous_manifest="b" * 64,
+                                  operation=operation,
+                                  generation=self.journal.generation, forward_from=self.rollback["commit"])
+        for name in ("operations", "operations-remote", "sources", "operations-destination"):
+            path = config / (name + ".json")
+            path.write_text(json.dumps(dict(release=self.running["commit"], manifest=digest, port=3012,
+                                            acceptance=dict(target=target), target=target)))
+            path.chmod(0o600)
+        with (patch.object(service, "CONFIG", config),
+              patch.object(service, "service_invocation", return_value=invocation),
+              patch("uif.ops_applicability.verify_running", return_value=(3012, 3013)) as running,
+              patch("uif.rollout._listening", return_value=True) as listening,
+              patch("uif.ops_bundle.verify") as verify_pair,
+              patch.object(service, "opening_health") as health):
+            self.assertEqual(rollout(self.op, "Correct issue recovery")["manifest"], digest)
+            self.assertEqual([c.args[1:] for c in verify_pair.call_args_list],
+                             [(self.running["commit"], digest), (self.rollback["commit"], "b" * 64)])
+            for failures in ([None, ValueError()], [ValueError()]):
+                verify_pair.side_effect = failures
+                with self.assertRaises(Hold):
+                    rollout(self.op, "Correct issue recovery")
+            verify_pair.side_effect = None
+            listening.side_effect = [True, False]
+            with self.assertRaises(Hold):
+                rollout(self.op, "Correct issue recovery")
+            listening.side_effect = None
+            health.side_effect = Hold()
+            with self.assertRaises(Hold):
+                rollout(self.op, "Correct issue recovery")
+            health.side_effect = None
+            running.assert_called_with(config, target, digest)
+            running.return_value = (3012, 3012)
+            with self.assertRaises(Hold):
+                rollout(self.op, "Correct issue recovery")
+            with self.assertRaises(Hold):
+                rollout.reconcile_stopped(self.op)
+            running.side_effect = ValueError()
+            self.op["rollout"]["manifest"] = "f" * 64
+            with self.assertRaises(Hold):
+                rollout(self.op, "Correct issue recovery")
+            with self.assertRaises(Hold):
+                rollout.preflight()
+
     def test_operations_pin_prevents_core_only_successor_acceptance(self):
         self.op.update(paths=["src/uif/engine.py"], stage="destination")
         config = self.home / ".config/uif"

@@ -149,6 +149,35 @@ def observe(core, target, policy, loaded, signed, stop, dependencies):
     return result
 
 
+_running = None
+
+
+def verify_running(root, target, manifest):
+    """Compare installed components with this invocation's loaded configuration.
+
+    This proves local deployment only. Signed remote acceptance remains a
+    separate observation in observe(), never inferred from installation.
+    """
+    from .ops_bundle import MAX_MANIFEST, parse_manifest
+    from .ops_connector import _read, dependency_digest
+
+    reference = _running
+    grants = reference[0]() if reference and not reference[1].is_set() else None
+    require(grants is not None and grants.root == root and grants.startup_target == target)
+    revision = target["revision"]
+    require(grants.revision == revision and grants.loaded_local["manifest"] == manifest)
+    require(grants._config()["acceptance"]["target"] == target)
+    bundle = Path.home() / ".local/lib/uif-operations" / revision
+    files = parse_manifest(_read(bundle / "manifest.json", MAX_MANIFEST), revision, manifest)
+    pin, _, _ = verify_pin(root / "mcp-connector.json", Path.home() / ".local/lib/uif-mcp",
+                           dependency_digest(files))
+    with grants.status_lock:
+        loaded = grants.listener
+        require(isinstance(loaded, tuple))
+        ordinary(root, revision, loaded, pin)
+        return loaded[0]["port"], loaded[1]
+
+
 def bind(core, startup, stop):
     """The authenticated observation and the process target die with this core."""
     from .ops_bundle import MAX_MANIFEST, parse_manifest
@@ -189,6 +218,10 @@ def bind(core, startup, stop):
 
     grants.continuity = compare
     grants.startup_target = dict(startup)
+    import weakref
+
+    global _running
+    _running = (weakref.ref(grants), stop)
 
 
 def observe_listener(grants, host, config, record):
