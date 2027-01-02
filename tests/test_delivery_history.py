@@ -161,6 +161,44 @@ class DeliveryHistory(unittest.TestCase):
         row = json.loads(self.journal.db.execute("select body from operations").fetchone()[0])
         self.assertGreater(row["provider_not_before"], time.time())
 
+    def test_elapsed_retry_after_reorders_only_after_new_ordinary_throttle(self):
+        self.f.throttled.add(B)
+        original = self.f.capture
+
+        def backoff(method, *args):
+            original(method, *args)
+            if method == "POST" and self.f.sent[-1] == B:
+                self.fx.headers = {"Retry-After": "0"}
+
+        self.f.capture = backoff
+        with self.assertRaises(worker.CapacityError):
+            self.client().probe()
+        self.assertEqual(self.f.sent, [A, B])
+        self.fx.headers = {}
+        self.f.capture = original
+        self.reopen()
+        client = self.client()
+        self.assertEqual(client._ordered[0][0], A)
+        self.assertFalse(self.f.sent)
+        client.probe()
+        self.assertEqual(self.f.sent, [A, C])
+
+    def test_malformed_secondary_history_survives_an_elapsed_retry_after(self):
+        self.failed_review()
+        self.reopen()
+        self.f.throttled.add(C)
+        self.fx.headers = {"Retry-After": "0"}
+        with self.assertRaises(worker.CapacityError):
+            self.client().probe()
+        self.assertEqual(self.f.sent, [C])
+        self.fx.headers = {}
+        self.reopen()
+        client = self.client()
+        self.assertEqual(client._ordered[0][0], A)
+        self.assertEqual(client.stage_evidence[B, "review"][0], "malformed tool response")
+        self.assertNotIn((A, None), client.stage_evidence)
+        self.assertFalse(self.f.sent)
+
     def test_missing_ordinary_alone_never_opens_recovery(self):
         self.f.endpoints[A[0]] = self.f.endpoints[A[0]][1:]
         with self.assertRaises(worker.CapacityError):

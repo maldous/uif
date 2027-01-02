@@ -158,6 +158,15 @@ def resume(journal, op, grant, fingerprint, ordinary, recovery, *, evidence=None
                 and details == {"throttle_signal"}):
             throttled.add(route)
             failed[route] = seq
+        elif (outcome == "throttled" and event.get("throttle_signal") == "retry_after"
+              and details == {"throttle_signal", "retry_not_before"}
+              and type(event["retry_not_before"]) in (int, float)
+              and 0 <= event["retry_not_before"] <= now.timestamp()):
+            # The previous deadline has elapsed. Retain quality and order
+            # failures within each group, but require fresh ordinary throttles
+            # before any recovery-only disclosure.
+            throttled.clear()
+            failed[route] = seq
         elif (outcome in ("tool mismatch", "malformed tool response")
               and zero and (details == {"cost"} or (
                   details == {"cost", "contract_check"}
