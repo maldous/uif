@@ -75,3 +75,27 @@ share the witness time and its 65-second validity must still be current.
 Read the target again to exclude a split refresh. Preserve the private
 readbacks. The renderer and health sample alone establish no consumer
 acceptance or permission to open intake.
+
+### Troubleshooting: stale deployment witness after same-revision restart
+
+An operator restarts the `foo` unit for revision `abc123` (same commit, same
+sidecar manifest). Intake advances, but the sampler still reports the
+previous health sample, which has now expired. The observer shows a new
+PID and a new `invocation` identifier, while `release`, `manifest`,
+`unit`, and `connector` remain identical. Matching artifact bytes alone
+cannot prove freshness because the same sidecar ZIP produces identical
+library bytes on every start; only the per-invocation `invocation` field
+(and the manager PID) distinguish the current run from the prior one.
+
+To verify the observer and sampler are reporting the current invocation:
+1. Read the new `operations-health.json` and confirm its `deployment.current.invocation` matches the observer's reported `invocation`.
+2. Confirm the `deployment.current.pid` matches the live manager PID.
+3. Verify the health file's `user.uif.foo.observation` marker equals the SHA-256 of the exact health file bytes.
+4. Ensure the witness time is within 60 seconds and the 65-second validity window is still current.
+5. Re-read the target to exclude a split refresh.
+
+If the sampler still returns the expired sample, its cache keyed by the old
+`invocation` is blocking the new observation. The operator must wait for
+two scheduled refreshes and an independent signed-in read after the second
+before the new witness becomes authoritative. Never accept a witness whose
+`invocation` or `pid` does not match the live manager.
