@@ -258,6 +258,16 @@ class RouteAllowlistTests(unittest.TestCase):
         self.ask(pool)
         self.assertEqual(self.sent, [route, route])
 
+    def test_live_ranking_ignores_other_stage_latency_and_qualification(self):
+        router = self.router(route_allowlist="live", authorize=lambda: True)
+        router.qualified[(SECOND, "other-zone")] = worker.time.monotonic() + 100
+        router.latency[(SECOND, "other-zone")] = 0.01
+        params = ["tools", "max_tokens", "tool_choice"]
+        self.models.append(dict(ROW, id="mock/new:free", supported_parameters=params))
+        self.endpoints["mock/new:free"] = [endpoint("new", supported_parameters=params)]
+        self.ask(router)
+        self.assertEqual(self.sent[-1], ("mock/new:free", "new"))
+
     def test_live_limits_and_changed_price_after_probe(self):
         self.endpoints[FIRST] = [endpoint("a"), endpoint("a/variant", max_prompt_tokens=1)]
         self.endpoints[SECOND] = [endpoint("b", max_completion_tokens=10)]

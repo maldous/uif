@@ -753,7 +753,7 @@ class OpenRouter:
                 return min(routes, key=score)
         if eligible:
             def rank(route):
-                return (*self.history.rank(route, stage, now), *score(route),
+                return (*self.history.rank(route, stage, now),
                         route not in self._named_tools, not models[route[0]], secrets.randbits(32))
 
             if target is None:

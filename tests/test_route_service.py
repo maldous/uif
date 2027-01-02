@@ -406,6 +406,10 @@ class RouteServiceTest(unittest.TestCase):
                                       configuration=digest(dict(live, binding=self.binding))))
 
         self.write("delivery.previous.json", live)
+        other = dict(self.settings, inference_routes=[["mock/other:free", "different"]])
+        self.write("delivery.json", other)
+        with self.assertRaises(Hold):
+            service.run("reconfigure")
         self.write("delivery.json", self.settings)
         restored = service.run("reconfigure")
         self.assertEqual(restored, dict(generation=generation,
