@@ -2,6 +2,8 @@
 from contextlib import closing
 from pathlib import Path
 import json
+import os
+import re
 import subprocess
 import time
 
@@ -17,12 +19,52 @@ def manager(*args):
     return subprocess.check_output(["/usr/bin/systemctl", "--user", *args], timeout=10, text=True).strip()
 
 
-def failed():
-    state = manager("show", "uif.service", "--all", "-p",
+def _limit_record(unit, invocation, change):
+    """Some managers keep the last process result after refusing a restart."""
+    if not re.fullmatch("[0-9a-f]{32}", invocation) or change <= 0:
+        return False
+    output = subprocess.check_output(
+        ["/usr/bin/journalctl", "--user", "--boot=0", "--no-pager", "--output=json",
+         "--lines=8", "USER_UNIT=" + unit, "USER_INVOCATION_ID=" + invocation,
+         "_UID=" + str(os.getuid()), "_SYSTEMD_USER_UNIT=init.scope", "_COMM=systemd"],
+        timeout=5, text=True,
+    )
+    expected = {
+        "_UID": str(os.getuid()), "_SYSTEMD_USER_UNIT": "init.scope", "_COMM": "systemd",
+        "_SYSTEMD_UNIT": f"user@{os.getuid()}.service", "_TRANSPORT": "journal",
+        "USER_INVOCATION_ID": invocation, "USER_UNIT": unit,
+        "MESSAGE": unit + ": Start request repeated too quickly.",
+    }
+    for line in output.splitlines():
+        row = json.loads(line)
+        if (all(row.get(k) == v for k, v in expected.items())
+                and abs(int(row["__MONOTONIC_TIMESTAMP"]) - change) <= 1_000_000):
+            return True
+    return False
+
+
+def _state():
+    return manager("show", "uif.service", "--all", "-p",
                     "ActiveState,SubState,MainPID,ControlPID,Job,Result,NeedDaemonReload")
-    return dict(line.split("=", 1) for line in state.splitlines()) == dict(
-        ActiveState="failed", SubState="failed", MainPID="0", ControlPID="0", Job="",
-        Result="start-limit-hit", NeedDaemonReload="no")
+
+
+def failed():
+    state = _state()
+    fields = dict(line.split("=", 1) for line in state.splitlines())
+    result = fields.pop("Result", None)
+    if fields != dict(ActiveState="failed", SubState="failed", MainPID="0", ControlPID="0",
+                      Job="", NeedDaemonReload="no"):
+        return False
+    if result == "start-limit-hit":
+        return True
+    if result not in ("exit-code", "signal", "core-dump", "timeout", "protocol", "resources"):
+        return False
+    change = failure_identity()["change"]
+    invocation = manager("show", "uif.service", "-p", "InvocationID", "--value")
+    return (_limit_record("uif.service", invocation, change)
+            and failure_identity()["change"] == change
+            and manager("show", "uif.service", "-p", "InvocationID", "--value") == invocation
+            and _state() == state)
 
 
 def failure_identity():
@@ -30,6 +72,11 @@ def failure_identity():
     change = int(manager("show", "uif.service", "-p", "StateChangeTimestampMonotonic", "--value"))
     require(change > 0)
     return dict(boot=Path("/proc/sys/kernel/random/boot_id").read_text().strip(), change=change)
+
+
+def _same_failure(original):
+    # A second start can also exhaust its limit while we consult the journal.
+    return failure_identity() == original and failed() and failure_identity() == original
 
 
 def eligible(failure):
@@ -75,18 +122,18 @@ def restore():
                 return
         else:
             require(current == new["commit"] and not marker.exists())
-            require(failed() and failure_identity() == failure)
+            require(_same_failure(failure))
             op["inverse_failure"] = failure
             journal.save(op)
         if current == old["commit"]:
             require(marker.exists())
         if marker.exists():
             require(json.loads(read(marker)) == proof)
-        require(failed() and enrollment(journal, old) == approval and _journal_custody(journal) == owner)
+        require(_same_failure(failure) and enrollment(journal, old) == approval and _journal_custody(journal) == owner)
         store(marker, encode(proof))
         pins(CONFIG, new, old, receipt["manifest"], receipt["previous_manifest"],
              home / ".local/share/uif" / ("operations-source-" + old["commit"]))
-        require(failed() and enrollment(journal, old) == approval)
+        require(_same_failure(failure) and enrollment(journal, old) == approval)
         if current != old["commit"]:
             replace_link(core, "current", old["commit"])
         if op.get("reverted") != proof["receipt"]:
@@ -95,9 +142,9 @@ def restore():
             journal.save(op)
         # Let systemd enforce its existing start limit. Clearing failure
         # first would create an ambiguous inactive state after a crash.
-        require(failed() and enrollment(journal, old) == approval and _journal_custody(journal) == owner)
+        require(_same_failure(failure) and enrollment(journal, old) == approval and _journal_custody(journal) == owner)
         require(json.loads(read(marker)) == proof and release_pointer(core, "current") == old["commit"])
-        if eligible(failure) and failure_identity() == failure:
+        if eligible(failure) and _same_failure(failure):
             # A changed failure identity, a successful invocation or an
             # intentional stop all terminate this single restart authority.
             manager("start", "--no-block", "uif.service")

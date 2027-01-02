@@ -109,12 +109,21 @@ class PairedTests(TestCase):
         failure = dict(boot="fixture", change=1000000)
         for name, value in dict(
             CONFIG=self.root, configuration=lambda: ({}, None), bind=Mock(), Journal=lambda *args: journal,
-            failed=lambda: True, failure_identity=lambda: failure.copy(), exclusive=Mock(),
+            _limit_record=lambda *args: True, failure_identity=lambda: failure.copy(), exclusive=Mock(),
             _journal_custody=lambda j: 1, enrollment=lambda *args: {"recover_failed_start": True},
             release_pointer=lambda root, name: pointers[name], verify_artifacts=Mock(), verify=Mock(),
             pins=Mock(), manager=Mock(),
         ).items():
             self.enterContext(patch.object(recovery, name, value))
+
+        state = ("ActiveState=failed\nSubState=failed\nResult=exit-code\n"
+                 "Job=\nMainPID=0\nControlPID=0\nNeedDaemonReload=no")
+        starts = []
+        def reply(*args):
+            if args[0] == "start":
+                starts.append(args)
+            return "1" * 32 if "InvocationID" in args else state
+        recovery.manager.side_effect = reply
 
         def interrupt(root, name, revision):
             pointers[name] = revision
@@ -124,9 +133,55 @@ class PairedTests(TestCase):
             recovery.restore()
         with patch("time.monotonic", return_value=300):
             recovery.restore()
-            recovery.manager.assert_not_called()
+            self.assertEqual(starts, [])
         with patch("time.monotonic", return_value=302):
             recovery.restore()
             failure["change"] += 1
             recovery.restore()
-        recovery.manager.assert_called_once_with("start", "--no-block", "uif.service")
+        self.assertEqual(starts, [("start", "--no-block", "uif.service")])
+
+    def test_retained_process_result_requires_exact_limit_observation(self):
+        import os
+        from unittest.mock import patch
+        from uif import paired_recovery as recovery
+
+        invocation = "1" * 32
+        state = ("ActiveState=failed\nSubState=failed\nResult=exit-code\n"
+                 "Job=\nMainPID=0\nControlPID=0\nNeedDaemonReload=no")
+        record = dict(_UID=str(os.getuid()), _SYSTEMD_USER_UNIT="init.scope", _COMM="systemd",
+                      _SYSTEMD_UNIT=f"user@{os.getuid()}.service", _TRANSPORT="journal",
+                      USER_INVOCATION_ID=invocation, USER_UNIT="uif.service",
+                      MESSAGE="uif.service: Start request repeated too quickly.",
+                      __MONOTONIC_TIMESTAMP="2000010")
+        with (patch.object(recovery, "manager") as manager,
+              patch.object(recovery.subprocess, "check_output") as journal):
+            manager.side_effect = lambda *args: invocation if "InvocationID" in args else state
+            self.enterContext(patch.object(recovery, "failure_identity", return_value={"change": 2000000}))
+            journal.return_value = json.dumps(record)
+            self.assertTrue(recovery.failed())
+            for field in record:
+                with self.subTest(field=field):
+                    journal.return_value = json.dumps(record | {field: "0"})
+                    self.assertFalse(recovery.failed())
+            journal.return_value = ""
+            self.assertFalse(recovery.failed())
+            journal.return_value = json.dumps(record)
+            manager.side_effect = [state, invocation, "2" * 32]
+            self.assertFalse(recovery.failed())
+
+            manager.side_effect = [state, invocation, invocation, state.replace("Job=", "Job=stop")]
+            self.assertFalse(recovery.failed())
+            manager.side_effect = [state, invocation]
+            recovery.failure_identity.side_effect = [{"change": 2000000}, {"change": 2000001}]
+            self.assertFalse(recovery.failed())
+
+    def test_replacement_failure_during_limit_check_cannot_authorize_original(self):
+        from unittest.mock import patch
+        from uif import paired_recovery as recovery
+
+        original = dict(boot="first", change=123)
+        for other in (dict(original, change=124), dict(original, boot="second")):
+            with (patch.object(recovery, "failure_identity", side_effect=[original, other]),
+                  patch.object(recovery, "failed", return_value=True) as check):
+                self.assertFalse(recovery._same_failure(original))
+                check.assert_called_once_with()
