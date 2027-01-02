@@ -78,24 +78,18 @@ acceptance or permission to open intake.
 
 ### Troubleshooting: stale deployment witness after same-revision restart
 
-An operator restarts the `foo` unit for revision `abc123` (same commit, same
+An operator restarts the `foo` unit at revision `abc123` (same commit, same
 sidecar manifest). Intake advances, but the sampler still reports the
-previous health sample, which has now expired. The observer shows a new
-PID and a new `invocation` identifier, while `release`, `manifest`,
-`unit`, and `connector` remain identical. Matching artifact bytes alone
-cannot prove freshness because the same sidecar ZIP produces identical
-library bytes on every start; only the per-invocation `invocation` field
-(and the manager PID) distinguish the current run from the prior one.
-
-To verify the observer and sampler are reporting the current invocation:
-1. Read the new `operations-health.json` and confirm its `deployment.current.invocation` matches the observer's reported `invocation`.
-2. Confirm the `deployment.current.pid` matches the live manager PID.
-3. Verify the health file's `user.uif.foo.observation` marker equals the SHA-256 of the exact health file bytes.
-4. Ensure the witness time is within 60 seconds and the 65-second validity window is still current.
-5. Re-read the target to exclude a split refresh.
-
-If the sampler still returns the expired sample, its cache keyed by the old
-`invocation` is blocking the new observation. The operator must wait for
-two scheduled refreshes and an independent signed-in read after the second
-before the new witness becomes authoritative. Never accept a witness whose
-`invocation` or `pid` does not match the live manager.
+expired health sample. Compare systemd MainPID and InvocationID from the
+new journal startup event with the observer. The deployment value is
+derived from InvocationID. Verify the sampler pins the current target,
+observer SHA-256, and PID. The health file contains `release` and
+`items`. Three fresh rows share the same witness timestamp:
+`foo=available`, `systemd=current`, `deployment=current`. No PID or
+invocation fields exist in the health file. Before monitored intake,
+require two scheduled refreshes and an independent signed-in read after
+the second. The witness must be ≤60 seconds old. The owner-only
+`operations-health.json` (mode 0600) must have its
+`user.uif.foo.observation` marker equal the SHA-256 of the exact bytes.
+Re-read the target to exclude a split refresh. Never accept a witness
+whose InvocationID or PID does not match the live manager.
