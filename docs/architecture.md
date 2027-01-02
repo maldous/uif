@@ -144,8 +144,9 @@ Each new delivery inference intent records its local request ID in the existing 
 A release switch saves the prior and desired releases and the existing rollback target before replacing links. A failed filesystem sync may leave a replaced link visible. Recovery verifies both artifacts, the original target, the live integration base and the exact link pair before finishing a partially completed switch. If both links already match, it retries the directory sync without repackaging. The running successor must still pass the normal service acceptance checks.
 
 Check the loaded unit before every pointer change and handoff. Preserve
-the latest service startup and its first successful coordinator poll at
+the latest service startup, its first successful coordinator poll and the
+most recent coordinator poll (including a failure) at
 their original sequences alongside the newest 10,000 journal events.
 The deployment observer checks both rows. Current health still requires
-fresh evidence. A later startup retires both retention exceptions.
+fresh evidence. A later startup retires these retention exceptions.
 Missing older events stay visible as history gaps.

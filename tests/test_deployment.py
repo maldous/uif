@@ -931,6 +931,27 @@ class ServiceAcceptance(unittest.TestCase):
             "select seq from events where seq=?", (first[0],)
         ).fetchone())
 
+    def test_failed_poll_outlives_event_burst_and_reopen(self):
+        self.poll(outcome="LinearError")
+        for _ in range(2):
+            self.journal.close()
+            self.journal = Journal(self.root, {})
+            self.addCleanup(self.journal.close)
+            with self.journal.db:
+                self.journal.db.executemany(
+                    "insert into events(at,op,data) values(?,?,?)",
+                    [(stamp(), "other", "{}")] * 10_001,
+                )
+            self.journal.event({"op": "other"}, stage="build", outcome="confirmed")
+            with self.assertRaises(Hold):
+                self.check()
+            self.assertEqual(self.journal.db.execute(
+                "select json_extract(data,'$.outcome') from events where op is null "
+                "order by seq desc limit 1"
+            ).fetchone(), ("LinearError",))
+        self.poll()
+        self.check()
+
     def test_next_standby_retires_old_pin_and_cannot_prove_running(self):
         self.roll_event_history()
         old = self.journal.db.execute("select min(seq) from events").fetchone()[0]
@@ -989,7 +1010,7 @@ class ServiceAcceptance(unittest.TestCase):
         self.journal.db.set_trace_callback(queries.append)
         for _ in range(20):
             self.poll()
-        self.assertEqual(sum("case when json_valid(data)" in query for query in queries), 2)
+        self.assertEqual(sum("case when json_valid(data)" in query for query in queries), 3)
         self.assertEqual(self.journal.db.execute("select count(*) from events").fetchone(), (10_002,))
         with self.journal.db:
             self.journal.db.execute("delete from events where seq=?", (malformed,))
