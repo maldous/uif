@@ -84,6 +84,7 @@ class RetryTiming(TestCase):
                     self.assertEqual(current["attempt"], 0)
                     self.assertFalse(fx.builds)
                 else:
+                    case.engine.expired_recovery_wait = Mock(side_effect=ValueError("invalid policy"))
                     case.engine.cleared_review = Mock(return_value=True)
                     current = case.finish(issue)
                     self.assertEqual(current["attempt"], 1)
@@ -181,6 +182,21 @@ class PolicyReadiness(TestCase):
         self.assertEqual(service.expired_recovery_wait(self.op), self.op["recovery_wait"])
         fx.grant.unlink()
         self.assertIsNone(service.expired_recovery_wait(self.op))
+
+    def test_preflight_does_not_pin_stale_policy_paths_before_checkout(self):
+        fx = self.fx
+        end = fx.approval["expires"]
+        paths = fx.identity["paths"]
+        fx.identity["paths"] = ["unverified.md"]
+        fx.approval["expires"] = fx.approval["valid_from"]
+        fx.save()
+        self.op["recovery_wait"] = service.expired_recovery_wait(self.op)
+        self.assertIsNone(self.op["recovery_wait"]["paths"])
+        self.assertFalse(self.ready())
+        fx.identity["paths"] = paths
+        fx.approval["expires"] = end
+        fx.save()
+        self.assertTrue(self.ready())
 
     def test_expired_grant_then_replacement_only_for_original_scope(self):
         fx = self.fx

@@ -121,7 +121,7 @@ def expired_recovery_wait(op):
         return None
     # Preserve the path binding from a previous build when available.
     wait = op.get("recovery_wait")
-    paths = wait["paths"] if wait else digest(policy["identity"]["paths"])
+    paths = wait["paths"] if wait else None
     return dict(grant=None, paths=paths)
 
 
@@ -143,7 +143,8 @@ def recovery_changed(journal, source, settings, route, op):
     if digest(policy) == wait["grant"]:
         return False
     paths = policy["identity"]["paths"]
-    if digest(paths) != wait["paths"]:
+    # Unknown checkout paths can wake the scheduler but never authorize a request.
+    if wait["paths"] is not None and digest(paths) != wait["paths"]:
         return False
     identity = dict(
         release=source, configuration=journal.key, generation=journal.generation,

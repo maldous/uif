@@ -872,7 +872,13 @@ class Engine:
         # Check after native authority, completed work and provider deadlines.
         # A cleared review can finish without any new inference authorization.
         check = getattr(self, "expired_recovery_wait", None)
-        wait = check(op) if check and "inference_pending" not in op else None
+        wait = None
+        if check and "inference_pending" not in op:
+            try:
+                wait = check(op)
+            except (LookupError, OSError, ValueError, TypeError, RuntimeError, OverflowError):
+                if not self._review_cleared(op, text):
+                    raise
         if wait is not None and not self._review_cleared(op, text):
             error = Hold("outside recovery window")
             error.recovery_wait = wait
