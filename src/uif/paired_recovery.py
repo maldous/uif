@@ -48,12 +48,15 @@ def restore():
         approval = enrollment(journal, old)
         require(approval["recover_failed_start"] is True)
         require(release_pointer(core, "previous") == old["commit"])
-        require(release_pointer(core, "current") == new["commit"])
+        current = release_pointer(core, "current")
+        require(current in (old["commit"], new["commit"]))
         for release, pin in ((new, receipt["manifest"]), (old, receipt["previous_manifest"])):
             verify_artifacts(core, release)
             verify(bundle / release["commit"], release["commit"], pin)
         marker = CONFIG / "paired-inverse.json"
         proof = dict(receipt=digest(receipt))
+        if current == old["commit"]:
+            require(marker.exists())
         if marker.exists():
             require(json.loads(read(marker)) == proof)
         require(failed() and enrollment(journal, old) == approval and _journal_custody(journal) == owner)
@@ -61,8 +64,14 @@ def restore():
         pins(CONFIG, new, old, receipt["manifest"], receipt["previous_manifest"],
              home / ".local/share/uif" / ("operations-source-" + old["commit"]))
         require(failed() and enrollment(journal, old) == approval)
-        replace_link(core, "current", old["commit"])
-        journal.event(op, stage="rollout", outcome="reverted", receipt=proof["receipt"])
-    require(failed())
-    manager("reset-failed", "uif.service")
-    manager("start", "--no-block", "uif.service")
+        if current != old["commit"]:
+            replace_link(core, "current", old["commit"])
+        if op.get("reverted") != proof["receipt"]:
+            journal.event(op, stage="rollout", outcome="reverted", receipt=proof["receipt"])
+            op["reverted"] = proof["receipt"]
+            journal.save(op)
+        # Let systemd enforce its existing start limit. Clearing failure
+        # first would create an ambiguous inactive state after a crash.
+        require(failed() and enrollment(journal, old) == approval and _journal_custody(journal) == owner)
+        require(json.loads(read(marker)) == proof and release_pointer(core, "current") == old["commit"])
+        manager("start", "--no-block", "uif.service")

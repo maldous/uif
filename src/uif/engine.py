@@ -392,6 +392,9 @@ class Journal:
                 # The authoritative record is already durable.
                 pass
 
+        if event.get("action") == "conflicting_generation":
+            raise InferenceAccountingPending("Provider generation is already claimed")
+
     def _inference_event(self, db, event):
         # The operation's write-ahead receipt and rolling event commit together.
         row = db.execute(
@@ -439,8 +442,12 @@ class Journal:
                 if db.execute("select 1 from operations,json_each(body,'$.receipt_claims') as claim "
                               "where claim.key=? limit 1", (ref,)).fetchone():
                     # Reject reuse even when the original response had inline accounting.
-                    if pending is not None:
-                        pending.pop("lookup", None)
+                    if pending is None:
+                        event["outcome"] = "inference_uncertain"
+                        event.pop("cost", None)
+                        pending = dict(original["inference_pending"], outcome=event["outcome"],
+                                       outcome_at=event["at"])
+                    pending.pop("lookup", None)
                     event["action"] = "conflicting_generation"
                 else:
                     claims = original.get("receipt_claims", {})

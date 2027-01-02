@@ -91,7 +91,14 @@ def refresh():
     sample = share / "operations-local-health/sample.py"
     grant = json.loads(read(CONFIG / "paired-release.json"))
     require(grant["enabled"] is True)
+    inverse = CONFIG / "paired-inverse.json"
+    reversal = read(inverse, raw=True) if inverse.exists() else None
+
     def authorized():
+        if reversal is not None:
+            require(read(inverse, raw=True) == reversal)
+        else:
+            _closed(inverse)
         _closed(CONFIG / "operations-window.json")
         _closed(CONFIG / "operations-retained.json")
         _closed(CONFIG / "paired-rollback.json")
@@ -124,7 +131,7 @@ def refresh():
     with closing(sqlite3.connect((ROOT / "state.db").as_uri() + "?mode=ro", uri=True)) as db:
         db.execute("begin")
         seq, poll = latest(db, grant, meta, pid, invocation)
-        if previous["target"]["revision"] != meta["commit"]:
+        if previous["target"]["revision"] != meta["commit"] or reversal is not None:
             original, = [json.loads(row[0]) for row in db.execute(
                 "select body from operations where state='destination' and json_extract(body,'$.rollout.automatic')=1")]
             receipt = original["rollout"]
@@ -132,10 +139,10 @@ def refresh():
                     and receipt["operation"] == original["op"])
             if receipt["previous"] == meta:
                 require(json.loads(read(CONFIG / "paired-inverse.json")) == dict(receipt=digest(receipt)))
-                require(receipt["desired"]["commit"] == previous["target"]["revision"]
+                require(previous["target"]["revision"] in (receipt["desired"]["commit"], meta["commit"])
                         and receipt["previous_manifest"] == operations["manifest"])
             else:
-                require(receipt["desired"] == meta and receipt["previous"]["commit"] == previous["target"]["revision"]
+                require(reversal is None and receipt["desired"] == meta and receipt["previous"]["commit"] == previous["target"]["revision"]
                         and receipt["manifest"] == operations["manifest"])
     current = dict(target=target, tree=meta["tree"], manifest=operations["manifest"],
                    pid=pid, startup=seq, poll=poll)
@@ -143,7 +150,13 @@ def refresh():
     templates = [read(owner / name, raw=True) for name in ("observer.template", "sampler.template")]
     new = render(*templates, seed, current)
     old = render(*templates, seed, previous)
-    require(all(read(path, raw=True) in (a, b) for path, a, b in zip((observer, sample), old, new)))
+    pending = owner / "binding.pending.json"
+    transition = json.loads(read(pending)) if pending.exists() else {}
+    allowed = [old, new]
+    if transition and transition["previous"] == digest(previous):
+        allowed.extend(render(*templates, seed, item) for item in transition["bindings"])
+    actual = tuple(read(path, raw=True) for path in (observer, sample))
+    require(all(actual[i] in {pair[i] for pair in allowed} for i in range(2)))
     with tempfile.TemporaryDirectory(dir=owner) as tmp:
         candidate = Path(tmp) / "observe.py"
         candidate.write_bytes(new[0])
@@ -157,6 +170,16 @@ def refresh():
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         require(manager() == (pid, invocation) and read(source, raw=True) == raw)
         authorized()
+        require(tuple(read(path, raw=True) for path in (observer, sample)) == actual)
+        # Persist only preimages still on disk plus the next target. Each can
+        # be reconstructed from the original pinned templates after a crash.
+        bindings = [current]
+        if transition.get("previous") == digest(previous):
+            for item in transition["bindings"]:
+                pair = render(*templates, seed, item)
+                if item != current and any(pair[i] == actual[i] for i in range(2)):
+                    bindings.append(item)
+        store(pending, encode(dict(previous=digest(previous), bindings=bindings)))
         health = CONFIG / "operations-health.json"
         if health.exists():
             data = read(health, raw=True)
@@ -170,6 +193,8 @@ def refresh():
             store(path, data)
         authorized()
         store(source, encode(sources))
+        authorized()
         store(state, encode(current))
+        pending.unlink()
     finally:
         os.close(lock)

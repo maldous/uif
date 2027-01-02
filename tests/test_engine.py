@@ -368,6 +368,28 @@ class EngineTests(unittest.TestCase):
         self.assertNotIn("provider_not_before", self.operation(issue))
         self.assertEqual(self.finish(issue)["op"], original["op"])
 
+    def test_conflicting_inline_generation_cannot_deliver_after_restart(self):
+        self.boot(bootstrap=True)
+        self.fixture.now += timedelta(seconds=1)
+        issue = self.fixture.add_issue()
+
+        def inline(op, text):
+            request = dict(stage="review", model="fixture/tool:free", endpoint="fixture",
+                           request_id=op["id"].replace("-", ""), request_id_source="local")
+            self.journal.event(op, outcome="inference_intent", **request)
+            self.journal.event(op, outcome="tool_response", generation_digest="f"*64, cost=0, **request)
+            return self.fixture.build(op, text)
+
+        self.engine.build = inline
+        self.finish(issue)
+        self.boot()
+        self.fixture.now += timedelta(seconds=1)
+        second = self.fixture.add_issue(number=2)
+        self.engine.build = inline
+        self.tick()
+        self.assertEqual(self.operation(second)["inference_pending"]["outcome"], "inference_uncertain")
+        self.assertEqual(self.fixture.builds[second], 0)
+
     def test_recover_exact_accounting_after_restart(self):
         from uif.worker import InferenceUncertain
 

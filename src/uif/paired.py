@@ -164,7 +164,9 @@ def resume(journal, source):
         intent = op.get("rollout", {})
         if not intent.get("automatic") or intent.get("desired") != source:
             continue
+        from .route_change import _closed
         enrollment(journal, source)
+        _closed(CONFIG / "paired-inverse.json")
         require(op["stage"] in ("destination", "evidence", "done_write"))
         require(intent["operation"] == op["op"] == op["target"]["operation_id"]
                 and intent["generation"] == journal.generation == op["owner"])
