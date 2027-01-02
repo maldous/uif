@@ -393,7 +393,9 @@ class RouteHistory:
         with self.lock:
             when, outcome, latency = self.samples.get((route, stage), (0, None, 90))
             last, signal, _ = self.samples.get((route, None), (0, None, 90))
-        busy = signal == "throttled" and now - last < 900
+            checked, probe, _ = self.samples.get((route, "probe"), (0, None, 90))
+        busy = (signal == "throttled" and now - last < 900
+                or probe not in (None, "tool_response") and now - checked < 900)
         if now - when >= 3600 or outcome is None:
             return busy, 1, 90
         return busy, 0 if outcome == "tool_response" else 2, latency

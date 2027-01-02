@@ -116,7 +116,10 @@ requires evidence from the authorised consumer before the issue can settle.
   `inference_routes`. Reconcile any outstanding recovery restrictions with
   their owner. Run `reconfigure` and verify the same generation and new
   configuration digest before starting. A remaining restriction blocks its
-  build. Keep the same journal throughout.
+  build. Keep the same journal throughout. To roll back, stop between
+  attempts and repeat the migration with the live settings as the previous
+  configuration and the saved restricted list as the desired policy. Verify
+  the restored configuration before selecting an older release.
 - Restricted installations can retain a nonempty list of exact pairs. Each pair contains
   a full model ID ending in `:free` and one provider endpoint tag. Approve
   the pair against the actual account, model, endpoint and disclosure scope.

@@ -405,6 +405,12 @@ class RouteServiceTest(unittest.TestCase):
         self.assertEqual(result, dict(generation=generation,
                                       configuration=digest(dict(live, binding=self.binding))))
 
+        self.write("delivery.previous.json", live)
+        self.write("delivery.json", self.settings)
+        restored = service.run("reconfigure")
+        self.assertEqual(restored, dict(generation=generation,
+                                        configuration=digest(dict(self.settings, binding=self.binding))))
+
     def test_disabling_fence_needs_fresh_native_boundary_and_admits_no_backfill(self):
         generation = self.bootstrap()
         self.offline_service()

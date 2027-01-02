@@ -249,8 +249,10 @@ class RouteAllowlistTests(unittest.TestCase):
         route = (SECOND, "other-zone")
         for stage in ("select", "probe"):
             router.history.observe(route, stage, "invalid", 1)
+        self.assertTrue(router.history.rank(route, "select", worker.time.monotonic())[0])
         pool.probe()
         now = worker.time.monotonic()
+        self.assertFalse(router.history.rank(route, "select", now)[0])
         self.assertEqual(router.history.rank(route, "probe", now)[1], 0)
         self.assertEqual(router.history.rank(route, "select", now)[1], 2)
         self.ask(pool)
