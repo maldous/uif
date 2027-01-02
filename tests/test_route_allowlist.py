@@ -206,5 +206,49 @@ class RouteAllowlistTests(unittest.TestCase):
         self.assertNotIn("plugins", command)
 
 
+
+    def test_live_stage_discovers_new_model_and_rechecks_permissions(self):
+        router = self.router(route_allowlist="live", authorize=lambda: True)
+        self.ask(router)
+        for model in self.endpoints:
+            self.assertIn(("GET", f"models/{model}/endpoints"), self.requests)
+        late = "new/later:free"
+        self.models.append(dict(ROW, id=late))
+        self.endpoints[late] = [endpoint("new")]
+        for name in (FIRST, SECOND, UNAPPROVED):
+            for row in self.endpoints[name]:
+                row["status"] = 1
+        self.ask(router)
+        self.assertEqual(self.sent[-2:], [(late, "new")] * 2)
+        before = self.sent.copy()
+        router.authorize = lambda: False
+        with self.assertRaises(worker.CapacityError):
+            self.ask(router)
+        self.assertEqual(before, self.sent)
+
+    def test_live_limits_and_changed_price_after_probe(self):
+        self.endpoints[FIRST] = [endpoint("a"), endpoint("a/variant", max_prompt_tokens=1)]
+        self.endpoints[SECOND] = [endpoint("b", max_completion_tokens=10)]
+        def authorize():
+            self.endpoints[UNAPPROVED][0]["pricing"] = {"prompt": "1", "completion": "0"}
+            return True
+        with self.assertRaises(worker.CapacityError):
+            self.ask(self.router(route_allowlist="live", authorize=authorize))
+        self.assertEqual(self.sent, [(UNAPPROVED, "approved")])
+
+    def test_live_considers_more_than_eight_and_separates_stage_history(self):
+        self.models = [dict(ROW, id=FIRST)]
+        self.endpoints[FIRST] = [endpoint(f"p{idx}") for idx in range(12)]
+        router = self.router(route_allowlist="live", authorize=lambda: True)
+        for idx in range(11):
+            pair = (FIRST, f"p{idx}")
+            self.throttled.add(pair)
+            router.history.observe(pair, "select", "tool_response", 0.1)
+            self.assertEqual(router.history.rank(pair, "review", worker.time.monotonic())[1], 1)
+        self.ask(router)
+        self.assertEqual(len(set(self.sent)), 12)
+        self.assertEqual(self.sent[-1], (FIRST, "p11"))
+
+
 if __name__ == "__main__":
     unittest.main()

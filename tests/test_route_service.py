@@ -391,6 +391,20 @@ class RouteServiceTest(unittest.TestCase):
             )
             self.assertTrue(all(not op["effects"] for op in active))
 
+    def test_live_catalogue_preserves_generation_and_rejects_unrelated_changes(self):
+        self.settings.update(startup_fence=False, ordinary_after=self.now.isoformat())
+        generation = self.bootstrap()
+        self.offline_service()
+        self.write("delivery.previous.json", self.settings)
+        live = dict(self.settings, inference_routes="live")
+        self.write("delivery.json", dict(live, debug=True))
+        with self.assertRaises(Hold):
+            service.run("reconfigure")
+        self.write("delivery.json", live)
+        result = service.run("reconfigure")
+        self.assertEqual(result, dict(generation=generation,
+                                      configuration=digest(dict(live, binding=self.binding))))
+
     def test_disabling_fence_needs_fresh_native_boundary_and_admits_no_backfill(self):
         generation = self.bootstrap()
         self.offline_service()

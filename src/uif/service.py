@@ -134,6 +134,8 @@ def recovery_changed(journal, source, settings, route, op):
     from .recovery import plan
     from .worker import _unique
 
+    if settings.get("inference_routes") == "live":
+        return False
     wait = op["recovery_wait"]
     if (settings.get("startup_fence") or not settings.get("intake_enabled")
             or settings.get("hosted_public_scope") is not True
@@ -192,6 +194,7 @@ def restrict_delivery(client, journal, source, settings, route, op, repo, paths)
         path.lstat()
     except FileNotFoundError:
         return
+    require(settings.get("inference_routes") != "live")
     project = route["binding"]["project_id"]
     publisher = route["publisher"]
     require(settings["hosted_public_scope"] is True and op["stage"] == "build")
@@ -336,7 +339,7 @@ def publisher_policy(value, *, supplemental=False):
 def configuration():
     private(CONFIG)
     settings = json.loads(read(CONFIG / "delivery.json"))
-    if "inference_routes" in settings:
+    if "inference_routes" in settings and settings["inference_routes"] != "live":
         _approved_routes(settings["inference_routes"])
     require(settings["hosted_public_scope"] is True)
     for name in ("hold_labels", "deferred"):
@@ -632,11 +635,14 @@ def run(command):
         return status(ROOT)
     if command == "probe":
         settings = json.loads(read(CONFIG / "delivery.json"))
-        _approved_routes(settings.get("inference_routes"))
-        openrouter(
+        if settings.get("inference_routes") != "live":
+            _approved_routes(settings.get("inference_routes"))
+        probe = openrouter(
             lambda e: print(json.dumps(e)),
             deferred=settings["deferred"], route_allowlist=settings["inference_routes"],
-        ).probe()
+        )
+        probe.authorize = lambda: True  # Fixed public probe only.
+        probe.probe()
         return dict(provider="verified public tool response")
     settings, policy = configuration()
     intake_enabled = settings.get("intake_enabled", False)
@@ -701,12 +707,24 @@ def run(command):
         require_writer(binding)
         require("inference_routes" in settings)
 
+    from .worker import RouteHistory
+    history = RouteHistory()
+
+    def authorize_public():
+        current, _ = configuration()
+        enrollment(current)
+        return digest(current) == digest(settings) and current["hosted_public_scope"] is True
+
+    def delivery_client(record):
+        client = openrouter(record, deferred=settings["deferred"],
+                            route_allowlist=settings.get("inference_routes"))
+        if settings.get("inference_routes") == "live":
+            client.history = history
+            client.authorize = authorize_public
+        return client
+
     def provider(record):
-        return ProviderPool(
-            [openrouter(record, deferred=settings["deferred"],
-                        route_allowlist=settings.get("inference_routes"))],
-            record,
-        )
+        return ProviderPool([delivery_client(record)], record)
 
     if command == "reconfigure":
         if not settings.get("startup_fence"):
@@ -804,8 +822,7 @@ def run(command):
     executor = ThreadPoolExecutor(max_workers=SLOTS, thread_name_prefix="build")
     def scoped_provider(route):
         def scoped(record, op, repo, paths):
-            client = openrouter(record, deferred=settings["deferred"],
-                                route_allowlist=settings.get("inference_routes"))
+            client = delivery_client(record)
             grant = restrict_delivery(client, journal, source, settings, route, op, repo, paths)
             return DeliveryProviders(client, record, grant, paths)
         return scoped

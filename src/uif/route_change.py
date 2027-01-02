@@ -50,8 +50,10 @@ def change(journal, previous, current, window, verify, *, release, before_commit
     names = ("routes", "inference_routes")
     require(digest({k: v for k, v in previous.items() if k not in names})
             == digest({k: v for k, v in current.items() if k not in names}))
+    if previous.get("inference_routes") == current.get("inference_routes") == "live":
+        names = ("routes",)
     for settings in (previous, current):
-        if "inference_routes" in settings:
+        if "inference_routes" in names and "inference_routes" in settings:
             _approved_routes(settings["inference_routes"])
     changes = [(previous.get(name, []), current.get(name, [])) for name in names]
     adding = any(len(new) > len(old) for old, new in changes)

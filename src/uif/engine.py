@@ -264,6 +264,14 @@ class Journal:
 
         require(self.key == digest(previous))
         old, new_invariants = invariant(previous), invariant(current)
+        if (current.get("inference_routes") == "live"
+                and isinstance(previous.get("inference_routes"), list)):
+            # Explicit stopped migration, preserving active owners and all intake boundaries.
+            require(route_clock is not None and before_commit and previous["inference_routes"])
+            require(current.get("hosted_public_scope") is True and current.get("intake_enabled")
+                    and not current.get("startup_fence"))
+            require(digest(current) == digest(dict(previous, inference_routes="live")))
+            old["inference_routes"] = "live"
         if current.get("routes") or current.get("inference_routes"):
             if current.get("startup_fence") or not current.get("intake_enabled"):
                 require("ordinary_after" not in current)

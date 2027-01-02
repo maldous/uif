@@ -241,6 +241,12 @@ def _suitable(row, window):
         return False
 
 
+def _fits_limits(row, window):
+    limits = {"max_prompt_tokens": window - 4096, "max_completion_tokens": 4096}
+    return all(row.get(key) is None or (type(row[key]) is int and row[key] >= bound)
+               for key, bound in limits.items())
+
+
 def _tool(name, fields):
     return {
         "type": "function",
@@ -366,6 +372,27 @@ class ProviderPool:
         raise CapacityError("no eligible provider account")
 
 
+class RouteHistory:
+    """Process-wide hints, never authority. A probe cannot certify a task stage."""
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.samples = {}
+
+    def observe(self, route, stage, outcome, latency):
+        with self.lock:
+            self.samples[route, stage] = (time.monotonic(), outcome, latency)
+
+    def rank(self, route, stage, now):
+        with self.lock:
+            when, outcome, latency = self.samples.get((route, stage), (0, None, 90))
+            last, signal, _ = self.samples.get((route, None), (0, None, 90))
+        busy = signal == "throttled" and now - last < 900
+        if now - when >= 3600 or outcome is None:
+            return busy, 1, 90
+        return busy, 0 if outcome == "tool_response" else 2, latency
+
+
 class OpenRouter:
     """Only the approved Free account. No aliases, BYOK, proxies or redirects."""
 
@@ -374,12 +401,15 @@ class OpenRouter:
 
     def __init__(
         self, key, record, *, deferred=(), on_billing_hold=None, billing_hold_active=None,
-        route_allowlist=_LEGACY_ROUTES,
+        route_allowlist=_LEGACY_ROUTES, history=None, authorize=None,
     ):
         if not isinstance(key, str) or not key or not key.isascii() or not key.isprintable():
             raise CapacityError("missing provider credential")
         self._key = key
-        self._route_allowlist = _approved_routes(route_allowlist)
+        self.live = route_allowlist == "live"
+        self.history = history if history is not None else RouteHistory()
+        self.authorize = authorize
+        self._route_allowlist = frozenset() if self.live else _approved_routes(route_allowlist)
         self._provider_names = {}
         self.record = record
         self._on_billing_hold = on_billing_hold
@@ -442,6 +472,14 @@ class OpenRouter:
         self.qualified.clear()
 
     def _check_policy(self, route):
+        if self.live:
+            try:
+                allowed = self.authorize is not None and self.authorize() is True
+            except Exception:
+                allowed = False
+            if not allowed:
+                raise CapacityError("public delivery authority unavailable", allow_fallback=False)
+            return
         if self._validate_policy is None:
             return
         if not self._ordered or self._ordered[0] != (route, self._provider_names.get(route)):
@@ -580,10 +618,14 @@ class OpenRouter:
             raise CapacityError("invalid eligibility evidence") from None
         return self.qualified.get(route, 0) > time.monotonic(), self.latency.get(route, 90)
 
-    def _choose(self, window, excluded):
+    def _choose(self, window, excluded, stage="probe"):
+        if self.live:
+            self._route_allowlist = frozenset()
+        eligible = []
         rows = self._request("models/user")["data"]
         now = time.monotonic()
         models = {}
+        model_rows = {}
         named_models = set()
         self._named_tools.clear()
         approved_models = {model for model, _ in self._route_allowlist or ()}
@@ -605,10 +647,11 @@ class OpenRouter:
                 and name.removesuffix(":free") not in self.deferred
                 and name not in self.deferred
                 and row.get("canonical_slug") not in self.deferred
-                and (self._route_allowlist is None or name in approved_models)
+                and (self.live or self._route_allowlist is None or name in approved_models)
             ):
                 if "tool_choice" in row["supported_parameters"]:
                     named_models.add(name)
+                model_rows[name] = row
                 models[name] = "reasoning" in row["supported_parameters"]
 
         def score(route):
@@ -642,7 +685,15 @@ class OpenRouter:
                 route = name, tag
                 if self._ordered and route != self._ordered[0][0]:
                     continue
-                if not self.approved_endpoint(name, tag, tags):
+                if self.live:
+                    if (set(name.removesuffix(":free").split("/")) & {".", ".."}
+                            or len(tags) != len(data["endpoints"])
+                            or not all(isinstance(t, str) and _PROVIDER_TAG.fullmatch(t)
+                                       and not set(t.split("/")) & {"", ".", ".."} for t in tags)
+                            or tags.count(tag) != 1 or any(t.startswith(tag + "/") for t in tags)
+                            or not all(_fits_limits(item, window) for item in (model_rows[name], row))):
+                        continue
+                elif not self.approved_endpoint(name, tag, tags):
                     continue
                 if row["status"] and not self._ordered:
                     continue
@@ -662,8 +713,19 @@ class OpenRouter:
                     if name in named_models and "tool_choice" in row["supported_parameters"]:
                         self._named_tools.add(route)
                     routes.append(route)
-            if routes:
+            if self.live:
+                eligible.extend(routes)
+            elif routes:
                 return min(routes, key=score)
+        if eligible:
+            def rank(route):
+                return (*self.history.rank(route, stage, now), *score(route),
+                        route not in self._named_tools, not models[route[0]], secrets.randbits(32))
+
+            selected = min(eligible, key=rank)
+            self._route_allowlist = frozenset([selected])
+            self._candidate_count = len(eligible)
+            return selected
         raise CapacityError("no eligible free tool endpoint")
 
     def _call(self, route, stage, messages, tool, budget):
@@ -704,6 +766,10 @@ class OpenRouter:
         def record(outcome, **fields):
             try:
                 self.record({**attempt, "outcome": outcome, **fields})
+                if self.live and outcome in ("tool_response", "throttled", *_CONTRACT_CHECKS):
+                    self.history.observe(route, None, outcome, 0)
+                    if outcome != "throttled":
+                        self.history.observe(route, stage, outcome, time.monotonic() - started)
             except Exception as error:
                 # Never classify failed local accounting as provider unavailability.
                 raise WorkerError("cannot record inference attempt") from error
@@ -786,10 +852,18 @@ class OpenRouter:
         messages, window = _prompt(instruction, data, tool)
         excluded = set()
         try:
-            for _ in range(8):
+            remaining = None if self.live else 8
+            while remaining is None or remaining > 0:
+                if remaining is not None:
+                    remaining -= 1
                 try:
                     self._prefer_stage(stage)
-                    route = self._choose(window, excluded)
+                    if self.live:
+                        route = self._choose(window, excluded, stage)
+                        if remaining is None:
+                            remaining = self._candidate_count * 2 - 1
+                    else:
+                        route = self._choose(window, excluded)
                 except _MissingEndpoint:
                     # No inference was sent. Only this group may supply a replacement.
                     self._recovery_only = ()
