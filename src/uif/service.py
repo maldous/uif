@@ -125,8 +125,7 @@ def expired_recovery_wait(op):
         pass
     # Preserve the path binding from a previous build when available.
     wait = op.get("recovery_wait")
-    paths = wait["paths"] if wait else None
-    return dict(grant=None, paths=paths)
+    return dict(wait, grant=None) if wait else dict(grant=None, paths=None)
 
 
 def recovery_changed(journal, source, settings, route, op):
@@ -138,8 +137,8 @@ def recovery_changed(journal, source, settings, route, op):
     if (settings.get("startup_fence") or not settings.get("intake_enabled")
             or settings.get("hosted_public_scope") is not True
             or journal.generation != op["owner"] or journal.key != digest(settings)
-            or route["binding"]["project_id"] != op["origin_project"]
-            or route["publisher"]["repository_id"] != op["repository_id"]):
+            or route["binding"]["project_id"] != op.get("origin_project")
+            or route["publisher"]["repository_id"] != op.get("repository_id")):
         return False
     specific = CONFIG / ("recovery-" + digest(op["op"]) + ".json")
     path = specific
@@ -175,14 +174,19 @@ def recovery_changed(journal, source, settings, route, op):
     return live == settings and read(path, raw=True) == raw
 
 
+def recovery_wait(grant, paths):
+    wait = dict(grant=grant, paths=digest(sorted(paths)))
+    if len(paths) <= 64:
+        wait["members"] = sorted(digest(p) for p in paths)
+    return wait
+
+
 class DeliveryProviders(ProviderPool):
     """Keep the failed attempt's policy identity even if it changes before collection."""
 
     def __init__(self, client, record, grant, paths):
         super().__init__([client], record)
-        self.wait = dict(grant=grant, paths=digest(sorted(paths)))
-        if len(paths) <= 64:
-            self.wait["members"] = sorted(digest(p) for p in paths)
+        self.wait = recovery_wait(grant, paths)
 
     def ask(self, *args, **kwargs):
         try:
@@ -233,7 +237,9 @@ def restrict_delivery(client, journal, source, settings, route, op, repo, paths)
     try:
         path.lstat()
     except FileNotFoundError:
-        if route is not settings or "created" not in op:
+        if (route is not settings or not op.get("created")
+                or op.get("origin_project") != route["binding"]["project_id"]
+                or op.get("repository_id") != route["publisher"]["repository_id"]):
             return
         path = CONFIG / "public-project-recovery.json"
         try:
@@ -278,7 +284,7 @@ def restrict_delivery(client, journal, source, settings, route, op, repo, paths)
     except Hold as exc:
         # No usable policy at failure. A future start time can make the
         # same bytes valid, but only after the entire plan validates.
-        exc.recovery_wait = dict(grant=None, paths=digest(identity["paths"]))
+        exc.recovery_wait = recovery_wait(None, paths)
         raise
     ordinary, validate, recovery = approved
     evidence = {}

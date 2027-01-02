@@ -468,6 +468,30 @@ class Recovery(unittest.TestCase):
         self.project_file.write_text(json.dumps(policy))
         self.assertFalse(changed())
 
+    def test_project_policy_does_not_capture_legacy_or_unassociated_work(self):
+        self.project_grant()
+        self.op.pop("repository_id")
+        self.assertIsNone(self.client()._validate_policy)
+        self.op["repository_id"] = "r"
+        self.op["origin_project"] = None
+        self.assertIsNone(self.client()._validate_policy)
+        self.op.pop("origin_project")
+        self.assertIsNone(self.client()._validate_policy)
+        self.assertFalse(self.f.sent)
+
+    def test_repaired_project_receipt_can_wake_a_waiting_build(self):
+        self.project_grant()
+        raw = self.project_file.read_bytes()
+        policy = json.loads(raw)
+        policy["review_receipt"] = "invalid"
+        self.project_file.write_text(json.dumps(policy))
+        with self.assertRaises(service.Hold) as caught:
+            self.client()
+        self.op["recovery_wait"] = caught.exception.recovery_wait
+        self.project_file.write_bytes(raw)
+        self.assertTrue(service.recovery_changed(self.j, self.source, self.cfg, self.cfg, self.op))
+        self.assertFalse(self.f.sent)
+
     def test_project_recovery_preserves_primary_and_backoff(self):
         self.project_grant()
         self.headers = {"Retry-After": "120"}
