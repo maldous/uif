@@ -75,3 +75,28 @@ share the witness time and its 65-second validity must still be current.
 Read the target again to exclude a split refresh. Preserve the private
 readbacks. The renderer and health sample alone establish no consumer
 acceptance or permission to open intake.
+
+### Troubleshooting: stale deployment witness after restarting the same release
+
+**Scenario.** The operator restarts revision `abc123` (same commit, same sidecar bytes).
+Intake appears to advance, but the previous health sample has expired.
+The sampler renders a witness that *looks* correct — same revision, same
+unit digest, same observer binary hash — yet the deployment is stale.
+
+**What changes on restart.** Even with identical artifact bytes, the
+invocation identity changes: the manager PID, the systemd invocation ID,
+and the observer's runtime pin (a fresh cryptographic nonce bound to the
+new process). The sampler includes these in the five-field target
+`(release, unit, connector, sidecar, gateway)`. Matching artifact bytes
+alone cannot establish freshness because the same ZIP can be invoked
+multiple times; only the live invocation identifiers prove currency.
+
+**Verification.** After startup, derive the actual deployment from the
+new invocation: read the manager PID from the unit, the invocation ID from
+systemd, and the observer pin from the running observer's status endpoint.
+Confirm all three match the sampler's rendered witness. The prior
+witness — even with the same revision and unit digest — carries the old
+PID, old invocation ID, and old observer pin. Never reuse a prior witness
+or copy an acceptance row across deployments. The renderer and health
+sample alone establish no consumer acceptance or permission to open
+intake.
