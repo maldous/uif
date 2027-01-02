@@ -290,6 +290,30 @@ class BuildTest(unittest.TestCase):
                 build(op, "Correct README.md text")
             self.assertEqual(provider.return_value.ask.call_count, 3)
 
+    def test_partial_clear_cannot_waive_inference_accounting_or_block_replacement(self):
+        from uif.build import ReviewCheckpoint
+        journal = Mock(root=self.root)
+        pub = Mock()
+        pub.policy.repository = "synthetic-owner/fixture"
+        pub.policy.base_branch = "develop"
+        pub.base_tip.return_value = self.base
+        op = dict(op=str(uuid4()), attempt=2)
+        directory = self.root / op["op"]
+        directory.mkdir(mode=0o700)
+        text = "Update README.md and src/uif/__init__.py"
+        receipt = ReviewCheckpoint(directory, op, pub.policy.repository, self.base, text)
+        partial = dict(stage="clear", original={"README.md": "old"}, current={"README.md": "new"})
+        receipt.save(partial, self.base)
+        build = Build(journal, pub, Mock())
+        self.assertFalse(build.cleared_review(op, text))
+        journal.require_inference_clear.side_effect = InferenceAccountingPending()
+        with patch("uif.build.resources"), self.assertRaises(InferenceAccountingPending):
+            build(op, text)
+        replacement, state = build._checkpoint(directory, op, pub.policy.repository, self.base, text)
+        self.assertIsNone(state)
+        self.assertNotEqual(replacement.path, receipt.path)
+        self.assertEqual(receipt.restore(), partial)
+
     def test_missing_required_path_returns_to_correction_before_review(self):
         def clone_local(root, *args):
             if args[0] == "clone":

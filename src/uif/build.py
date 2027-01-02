@@ -479,6 +479,21 @@ class Build:
                 return f"route check {index} failed"
         return None
 
+    def _checkpoint(self, directory, op, repo, sha, text):
+        checkpoint = ReviewCheckpoint(directory, op, repo, sha, text, route=self.route)
+        saved = checkpoint.restore()
+        if saved and self.route is None:
+            if saved["stage"] == "correct" and saved["attempt"] >= 3:
+                return checkpoint, saved
+            changed = {p for p, value in saved["current"].items() if value != saved["original"][p]}
+            if not required_paths(text, repository=repo) <= changed:
+                # Never overwrite a legacy partial tree or use its clearance to
+                # bypass inference accounting. Bind replacement work separately.
+                checkpoint = ReviewCheckpoint(directory, op, repo, sha, text,
+                                              route=["complete-primary", digest(saved)])
+                saved = checkpoint.restore()
+        return checkpoint, saved
+
     def cleared_review(self, op, text):
         directory = self.j.root / op["op"]
         if not directory.exists() and not directory.is_symlink():
@@ -490,9 +505,7 @@ class Build:
         if self.route is not None:
             self._route_scope(text, policy.repository)
         sha = self.pub.base_tip(policy.repository, policy.base_branch)
-        saved = ReviewCheckpoint(
-            directory, op, policy.repository, sha, text, route=self.route,
-        ).restore()
+        _, saved = self._checkpoint(directory, op, policy.repository, sha, text)
         return saved is not None and saved["stage"] == "clear"
 
     def __call__(self, op, text):
@@ -509,8 +522,9 @@ class Build:
         work = self.j.root / op["op"] / str(op["attempt"])
         work.parent.mkdir(exist_ok=True, mode=0o700)
         private(work.parent)
-        checkpoint = ReviewCheckpoint(work.parent, op, repo, sha, text, route=self.route)
-        saved = checkpoint.restore()
+        required = required_paths(text, repository=repo)
+        require(len(required) <= 8)
+        checkpoint, saved = self._checkpoint(work.parent, op, repo, sha, text)
         if saved and saved["stage"] == "correct" and saved["attempt"] >= 3:
             raise ReviewExhausted("Open findings at the correction limit")
         needs_inference = not saved or saved["stage"] != "clear"
@@ -548,7 +562,7 @@ class Build:
                 for argv in self.qualification
             ))
             paths = {path for path in paths if self._route_path(path)}
-        require(paths)
+        require(paths and required <= paths)
         router = None
         if needs_inference:
             def record(event):
@@ -565,7 +579,6 @@ class Build:
             require_authority()
         self.j.event(op, stage="checkout", outcome="clean", base=sha)
         checks = []
-        required = required_paths(text, repository=repo)
 
         def check():
             resources(work)
@@ -618,6 +631,7 @@ class Build:
             operation=op["op"],
             checkpoint=record,
             restore=saved,
+            required=required,
             routed=self.route is not None,
         )
         # A model answer alone is never a check result.

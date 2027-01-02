@@ -1163,6 +1163,7 @@ def run_worker(
     operation=None,
     checkpoint=None,
     restore=None,
+    required=(),
     routed=False,
 ) -> list[str]:
     """Return checked, reviewed changes. Never authorize publication.
@@ -1174,6 +1175,7 @@ def run_worker(
     require_authority()
     if (
         not task.strip()
+        or len(required) > 8 or not set(required) <= set(paths)
         or not 1 <= len(paths) <= 512
         or not all(safe_path(path, routed=routed) for path in paths)
         or len(task.encode()) > 16_384
@@ -1193,6 +1195,8 @@ def run_worker(
     if restore is not None:
         restore = _restore(restore, binding, paths)
         selected = list(restore["original"])
+    elif len(required) == 8 or set(required) == set(paths):
+        selected = sorted(required)
     elif len(paths) > 6:
         selection = router.ask(
             "select",
@@ -1208,6 +1212,7 @@ def run_worker(
         ):
             _validated(selection, False)
             raise WorkerError("invalid file selection")
+        selected = list(dict.fromkeys([*sorted(required), *selected]))[:8]
         _validated(selection, True)
     else:
         selected = paths

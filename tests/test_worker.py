@@ -714,6 +714,17 @@ class WorkerTests(unittest.TestCase):
         self.assertIn("wrong punctuation", str(self.router.ask.call_args_list[2]))
         self.assertIn("replace draft", str(self.router.ask.call_args_list[4]))
 
+    def test_required_files_take_priority_over_optional_selection(self):
+        optional = [f"file{i}.py" for i in range(8)]
+        self.router.ask.side_effect = [{"paths": optional}, edit("original", "fixed"), {"findings": []}]
+        paths = ["source.md", *optional]
+        result = run_worker(self.router, self.root, "requested task", paths, self.check,
+                            required={"source.md"})
+        self.assertEqual(result, ["source.md"])
+        self.assertEqual(len(self.router.ask.call_args_list[1].args[2]["files"]), 8)
+        with self.assertRaises(WorkerError):
+            run_worker(self.router, self.root, "requested task", paths, self.check, required=paths)
+
     def test_no_unsupported_success_or_invalid_review(self):
         with self.assertRaises(WorkerError):
             self.work(*[{"success": True}] * 3)
