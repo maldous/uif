@@ -414,6 +414,8 @@ class ServiceAcceptance(unittest.TestCase):
             running.return_value = (3012, 3012)
             with self.assertRaises(Hold):
                 rollout(self.op, "Correct issue recovery")
+            with self.assertRaises(Hold):
+                rollout.reconcile_stopped(self.op)
             running.side_effect = ValueError()
             self.op["rollout"]["manifest"] = "f" * 64
             with self.assertRaises(Hold):

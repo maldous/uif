@@ -121,6 +121,35 @@ class Rollout:
             and observed.tree == op["merged"]["tree"] == target.candidate_tree
         )
 
+    def _coordinated(self, op):
+        # Read back an owner-installed pair. This mode cannot publish,
+        # switch a pointer, authorize a standalone upgrade or install code.
+        from datetime import UTC, datetime
+        from .ops_bundle import verify
+        from .service import CONFIG, deployment_target, opening_health, read, service_invocation
+
+        receipt = op["rollout"]
+        require(receipt["desired"] == self.source and receipt["forward_from"] == receipt["previous"]["commit"])
+        require(receipt["operation"] == op["op"] == op["target"]["operation_id"])
+        require(receipt["generation"] == op["owner"] == self.j.generation)
+        proof = verify_service(op, self.source, self.j.root)
+        target = deployment_target(self.source, self.pub.policy, service_invocation())
+        witness = json.loads(read(CONFIG / "operations-destination.json"))
+        require(witness["target"] == target)
+        opening_health(CONFIG, witness, datetime.now(UTC))
+        from .ops_applicability import verify_running
+
+        bundles = Path.home() / ".local/lib/uif-operations"
+        try:
+            for revision, pin in ((self.source["commit"], receipt["manifest"]),
+                                  (receipt["previous"]["commit"], receipt["previous_manifest"])):
+                verify(bundles / revision, revision, pin)
+            local, remote = verify_running(CONFIG, target, receipt["manifest"])
+            require(local != remote and _listening(local) and _listening(remote))
+        except (OSError, LookupError, TypeError, ValueError, RuntimeError):
+            raise Hold("coordinated bundle verification failed") from None
+        return dict(proof, manifest=receipt["manifest"])
+
     def reconcile_stopped(self, op):
         """Observe, never switch, after cancellation of a staged release."""
         root = Path.home() / ".local/lib/uif"
@@ -133,7 +162,10 @@ class Rollout:
             # A real successor must prove a healthy launch. A symlink alone
             # cannot establish whether the transition actually completed.
             sync_install(root)
-            verify_service(op, self.source, self.j.root)
+            if intent.get("coordinated") is True:
+                self._coordinated(op)
+            else:
+                verify_service(op, self.source, self.j.root)
             return "successor_verified"
         require(self.source == intent["previous"])
         verify_artifacts(root, self.source)
@@ -152,33 +184,7 @@ class Rollout:
         requested = contract(text, op["paths"], repository=op.get("target", {}).get("repository"))
         require(requested == op["contract"])
         if op.get("rollout", {}).get("coordinated") is True:
-            # Read back an owner-installed pair. This mode cannot publish,
-            # switch a pointer, authorize a standalone upgrade or install code.
-            from datetime import UTC, datetime
-            from .ops_bundle import verify
-            from .service import CONFIG, deployment_target, opening_health, read, service_invocation
-
-            receipt = op["rollout"]
-            require(receipt["desired"] == self.source and receipt["forward_from"] == receipt["previous"]["commit"])
-            require(receipt["operation"] == op["op"] == op["target"]["operation_id"])
-            require(receipt["generation"] == op["owner"] == self.j.generation)
-            proof = verify_service(op, self.source, self.j.root)
-            target = deployment_target(self.source, self.pub.policy, service_invocation())
-            witness = json.loads(read(CONFIG / "operations-destination.json"))
-            require(witness["target"] == target)
-            opening_health(CONFIG, witness, datetime.now(UTC))
-            from .ops_applicability import verify_running
-
-            bundles = Path.home() / ".local/lib/uif-operations"
-            try:
-                for revision, pin in ((self.source["commit"], receipt["manifest"]),
-                                      (receipt["previous"]["commit"], receipt["previous_manifest"])):
-                    verify(bundles / revision, revision, pin)
-                local, remote = verify_running(CONFIG, target, receipt["manifest"])
-                require(local != remote and _listening(local) and _listening(remote))
-            except (OSError, LookupError, TypeError, ValueError, RuntimeError):
-                raise Hold("coordinated bundle verification failed") from None
-            return dict(proof, manifest=receipt["manifest"])
+            return self._coordinated(op)
         self.preflight()
         revision = op["merged"]["merge_sha"]
         home = Path.home()

@@ -153,7 +153,11 @@ _running = None
 
 
 def verify_running(root, target, manifest):
-    """Compare this invocation's loaded listener, connector and source grants."""
+    """Compare installed components with this invocation's loaded configuration.
+
+    This proves local deployment only. Signed remote acceptance remains a
+    separate observation in observe(), never inferred from installation.
+    """
     from .ops_bundle import MAX_MANIFEST, parse_manifest
     from .ops_connector import _read, dependency_digest
 
