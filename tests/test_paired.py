@@ -130,3 +130,32 @@ class PairedTests(TestCase):
             failure["change"] += 1
             recovery.restore()
         recovery.manager.assert_called_once_with("start", "--no-block", "uif.service")
+
+    def test_retained_process_result_requires_exact_limit_observation(self):
+        import os
+        from unittest.mock import patch
+        from uif import paired_recovery as recovery
+
+        invocation = "1" * 32
+        state = ("ActiveState=failed\nSubState=failed\nResult=exit-code\n"
+                 "Job=\nMainPID=0\nControlPID=0\nNeedDaemonReload=no")
+        record = dict(_UID=str(os.getuid()), _SYSTEMD_USER_UNIT="init.scope", _COMM="systemd",
+                      _SYSTEMD_UNIT=f"user@{os.getuid()}.service", _TRANSPORT="journal",
+                      USER_INVOCATION_ID=invocation, USER_UNIT="uif.service",
+                      MESSAGE="uif.service: Start request repeated too quickly.",
+                      __MONOTONIC_TIMESTAMP="2000010")
+        with (patch.object(recovery, "manager") as manager,
+              patch.object(recovery.subprocess, "check_output") as journal):
+            manager.side_effect = lambda *args: invocation if "InvocationID" in args else state
+            self.enterContext(patch.object(recovery, "failure_identity", return_value={"change": 2000000}))
+            journal.return_value = json.dumps(record)
+            self.assertTrue(recovery.failed())
+            for field in record:
+                with self.subTest(field=field):
+                    journal.return_value = json.dumps(record | {field: "0"})
+                    self.assertFalse(recovery.failed())
+            journal.return_value = ""
+            self.assertFalse(recovery.failed())
+            journal.return_value = json.dumps(record)
+            manager.side_effect = [state, invocation, "2" * 32]
+            self.assertFalse(recovery.failed())
