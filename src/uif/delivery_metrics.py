@@ -8,6 +8,7 @@ def summary(db):
         select count(*), coalesce(sum(state='done'),0),
                coalesce(sum(state='done' and json_extract(body,'$.attempt')=1),0),
                coalesce(sum(max(json_extract(body,'$.attempt')-1,0)),0),
+               coalesce(sum(coalesce(json_extract(body,'$.attempt')>1,0)),0),
                count(json_extract(body,'$.inference_pending'))
         from operations where state!='excluded'
     """).fetchone()
@@ -35,7 +36,7 @@ def summary(db):
         if action == "provider_refusal_verified":
             interventions += 1
     return dict(operations=counts[0], delivered=counts[1], single_build_deliveries=counts[2],
-                additional_builds=counts[3], pending_accounting=counts[4],
+                additional_builds=counts[3], retried_operations=counts[4], pending_accounting=counts[5],
                 retained_events=dict(rows=len(rows), review_corrections=corrections,
                                      uncertain_requests=incidents, reconciled_requests=incidents-len(accounted),
                                      recorded_owner_refusals=interventions,

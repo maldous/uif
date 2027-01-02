@@ -20,6 +20,7 @@ class MetricsTests(unittest.TestCase):
         result = summary(db)
         self.assertEqual(result["delivered"], 1)
         self.assertEqual(result["additional_builds"], 2)
+        self.assertEqual(result["retried_operations"], 1)
         self.assertEqual(result["retained_events"]["longest_recovery_seconds"], 3)
         self.assertEqual(result["retained_events"]["reconciled_requests"], 1)
         self.assertNotIn("hidden", str(result))
