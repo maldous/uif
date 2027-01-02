@@ -346,6 +346,11 @@ class ProviderPool:
                 raise CapacityError("missing quota identity")
             self.accounts.setdefault(adapter.account, adapter)
 
+    @property
+    def qualifies_on_demand(self):
+        return bool(self.accounts) and all(getattr(a, "live", False) is True
+                                           for a in self.accounts.values())
+
     def probe(self):
         self.ask("probe", "", {}, _PROBE)
 
@@ -797,7 +802,7 @@ class OpenRouter:
                 self.record({**attempt, "outcome": outcome, **fields})
                 if self.live and outcome in ("tool_response", "throttled", *_CONTRACT_CHECKS):
                     self.history.observe(route, None, outcome, 0)
-                    if outcome in _CONTRACT_CHECKS:
+                    if outcome in _CONTRACT_CHECKS or (stage == "probe" and outcome == "tool_response"):
                         self.history.observe(route, stage, outcome, time.monotonic() - started)
             except Exception as error:
                 # Never classify failed local accounting as provider unavailability.

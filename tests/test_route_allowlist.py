@@ -241,6 +241,21 @@ class RouteAllowlistTests(unittest.TestCase):
             self.ask(router)
         self.assertEqual(len(self.sent), 1)
 
+    def test_live_pool_qualifies_on_demand_and_clears_only_probe_failure(self):
+        router = self.router(route_allowlist="live", authorize=lambda: True)
+        pool = worker.ProviderPool([router], self.events.append)
+        self.assertTrue(pool.qualifies_on_demand)
+        self.models = [dict(ROW, id=SECOND)]
+        route = (SECOND, "other-zone")
+        for stage in ("select", "probe"):
+            router.history.observe(route, stage, "invalid", 1)
+        pool.probe()
+        now = worker.time.monotonic()
+        self.assertEqual(router.history.rank(route, "probe", now)[1], 0)
+        self.assertEqual(router.history.rank(route, "select", now)[1], 2)
+        self.ask(pool)
+        self.assertEqual(self.sent, [route, route])
+
     def test_live_limits_and_changed_price_after_probe(self):
         self.endpoints[FIRST] = [endpoint("a"), endpoint("a/variant", max_prompt_tokens=1)]
         self.endpoints[SECOND] = [endpoint("b", max_completion_tokens=10)]
