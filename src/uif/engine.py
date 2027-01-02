@@ -355,7 +355,7 @@ class Journal:
         )
 
         def append(db):
-            startup = getattr(self, "_startup_sequence", None)
+            startup, poll, latest = getattr(self, "_observation_sequences", (None, 0, 0))
             with db:
                 if event.get("request_id_source") == "local" and event["outcome"] in _INFERENCE_OUTCOMES:
                     self._inference_event(db, event)
@@ -364,10 +364,14 @@ class Journal:
                     (event["at"], event["operation"], json.dumps(event)),
                 )
                 if event["operation"] is None and event.get("stage") == "startup":
-                    startup = inserted.lastrowid
+                    startup, poll, latest = inserted.lastrowid, 0, 0
+                elif startup and event["operation"] is None and event.get("stage") == "poll":
+                    latest = inserted.lastrowid
+                    if not poll and event.get("outcome") == "success":
+                        poll = latest
                 cutoff = inserted.lastrowid - 10000
                 if cutoff > 0:
-                    # One lookup on the first prune by this journal owner.
+                    # Recover observer pins once when reopening an existing journal.
                     # Keep the exact row and sequence for existing observers.
                     if startup is None:
                         saved = db.execute("""
@@ -377,10 +381,29 @@ class Journal:
                             order by seq desc limit 1
                         """).fetchone()
                         startup = saved[0] if saved else 0
+                        if startup:
+                            first = db.execute("""
+                                select seq from events where seq > ? and op is null and
+                                case when json_valid(data) then
+                                    json_extract(data,'$.stage') = 'poll' and
+                                    json_extract(data,'$.outcome') = 'success' end
+                                order by seq limit 1
+                            """, (startup,)).fetchone()
+                            poll = first[0] if first else 0
+                            last = db.execute("""
+                                select seq from events where seq > ? and op is null and
+                                case when json_valid(data) then json_extract(data,'$.stage') end
+                                    = 'poll'
+                                order by seq desc limit 1
+                            """, (startup,)).fetchone()
+                            latest = last[0] if last else 0
+                    # A later failure must never age out before the original success.
                     db.execute(
-                        "delete from events where seq<=? and seq!=?", (cutoff, startup)
+                        "delete from events where seq<=? and seq!=? and "
+                        "(seq not in (?,?) or not exists(select 1 from events where seq=?))",
+                        (cutoff, startup, poll, latest, startup),
                     )
-            self._startup_sequence = startup
+            self._observation_sequences = startup, poll, latest
 
         with self.writer, self.connection() as db:
             append(db)

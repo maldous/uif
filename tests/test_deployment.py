@@ -109,7 +109,7 @@ class ServiceAcceptance(unittest.TestCase):
             ),
         )
 
-    def roll_event_history(self, *, pinned=True):
+    def roll_event_history(self, *, pinned=2):
         timestamp = stamp()
         event = json.dumps({"at": timestamp, "stage": "build", "outcome": "success"})
         with self.journal.db:
@@ -906,10 +906,51 @@ class ServiceAcceptance(unittest.TestCase):
         self.assertIn(history.sync(self.root / "state.db"), ("catching_up", "observed"))
         gaps = history.summary()["gaps"]
         self.assertTrue(any(
-            gap["kind"] == "journal_missing" and gap["first"] == latest[0] + 1
+            gap["kind"] == "journal_missing" and gap["first"] == latest[0] + 2
             and gap["last"] == end - 10_000
             for gap in gaps
         ))
+
+    def test_first_successful_owner_poll_survives_pruning_and_reopen(self):
+        self.start()
+        self.poll(outcome="LinearError")
+        self.journal.event(self.op | {"op": "task"}, stage="poll", outcome="success")
+        self.poll()
+        first = self.journal.db.execute("select seq,data from events order by seq desc limit 1").fetchone()
+        self.poll()
+        self.roll_event_history()
+        self.journal.close()
+        self.journal = Journal(self.root, {})
+        self.addCleanup(self.journal.close)
+        self.roll_event_history()
+        self.assertEqual(self.journal.db.execute(
+            "select seq,data from events where seq=?", (first[0],)
+        ).fetchone(), first)
+        self.start()
+        self.assertIsNone(self.journal.db.execute(
+            "select seq from events where seq=?", (first[0],)
+        ).fetchone())
+
+    def test_failed_poll_outlives_event_burst_and_reopen(self):
+        self.poll(outcome="LinearError")
+        for _ in range(2):
+            self.journal.close()
+            self.journal = Journal(self.root, {})
+            self.addCleanup(self.journal.close)
+            with self.journal.db:
+                self.journal.db.executemany(
+                    "insert into events(at,op,data) values(?,?,?)",
+                    [(stamp(), "other", "{}")] * 10_001,
+                )
+            self.journal.event({"op": "other"}, stage="build", outcome="confirmed")
+            with self.assertRaises(Hold):
+                self.check()
+            self.assertEqual(self.journal.db.execute(
+                "select json_extract(data,'$.outcome') from events where op is null "
+                "order by seq desc limit 1"
+            ).fetchone(), ("LinearError",))
+        self.poll()
+        self.check()
 
     def test_next_standby_retires_old_pin_and_cannot_prove_running(self):
         self.roll_event_history()
@@ -917,7 +958,7 @@ class ServiceAcceptance(unittest.TestCase):
         self.journal.event({}, stage="startup", outcome="standby", source=self.running,
                            pid=os.getpid())
         self.assertIsNone(self.journal.db.execute("select 1 from events where seq=?", (old,)).fetchone())
-        self.roll_event_history()
+        self.roll_event_history(pinned=1)
         with self.assertRaises(Hold):
             self.check()
         self.start()
@@ -927,7 +968,7 @@ class ServiceAcceptance(unittest.TestCase):
     def test_missing_startup_stays_unproven_after_rollover(self):
         with self.journal.db:
             self.journal.db.execute("delete from events where json_extract(data,'$.stage')='startup'")
-        self.roll_event_history(pinned=False)
+        self.roll_event_history(pinned=0)
         with self.assertRaises(Hold):
             self.check()
 
@@ -969,8 +1010,8 @@ class ServiceAcceptance(unittest.TestCase):
         self.journal.db.set_trace_callback(queries.append)
         for _ in range(20):
             self.poll()
-        self.assertEqual(sum("case when json_valid(data)" in query for query in queries), 1)
-        self.assertEqual(self.journal.db.execute("select count(*) from events").fetchone(), (10_001,))
+        self.assertEqual(sum("case when json_valid(data)" in query for query in queries), 3)
+        self.assertEqual(self.journal.db.execute("select count(*) from events").fetchone(), (10_002,))
         with self.journal.db:
             self.journal.db.execute("delete from events where seq=?", (malformed,))
         self.check()
