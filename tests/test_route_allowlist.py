@@ -226,6 +226,21 @@ class RouteAllowlistTests(unittest.TestCase):
             self.ask(router)
         self.assertEqual(before, self.sent)
 
+    def test_live_duplicate_account_model_blocks_initial_and_targeted_selection(self):
+        self.models = [dict(ROW, id=FIRST)]
+        conflict = dict(ROW, id=FIRST, pricing={"prompt": "1", "completion": "0"})
+        def authorize():
+            self.models.append(conflict)
+            return True
+        router = self.router(route_allowlist="live", authorize=authorize)
+        with self.assertRaises(worker.CapacityError):
+            self.ask(router)
+        self.assertEqual(len(self.sent), 1)
+        self.models.reverse()
+        with self.assertRaises(worker.CapacityError):
+            self.ask(router)
+        self.assertEqual(len(self.sent), 1)
+
     def test_live_limits_and_changed_price_after_probe(self):
         self.endpoints[FIRST] = [endpoint("a"), endpoint("a/variant", max_prompt_tokens=1)]
         self.endpoints[SECOND] = [endpoint("b", max_completion_tokens=10)]

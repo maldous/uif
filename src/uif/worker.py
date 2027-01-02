@@ -14,6 +14,7 @@ import secrets
 import stat
 import threading
 import time
+from collections import Counter
 from contextlib import contextmanager
 from contextvars import ContextVar
 from datetime import UTC, datetime
@@ -639,6 +640,11 @@ class OpenRouter:
             self._route_allowlist = frozenset()
         eligible = []
         rows = self._request("models/user")["data"]
+        if self.live:
+            if not isinstance(rows, list):
+                raise CapacityError("invalid model catalogue")
+            counts = Counter(row["id"] for row in rows
+                             if isinstance(row, dict) and isinstance(row.get("id"), str))
         now = time.monotonic()
         models = {}
         model_rows = {}
@@ -658,6 +664,7 @@ class OpenRouter:
             name = row.get("id")
             if (
                 isinstance(name, str)
+                and (not self.live or counts[name] == 1)
                 and _FREE_MODEL.fullmatch(name)
                 and name.split("/")[0] not in (".", "..")
                 and name.removesuffix(":free") not in self.deferred
