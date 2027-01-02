@@ -78,18 +78,6 @@ acceptance or permission to open intake.
 
 ### Troubleshooting: stale deployment witness after same-revision restart
 
-An operator restarts the `foo` unit at revision `abc123` (same commit, same
-sidecar manifest). Intake advances, but the sampler still reports the
-expired health sample. Compare systemd MainPID and InvocationID from the
-new journal startup event with the observer. The deployment value is
-derived from InvocationID. Verify the sampler pins the current target,
-observer SHA-256, and PID. The health file contains `release` and
-`items`. Three fresh rows share the same witness timestamp:
-`foo=available`, `systemd=current`, `deployment=current`. No PID or
-invocation fields exist in the health file. Before monitored intake,
-require two scheduled refreshes and an independent signed-in read after
-the second. The witness must be ≤60 seconds old. The owner-only
-`operations-health.json` (mode 0600) must have its
-`user.uif.foo.observation` marker equal the SHA-256 of the exact bytes.
-Re-read the target to exclude a split refresh. Never accept a witness
-whose InvocationID or PID does not match the live manager.
+After a same-revision restart, the sampler may report an expired health sample. Compare the new journal's MainPID and InvocationID with the observer; the deployment value derives from InvocationID. Verify the sampler pins the current target, observer SHA-256, and PID. The health file holds `release` and `items` with three fresh rows sharing one witness timestamp: `foo=available`, `systemd=current`, `deployment=current`. Before monitored intake, require two scheduled refreshes and an independent signed-in read after the second. The witness must be ≤60 seconds old. The owner-only `operations-health.json` (mode 0600) must have its `user.uif.foo.observation` marker equal the SHA-256 of the exact bytes. Re-read the target to exclude a split refresh. Never accept a witness whose InvocationID or PID mismatches the live manager.
+
+Packaging requires a complete candidate covering all requested files; a partial diff fails qualification.
