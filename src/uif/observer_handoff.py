@@ -11,7 +11,7 @@ import subprocess
 import tempfile
 
 from .deployment import _release
-from .engine import require, private
+from .engine import require, digest
 from .ops_binding import render_sampler
 from .paired import encode, store
 
@@ -40,6 +40,12 @@ def render(template, sampler, seed, current):
         if old[0].isdigit() or re.fullmatch("[0-9a-f]+", old):
             require(re.fullmatch("[0-9a-f]+", new) and len(old) == len(new))
         observer = observer.replace(old.encode(), new.encode())
+    # Keep the real remote tracking ref if a later source merge has landed.
+    # Read back the installed revision only after proving it is on that branch.
+    observer = observer.replace(
+        b"branch,revision=ref.split()",
+        b"branch,tip=ref.split();revision=git('merge-base',tip,R)",
+    )
     params = dict(expected_sha256=seed["sampler"], previous=previous, desired=desired,
                   previous_observer=template, desired_observer=observer, previous_pid=seed["pid"],
                   desired_pid=current["pid"], unit_sha256=seed["unit"])
@@ -85,7 +91,18 @@ def refresh():
     sample = share / "operations-local-health/sample.py"
     grant = json.loads(read(CONFIG / "paired-release.json"))
     require(grant["enabled"] is True)
-    _closed(CONFIG / "operations-window.json")
+    def authorized():
+        _closed(CONFIG / "operations-window.json")
+        _closed(CONFIG / "operations-retained.json")
+        _closed(CONFIG / "paired-rollback.json")
+        require(json.loads(read(CONFIG / "paired-release.json")) == grant)
+        from .service import enrollment
+        active, _ = configuration()
+        enrollment(active)
+        require(digest(active) == grant["configuration"])
+        require(checksum(read(CONFIG / "mcp-connector.json", raw=True)) == grant["connector"])
+
+    authorized()
     settings, policy = configuration()
     require(settings["intake_enabled"] and not settings.get("startup_fence"))
     pid, invocation = manager()
@@ -112,9 +129,14 @@ def refresh():
                 "select body from operations where state='destination' and json_extract(body,'$.rollout.automatic')=1")]
             receipt = original["rollout"]
             require(receipt["generation"] == original["owner"] == grant["generation"]
-                    and receipt["operation"] == original["op"] and receipt["desired"] == meta
-                    and receipt["previous"]["commit"] == previous["target"]["revision"]
-                    and receipt["manifest"] == operations["manifest"])
+                    and receipt["operation"] == original["op"])
+            if receipt["previous"] == meta:
+                require(json.loads(read(CONFIG / "paired-inverse.json")) == dict(receipt=digest(receipt)))
+                require(receipt["desired"]["commit"] == previous["target"]["revision"]
+                        and receipt["previous_manifest"] == operations["manifest"])
+            else:
+                require(receipt["desired"] == meta and receipt["previous"]["commit"] == previous["target"]["revision"]
+                        and receipt["manifest"] == operations["manifest"])
     current = dict(target=target, tree=meta["tree"], manifest=operations["manifest"],
                    pid=pid, startup=seq, poll=poll)
     seed = grant["seed"]
@@ -134,6 +156,7 @@ def refresh():
     try:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         require(manager() == (pid, invocation) and read(source, raw=True) == raw)
+        authorized()
         health = CONFIG / "operations-health.json"
         if health.exists():
             data = read(health, raw=True)
@@ -143,7 +166,9 @@ def refresh():
                 os.rename(health, owner / ("health-" + checksum(data)))
         sources["acceptance"]["target"] = target
         for path, data in zip((observer, sample), new):
+            authorized()
             store(path, data)
+        authorized()
         store(source, encode(sources))
         store(state, encode(current))
     finally:

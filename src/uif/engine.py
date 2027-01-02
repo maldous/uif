@@ -432,18 +432,21 @@ class Journal:
                 if disposition == "inference_uncertain" and "lookup" in event:
                     pending["lookup"] = event.pop("lookup")
                     event["lookup_digest"] = digest(pending["lookup"])
-                    ref = digest(pending["lookup"]["reference"])
-                    event["generation_digest"] = ref
-                    if db.execute("select 1 from operations,json_each(body,'$.receipt_claims') as claim "
-                                  "where claim.key=? limit 1", (ref,)).fetchone():
-                        # A repeated provider reference cannot settle a second request.
-                        pending.pop("lookup")
-                        event["action"] = "conflicting_generation"
-                    else:
-                        claims = original.get("receipt_claims", {})
-                        claims[ref] = [event["request_id"], event["lookup_digest"]]
-                        db.execute("update operations set body=json_set(body,'$.receipt_claims',json(?)) where id=?",
-                                   (json.dumps(claims), event["issue"]))
+                    event["generation_digest"] = digest(pending["lookup"]["reference"])
+            if "generation_digest" in event and disposition != "usage_verified":
+                ref = event["generation_digest"]
+                require(re.fullmatch("[a-f0-9]{64}", ref))
+                if db.execute("select 1 from operations,json_each(body,'$.receipt_claims') as claim "
+                              "where claim.key=? limit 1", (ref,)).fetchone():
+                    # Reject reuse even when the original response had inline accounting.
+                    if pending is not None:
+                        pending.pop("lookup", None)
+                    event["action"] = "conflicting_generation"
+                else:
+                    claims = original.get("receipt_claims", {})
+                    claims[ref] = [event["request_id"], event.get("lookup_digest", digest(disposition))]
+                    db.execute("update operations set body=json_set(body,'$.receipt_claims',json(?)) where id=?",
+                               (json.dumps(claims), event["issue"]))
         if "retry_not_before" in event:
             deadline = event["retry_not_before"]
             require(disposition == "throttled" and event.get("throttle_signal") == "retry_after"

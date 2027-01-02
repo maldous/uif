@@ -71,3 +71,24 @@ class PairedTests(TestCase):
         self.assertIn(sha256(new).hexdigest().encode(), bound)
         with self.assertRaises(Hold):
             render(observer + b"!", sample, seed, current)
+
+    def test_recovery_ignores_intentional_stops_and_unrelated_failures(self):
+        from unittest.mock import patch
+        from uif import paired_recovery as recovery
+
+        with patch.object(recovery, "manager") as manager, patch.object(recovery, "Journal") as journal:
+            for state in ("inactive", "active", "failed"):
+                manager.return_value = f"ActiveState={state}\nResult=exit-code"
+                recovery.restore()
+                journal.assert_not_called()
+
+    def test_recovery_only_for_exhausted_start_limit(self):
+        from unittest.mock import patch
+        from uif import paired_recovery as recovery
+
+        state = ("ActiveState=failed\nSubState=failed\nResult=start-limit-hit\n"
+                 "Job=\nMainPID=0\nControlPID=0\nNeedDaemonReload=no")
+        with patch.object(recovery, "manager", return_value=state) as manager:
+            self.assertTrue(recovery.failed())
+            manager.return_value = state.replace("Job=", "Job=restart")
+            self.assertFalse(recovery.failed())

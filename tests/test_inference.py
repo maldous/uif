@@ -61,3 +61,23 @@ class InferenceTests(TestCase):
             self.assertIs(pool.ask(stage, "", {}, _PROBE), (a, b)[index % 2].ask.return_value)
         self.assertEqual(a.health.call_count, 4)
         self.assertEqual(b.health.call_count, 4)
+
+    def test_fresh_validated_stage_only_wakes_administrative_delays(self):
+        from uif import engine, service, worker
+
+        history = worker.RouteHistory()
+        adapter = Mock(account="A")
+        adapter.ask.side_effect = worker.CapacityError()
+        pool = service.DeliveryProviders([adapter], Mock(), None, {"a.md"}, history=history)
+        with self.assertRaises(worker.CapacityError) as error:
+            pool.ask("review", "", {}, _PROBE)
+        op = dict(stage="build", error="CapacityError", retry_at=900,
+                  recovery_wait=error.exception.recovery_wait)
+        lane = Mock(recovery_changed=lambda route, op: history.recovered(op))
+        history.observe("one", "probe", "tool_response", 1)
+        history.observe("one", "review", "invalid", 1)
+        self.assertFalse(engine.retry_ready(lane, op, 60))
+        history.observe("one", "review", "tool_response", 1)
+        self.assertTrue(engine.retry_ready(lane, op, 60))
+        self.assertFalse(engine.retry_ready(lane, dict(op, provider_not_before=120), 60))
+        self.assertFalse(engine.retry_ready(lane, dict(op, inference_pending={}), 60))

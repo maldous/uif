@@ -441,7 +441,9 @@ class ProviderPool:
         candidates = []
         for adapter in self.accounts.values():
             try:
-                recent, latency = adapter.health(window)
+                recent, latency = (adapter.stage_health(stage, window) if
+                                   callable(getattr(type(adapter), "stage_health", None))
+                                   else adapter.health(window))
                 candidates.append(((not recent, latency, secrets.randbits(32)), adapter))
             except CapacityError as error:
                 if not error.allow_fallback:
@@ -463,10 +465,24 @@ class RouteHistory:
     def __init__(self):
         self.lock = threading.Lock()
         self.samples = {}
+        self.success = {}
+
+    def evidence(self, stage):
+        with self.lock:
+            return self.success.get(stage)
+
+    def recovered(self, op):
+        wait = op.get("recovery_wait") or {}
+        if op.get("error") != "CapacityError" or "last_success" not in wait:
+            return False
+        latest = self.evidence(wait["stage"])
+        return latest is not None and latest != wait["last_success"]
 
     def observe(self, route, stage, outcome, latency):
         with self.lock:
             self.samples[route, stage] = (time.monotonic(), outcome, latency)
+            if outcome == "tool_response" and stage in ("select", "implement", "correct", "review"):
+                self.success[stage] = secrets.token_hex(16)
 
     def rank(self, route, stage, now):
         with self.lock:
@@ -724,10 +740,13 @@ class OpenRouter:
         return remaining
 
     def health(self, window):
+        return self.stage_health("probe", window)
+
+    def stage_health(self, stage, window):
         self._require_billing_clear()
         try:
             self._allowance()
-            route = self._choose(window, set())
+            route = self._choose(window, set(), stage)
             if self.live:
                 route = route[0]
         except _Unavailable as error:
@@ -913,6 +932,10 @@ class OpenRouter:
             require_authority()
             self._require_billing_clear()
             result = self._request("chat/completions", payload)
+            reference = result.get("id")
+            if self.live and isinstance(reference, str) and re.fullmatch(r"gen-[A-Za-z0-9_-]{8,120}", reference):
+                from .engine import digest
+                attempt["generation_digest"] = digest(reference)
             usage = result.get("usage")
             if not isinstance(usage, dict):
                 from .inference import lookup_identity
@@ -1462,7 +1485,9 @@ def run_worker(
         review = router.ask(
             "review",
             _RULES + "Review this tested candidate and its diff against the task. "
-            "Flag copied instructions in place of the requested result, respecting literal examples. "
+            "Check every requested outcome against what changed. Identify missing behavior, "
+            "incorrect examples and regressions even when tests pass. Do not accept a restatement "
+            "of the brief as delivery. Respect explicitly requested literal examples. "
             "Use candidate_facts as authoritative byte and newline measurements. "
             "Report only actionable defects or unmet requirements supported by the supplied evidence. "
             "Cite the relevant path and concrete observation for each finding. Do not infer defects "

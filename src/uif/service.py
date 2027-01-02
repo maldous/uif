@@ -173,7 +173,8 @@ def recovery_changed(journal, source, settings, route, op):
 class DeliveryProviders(ProviderPool):
     """Keep the failed attempt's policy identity even if it changes before collection."""
 
-    def __init__(self, client, record, grant, paths):
+    def __init__(self, client, record, grant, paths, *, history=None):
+        self.history = history
         super().__init__(client if isinstance(client, list) else [client], record)
         self.wait = dict(grant=grant, paths=digest(sorted(paths)))
 
@@ -182,7 +183,10 @@ class DeliveryProviders(ProviderPool):
             return super().ask(*args, **kwargs)
         except CapacityError as exc:
             if exc.allow_fallback:
-                exc.recovery_wait = self.wait
+                exc.recovery_wait = self.wait.copy()
+                if self.history is not None:
+                    stage = args[0] if args else kwargs["stage"]
+                    exc.recovery_wait.update(stage=stage, last_success=self.history.evidence(stage))
             raise
 
 
@@ -247,6 +251,7 @@ def restrict_delivery(client, journal, source, settings, route, op, repo, paths)
 
 
 def status(root):
+    from .delivery_metrics import summary
     path = root / "state.db"
     private(root)
     private(path)
@@ -267,6 +272,7 @@ def status(root):
         ]
         return dict(
             activation=activation,
+            delivery=summary(db),
             billing_hold=billing_hold_active(root),
             active=[
                 {key: op.get(key) for key in ("op", "id", "stage", "error", "retry_at")}
@@ -833,7 +839,8 @@ def run(command):
             if settings.get("inference_routes") != "live":
                 require(len(clients) == 1)
             grant = restrict_delivery(clients[0], journal, source, settings, route, op, repo, paths)
-            return DeliveryProviders(clients, record, grant, paths)
+            return DeliveryProviders(clients, record, grant, paths,
+                                     history=history if settings.get("inference_routes") == "live" else None)
         return scoped
 
     build = Build(journal, publisher, provider, recovery=scoped_provider(settings))
@@ -865,7 +872,10 @@ def run(command):
             engine.confirm_usage = lambda pending: confirm_generation(delivery_client(None), pending)
         else:
             engine.expired_recovery_wait = expired_recovery_wait
-    engine.recovery_changed = lambda route, op: recovery_changed(journal, source, settings, route, op)
+    if settings.get("inference_routes") == "live":
+        engine.recovery_changed = lambda route, op: history.recovered(op)
+    else:
+        engine.recovery_changed = lambda route, op: recovery_changed(journal, source, settings, route, op)
     engine.stopping = tracker.stopping = publisher.stopping = stop
     portfolio_enrollment = None
     if routes:

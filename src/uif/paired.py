@@ -88,6 +88,8 @@ def check(journal, source, policy):
     from .service import CONFIG, read, deployment_target, service_invocation, opening_health
     from datetime import UTC, datetime
 
+    from .route_change import _closed
+    _closed(CONFIG / "paired-inverse.json")
     grant = enrollment(journal, source)
     target = deployment_target(source, policy, service_invocation())
     witness = json.loads(read(CONFIG / "operations-destination.json"))
@@ -106,18 +108,21 @@ def prepare(checkout, source, revision, pin):
     base = source["commit"]
     require(not git(checkout, "diff", "--name-only", base, revision, "--",
                     "web", "tools/operations", "systemd"))
-    require(git(checkout, "rev-parse", "refs/remotes/origin/develop") == revision)
+    require(git(checkout, "merge-base", "refs/remotes/origin/develop", revision) == revision)
     bundle = home / ".local/lib/uif-operations"
     desired = stage_bundle(bundle, base, revision, pin)
     files = parse_manifest((bundle / revision / "manifest.json").read_bytes(), revision, desired)
     verify_pin(CONFIG / "mcp-connector.json", home / ".local/lib/uif-mcp", dependency_digest(files))
     dest = home / ".local/share/uif" / ("operations-source-" + revision)
     private(dest.parent)
+    remote = git(checkout, "remote", "get-url", "--all", "origin")
     if not dest.exists():
         os.rename(checkout, dest)
         sync(dest.parent)
     private(dest)
     require(git(dest, "rev-parse", "HEAD") == revision and not git(dest, "status", "--porcelain"))
+    require(git(dest, "merge-base", "refs/remotes/origin/develop", revision) == revision)
+    require(git(dest, "remote", "get-url", "--all", "origin") == remote)
     return desired
 
 
