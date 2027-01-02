@@ -264,6 +264,16 @@ class Journal:
 
         require(self.key == digest(previous))
         old, new_invariants = invariant(previous), invariant(current)
+        before, after = previous.get("inference_routes"), current.get("inference_routes")
+        entering = after == "live" and isinstance(before, list)
+        restoring = before == "live" and isinstance(after, list)
+        if entering or restoring:
+            # Explicit stopped migration, preserving active owners and all intake boundaries.
+            require(route_clock is not None and before_commit and before and after)
+            require(current.get("hosted_public_scope") is True and current.get("intake_enabled")
+                    and not current.get("startup_fence"))
+            require(digest(current) == digest(dict(previous, inference_routes=after)))
+            old["inference_routes"] = after
         if current.get("routes") or current.get("inference_routes"):
             if current.get("startup_fence") or not current.get("intake_enabled"):
                 require("ordinary_after" not in current)
@@ -292,6 +302,21 @@ class Journal:
             if before_commit is not None:
                 self.db.execute("begin immediate")
                 before_commit()
+            if entering or restoring:
+                # Keep the exact preimage outside the rolling event log.
+                # A native live enrollment has no restricted grant to restore.
+                columns = {row[1] for row in self.db.execute("pragma table_info(activation)")}
+                if "restricted_key" not in columns:
+                    require(entering)
+                    self.db.execute("alter table activation add column restricted_key text")
+                policy_key = digest([self.generation, current["binding"], before if entering else after])
+                if restoring:
+                    require(self.db.execute(
+                        "select restricted_key from activation where key=? and generation=?",
+                        (self.key, self.generation),
+                    ).fetchall() == [(policy_key,)])
+                self.db.execute("update activation set restricted_key=? where key=? and generation=?",
+                                (policy_key if entering else None, self.key, self.generation))
             changed = self.db.execute(
                 "update activation set key=? where key=? and generation=?", (new, self.key, self.generation)
             )

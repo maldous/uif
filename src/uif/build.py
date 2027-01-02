@@ -558,7 +558,9 @@ class Build:
             else:
                 router = self.provider(record)
             require_authority()
-            router.probe()
+            # Live adapters qualify the exact route for the first task.
+            if getattr(router, "qualifies_on_demand", False) is not True:
+                router.probe()
             require_authority()
         self.j.event(op, stage="checkout", outcome="clean", base=sha)
         checks = []

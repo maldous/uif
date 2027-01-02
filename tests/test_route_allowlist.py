@@ -206,5 +206,107 @@ class RouteAllowlistTests(unittest.TestCase):
         self.assertNotIn("plugins", command)
 
 
+
+    def test_live_stage_discovers_new_model_and_rechecks_permissions(self):
+        router = self.router(route_allowlist="live", authorize=lambda: True)
+        self.ask(router)
+        for model in self.endpoints:
+            self.assertIn(("GET", f"models/{model}/endpoints"), self.requests)
+        late = "new/later:free"
+        self.models.append(dict(ROW, id=late))
+        self.endpoints[late] = [endpoint("new")]
+        for name in (FIRST, SECOND, UNAPPROVED):
+            for row in self.endpoints[name]:
+                row["status"] = 1
+        self.ask(router)
+        self.assertEqual(self.sent[-2:], [(late, "new")] * 2)
+        before = self.sent.copy()
+        router.authorize = lambda: False
+        with self.assertRaises(worker.CapacityError):
+            self.ask(router)
+        self.assertEqual(before, self.sent)
+
+    def test_live_duplicate_account_model_blocks_initial_and_targeted_selection(self):
+        self.models = [dict(ROW, id=FIRST)]
+        conflict = dict(ROW, id=FIRST, pricing={"prompt": "1", "completion": "0"})
+        def authorize():
+            self.models.append(conflict)
+            return True
+        router = self.router(route_allowlist="live", authorize=authorize)
+        with self.assertRaises(worker.CapacityError):
+            self.ask(router)
+        self.assertEqual(len(self.sent), 1)
+        self.models.reverse()
+        with self.assertRaises(worker.CapacityError):
+            self.ask(router)
+        self.assertEqual(len(self.sent), 1)
+
+    def test_live_pool_qualifies_on_demand_and_clears_only_probe_failure(self):
+        router = self.router(route_allowlist="live", authorize=lambda: True)
+        pool = worker.ProviderPool([router], self.events.append)
+        self.assertTrue(pool.qualifies_on_demand)
+        self.models = [dict(ROW, id=SECOND)]
+        route = (SECOND, "other-zone")
+        for stage in ("select", "probe"):
+            router.history.observe(route, stage, "invalid", 1)
+        self.assertTrue(router.history.rank(route, "select", worker.time.monotonic())[0])
+        pool.probe()
+        now = worker.time.monotonic()
+        self.assertFalse(router.history.rank(route, "select", now)[0])
+        self.assertEqual(router.history.rank(route, "probe", now)[1], 0)
+        self.assertEqual(router.history.rank(route, "select", now)[1], 2)
+        self.ask(pool)
+        self.assertEqual(self.sent, [route, route])
+
+    def test_live_ranking_ignores_other_stage_latency_and_qualification(self):
+        router = self.router(route_allowlist="live", authorize=lambda: True)
+        router.qualified[(SECOND, "other-zone")] = worker.time.monotonic() + 100
+        router.latency[(SECOND, "other-zone")] = 0.01
+        params = ["tools", "max_tokens", "tool_choice"]
+        self.models.append(dict(ROW, id="mock/new:free", supported_parameters=params))
+        self.endpoints["mock/new:free"] = [endpoint("new", supported_parameters=params)]
+        self.ask(router)
+        self.assertEqual(self.sent[-1], ("mock/new:free", "new"))
+
+    def test_live_limits_and_changed_price_after_probe(self):
+        self.endpoints[FIRST] = [endpoint("a"), endpoint("a/variant", max_prompt_tokens=1)]
+        self.endpoints[SECOND] = [endpoint("b", max_completion_tokens=10)]
+        def authorize():
+            self.endpoints[UNAPPROVED][0]["pricing"] = {"prompt": "1", "completion": "0"}
+            return True
+        with self.assertRaises(worker.CapacityError):
+            self.ask(self.router(route_allowlist="live", authorize=authorize))
+        self.assertEqual(self.sent, [(UNAPPROVED, "approved")])
+
+    def test_live_considers_more_than_eight_and_separates_stage_history(self):
+        self.models = [dict(ROW, id=FIRST)]
+        self.endpoints[FIRST] = [endpoint(f"p{idx}") for idx in range(12)]
+        router = self.router(route_allowlist="live", authorize=lambda: True)
+        for idx in range(11):
+            pair = (FIRST, f"p{idx}")
+            self.throttled.add(pair)
+            router.history.observe(pair, "select", "tool_response", 0.1)
+            self.assertEqual(router.history.rank(pair, "review", worker.time.monotonic())[1], 1)
+        self.ask(router)
+        self.assertEqual(len(set(self.sent)), 12)
+        self.assertEqual(self.sent[-1], (FIRST, "p11"))
+
+    def test_fallback_refreshes_only_target_and_waits_for_validation(self):
+        router = self.router(route_allowlist="live", authorize=lambda: True)
+        for model, rows in self.endpoints.items():
+            if model != SECOND:
+                for row in rows:
+                    pair = (model, row["tag"])
+                    self.throttled.add(pair)
+                    router.history.observe(pair, "select", "tool_response", 1)
+        result = self.ask(router)
+        gets = [path for _, path in self.requests if path.endswith("/endpoints")]
+        self.assertEqual(len(gets), len(self.models) + len(self.sent))
+        route = (SECOND, "other-zone")
+        self.assertEqual(router.history.rank(route, "select", worker.time.monotonic())[1], 1)
+        worker._validated(result, False)
+        self.assertEqual(router.history.rank(route, "select", worker.time.monotonic())[1], 2)
+
+
 if __name__ == "__main__":
     unittest.main()

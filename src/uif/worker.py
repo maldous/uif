@@ -14,6 +14,7 @@ import secrets
 import stat
 import threading
 import time
+from collections import Counter
 from contextlib import contextmanager
 from contextvars import ContextVar
 from datetime import UTC, datetime
@@ -241,6 +242,12 @@ def _suitable(row, window):
         return False
 
 
+def _fits_limits(row, window):
+    limits = {"max_prompt_tokens": window - 4096, "max_completion_tokens": 4096}
+    return all(row.get(key) is None or (type(row[key]) is int and row[key] >= bound)
+               for key, bound in limits.items())
+
+
 def _tool(name, fields):
     return {
         "type": "function",
@@ -339,6 +346,11 @@ class ProviderPool:
                 raise CapacityError("missing quota identity")
             self.accounts.setdefault(adapter.account, adapter)
 
+    @property
+    def qualifies_on_demand(self):
+        return bool(self.accounts) and all(getattr(a, "live", False) is True
+                                           for a in self.accounts.values())
+
     def probe(self):
         self.ask("probe", "", {}, _PROBE)
 
@@ -366,6 +378,43 @@ class ProviderPool:
         raise CapacityError("no eligible provider account")
 
 
+class RouteHistory:
+    """Process-wide hints, never authority. A probe cannot certify a task stage."""
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.samples = {}
+
+    def observe(self, route, stage, outcome, latency):
+        with self.lock:
+            self.samples[route, stage] = (time.monotonic(), outcome, latency)
+
+    def rank(self, route, stage, now):
+        with self.lock:
+            when, outcome, latency = self.samples.get((route, stage), (0, None, 90))
+            last, signal, _ = self.samples.get((route, None), (0, None, 90))
+            checked, probe, _ = self.samples.get((route, "probe"), (0, None, 90))
+        busy = (signal == "throttled" and now - last < 900
+                or probe not in (None, "tool_response") and now - checked < 900)
+        if now - when >= 3600 or outcome is None:
+            return busy, 1, 90
+        return busy, 0 if outcome == "tool_response" else 2, latency
+
+
+class _StageReply(dict):
+    """Transport success alone is insufficient for positive ranking."""
+
+    def __init__(self, arguments, history, route, stage, latency):
+        super().__init__(arguments)
+        self.sample = history, route, stage, latency
+
+
+def _validated(reply, passed):
+    if isinstance(reply, _StageReply):
+        history, route, stage, latency = reply.sample
+        history.observe(route, stage, "tool_response" if passed else "invalid", latency)
+
+
 class OpenRouter:
     """Only the approved Free account. No aliases, BYOK, proxies or redirects."""
 
@@ -374,12 +423,15 @@ class OpenRouter:
 
     def __init__(
         self, key, record, *, deferred=(), on_billing_hold=None, billing_hold_active=None,
-        route_allowlist=_LEGACY_ROUTES,
+        route_allowlist=_LEGACY_ROUTES, history=None, authorize=None,
     ):
         if not isinstance(key, str) or not key or not key.isascii() or not key.isprintable():
             raise CapacityError("missing provider credential")
         self._key = key
-        self._route_allowlist = _approved_routes(route_allowlist)
+        self.live = route_allowlist == "live"
+        self.history = history if history is not None else RouteHistory()
+        self.authorize = authorize
+        self._route_allowlist = frozenset() if self.live else _approved_routes(route_allowlist)
         self._provider_names = {}
         self.record = record
         self._on_billing_hold = on_billing_hold
@@ -442,6 +494,14 @@ class OpenRouter:
         self.qualified.clear()
 
     def _check_policy(self, route):
+        if self.live:
+            try:
+                allowed = self.authorize is not None and self.authorize() is True
+            except Exception:
+                allowed = False
+            if not allowed:
+                raise CapacityError("public delivery authority unavailable", allow_fallback=False)
+            return
         if self._validate_policy is None:
             return
         if not self._ordered or self._ordered[0] != (route, self._provider_names.get(route)):
@@ -574,16 +634,27 @@ class OpenRouter:
         try:
             self._allowance()
             route = self._choose(window, set())
+            if self.live:
+                route = route[0]
         except _Unavailable as error:
             raise CapacityError(str(error)) from None
         except (LookupError, TypeError, ValueError, AttributeError):
             raise CapacityError("invalid eligibility evidence") from None
         return self.qualified.get(route, 0) > time.monotonic(), self.latency.get(route, 90)
 
-    def _choose(self, window, excluded):
+    def _choose(self, window, excluded, stage="probe", target=None):
+        if self.live:
+            self._route_allowlist = frozenset()
+        eligible = []
         rows = self._request("models/user")["data"]
+        if self.live:
+            if not isinstance(rows, list):
+                raise CapacityError("invalid model catalogue")
+            counts = Counter(row["id"] for row in rows
+                             if isinstance(row, dict) and isinstance(row.get("id"), str))
         now = time.monotonic()
         models = {}
+        model_rows = {}
         named_models = set()
         self._named_tools.clear()
         approved_models = {model for model, _ in self._route_allowlist or ()}
@@ -600,15 +671,17 @@ class OpenRouter:
             name = row.get("id")
             if (
                 isinstance(name, str)
+                and (not self.live or counts[name] == 1)
                 and _FREE_MODEL.fullmatch(name)
                 and name.split("/")[0] not in (".", "..")
                 and name.removesuffix(":free") not in self.deferred
                 and name not in self.deferred
                 and row.get("canonical_slug") not in self.deferred
-                and (self._route_allowlist is None or name in approved_models)
+                and (self.live or self._route_allowlist is None or name in approved_models)
             ):
                 if "tool_choice" in row["supported_parameters"]:
                     named_models.add(name)
+                model_rows[name] = row
                 models[name] = "reasoning" in row["supported_parameters"]
 
         def score(route):
@@ -619,6 +692,8 @@ class OpenRouter:
             return (*min(recent, default=(True, 90)), not models[name])
 
         for name in sorted(models, key=priority):
+            if target is not None and target[0] != name:
+                continue
             try:
                 data = self._request(f"models/{name}/endpoints")["data"]
                 if data["id"] != name or not isinstance(data["endpoints"], list):
@@ -640,9 +715,19 @@ class OpenRouter:
                 if not isinstance(tag, str) or not _PROVIDER_TAG.fullmatch(tag):
                     continue
                 route = name, tag
+                if target is not None and target != route:
+                    continue
                 if self._ordered and route != self._ordered[0][0]:
                     continue
-                if not self.approved_endpoint(name, tag, tags):
+                if self.live:
+                    if (set(name.removesuffix(":free").split("/")) & {".", ".."}
+                            or len(tags) != len(data["endpoints"])
+                            or not all(isinstance(t, str) and _PROVIDER_TAG.fullmatch(t)
+                                       and not set(t.split("/")) & {"", ".", ".."} for t in tags)
+                            or tags.count(tag) != 1 or any(t.startswith(tag + "/") for t in tags)
+                            or not all(_fits_limits(item, window) for item in (model_rows[name], row))):
+                        continue
+                elif not self.approved_endpoint(name, tag, tags):
                     continue
                 if row["status"] and not self._ordered:
                     continue
@@ -662,8 +747,21 @@ class OpenRouter:
                     if name in named_models and "tool_choice" in row["supported_parameters"]:
                         self._named_tools.add(route)
                     routes.append(route)
-            if routes:
+            if self.live:
+                eligible.extend(routes)
+            elif routes:
                 return min(routes, key=score)
+        if eligible:
+            def rank(route):
+                return (*self.history.rank(route, stage, now),
+                        route not in self._named_tools, not models[route[0]], secrets.randbits(32))
+
+            if target is None:
+                return sorted(set(eligible), key=rank)
+            self._route_allowlist = frozenset([target])
+            return target
+        if target is not None:
+            return None
         raise CapacityError("no eligible free tool endpoint")
 
     def _call(self, route, stage, messages, tool, budget):
@@ -704,6 +802,10 @@ class OpenRouter:
         def record(outcome, **fields):
             try:
                 self.record({**attempt, "outcome": outcome, **fields})
+                if self.live and outcome in ("tool_response", "throttled", *_CONTRACT_CHECKS):
+                    self.history.observe(route, None, outcome, 0)
+                    if outcome in _CONTRACT_CHECKS or (stage == "probe" and outcome == "tool_response"):
+                        self.history.observe(route, stage, outcome, time.monotonic() - started)
             except Exception as error:
                 # Never classify failed local accounting as provider unavailability.
                 raise WorkerError("cannot record inference attempt") from error
@@ -776,6 +878,8 @@ class OpenRouter:
         )
         self.stage_evidence[route, stage] = ("tool_response", None)
         self.stage_evidence.pop((route, None), None)
+        if self.live and stage != "probe":
+            return _StageReply(arguments, self.history, route, stage, elapsed)
         return arguments
 
     def probe(self):
@@ -786,10 +890,23 @@ class OpenRouter:
         messages, window = _prompt(instruction, data, tool)
         excluded = set()
         try:
-            for _ in range(8):
+            # Scan once per stage. Recheck only the selected pair before
+            # each POST, including after a probe and on each fallback.
+            queue = self._choose(window, excluded, stage) if self.live else []
+            if self.live:
+                queue.reverse()
+            for _ in range(2 * len(queue) if self.live else 8):
                 try:
                     self._prefer_stage(stage)
-                    route = self._choose(window, excluded)
+                    if self.live:
+                        if not queue:
+                            break
+                        route = self._choose(window, excluded, stage, target=queue[-1])
+                        if route is None:
+                            queue.pop()
+                            continue
+                    else:
+                        route = self._choose(window, excluded)
                 except _MissingEndpoint:
                     # No inference was sent. Only this group may supply a replacement.
                     self._recovery_only = ()
@@ -825,6 +942,8 @@ class OpenRouter:
                             # Replace the choice set only on this attempt's client.
                             # The ordinary enrollment, chat and other builds never see it.
                             self._open_recovery()
+                    if self.live:
+                        queue.pop()
                     excluded.add(route)
                     self.cooldown[route] = time.monotonic() + 60
                     self.qualified.pop(route, None)
@@ -1075,18 +1194,21 @@ def run_worker(
         restore = _restore(restore, binding, paths)
         selected = list(restore["original"])
     elif len(paths) > 6:
-        selected = router.ask(
+        selection = router.ask(
             "select",
             _RULES + "Choose 1 to 8 relevant files to read and edit.",
             {"task": task, "paths": paths, "feedback": feedback},
             _SELECT,
-        ).get("paths")
+        )
+        selected = selection.get("paths")
         if (
             not isinstance(selected, list)
             or not 1 <= len(selected) <= 8
             or any(path not in paths for path in selected)
         ):
+            _validated(selection, False)
             raise WorkerError("invalid file selection")
+        _validated(selection, True)
     else:
         selected = paths
     require_authority()
@@ -1115,6 +1237,7 @@ def run_worker(
     while attempt < 3:
         attempt += 1
         require_authority()
+        proposal = None
         if restore is not None:
             candidate = restore["current"].copy()
         else:
@@ -1130,10 +1253,12 @@ def run_worker(
             try:
                 candidate = _apply(current, proposal)
             except WorkerError as error:
+                _validated(proposal, False)
                 feedback = str(error)
                 continue
         changed = sorted(k for k in original if candidate[k] != original[k])
         if not changed or candidate == current:
+            _validated(proposal, False)
             feedback = "No effective change. Produce the requested correction."
             continue
         for path in candidate:
@@ -1149,10 +1274,12 @@ def run_worker(
                 raise WorkerError("restored checks failed")
             if not isinstance(failure, str):
                 raise WorkerError("invalid check result")
+            _validated(proposal, False)
             feedback = "Required checks failed. " + failure[:4096]
             continue
         if any(_file(root, k) != v for k, v in current.items()):
             raise WorkerError("checked files changed")
+        _validated(proposal, True)
         if restore is not None and restore["stage"] == "clear":
             require_authority()
             return changed
@@ -1185,7 +1312,12 @@ def run_worker(
         require_authority()
         if not isinstance(review, dict) or set(review) != {"findings"}:
             raise WorkerError("malformed review")
-        findings = _findings(review["findings"])
+        try:
+            findings = _findings(review["findings"])
+        except WorkerError:
+            _validated(review, False)
+            raise
+        _validated(review, True)
         if any(_file(root, k) != v for k, v in current.items()):
             raise WorkerError("reviewed files changed")
         save(findings, cleared=not findings)

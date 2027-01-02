@@ -104,7 +104,23 @@ paths, including frontend build manifests, require a separately qualified
 delivery path. An explicit browser or application acceptance condition
 requires evidence from the authorised consumer before the issue can settle.
 
-- Set `inference_routes` to a nonempty list of exact pairs. Each pair contains
+- For public delivery, set `inference_routes` to `"live"`. Every stage considers
+  the enrolled account's current free tool models and exact endpoints. No
+  issue, machine, time window or model list grants access. The service checks
+  public disclosure authority, exclusions, tool support, context, prices,
+  status and remaining quota before sending work. A public probe establishes
+  connectivity. Ranking uses each stage's own results across builds. Unknown
+  usage and billing holds still stop fallback. This grants no assistant access.
+  To migrate a running enrollment, stop the service between attempts, preserve
+  the original settings in `delivery.previous.json` and replace only
+  `inference_routes`. Reconcile any outstanding recovery restrictions with
+  their owner. Run `reconfigure` and verify the same generation and new
+  configuration digest before starting. A remaining restriction blocks its
+  build. Keep the same journal throughout. To roll back, stop between
+  attempts and repeat the migration with the live settings as the previous
+  configuration and the saved restricted list as the desired policy. Verify
+  the restored configuration before selecting an older release.
+- Restricted installations can retain a nonempty list of exact pairs. Each pair contains
   a full model ID ending in `:free` and one provider endpoint tag. Approve
   the pair against the actual account, model, endpoint and disclosure scope.
   Reject ambiguous provider tags, alternate providers, implicit paid options,
