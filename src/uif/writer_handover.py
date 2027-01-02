@@ -18,6 +18,7 @@ _REQUEST_FIELDS = ("generation", "operation", "issue", "attempt", "request_id", 
 _SETTLED_INFERENCE = frozenset(
     (
         "tool_response",
+        "usage_verified",
         "inference_denied",
         "inference_interrupted",
         "throttled",
@@ -119,7 +120,7 @@ def _idle(operations, builds, events, generation):
     for operation, attempt, _, _ in builds:
         require(type(attempt) is int and 0 < attempt <= attempts.get(operation, 0))
 
-    pending, issued = set(), set()
+    pending, issued, lookups = set(), set(), {}
     for _, _, operation, raw in events:
         row = json.loads(raw)
         outcome = row.get("outcome")
@@ -133,13 +134,20 @@ def _idle(operations, builds, events, generation):
             issued.add(key)
             pending.add(key)
         elif outcome in _SETTLED_INFERENCE:
-            require(
-                key in pending
-                and (outcome != "tool_response" or type(row.get("cost")) is int and row["cost"] == 0)
-            )
+            require(key in pending)
+            if outcome in ("tool_response", "usage_verified"):
+                require(type(row.get("cost")) is int and row["cost"] == 0)
+            if outcome == "usage_verified":
+                _hex(row.get("receipt"), 64)
+                require(lookups.get(key) == row["receipt"])
             pending.remove(key)
         else:
             require(key in pending and outcome in _INFERENCE)
+            if outcome == "inference_uncertain" and "lookup_digest" in row:
+                _hex(row["lookup_digest"], 64)
+                lookups[key] = row["lookup_digest"]
+            else:
+                lookups.pop(key, None)
     require(not pending)
 
 

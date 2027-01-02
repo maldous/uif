@@ -428,6 +428,7 @@ class Journal:
                 pending = {**pending, "outcome": disposition, "outcome_at": event["at"]}
                 if disposition == "inference_uncertain" and "lookup" in event:
                     pending["lookup"] = event.pop("lookup")
+                    event["lookup_digest"] = digest(pending["lookup"])
         if "retry_not_before" in event:
             deadline = event["retry_not_before"]
             require(disposition == "throttled" and event.get("throttle_signal") == "retry_after"

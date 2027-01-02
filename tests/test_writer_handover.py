@@ -330,6 +330,17 @@ class WriterHandoverTests(unittest.TestCase):
         with self.assertRaises(Hold):
             self.snapshot()
 
+        for outcome in (dict(outcome="inference_uncertain", lookup_digest="a" * 64),
+                        dict(outcome="usage_verified", cost=0, receipt="a" * 64)):
+            with self.db:
+                self.db.execute("insert into events(at,op,data) values(?,?,?)",
+                                (TIME, self.done["op"], json.dumps(event | outcome)))
+        self.plan = self.snapshot()
+        receipt = self.transfer()
+        self.reopen(self.current)
+        restored = self.inverse(receipt, None, approval_sha256="f" * 64)
+        self.assertEqual(restored["configuration"], digest(self.previous))
+
     def test_inverse_before_any_startup_and_after_exact_closed_startup(self):
         for starts in (False, True):
             with self.subTest(starts=starts):

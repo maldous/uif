@@ -25,24 +25,29 @@ def lookup_identity(result, model, provider):
 
 def confirm_generation(client, pending):
     """Only an authenticated read of the exact generation can discharge missing usage."""
-    from .worker import _zero, UnexpectedBilling
+    from .worker import _zero, UnexpectedBilling, CapacityError, _Unavailable
 
     evidence = pending.get("lookup")
     if (pending["outcome"] != "inference_uncertain" or not evidence
             or not re.fullmatch(r"gen-[A-Za-z0-9_-]{8,120}", evidence["reference"])):
         return False
     client._require_billing_clear()
-    data = client._request("generation?id=" + evidence["reference"]).get("data")
+    try:
+        client._check_policy((pending["model"], pending.get("endpoint")))
+        data = client._request("generation?id=" + evidence["reference"]).get("data")
+    except (_Unavailable, CapacityError):
+        return False
     if (not isinstance(data, dict) or data.get("id") != evidence["reference"]
             or data.get("model") != pending["model"]
             or data.get("provider_name") != evidence["provider"]):
         return False
-    if not all(k in data for k in ("is_byok", "total_cost", "usage")):
-        return False
-    if data["is_byok"] is not False or not all(_zero(data[k]) for k in ("total_cost", "usage")):
+    if (("is_byok" in data and data["is_byok"] is not False)
+            or any(k in data and not _zero(data[k]) for k in ("total_cost", "usage"))):
         client.report_billing_hold()
         raise UnexpectedBilling("conflicting generation cost")
-    return data.get("cancelled") is False and bool(data.get("finish_reason"))
+    return (all(k in data for k in ("is_byok", "total_cost", "usage"))
+            and data.get("cancelled") is False and data.get("finish_reason") in
+            ("stop", "length", "tool_calls", "function_call", "content_filter"))
 
 
 class EnrolledAdapters:

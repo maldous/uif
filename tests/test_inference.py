@@ -39,6 +39,12 @@ class InferenceTests(TestCase):
         with self.assertRaises(UnexpectedBilling):
             confirm_generation(client, pending)
         client.report_billing_hold.assert_called_once()
+        del client._request.return_value["data"]["usage"]
+        with self.assertRaises(UnexpectedBilling):
+            confirm_generation(client, pending)
+        from uif.worker import _Unavailable
+        client._request.side_effect = _Unavailable()
+        self.assertFalse(confirm_generation(client, pending))
         self.assertIsNone(lookup_identity(dict(msg, usage={}), msg["model"], "A"))
 
     def test_all_enrolled_accounts_are_considered_each_stage(self):
