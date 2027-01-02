@@ -35,7 +35,7 @@ _LINEAR_TRANSITIONS = {
 _LINEAR_UPDATES = {"associate", *_LINEAR_TRANSITIONS}
 _LINEAR_EFFECTS = {"evidence", *_LINEAR_UPDATES}
 _INFERENCE_SETTLED = {
-    "inference_denied", "inference_interrupted", "throttled",
+    "inference_denied", "inference_interrupted", "throttled", "usage_verified",
     "tool_response", "tool mismatch", "malformed tool response",
 }
 _INFERENCE_UNRESOLVED = {"inference_intent", "inference_uncertain", "unexpected_billing"}
@@ -392,6 +392,9 @@ class Journal:
                 # The authoritative record is already durable.
                 pass
 
+        if event.get("action") == "conflicting_generation":
+            raise InferenceAccountingPending("Provider generation is already claimed")
+
     def _inference_event(self, db, event):
         # The operation's write-ahead receipt and rolling event commit together.
         row = db.execute(
@@ -417,12 +420,40 @@ class Journal:
                 isinstance(pending, dict)
                 and all(pending[key] == event[key] for key in _INFERENCE_IDENTITY)
             )
-            if disposition == "tool_response":
+            if disposition == "usage_verified":
+                require(pending["outcome"] == "inference_uncertain" and pending.get("lookup")
+                        and event["receipt"] == digest(pending["lookup"]))
+                ref = digest(pending["lookup"]["reference"])
+                require(original["receipt_claims"][ref] == [event["request_id"], event["receipt"]])
+                event["generation_digest"] = ref
+            if disposition in ("tool_response", "usage_verified"):
                 require(type(event.get("cost")) is int and event["cost"] == 0)
             if disposition in _INFERENCE_SETTLED:
                 pending = None
             else:
                 pending = {**pending, "outcome": disposition, "outcome_at": event["at"]}
+                if disposition == "inference_uncertain" and "lookup" in event:
+                    pending["lookup"] = event.pop("lookup")
+                    event["lookup_digest"] = digest(pending["lookup"])
+                    event["generation_digest"] = digest(pending["lookup"]["reference"])
+            if "generation_digest" in event and disposition != "usage_verified":
+                ref = event["generation_digest"]
+                require(re.fullmatch("[a-f0-9]{64}", ref))
+                if db.execute("select 1 from operations,json_each(body,'$.receipt_claims') as claim "
+                              "where claim.key=? limit 1", (ref,)).fetchone():
+                    # Reject reuse even when the original response had inline accounting.
+                    if pending is None:
+                        event["outcome"] = "inference_uncertain"
+                        event.pop("cost", None)
+                        pending = dict(original["inference_pending"], outcome=event["outcome"],
+                                       outcome_at=event["at"])
+                    pending.pop("lookup", None)
+                    event["action"] = "conflicting_generation"
+                else:
+                    claims = original.get("receipt_claims", {})
+                    claims[ref] = [event["request_id"], event.get("lookup_digest", digest(disposition))]
+                    db.execute("update operations set body=json_set(body,'$.receipt_claims',json(?)) where id=?",
+                               (json.dumps(claims), event["issue"]))
         if "retry_not_before" in event:
             deadline = event["retry_not_before"]
             require(disposition == "throttled" and event.get("throttle_signal") == "retry_after"
@@ -501,7 +532,12 @@ class Journal:
                     # deadline in this same transaction. Keep earlier cancellation checks.
                     if op.get("error") == "CapacityError" and op.get("retry_at"):
                         op["retry_at"] = min(op["retry_at"], op["provider_not_before"])
-            body = json.dumps({key: value for key, value in op.items() if key != "inference_pending"})
+            latest = db.execute("select json_extract(body,'$.receipt_claims') from operations where id=?",
+                                (op["id"],)).fetchone()
+            body = {key: value for key, value in op.items() if key not in ("inference_pending", "receipt_claims")}
+            if latest and latest[0]:
+                body["receipt_claims"] = json.loads(latest[0])
+            body = json.dumps(body)
             db.execute(
                 "update operations set state=?,body=case when "
                 "json_type(body,'$.inference_pending') is not null then "
@@ -888,7 +924,15 @@ class Engine:
             try:
                 self.j.require_inference_clear(op)
             except InferenceAccountingPending:
-                if not self._review_cleared(op, text):
+                pending = op["inference_pending"]
+                reconcile = getattr(self, "confirm_usage", None)
+                if pending.get("lookup") and reconcile and reconcile(pending) is True:
+                    self.j.event(op, **{k: pending[k] for k in
+                                 ("request_id", "request_id_source", "stage", "model", "endpoint")},
+                                 outcome="usage_verified", cost=0, receipt=digest(pending["lookup"]))
+                    self.j.require_inference_clear(op)
+                    op.pop("inference_pending")
+                elif not self._review_cleared(op, text):
                     raise
             require(not self.interrupted())
         # Native authority and cancellation have already been rechecked. Keep
@@ -1304,7 +1348,8 @@ class Engine:
                     op["contract"] == "source"
                     or (
                         op["contract"] == "service"
-                        and config.get("service_release") is True
+                        and (config.get("service_release") is True or
+                             (config is self.config and getattr(self.destination, "paired", False) is True))
                     )
                 )
                 if op["contract"] == "service" and (not intent or unsent):

@@ -81,3 +81,26 @@ acceptance or permission to open intake.
 After a same-revision restart, the sampler may report an expired health sample. Compare the new journal's MainPID and InvocationID with the observer; the deployment value derives from InvocationID. Verify the sampler pins the current target, observer SHA-256, and PID. The health file holds `release` and `items` with three fresh rows sharing one witness timestamp: `foo=available`, `systemd=current`, `deployment=current`. Before monitored intake, require two scheduled refreshes and an independent signed-in read after the second. The witness must be ≤60 seconds old. The owner-only `operations-health.json` (mode 0600) must have its `user.uif.foo.observation` marker equal the SHA-256 of the exact bytes. Re-read the target to exclude a split refresh. Never accept a witness whose InvocationID or PID mismatches the live manager.
 
 Packaging requires a complete candidate covering all requested files; a partial diff fails qualification.
+
+## Paired maintenance
+
+An owner can commission a paired installer for unchanged service units and
+unchanged Operations inputs. Keep standalone release disabled. The private
+paired-release.json binds the enrollment generation, configuration digest,
+unit, connector and observer templates. Removing the grant disables new
+paired releases. Preserve a pending selection for its original owner.
+
+The coordinator checks the predecessor, stages a clean core and separately
+verified copy of the unchanged Operations payload, and records both manifests
+before switching. A changed frontend, packaging input or service unit needs
+a fresh owner build. The original merge must be an ancestor of the observed
+protected branch. Later source merges do not select a different release.
+
+The Operations owner runs the pinned observer handoff before each existing
+destination observation. The handoff renders fresh inputs from verified
+templates after a successful poll and connector startup. The observer
+and sampler still produce their own evidence. No acceptance is copied.
+The separately commissioned recovery command can restore a verified
+predecessor after systemd exhausts its start limit for an unverified
+successor. It ignores intentional stops. A paired-inverse.json receipt
+holds further service upgrades for reconciliation and prevents a retry loop.

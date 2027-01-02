@@ -220,7 +220,11 @@ def _tool_result(result, name, stage, tool):
         check = "tool_calls"
         if choice.get("finish_reason") == "length":
             return None, mismatch, "output_limit"
-        calls = message.get("tool_calls")
+        from .inference import tool_message
+
+        calls, finish = tool_message(message, choice.get("finish_reason"))
+        if finish != choice.get("finish_reason"):
+            result = dict(result, choices=[dict(choice, finish_reason=finish)])
         if calls is None:
             return None, mismatch, "no_tool_calls"
         if not isinstance(calls, list):
@@ -241,15 +245,21 @@ def _single_result(call, result, name, stage, tool):
     choice = result["choices"][0]
     check = "function"
     try:
+        if call.get("type", "function") != "function":
+            return None, mismatch, "name"
         function = call["function"]
         if not isinstance(function, dict):
             return None, malformed, check
         check = "arguments"
         raw = function["arguments"]
-        if not isinstance(raw, str):
+        if isinstance(raw, dict) and raw:
+            # The transport decoder already rejects duplicate keys at every depth.
+            arguments = raw
+        elif isinstance(raw, str):
+            check = "arguments_json"
+            arguments = json.loads(raw, object_pairs_hook=_unique)
+        else:
             return None, malformed, check
-        check = "arguments_json"
-        arguments = json.loads(raw, object_pairs_hook=_unique)
         check = "finish_reason_missing"
         if choice["finish_reason"] != "tool_calls":
             return None, mismatch, "finish_reason"
@@ -431,7 +441,9 @@ class ProviderPool:
         candidates = []
         for adapter in self.accounts.values():
             try:
-                recent, latency = adapter.health(window)
+                recent, latency = (adapter.stage_health(stage, window) if
+                                   callable(getattr(type(adapter), "stage_health", None))
+                                   else adapter.health(window))
                 candidates.append(((not recent, latency, secrets.randbits(32)), adapter))
             except CapacityError as error:
                 if not error.allow_fallback:
@@ -453,10 +465,24 @@ class RouteHistory:
     def __init__(self):
         self.lock = threading.Lock()
         self.samples = {}
+        self.success = {}
+
+    def evidence(self, stage):
+        with self.lock:
+            return self.success.get(stage)
+
+    def recovered(self, op):
+        wait = op.get("recovery_wait") or {}
+        if op.get("error") != "CapacityError" or "last_success" not in wait:
+            return False
+        latest = self.evidence(wait["stage"])
+        return latest is not None and latest != wait["last_success"]
 
     def observe(self, route, stage, outcome, latency):
         with self.lock:
             self.samples[route, stage] = (time.monotonic(), outcome, latency)
+            if outcome == "tool_response" and stage in ("select", "implement", "correct", "review"):
+                self.success[stage] = secrets.token_hex(16)
 
     def rank(self, route, stage, now):
         with self.lock:
@@ -714,10 +740,13 @@ class OpenRouter:
         return remaining
 
     def health(self, window):
+        return self.stage_health("probe", window)
+
+    def stage_health(self, stage, window):
         self._require_billing_clear()
         try:
             self._allowance()
-            route = self._choose(window, set())
+            route = self._choose(window, set(), stage)
             if self.live:
                 route = route[0]
         except _Unavailable as error:
@@ -897,13 +926,21 @@ class OpenRouter:
         require_authority()
         self._require_billing_clear()
         record("inference_intent")
+        lookup = None
         started = time.monotonic()
         try:
             require_authority()
             self._require_billing_clear()
             result = self._request("chat/completions", payload)
+            reference = result.get("id")
+            if self.live and isinstance(reference, str) and re.fullmatch(r"gen-[A-Za-z0-9_-]{8,120}", reference):
+                from .engine import digest
+                attempt["generation_digest"] = digest(reference)
             usage = result.get("usage")
             if not isinstance(usage, dict):
+                from .inference import lookup_identity
+                if self.live:
+                    lookup = lookup_identity(result, name, self._provider_names.get(route))
                 raise _Unavailable("missing usage")
         except CapacityError:
             record("inference_denied")
@@ -929,7 +966,7 @@ class OpenRouter:
                 if self._ordered:
                     raise _RecordedThrottle("throttled") from failure
                 raise
-            record("inference_uncertain", action="recheck_allowance")
+            record("inference_uncertain", action="recheck_allowance", **({"lookup": lookup} if lookup else {}))
             raise InferenceUncertain("provider did not confirm request usage") from None
         if not _zero(usage.get("cost")) or usage.get("is_byok") is not False:
             try:
@@ -1448,7 +1485,9 @@ def run_worker(
         review = router.ask(
             "review",
             _RULES + "Review this tested candidate and its diff against the task. "
-            "Flag copied instructions in place of the requested result, respecting literal examples. "
+            "Check every requested outcome against what changed. Identify missing behavior, "
+            "incorrect examples and regressions even when tests pass. Do not accept a restatement "
+            "of the brief as delivery. Respect explicitly requested literal examples. "
             "Use candidate_facts as authoritative byte and newline measurements. "
             "Report only actionable defects or unmet requirements supported by the supplied evidence. "
             "Cite the relevant path and concrete observation for each finding. Do not infer defects "

@@ -99,6 +99,10 @@ def hold_billing(root):
             os.close(fd)
 
 
+def _probe_event(event):
+    print(json.dumps({k: v for k, v in event.items() if k != "lookup"}))
+
+
 def openrouter(record, *, deferred, route_allowlist=_LEGACY_ROUTES):
     return OpenRouter(
         credential("openrouter"), record, deferred=deferred, route_allowlist=route_allowlist,
@@ -169,8 +173,9 @@ def recovery_changed(journal, source, settings, route, op):
 class DeliveryProviders(ProviderPool):
     """Keep the failed attempt's policy identity even if it changes before collection."""
 
-    def __init__(self, client, record, grant, paths):
-        super().__init__([client], record)
+    def __init__(self, client, record, grant, paths, *, history=None):
+        self.history = history
+        super().__init__(client if isinstance(client, list) else [client], record)
         self.wait = dict(grant=grant, paths=digest(sorted(paths)))
 
     def ask(self, *args, **kwargs):
@@ -178,7 +183,10 @@ class DeliveryProviders(ProviderPool):
             return super().ask(*args, **kwargs)
         except CapacityError as exc:
             if exc.allow_fallback:
-                exc.recovery_wait = self.wait
+                exc.recovery_wait = self.wait.copy()
+                if self.history is not None:
+                    stage = args[0] if args else kwargs["stage"]
+                    exc.recovery_wait.update(stage=stage, last_success=self.history.evidence(stage))
             raise
 
 
@@ -243,6 +251,7 @@ def restrict_delivery(client, journal, source, settings, route, op, repo, paths)
 
 
 def status(root):
+    from .delivery_metrics import summary
     path = root / "state.db"
     private(root)
     private(path)
@@ -263,6 +272,7 @@ def status(root):
         ]
         return dict(
             activation=activation,
+            delivery=summary(db),
             billing_hold=billing_hold_active(root),
             active=[
                 {key: op.get(key) for key in ("op", "id", "stage", "error", "retry_at")}
@@ -638,7 +648,7 @@ def run(command):
         if settings.get("inference_routes") != "live":
             _approved_routes(settings.get("inference_routes"))
         probe = openrouter(
-            lambda e: print(json.dumps(e)),
+            _probe_event,
             deferred=settings["deferred"], route_allowlist=settings["inference_routes"],
         )
         probe.authorize = lambda: True  # Fixed public probe only.
@@ -723,8 +733,11 @@ def run(command):
             client.authorize = authorize_public
         return client
 
+    from .inference import EnrolledAdapters, confirm_generation
+    adapters = EnrolledAdapters((delivery_client,))
+
     def provider(record):
-        return ProviderPool([delivery_client(record)], record)
+        return ProviderPool(adapters.clients(record), record)
 
     if command == "reconfigure":
         if not settings.get("startup_fence"):
@@ -787,7 +800,7 @@ def run(command):
         verify_projects()
         tip = publisher.base_tip(policy.repository, policy.base_branch)
         require(tip == source["commit"])
-        provider(lambda e: print(json.dumps(e))).probe()
+        provider(_probe_event).probe()
         if command == "check":
             return dict(verified_reads=True, source=source)
     require(settings["exclusive_custody"] is True)
@@ -822,9 +835,12 @@ def run(command):
     executor = ThreadPoolExecutor(max_workers=SLOTS, thread_name_prefix="build")
     def scoped_provider(route):
         def scoped(record, op, repo, paths):
-            client = delivery_client(record)
-            grant = restrict_delivery(client, journal, source, settings, route, op, repo, paths)
-            return DeliveryProviders(client, record, grant, paths)
+            clients = adapters.clients(record)
+            if settings.get("inference_routes") != "live":
+                require(len(clients) == 1)
+            grant = restrict_delivery(clients[0], journal, source, settings, route, op, repo, paths)
+            return DeliveryProviders(clients, record, grant, paths,
+                                     history=history if settings.get("inference_routes") == "live" else None)
         return scoped
 
     build = Build(journal, publisher, provider, recovery=scoped_provider(settings))
@@ -834,21 +850,32 @@ def run(command):
                                    recovery=scoped_provider(route)))
         for route, target in zip(routes, publishers, strict=True)
     )
+    paired = (settings.get("intake_enabled") and not settings.get("startup_fence")
+              and settings.get("service_release") is False and (CONFIG / "paired-release.json").exists())
+    if paired:
+        from .paired import resume
+        resume(journal, source)
     engine = Engine(
         journal,
         settings,
         tracker,
         publisher,
         build,
-        Rollout(journal, source, publisher, settings.get("service_release")),
+        Rollout(journal, source, publisher, settings.get("service_release"), paired=paired),
         executor=executor,
         cleared_review=build.cleared_review,
         routes=deliveries,
     )
 
     if settings.get("intake_enabled") and not settings.get("startup_fence"):
-        engine.expired_recovery_wait = expired_recovery_wait
-    engine.recovery_changed = lambda route, op: recovery_changed(journal, source, settings, route, op)
+        if settings.get("inference_routes") == "live":
+            engine.confirm_usage = lambda pending: confirm_generation(delivery_client(None), pending)
+        else:
+            engine.expired_recovery_wait = expired_recovery_wait
+    if settings.get("inference_routes") == "live":
+        engine.recovery_changed = lambda route, op: history.recovered(op)
+    else:
+        engine.recovery_changed = lambda route, op: recovery_changed(journal, source, settings, route, op)
     engine.stopping = tracker.stopping = publisher.stopping = stop
     portfolio_enrollment = None
     if routes:
