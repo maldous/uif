@@ -180,6 +180,27 @@ class DeliveryProviders(ProviderPool):
             raise
 
 
+def project_recovery(raw, identity, created):
+    """Narrow an owner-selected public file set to this new operation only."""
+    from .worker import _unique
+
+    policy = json.loads(raw, object_pairs_hook=_unique)
+    require(isinstance(policy, dict) and policy.get("recovery_only"))
+    selected = policy["identity"]
+    require(isinstance(selected, dict))
+    allowed = selected["paths"]
+    require(type(allowed) is list and allowed and all(type(p) is str for p in allowed))
+    expected = {k: identity[k] for k in (
+        "release", "configuration", "generation", "project", "repository", "repository_id"
+    )}
+    if (selected != dict(expected, paths=allowed) or not identity["paths"]
+            or not set(identity["paths"]) <= set(allowed)
+            or not moment(policy["valid_from"]) <= moment(created) <= datetime.now(UTC) < moment(policy["expires"])):
+        return None
+    policy["identity"] = identity
+    return json.dumps(policy, sort_keys=True, allow_nan=False).encode()
+
+
 def restrict_delivery(client, journal, source, settings, route, op, repo, paths):
     """Consult an optional owner restriction only for the exact ordinary build."""
     from .recovery import plan, resume
@@ -187,11 +208,18 @@ def restrict_delivery(client, journal, source, settings, route, op, repo, paths)
     if settings.get("startup_fence") or not settings.get("intake_enabled"):
         return
     # A fixed-length digest keeps issue-provided strings out of the filesystem path.
-    path = CONFIG / ("recovery-" + digest(op["op"]) + ".json")
+    specific = CONFIG / ("recovery-" + digest(op["op"]) + ".json")
+    path = specific
     try:
         path.lstat()
     except FileNotFoundError:
-        return
+        if route is not settings or "created" not in op:
+            return
+        path = CONFIG / "public-project-recovery.json"
+        try:
+            path.lstat()
+        except FileNotFoundError:
+            return
     project = route["binding"]["project_id"]
     publisher = route["publisher"]
     require(settings["hosted_public_scope"] is True and op["stage"] == "build")
@@ -204,15 +232,25 @@ def restrict_delivery(client, journal, source, settings, route, op, repo, paths)
         request=op["request_key"], paths=sorted(paths),
     )
 
+    raw = read(path, raw=True)
+    grant = raw if path == specific else project_recovery(raw, identity, op["created"])
+    if grant is None:
+        return
+
     def current():
         live, _ = configuration()
         enrollment(live)
         require(live == settings and digest(live) == journal.key)
-        contents = read(path, raw=True)
-        require(contents == grant)
-        return contents.decode("utf-8")
+        require(read(path, raw=True) == raw)
+        if path != specific:
+            try:
+                specific.lstat()
+            except FileNotFoundError:
+                pass
+            else:
+                raise Hold("Operation policy supersedes project recovery")
+        return grant.decode("utf-8")
 
-    grant = read(path, raw=True)
     fingerprint = sha256(grant).hexdigest()
     try:
         approved = plan(current, identity, client, _approved_routes(settings["inference_routes"]))

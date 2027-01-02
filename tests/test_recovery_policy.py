@@ -400,6 +400,60 @@ class Recovery(unittest.TestCase):
         )
         self.save()
 
+    def project_grant(self):
+        self.recovery_only()
+        self.grant.unlink()
+        self.op["created"] = self.approval["valid_from"]
+        self.project_file = self.grant.parent / "public-project-recovery.json"
+        selected = {k: v for k, v in self.identity.items()
+                    if k not in {"issue", "operation", "request", "scope"}}
+        self.project_file.write_text(json.dumps(dict(self.approval, identity=selected)))
+        self.project_file.chmod(0o600)
+
+    def test_project_recovery_binds_each_new_operation_separately(self):
+        self.project_grant()
+        self.f.ask(self.client())
+        self.assertEqual(self.f.sent, [A, B, B])
+        grant = self.f.events[-1]["grant_sha256"]
+        self.op["op"] = "second"
+        self.f.ask(self.client())
+        self.assertNotEqual(grant, self.f.events[-1]["grant_sha256"])
+
+    def test_project_recovery_cannot_override_an_operation_or_survive_revocation(self):
+        self.project_grant()
+        client = self.client()
+        self.save()
+        with self.assertRaises(worker.CapacityError):
+            client.probe()
+        self.assertFalse(self.f.sent)
+        self.approval["expires"] = self.approval["valid_from"]
+        self.save()
+        with self.assertRaises(service.Hold):
+            self.client()
+        self.grant.unlink()
+        client = self.client()
+        self.project_file.unlink()
+        with self.assertRaises(worker.CapacityError):
+            client.probe()
+        self.assertFalse(self.f.sent)
+
+    def test_project_recovery_rejects_prior_issues_extra_paths_and_release_drift(self):
+        self.project_grant()
+        self.assertIsNone(self.client(paths={DOC, "extra.py"})._validate_policy)
+        self.op["created"] = "2020-01-01T00:00:00Z"
+        self.assertIsNone(self.client()._validate_policy)
+        self.op["created"] = self.approval["valid_from"]
+        self.source["commit"] = "other"
+        self.assertIsNone(self.client()._validate_policy)
+        self.assertFalse(self.f.sent)
+
+    def test_project_recovery_preserves_primary_and_backoff(self):
+        self.project_grant()
+        self.headers = {"Retry-After": "120"}
+        with self.assertRaises(worker.CapacityError):
+            self.client().probe()
+        self.assertEqual(self.f.sent, [A])
+
     def test_skipped_ordinary_then_plain_throttle_cannot_open_recovery(self):
         c = (A[0], B[1])
         self.f.endpoints[A[0]] = [

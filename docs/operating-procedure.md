@@ -546,3 +546,24 @@ rate limits. Reconcile uncertain usage before further inference. Recheck
 the account allowance, billing hold, policy, prices and endpoint eligibility
 before disclosure. Preserve the original operation and bounded retry
 schedule. Never use a new account or dispatch to evade a limit.
+
+### Limited recovery for new public issues
+
+An owner can authorize the existing recovery mechanism for a set of public
+files on the primary project. This is optional. Keep the reviewed policy
+in the owner-only configuration directory as `public-project-recovery.json`.
+Use the same account, route pairs, receipts, public-only settings and time
+window as an operation policy, including the separate `recovery_only`
+section. Its `identity` contains exactly the release object, configuration
+digest, generation, project UUID, repository, repository ID and a list of
+exact paths. Use the field names in `project_recovery`. Review disclosure
+of the public task, check feedback and every listed file before enabling it.
+
+Only issues created during the active window qualify. Every selected
+checkout path must be listed. The worker binds the grant to the original
+issue, operation, request, scope and selected paths before use. An existing
+operation policy always takes precedence, including an expired one.
+Additional projects, monitored windows and the assistant are outside this
+authorization. Removing the project file invalidates its use on the next
+submission check. New builds without an applicable policy use the existing
+ordinary enrollment. Reassess the policy when the installed release changes.
