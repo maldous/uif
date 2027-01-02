@@ -107,14 +107,17 @@ class ProviderTests(unittest.TestCase):
             seen.add(code)
         check("choices", choices=[])
         check("message", choices=[{}])
-        check("tool_calls", message={}, finish="stop")
-        check("tool_calls", calls=[{}, {}])
+        check("no_tool_calls", message={}, finish="stop")
+        check("empty_tool_calls", calls=[])
+        check("tool_calls", calls="invalid")
+        check("multiple_tool_calls", calls=[{}, {}])
         check("function", calls=[{}])
         check("arguments", raw={})
         check("arguments_json", raw="private-bad-data", finish="stop")
         check("arguments_json", raw='{"color":"blue","color":"red"}')
         check("finish_reason_missing")
-        check("finish_reason", finish="length")
+        check("output_limit", finish="length")
+        check("finish_reason", finish="stop")
         check("model_missing")
         check("model", model="other")
         check("name_missing", function={"arguments": "{}"})
@@ -123,6 +126,34 @@ class ProviderTests(unittest.TestCase):
         check("argument_keys", raw="{}")
         check("probe_value", raw='{"color":"red"}')
         self.assertEqual(seen, set().union(*_CONTRACT_CHECKS.values()))
+
+    def test_parallel_edits_are_atomic_and_keep_the_normal_scope_checks(self):
+        from uif.worker import _EDIT, _apply, _tool_result
+
+        def call(path, identity, name="propose_edits"):
+            return {"id": identity, "type": "function", "function": {
+                "name": name, "arguments": json.dumps(edit("old", "new", path))}}
+
+        def parse(calls, stage="implement", finish="tool_calls"):
+            reply = {"model": self.names[0], "choices": [
+                {"finish_reason": finish, "message": {"tool_calls": calls}}]}
+            return _tool_result(reply, self.names[0], stage, _EDIT)
+
+        a, b = call("a.md", "a"), call("b.md", "b")
+        for stage in ("implement", "correct"):
+            args, failure, code = parse([a, b], stage)
+            self.assertEqual((failure, code), (None, None))
+            self.assertEqual(_apply({"a.md": "old", "b.md": "old"}, args),
+                             {"a.md": "new", "b.md": "new"})
+            with self.assertRaises(WorkerError):
+                _apply({"a.md": "old"}, args)
+        for other in (call("a.md", "c"), call("b.md", "a"), call("b.md", "b", "review"),
+                      dict(b, type="custom"), dict(b, function={"arguments": "{"}), None):
+            self.assertIsNone(parse([a, other])[0])
+        for finish in ("length", "stop", "error"):
+            self.assertIsNone(parse([a, b], finish=finish)[0])
+        self.assertIsNone(parse([a, b], "review")[0])
+        self.assertIsNone(parse([call(f"{i}.md", str(i)) for i in range(25)])[0])
 
     def test_named_stage_tool_needs_both_current_metadata_records(self):
         self.row["supported_parameters"] = ["tools", "max_tokens", "tool_choice"]

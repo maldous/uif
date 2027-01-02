@@ -149,8 +149,41 @@ _CONTRACT_CHECKS = {
     }),
     "tool mismatch": frozenset({
         "finish_reason", "model", "name", "arguments_object", "argument_keys", "probe_value",
+        "no_tool_calls", "empty_tool_calls", "multiple_tool_calls", "output_limit",
     }),
 }
+
+
+def _parallel_edits(calls, result, name, stage, tool):
+    """Combine independent proposals. Never execute a prefix or guess an order."""
+    rejected = (None, "tool mismatch", "multiple_tool_calls")
+    if stage not in ("implement", "correct") or tool != _EDIT or len(calls) > 24:
+        return rejected
+    ids, paths, edits = set(), set(), []
+    for call in calls:
+        if not isinstance(call, dict) or call.get("type") != "function":
+            return rejected
+        identity = call.get("id")
+        if not isinstance(identity, str) or not identity.strip() or identity in ids:
+            return rejected
+        ids.add(identity)
+        args, failure, code = _single_result(call, result, name, stage, tool)
+        if failure:
+            return None, failure, code
+        batch = args["edits"]
+        if not isinstance(batch, list) or not batch or len(edits) + len(batch) > 24:
+            return rejected
+        touched = set()
+        for edit in batch:
+            if (not isinstance(edit, dict) or edit.keys() != {"path", "old", "new"}
+                    or not all(isinstance(value, str) for value in edit.values())
+                    or edit["path"] in paths):
+                return rejected
+            touched.add(edit["path"])
+        paths.update(touched)
+        edits.extend(batch)
+    # _apply still enforces selected files, exact matches and size limits.
+    return {"edits": edits}, None, None
 
 
 def _tool_result(result, name, stage, tool):
@@ -168,11 +201,30 @@ def _tool_result(result, name, stage, tool):
         if not isinstance(message, dict):
             return None, malformed, check
         check = "tool_calls"
-        calls = message["tool_calls"]
-        if not isinstance(calls, list) or len(calls) != 1 or not isinstance(calls[0], dict):
+        if choice.get("finish_reason") == "length":
+            return None, mismatch, "output_limit"
+        calls = message.get("tool_calls")
+        if calls is None:
+            return None, mismatch, "no_tool_calls"
+        if not isinstance(calls, list):
             return None, malformed, check
-        check = "function"
-        function = calls[0]["function"]
+        if not calls:
+            return None, mismatch, "empty_tool_calls"
+        if len(calls) > 1:
+            return _parallel_edits(calls, result, name, stage, tool)
+        if not isinstance(calls[0], dict):
+            return None, malformed, check
+        return _single_result(calls[0], result, name, stage, tool)
+    except (LookupError, TypeError, ValueError, RecursionError):
+        return None, malformed, check
+
+
+def _single_result(call, result, name, stage, tool):
+    malformed, mismatch = "malformed tool response", "tool mismatch"
+    choice = result["choices"][0]
+    check = "function"
+    try:
+        function = call["function"]
         if not isinstance(function, dict):
             return None, malformed, check
         check = "arguments"
