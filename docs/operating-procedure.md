@@ -555,8 +555,8 @@ in the owner-only configuration directory as `public-project-recovery.json`.
 Use the same account, route pairs, receipts, public-only settings and time
 window as an operation policy, including the separate `recovery_only`
 section. Its `identity` contains exactly the release object, configuration
-digest, generation, project UUID, repository, repository ID and a list of
-exact paths. Use the field names in `project_recovery`. Review disclosure
+digest, generation, project UUID, repository, repository ID and up to 64
+distinct exact paths. Use the field names in `project_recovery`. Review disclosure
 of the public task, check feedback and every listed file before enabling it.
 
 Only issues created during the active window qualify. Every selected

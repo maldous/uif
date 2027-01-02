@@ -141,12 +141,20 @@ def recovery_changed(journal, source, settings, route, op):
             or route["binding"]["project_id"] != op["origin_project"]
             or route["publisher"]["repository_id"] != op["repository_id"]):
         return False
-    path = CONFIG / ("recovery-" + digest(op["op"]) + ".json")
+    specific = CONFIG / ("recovery-" + digest(op["op"]) + ".json")
+    path = specific
+    try:
+        specific.lstat()
+    except FileNotFoundError:
+        if route is not settings or "created" not in op or not wait.get("members"):
+            return False
+        path = CONFIG / "public-project-recovery.json"
     raw = read(path, raw=True)
     policy = json.loads(raw, object_pairs_hook=_unique)
-    if digest(policy) == wait["grant"]:
-        return False
     paths = policy["identity"]["paths"]
+    if path != specific:
+        members = set(wait["members"])
+        paths = sorted(p for p in paths if digest(p) in members)
     # Unknown checkout paths can wake the scheduler but never authorize a request.
     if wait["paths"] is not None and digest(paths) != wait["paths"]:
         return False
@@ -156,7 +164,10 @@ def recovery_changed(journal, source, settings, route, op):
         repository_id=op["repository_id"], issue=op["id"], operation=op["op"],
         scope=op["scope"], request=op["request_key"], paths=paths,
     )
-    approved = plan(lambda: raw, identity, OpenRouter, _approved_routes(settings["inference_routes"]))
+    grant = raw if path == specific else project_recovery(raw, identity, op["created"])
+    if grant is None or recovery_key(raw, grant) == wait["grant"]:
+        return False
+    approved = plan(lambda: grant, identity, OpenRouter, _approved_routes(settings["inference_routes"]))
     if approved is None:
         return False
     live, _ = configuration()
@@ -170,6 +181,8 @@ class DeliveryProviders(ProviderPool):
     def __init__(self, client, record, grant, paths):
         super().__init__([client], record)
         self.wait = dict(grant=grant, paths=digest(sorted(paths)))
+        if len(paths) <= 64:
+            self.wait["members"] = sorted(digest(p) for p in paths)
 
     def ask(self, *args, **kwargs):
         try:
@@ -178,6 +191,12 @@ class DeliveryProviders(ProviderPool):
             if exc.allow_fallback:
                 exc.recovery_wait = self.wait
             raise
+
+
+def recovery_key(raw, grant):
+    if raw == grant:
+        return digest(json.loads(grant))
+    return digest([sha256(raw).hexdigest(), sha256(grant).hexdigest()])
 
 
 def project_recovery(raw, identity, created):
@@ -189,7 +208,8 @@ def project_recovery(raw, identity, created):
     selected = policy["identity"]
     require(isinstance(selected, dict))
     allowed = selected["paths"]
-    require(type(allowed) is list and allowed and all(type(p) is str for p in allowed))
+    require(type(allowed) is list and 0 < len(allowed) <= 64
+            and all(type(p) is str for p in allowed) and len(set(allowed)) == len(allowed))
     expected = {k: identity[k] for k in (
         "release", "configuration", "generation", "project", "repository", "repository_id"
     )}
@@ -251,7 +271,7 @@ def restrict_delivery(client, journal, source, settings, route, op, repo, paths)
                 raise Hold("Operation policy supersedes project recovery")
         return grant.decode("utf-8")
 
-    fingerprint = sha256(grant).hexdigest()
+    fingerprint = sha256(grant).hexdigest() if path == specific else recovery_key(raw, grant)
     try:
         approved = plan(current, identity, client, _approved_routes(settings["inference_routes"]))
         require(approved is not None)
@@ -274,7 +294,7 @@ def restrict_delivery(client, journal, source, settings, route, op, repo, paths)
         record(dict(event, grant_sha256=fingerprint))
 
     client.record = bound_record
-    return digest(json.loads(grant))
+    return recovery_key(raw, grant)
 
 
 def status(root):

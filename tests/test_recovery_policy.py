@@ -447,6 +447,27 @@ class Recovery(unittest.TestCase):
         self.assertIsNone(self.client()._validate_policy)
         self.assertFalse(self.f.sent)
 
+    def test_project_policy_change_invalidates_history_and_wakes_matching_wait(self):
+        self.project_grant()
+        client = self.client()
+        self.f.ask(client)
+        key = self.f.events[-1]["grant_sha256"]
+        self.op["recovery_wait"] = service.DeliveryProviders(client, None, key, {DOC}).wait
+
+        def changed():
+            return service.recovery_changed(self.j, self.source, self.cfg, self.cfg, self.op)
+
+        self.assertFalse(changed())
+        policy = json.loads(self.project_file.read_bytes())
+        policy["identity"]["paths"].append("another.md")
+        self.project_file.write_text(json.dumps(policy))
+        self.assertTrue(changed())
+        self.f.ask(self.client())
+        self.assertNotEqual(self.f.events[-1]["grant_sha256"], key)
+        policy["identity"]["paths"].remove(DOC)
+        self.project_file.write_text(json.dumps(policy))
+        self.assertFalse(changed())
+
     def test_project_recovery_preserves_primary_and_backoff(self):
         self.project_grant()
         self.headers = {"Retry-After": "120"}
