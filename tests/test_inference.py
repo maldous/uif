@@ -18,6 +18,8 @@ class InferenceTests(TestCase):
             self.assertIsNone(_tool_result(response, "other", "probe", _PROBE)[0])
             choice["finish_reason"] = "length"
             self.assertIsNone(_tool_result(response, "model", "probe", _PROBE)[0])
+        choice.update(finish_reason="tool_calls", message=dict(tool_calls=[dict(call, type="custom")]))
+        self.assertIsNone(_tool_result(response, "model", "probe", _PROBE)[0])
         choice.update(finish_reason="function_call", message=dict(tool_calls=[call], function_call=function))
         self.assertIsNone(_tool_result(response, "model", "probe", _PROBE)[0])
 
@@ -35,7 +37,9 @@ class InferenceTests(TestCase):
         client._request.return_value = dict(data=row)
         self.assertTrue(confirm_generation(client, pending))
         client._request.assert_called_with("generation?id=gen-12345678")
-        client._request.return_value = dict(data=row | {"total_cost": 1})
+        client._request.return_value = dict(data=row, error={})
+        self.assertFalse(confirm_generation(client, pending))
+        client._request.return_value = dict(data=row | {"total_cost": 1, "provider_name": "other"})
         with self.assertRaises(UnexpectedBilling):
             confirm_generation(client, pending)
         client.report_billing_hold.assert_called_once()

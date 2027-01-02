@@ -245,6 +245,8 @@ def _single_result(call, result, name, stage, tool):
     choice = result["choices"][0]
     check = "function"
     try:
+        if call.get("type", "function") != "function":
+            return None, mismatch, "name"
         function = call["function"]
         if not isinstance(function, dict):
             return None, malformed, check

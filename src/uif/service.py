@@ -843,13 +843,18 @@ def run(command):
                                    recovery=scoped_provider(route)))
         for route, target in zip(routes, publishers, strict=True)
     )
+    paired = (settings.get("intake_enabled") and not settings.get("startup_fence")
+              and settings.get("service_release") is False and (CONFIG / "paired-release.json").exists())
+    if paired:
+        from .paired import resume
+        resume(journal, source)
     engine = Engine(
         journal,
         settings,
         tracker,
         publisher,
         build,
-        Rollout(journal, source, publisher, settings.get("service_release")),
+        Rollout(journal, source, publisher, settings.get("service_release"), paired=paired),
         executor=executor,
         cleared_review=build.cleared_review,
         routes=deliveries,

@@ -394,6 +394,13 @@ class EngineTests(unittest.TestCase):
         self.assertNotIn("inference_pending", self.operation(issue))
         self.assertNotIn("gen-12345678", self.log.getvalue())
         self.assertEqual(self.fixture.builds[issue], 1)
+        self.boot()
+        self.engine.build = missing_usage
+        self.fixture.now += timedelta(seconds=1)
+        second = self.fixture.add_issue(number=2)
+        self.tick()
+        self.assertNotIn("lookup", self.operation(second)["inference_pending"])
+        self.assertEqual(len(self.operation(issue)["receipt_claims"]), 1)
 
     def test_pending_inference_does_not_allocate_attempts_until_cleared_review_can_resume(self):
         from unittest.mock import Mock

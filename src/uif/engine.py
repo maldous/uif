@@ -420,6 +420,9 @@ class Journal:
             if disposition == "usage_verified":
                 require(pending["outcome"] == "inference_uncertain" and pending.get("lookup")
                         and event["receipt"] == digest(pending["lookup"]))
+                ref = digest(pending["lookup"]["reference"])
+                require(original["receipt_claims"][ref] == [event["request_id"], event["receipt"]])
+                event["generation_digest"] = ref
             if disposition in ("tool_response", "usage_verified"):
                 require(type(event.get("cost")) is int and event["cost"] == 0)
             if disposition in _INFERENCE_SETTLED:
@@ -429,6 +432,18 @@ class Journal:
                 if disposition == "inference_uncertain" and "lookup" in event:
                     pending["lookup"] = event.pop("lookup")
                     event["lookup_digest"] = digest(pending["lookup"])
+                    ref = digest(pending["lookup"]["reference"])
+                    event["generation_digest"] = ref
+                    if db.execute("select 1 from operations,json_each(body,'$.receipt_claims') as claim "
+                                  "where claim.key=? limit 1", (ref,)).fetchone():
+                        # A repeated provider reference cannot settle a second request.
+                        pending.pop("lookup")
+                        event["action"] = "conflicting_generation"
+                    else:
+                        claims = original.get("receipt_claims", {})
+                        claims[ref] = [event["request_id"], event["lookup_digest"]]
+                        db.execute("update operations set body=json_set(body,'$.receipt_claims',json(?)) where id=?",
+                                   (json.dumps(claims), event["issue"]))
         if "retry_not_before" in event:
             deadline = event["retry_not_before"]
             require(disposition == "throttled" and event.get("throttle_signal") == "retry_after"
@@ -507,7 +522,12 @@ class Journal:
                     # deadline in this same transaction. Keep earlier cancellation checks.
                     if op.get("error") == "CapacityError" and op.get("retry_at"):
                         op["retry_at"] = min(op["retry_at"], op["provider_not_before"])
-            body = json.dumps({key: value for key, value in op.items() if key != "inference_pending"})
+            latest = db.execute("select json_extract(body,'$.receipt_claims') from operations where id=?",
+                                (op["id"],)).fetchone()
+            body = {key: value for key, value in op.items() if key not in ("inference_pending", "receipt_claims")}
+            if latest and latest[0]:
+                body["receipt_claims"] = json.loads(latest[0])
+            body = json.dumps(body)
             db.execute(
                 "update operations set state=?,body=case when "
                 "json_type(body,'$.inference_pending') is not null then "
@@ -1318,7 +1338,8 @@ class Engine:
                     op["contract"] == "source"
                     or (
                         op["contract"] == "service"
-                        and config.get("service_release") is True
+                        and (config.get("service_release") is True or
+                             (config is self.config and getattr(self.destination, "paired", False) is True))
                     )
                 )
                 if op["contract"] == "service" and (not intent or unsent):

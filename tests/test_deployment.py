@@ -194,6 +194,25 @@ class ServiceAcceptance(unittest.TestCase):
         prepare = self.enterContext(patch.object(rollout, "prepare", return_value=desired))
         return rollout, desired, prepare
 
+    def test_automatic_pair_persists_both_digests_and_recovers_between_links(self):
+        rollout, desired, prepare = self.prepare_rollout()
+        rollout.enabled = False
+        rollout.paired = True
+        prepare.return_value = desired, "b" * 64
+        with patch("uif.paired.check", return_value="a" * 64), patch("uif.ops_bundle.verify"):
+            with self.assertRaises(Hold):
+                rollout(self.op, "Correct issue recovery", before_switch=Mock(side_effect=[Mock(), Hold()]))
+            original = self.journal.active()[0]
+            intent = original["rollout"]
+            self.assertTrue(intent["automatic"])
+            self.assertEqual(intent["previous_manifest"], "a" * 64)
+            self.assertEqual(intent["manifest"], "b" * 64)
+            with self.assertRaises(SystemExit) as exit_request:
+                rollout(original, "Correct issue recovery", before_switch=Mock())
+            self.assertEqual(exit_request.exception.code, 75)
+            self.assertEqual((self.installs / "current").resolve().name, desired["commit"])
+            prepare.assert_called_once()
+
     def test_release_requires_authority_before_each_pointer_and_after_interruption(self):
         rollout, desired, prepare = self.prepare_rollout()
         current = self.installs / "current"

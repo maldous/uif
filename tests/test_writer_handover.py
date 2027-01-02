@@ -330,6 +330,11 @@ class WriterHandoverTests(unittest.TestCase):
         with self.assertRaises(Hold):
             self.snapshot()
 
+        event["generation_digest"] = "b" * 64
+        with self.db:
+            claims = {"b" * 64: ["1" * 32, "a" * 64]}
+            self.db.execute("update operations set body=json_set(body,'$.receipt_claims',json(?)) where id=?",
+                            (json.dumps(claims), self.done["id"]))
         for outcome in (dict(outcome="inference_uncertain", lookup_digest="a" * 64),
                         dict(outcome="usage_verified", cost=0, receipt="a" * 64)):
             with self.db:

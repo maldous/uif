@@ -88,14 +88,18 @@ def verify_artifacts(root, expected):
 
 
 class Rollout:
-    def __init__(self, journal, running, publisher, enabled):
+    def __init__(self, journal, running, publisher, enabled, *, paired=False):
         self.j = journal
         self.source = running
         self.pub = publisher
         self.enabled = enabled
+        self.paired = paired
 
     def preflight(self):
         """Check whether this installer can preserve the configured consumers."""
+        if self.paired:
+            from .paired import check
+            return check(self.j, self.source, self.pub.policy)
         require(self.enabled is True)
         config = Path.home() / ".config/uif"
         try:
@@ -183,9 +187,13 @@ class Rollout:
             return destination(op, text, routed=routed)
         requested = contract(text, op["paths"], repository=op.get("target", {}).get("repository"))
         require(requested == op["contract"])
-        if op.get("rollout", {}).get("coordinated") is True:
-            return self._coordinated(op)
-        self.preflight()
+        pending = op.get("rollout", {})
+        if pending.get("coordinated") is True:
+            if pending["desired"] == self.source:
+                sync_install(Path.home() / ".local/lib/uif")
+                return self._coordinated(op)
+            require(self.paired and pending.get("automatic") is True and pending["previous"] == self.source)
+        pin = self.preflight()
         revision = op["merged"]["merge_sha"]
         home = Path.home()
         root = home / ".local/lib/uif"
@@ -211,10 +219,22 @@ class Rollout:
         if new_intent:
             require(current == original)
             self._verify_merge(op, target)
-            artifact = self.prepare(root, target, revision)
+            if self.paired:
+                artifact, successor_pin = self.prepare(root, target, revision, pin=pin)
+            else:
+                artifact = self.prepare(root, target, revision)
             intent = dict(previous=self.source, desired=artifact, previous_before=previous)
+            if self.paired:
+                intent.update(coordinated=True, automatic=True, operation=op["op"],
+                              generation=self.j.generation, manifest=successor_pin, previous_manifest=pin)
         else:
             intent = op["rollout"]
+        require(self.paired == (intent.get("automatic") is True))
+        if self.paired:
+            from .ops_bundle import verify
+            require(intent["previous_manifest"] == pin and intent["operation"] == op["op"]
+                    and intent["generation"] == op["owner"] == self.j.generation)
+            verify(home / ".local/lib/uif-operations" / revision, revision, intent["manifest"])
         artifact = intent["desired"]
         require(intent["previous"] == self.source)
         require(artifact["commit"] == revision and artifact["tree"] == target.candidate_tree)
@@ -256,7 +276,7 @@ class Rollout:
             local_authority = before_switch()
             require(callable(local_authority))
             _active_unit(home, root / expected_current, self.source["uif.service"])
-            self.preflight()
+            require(self.preflight() == pin)
             require(release_pointer(root, "current") == expected_current)
             require(release_pointer(root, "previous") == expected_previous)
             local_authority()
@@ -276,7 +296,7 @@ class Rollout:
         # destination stage remains pending until useful behavior is observed.
         raise SystemExit(75)
 
-    def prepare(self, root, target, revision):
+    def prepare(self, root, target, revision, *, pin=None):
         resources(root)
         # Never execute the checkout's packager. Use this trusted release's
         # formatter, read only committed blobs and smoke-test without secrets.
@@ -316,4 +336,7 @@ class Rollout:
             release = root / revision
             if not release.exists():
                 os.rename(tmp / revision, release)
+            if pin is not None:
+                from .paired import prepare
+                return artifact, prepare(checkout, self.source, revision, pin)
             return artifact

@@ -34,18 +34,19 @@ def confirm_generation(client, pending):
     client._require_billing_clear()
     try:
         client._check_policy((pending["model"], pending.get("endpoint")))
-        data = client._request("generation?id=" + evidence["reference"]).get("data")
+        response = client._request("generation?id=" + evidence["reference"])
+        data = response.get("data")
     except (_Unavailable, CapacityError):
         return False
-    if (not isinstance(data, dict) or data.get("id") != evidence["reference"]
-            or data.get("model") != pending["model"]
-            or data.get("provider_name") != evidence["provider"]):
+    if not isinstance(data, dict) or data.get("id") != evidence["reference"]:
         return False
     if (("is_byok" in data and data["is_byok"] is not False)
             or any(k in data and not _zero(data[k]) for k in ("total_cost", "usage"))):
         client.report_billing_hold()
         raise UnexpectedBilling("conflicting generation cost")
-    return (all(k in data for k in ("is_byok", "total_cost", "usage"))
+    return ("error" not in response and "error" not in data
+            and data.get("model") == pending["model"] and data.get("provider_name") == evidence["provider"]
+            and all(k in data for k in ("is_byok", "total_cost", "usage"))
             and data.get("cancelled") is False and data.get("finish_reason") in
             ("stop", "length", "tool_calls", "function_call", "content_filter"))
 
