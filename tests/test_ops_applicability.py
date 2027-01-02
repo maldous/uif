@@ -196,6 +196,28 @@ class ApplicabilityTests(TestCase):
         self.assertFalse(result["accepted"])
         return {item["criterion"]: item["state"] for item in result["items"]}
 
+    def test_coordinated_readback_uses_loaded_ports_connector_and_current_grant(self):
+        from uif.engine import Hold
+
+        local = self.grants.loaded_local
+        self.grants.listener = (local, *remote_options(self.remote_path, self.revision, 3828), self.pin)
+
+        def check():
+            return claims.verify_running(self.root, self.target, local["manifest"])
+
+        self.assertEqual(check(), (3828, 3829))
+        self.write("operations-remote.json", self.remote | {"port": 3828})
+        with self.assertRaises(Hold):
+            check()
+        self.write("operations-remote.json", self.remote)
+        self.write("sources.json", self.config | {"expires": self.stamp(-1)})
+        with self.assertRaises(Hold):
+            check()
+        self.write("sources.json", self.config)
+        self.connector.write_bytes(b"changed")
+        with self.assertRaises(Hold):
+            check()
+
     def test_legacy_direct_receipts_do_not_require_any_continuity_inputs(self):
         self.connector.unlink()
         with patch.object(claims, "inputs", side_effect=AssertionError):

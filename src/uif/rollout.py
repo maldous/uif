@@ -167,22 +167,17 @@ class Rollout:
             witness = json.loads(read(CONFIG / "operations-destination.json"))
             require(witness["target"] == target)
             opening_health(CONFIG, witness, datetime.now(UTC))
-            for name in ("operations.json", "operations-remote.json", "sources.json"):
-                settings = json.loads(read(CONFIG / name))
-                require(settings["release"] == self.source["commit"])
-                if name in ("operations.json", "operations-remote.json"):
-                    require(_listening(settings["port"]))
-                if name == "operations.json":
-                    require(settings["manifest"] == receipt["manifest"])
-                    bundles = Path.home() / ".local/lib/uif-operations"
-                    for revision, pin in ((self.source["commit"], receipt["manifest"]),
-                                          (receipt["previous"]["commit"], receipt["previous_manifest"])):
-                        try:
-                            verify(bundles / revision, revision, pin)
-                        except ValueError:
-                            raise Hold("coordinated bundle verification failed") from None
-                if name == "sources.json":
-                    require(settings["acceptance"]["target"] == target)
+            from .ops_applicability import verify_running
+
+            bundles = Path.home() / ".local/lib/uif-operations"
+            try:
+                for revision, pin in ((self.source["commit"], receipt["manifest"]),
+                                      (receipt["previous"]["commit"], receipt["previous_manifest"])):
+                    verify(bundles / revision, revision, pin)
+                local, remote = verify_running(CONFIG, target, receipt["manifest"])
+                require(local != remote and _listening(local) and _listening(remote))
+            except (OSError, LookupError, TypeError, ValueError, RuntimeError):
+                raise Hold("coordinated bundle verification failed") from None
             return dict(proof, manifest=receipt["manifest"])
         self.preflight()
         revision = op["merged"]["merge_sha"]

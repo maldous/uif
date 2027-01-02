@@ -390,6 +390,7 @@ class ServiceAcceptance(unittest.TestCase):
             path.chmod(0o600)
         with (patch.object(service, "CONFIG", config),
               patch.object(service, "service_invocation", return_value=invocation),
+              patch("uif.ops_applicability.verify_running", return_value=(3012, 3013)) as running,
               patch("uif.rollout._listening", return_value=True) as listening,
               patch("uif.ops_bundle.verify") as verify_pair,
               patch.object(service, "opening_health") as health):
@@ -409,6 +410,11 @@ class ServiceAcceptance(unittest.TestCase):
             with self.assertRaises(Hold):
                 rollout(self.op, "Correct issue recovery")
             health.side_effect = None
+            running.assert_called_with(config, target, digest)
+            running.return_value = (3012, 3012)
+            with self.assertRaises(Hold):
+                rollout(self.op, "Correct issue recovery")
+            running.side_effect = ValueError()
             self.op["rollout"]["manifest"] = "f" * 64
             with self.assertRaises(Hold):
                 rollout(self.op, "Correct issue recovery")
