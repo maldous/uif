@@ -174,3 +174,14 @@ class PairedTests(TestCase):
             manager.side_effect = [state, invocation]
             recovery.failure_identity.side_effect = [{"change": 2000000}, {"change": 2000001}]
             self.assertFalse(recovery.failed())
+
+    def test_replacement_failure_during_limit_check_cannot_authorize_original(self):
+        from unittest.mock import patch
+        from uif import paired_recovery as recovery
+
+        original = dict(boot="first", change=123)
+        for other in (dict(original, change=124), dict(original, boot="second")):
+            with (patch.object(recovery, "failure_identity", side_effect=[original, other]),
+                  patch.object(recovery, "failed", return_value=True) as check):
+                self.assertFalse(recovery._same_failure(original))
+                check.assert_called_once_with()

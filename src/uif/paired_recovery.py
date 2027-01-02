@@ -74,6 +74,11 @@ def failure_identity():
     return dict(boot=Path("/proc/sys/kernel/random/boot_id").read_text().strip(), change=change)
 
 
+def _same_failure(original):
+    # A second start can also exhaust its limit while we consult the journal.
+    return failure_identity() == original and failed() and failure_identity() == original
+
+
 def eligible(failure):
     # The approved, unchanged unit has a 300-second start limit. The owner
     # timer rechecks eligibility every minute, never resets systemd counters.
@@ -117,18 +122,18 @@ def restore():
                 return
         else:
             require(current == new["commit"] and not marker.exists())
-            require(failed() and failure_identity() == failure)
+            require(_same_failure(failure))
             op["inverse_failure"] = failure
             journal.save(op)
         if current == old["commit"]:
             require(marker.exists())
         if marker.exists():
             require(json.loads(read(marker)) == proof)
-        require(failed() and enrollment(journal, old) == approval and _journal_custody(journal) == owner)
+        require(_same_failure(failure) and enrollment(journal, old) == approval and _journal_custody(journal) == owner)
         store(marker, encode(proof))
         pins(CONFIG, new, old, receipt["manifest"], receipt["previous_manifest"],
              home / ".local/share/uif" / ("operations-source-" + old["commit"]))
-        require(failed() and enrollment(journal, old) == approval)
+        require(_same_failure(failure) and enrollment(journal, old) == approval)
         if current != old["commit"]:
             replace_link(core, "current", old["commit"])
         if op.get("reverted") != proof["receipt"]:
@@ -137,9 +142,9 @@ def restore():
             journal.save(op)
         # Let systemd enforce its existing start limit. Clearing failure
         # first would create an ambiguous inactive state after a crash.
-        require(failed() and enrollment(journal, old) == approval and _journal_custody(journal) == owner)
+        require(_same_failure(failure) and enrollment(journal, old) == approval and _journal_custody(journal) == owner)
         require(json.loads(read(marker)) == proof and release_pointer(core, "current") == old["commit"])
-        if eligible(failure) and failure_identity() == failure and failed():
+        if eligible(failure) and _same_failure(failure):
             # A changed failure identity, a successful invocation or an
             # intentional stop all terminate this single restart authority.
             manager("start", "--no-block", "uif.service")
