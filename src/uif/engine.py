@@ -309,13 +309,14 @@ class Journal:
                 if "restricted_key" not in columns:
                     require(entering)
                     self.db.execute("alter table activation add column restricted_key text")
+                policy_key = digest([self.generation, current["binding"], before if entering else after])
                 if restoring:
                     require(self.db.execute(
                         "select restricted_key from activation where key=? and generation=?",
                         (self.key, self.generation),
-                    ).fetchall() == [(new,)])
+                    ).fetchall() == [(policy_key,)])
                 self.db.execute("update activation set restricted_key=? where key=? and generation=?",
-                                (self.key if entering else None, self.key, self.generation))
+                                (policy_key if entering else None, self.key, self.generation))
             changed = self.db.execute(
                 "update activation set key=? where key=? and generation=?", (new, self.key, self.generation)
             )

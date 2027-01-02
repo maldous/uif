@@ -406,6 +406,16 @@ class RouteServiceTest(unittest.TestCase):
                                       configuration=digest(dict(live, binding=self.binding))))
 
         self.write("delivery.previous.json", live)
+        fenced = dict(live, startup_fence=True)
+        del fenced["ordinary_after"]
+        self.write("delivery.json", fenced)
+        service.run("reconfigure")
+        self.write("delivery.previous.json", fenced)
+        self.settings["ordinary_after"] = (self.now + timedelta(seconds=5)).isoformat()
+        live = dict(self.settings, inference_routes="live")
+        self.write("delivery.json", live)
+        service.run("reconfigure")
+        self.write("delivery.previous.json", live)
         other = dict(self.settings, inference_routes=[["mock/other:free", "different"]])
         self.write("delivery.json", other)
         with self.assertRaises(Hold):
