@@ -56,7 +56,12 @@ def retry_ready(engine, op, now):
     # Older journals may retain an administrative delay past Retry-After.
     floor = op.get("provider_not_before")
     if floor is not None:
-        return op.get("error") == "CapacityError" and floor <= now
+        if floor > now:
+            return False
+        if op.get("error") == "CapacityError":
+            return True
+        # A same-attempt Hold retains the elapsed floor in the journal.
+        # Continue to check a replacement grant without forcing a retry.
     check = getattr(engine, "recovery_changed", None)
     if not check or not op.get("recovery_wait") or op.get("error") not in ("Hold", "CapacityError"):
         return False
@@ -833,6 +838,11 @@ class Engine:
         finally:
             revoked.reset(token)
 
+    def _review_cleared(self, op, text):
+        route = self._route(op)
+        cleared = self.cleared_review if route.config is self.config else route.build.cleared_review
+        return cleared is not None and cleared(op, text) is True
+
     def _candidate(self, op, text):
         require(not self.interrupted())
         if self.running:
@@ -853,9 +863,7 @@ class Engine:
             try:
                 self.j.require_inference_clear(op)
             except InferenceAccountingPending:
-                route = self._route(op)
-                cleared = self.cleared_review if route.config is self.config else route.build.cleared_review
-                if cleared is None or cleared(op, text) is not True:
+                if not self._review_cleared(op, text):
                     raise
             require(not self.interrupted())
         # Native authority and cancellation have already been rechecked. Keep
@@ -866,6 +874,14 @@ class Engine:
             self.j.save(op)
             return None
         op.pop("provider_not_before", None)
+        # Check after native authority, completed work and provider deadlines.
+        # A cleared review can finish without any new inference authorization.
+        check = getattr(self, "expired_recovery_wait", None)
+        wait = check(op) if check and "inference_pending" not in op else None
+        if wait is not None and not self._review_cleared(op, text):
+            error = Hold("outside recovery window")
+            error.recovery_wait = wait
+            raise error
         op.pop("recovery_wait", None)
         # The new attempt owns its own timing. Do not strand its asynchronous
         # completion behind the superseded wait after the wake-up is consumed.

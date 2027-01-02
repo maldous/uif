@@ -107,6 +107,28 @@ def openrouter(record, *, deferred, route_allowlist=_LEGACY_ROUTES):
     )
 
 
+def expired_recovery_wait(op):
+    """Only defer here. The build still verifies the full policy before use."""
+    from .worker import _unique
+
+    path = CONFIG / ("recovery-" + digest(op["op"]) + ".json")
+    try:
+        path.lstat()
+        policy = json.loads(read(path, raw=True), object_pairs_hook=_unique)
+        if moment(policy["valid_from"]) <= datetime.now(UTC) < moment(policy["expires"]):
+            return None
+    except FileNotFoundError:
+        # Optional policy. The build checks again before inference.
+        return None
+    except (LookupError, OSError, ValueError, TypeError, RuntimeError, OverflowError):
+        # Keep a replaceable wait even for incomplete or unreadable policies.
+        pass
+    # Preserve the path binding from a previous build when available.
+    wait = op.get("recovery_wait")
+    paths = wait["paths"] if wait else None
+    return dict(grant=None, paths=paths)
+
+
 def recovery_changed(journal, source, settings, route, op):
     """Reconsider only a valid replacement for the exact waiting build. Local reads only."""
     from .recovery import plan
@@ -125,7 +147,8 @@ def recovery_changed(journal, source, settings, route, op):
     if digest(policy) == wait["grant"]:
         return False
     paths = policy["identity"]["paths"]
-    if digest(paths) != wait["paths"]:
+    # Unknown checkout paths can wake the scheduler but never authorize a request.
+    if wait["paths"] is not None and digest(paths) != wait["paths"]:
         return False
     identity = dict(
         release=source, configuration=journal.key, generation=journal.generation,
@@ -806,6 +829,8 @@ def run(command):
         routes=deliveries,
     )
 
+    if settings.get("intake_enabled") and not settings.get("startup_fence"):
+        engine.expired_recovery_wait = expired_recovery_wait
     engine.recovery_changed = lambda route, op: recovery_changed(journal, source, settings, route, op)
     engine.stopping = tracker.stopping = publisher.stopping = stop
     portfolio_enrollment = None
