@@ -18,7 +18,7 @@ CANCELLATION = "morgan-canceled-issue-readback"
 ORDINARY = "morgan-ordinary-read-only"
 
 
-def cancellation(core, subject):
+def cancellation(core, subject, *, pinned=None):
     """Read original identity, sole terminal event and absence of effects atomically."""
     require(type(subject) is dict and subject.keys() == {"issue", "operation", "seq"})
     issue, operation, seq = subject["issue"], subject["operation"], subject["seq"]
@@ -29,12 +29,32 @@ def cancellation(core, subject):
         and isinstance(operation, str)
     )
     rows = core._read(
-        """select o.body, e.seq, e.at, e.data, a.generation from operations o join events e on e.op=? cross join activation a
+        """select o.body, e.seq, e.at, e.data, a.generation, e.op,
+                  (select count(*) from events where seq>?)
+           from operations o left join events e on e.op=? or e.seq=?
+           cross join activation a
            where o.id=? and o.state='canceled'
            and not exists(select 1 from builds where operation in (?,?)) limit 2""",
-        (operation, issue, operation, issue),
+        (seq, operation, seq, issue, operation, issue),
     )
-    ((body, number, at, data, generation),) = rows
+    ((body, number, at, data, generation, owner, newer),) = rows
+    if number is None:
+        # Only the retained tail can displace this event. Never use an archive
+        # to fill a hole, override a conflict or originate a new approval.
+        from .ops_adapters import _read
+
+        require(newer >= 10000 and pinned is not None)
+        original = json.loads(_read(core.sources.root, "operations-cancellation.json"))
+        archived, at, data = original
+        require(archived == subject and isinstance(data, str))
+        require(receipt_sha256({
+            "behavior": behavior(CANCELLATION),
+            "python": list(sys.version_info[:3]),
+            "original": original,
+        }) == pinned)
+        number = seq
+    else:
+        require(owner == operation)
     op, event = json.loads(body), json.loads(data)
     require(
         number == seq
@@ -70,12 +90,12 @@ def ordinary(root, revision, loaded, pin):
     return [local["origins"], local["port"], port, remote]
 
 
-def inputs(name, core, subject, loaded, dependencies):
+def inputs(name, core, subject, loaded, dependencies, *, pinned=None):
     """Also used by the private owner review to obtain a proposed baseline."""
     root = core.sources.root
     facts = {"behavior": behavior(name), "python": list(sys.version_info[:3])}
     if name == CANCELLATION:
-        facts["original"] = cancellation(core, subject)
+        facts["original"] = cancellation(core, subject, pinned=pinned)
     elif name == "D27":
         facts["dependencies"] = dependencies
     else:
@@ -132,6 +152,7 @@ def observe(core, target, policy, loaded, signed, stop, dependencies):
                     entry.get("subject"),
                     loaded,
                     dependencies() if name != CANCELLATION else None,
+                    pinned=entry["decision"]["fingerprint"] if name == CANCELLATION else None,
                 )
             )
         except (

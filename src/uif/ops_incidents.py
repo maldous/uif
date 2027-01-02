@@ -234,3 +234,148 @@ def investigate(conn, project, identity):
             "effect": "unattempted",
         },
     }
+
+
+def _accounting_receipt(read, incident):
+    """Require an unbroken original request chain in one read-only snapshot."""
+    import re
+
+    from .engine import _INFERENCE_IDENTITY, _INFERENCE_OUTCOMES, require
+    from .ops_history import _time
+
+    operation = incident["operation"]
+    rows = read(
+        """select 0,id,body from operations where state='done'
+           and json_extract(body,'$.op')=?
+           union all select seq,at,data from events where op=? order by 1 limit 10002""",
+        (operation, operation),
+    )
+    require(1 < len(rows) <= 10001)
+    zero, issue, body = rows[0]
+    op = json.loads(body)
+    require(
+        zero == 0
+        and op["stage"] == "done"
+        and op["id"] == issue
+        and op["op"] == operation
+        and op["origin_project"] == incident["project"]
+        and incident["issue"] in (None, issue)
+        and "inference_pending" not in op
+    )
+    seen = set()
+    markers = []
+    pending = uncertain = cleared = None
+    for seq, stamp, raw in rows[1:]:
+        event = json.loads(raw)
+        outcome = event["outcome"]
+        require(seq > 0 and outcome != "unexpected_billing")
+        if outcome not in _UNCERTAIN and outcome not in _INFERENCE_OUTCOMES:
+            require("request_id" not in event)
+            continue
+        at = _time(stamp)
+        require(
+            at
+            and stamp == event["at"]
+            and event["operation"] == operation
+            and event["issue"] == issue
+            and event["generation"] == op["owner"]
+            and type(event["attempt"]) is int
+            and event["attempt"] > 0
+        )
+        if outcome in _UNCERTAIN:
+            # Other effect families share this incident key. Never clear those.
+            require(
+                outcome in {"InferenceUncertain", "InferenceAccountingPending"}
+                and uncertain
+                and event["attempt"] == uncertain["attempt"]
+                and at > _time(uncertain["at"])
+                and event.get("request_id", uncertain["request_id"])
+                == uncertain["request_id"]
+            )
+            markers.append((seq, at, event["stage"], outcome))
+            continue
+        identity = tuple(event[k] for k in _INFERENCE_IDENTITY)
+        request = event["request_id"]
+        require(
+            all(
+                isinstance(event[k], str) and event[k]
+                for k in _INFERENCE_IDENTITY
+                if k != "attempt"
+            )
+        )
+        if outcome == "inference_intent":
+            require(pending is None and request not in seen)
+            seen.add(request)
+            pending = identity
+            continue
+        require(pending == identity)
+        if outcome == "inference_uncertain":
+            require(uncertain is None and cleared is None)
+            uncertain = event
+            continue
+        if uncertain:
+            require(
+                markers
+                and type(event["cost"]) is int
+                and event["cost"] == 0
+                and at > markers[-1][1]
+            )
+            if outcome == "inference_denied":
+                require(
+                    event["action"] == "provider_refusal_verified"
+                    and type(event["http_status"]) is int
+                    and 400 <= event["http_status"] < 600
+                    and re.fullmatch("[a-f0-9]{64}", event["receipt_sha256"])
+                )
+            else:
+                require(
+                    outcome == "usage_verified"
+                    and re.fullmatch("[a-f0-9]{64}", event["receipt"])
+                    and event["receipt"] == uncertain["lookup_digest"]
+                    and re.fullmatch("[a-f0-9]{64}", event["generation_digest"])
+                    and event["generation_digest"] == uncertain["generation_digest"]
+                    and op["receipt_claims"][event["generation_digest"]]
+                    == [request, event["receipt"]]
+                )
+            cleared = at
+            uncertain = None
+        pending = None
+    require(
+        pending is None
+        and cleared
+        and len(markers) == incident["observations"]
+        and markers[0][1] == incident["first_seen"]
+        and markers[-1]
+        == (
+            incident["evidence_seq"],
+            incident["last_seen"],
+            incident["stage"],
+            incident["outcome"],
+        )
+    )
+    return cleared
+
+
+def present(read, incident):
+    """Overlay verified resolution only. Never rewrite incident or journal history."""
+    if (
+        incident["state"] == "open"
+        and incident["category"] == "uncertain_effect"
+        and incident["outcome"] == "InferenceAccountingPending"
+    ):
+        try:
+            return {
+                **incident,
+                "state": "signal_cleared",
+                "recovered_at": _accounting_receipt(read, incident),
+            }
+        except (
+            RuntimeError,
+            ValueError,
+            LookupError,
+            TypeError,
+            OverflowError,
+            OSError,
+        ):
+            pass
+    return incident
